@@ -162,8 +162,8 @@ class AutomaticAppraisalNotifyWizard(models.TransientModel):
                     if not appraised_lines:
                         issues.append("No measures marked as Appraised (Yes).")
                     else:
-                        # Check missing or <= 0 uploaded values on appraised lines
-                        zero_lines = appraised_lines.filtered(lambda l: (l.uploaded_value or 0.0) <= 0.0)
+                        # Check missing or 0 uploaded values on appraised lines
+                        zero_lines = appraised_lines.filtered(lambda l: (l.uploaded_value or 0.0) == 0.0)
                         if zero_lines:
                             names = ", ".join(zero_lines.mapped(lambda l: l.measure_id.name or 'KPI Measure'))
                             issues.append(f"Missing or zero uploaded values for appraised measures: {names}")

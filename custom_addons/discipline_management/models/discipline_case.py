@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError, ValidationError
-from odoo.osv import expression
 from datetime import timedelta, date
 from markupsafe import Markup
 from odoo.tools import html_escape
@@ -10,11 +9,52 @@ from odoo.tools import html_escape
 class DisciplineCase(models.Model):
     _name = 'discipline.case'
     _description = 'Disciplinary Case Record'
-    _inherit = ['mail.thread', 'discipline.email.mixin']
+    _inherit = ['discipline.mail.sudo.mixin', 'mail.thread', 'discipline.email.mixin']
     _order = 'incident_date desc, id desc'
 
     name = fields.Char(string='Case Reference', required=True, copy=False, readonly=True, default=lambda self: _('New'))
-    employee_id = fields.Many2one('hr.employee', string='Employee', required=True, tracking=True)
+    employee_id = fields.Many2one('hr.employee', string='Employee', required=False, tracking=True)
+    public_employee_id = fields.Many2one(
+        'hr.employee.public',
+        string='Subject Employee',
+        compute='_compute_public_employee_id',
+        inverse='_inverse_public_employee_id',
+        store=True,
+        required=True,
+        tracking=True,
+    )
+    employee_display_name = fields.Char(string='Employee Name', compute='_compute_employee_display_name', compute_sudo=True)
+    reported_by_display_name = fields.Char(string='Reporting Manager / Initiator', compute='_compute_reported_by_display_name', compute_sudo=True)
+
+    @api.depends('employee_id')
+    def _compute_public_employee_id(self):
+        for rec in self:
+            emp = rec.sudo().employee_id
+            rec.public_employee_id = emp.id if emp else False
+
+    def _inverse_public_employee_id(self):
+        for rec in self:
+            rec.sudo().employee_id = rec.public_employee_id.id if rec.public_employee_id else False
+
+    @api.depends('employee_id', 'public_employee_id')
+    def _compute_employee_display_name(self):
+        for rec in self:
+            emp = rec.sudo().employee_id
+            rec.employee_display_name = (emp.name if emp else '') or (rec.public_employee_id.name if rec.public_employee_id else '')
+
+    @api.depends('reported_by_id')
+    def _compute_reported_by_display_name(self):
+        for rec in self:
+            rep = rec.sudo().reported_by_id
+            rec.reported_by_display_name = rep.name if rep else ''
+
+    @api.onchange('public_employee_id')
+    def _onchange_public_employee_id_sync(self):
+        for rec in self:
+            if rec.public_employee_id:
+                rec.employee_id = rec.public_employee_id.id
+            else:
+                rec.employee_id = False
     employee_name_amharic = fields.Char(
         string='Subject Employee Name (Amharic / የአጥፊው ሠራተኛ ስም በአማርኛ)',
         tracking=True,
@@ -60,7 +100,7 @@ class DisciplineCase(models.Model):
             else:
                 rec.employee_name_amharic = False
 
-    @api.onchange('employee_id')
+    @api.onchange('employee_id', 'public_employee_id')
     def _onchange_employee_id_amharic_name(self):
         for rec in self:
             lang = self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
@@ -852,7 +892,7 @@ class DisciplineCase(models.Model):
         rank, allowed_levels = punish_to_rank.get(cfg_punish, (4, ['level_5', 'level_4', 'level_3', 'level_2']))
         return cfg_punish, rank, allowed_levels
 
-    @api.onchange('employee_id', 'case_action_track')
+    @api.onchange('employee_id', 'public_employee_id', 'case_action_track')
     def _onchange_employee_id_filter_regulations(self):
         if self.employee_id:
             emp = self.employee_id.sudo()
@@ -1009,7 +1049,7 @@ class DisciplineCase(models.Model):
         if is_dismissal and can_escalate and self.case_action_track == 'direct_enforce':
             self.case_action_track = 'committee_escalation'
 
-    @api.onchange('severity_level_id', 'offense_id', 'employee_id', 'cash_shortage_amount', 'is_statutory_mitigation_applied')
+    @api.onchange('severity_level_id', 'offense_id', 'employee_id', 'public_employee_id', 'cash_shortage_amount', 'is_statutory_mitigation_applied')
     def _onchange_offense_severity_resolve_rules(self):
         """Re-trigger rule resolution immediately when severity level, offense, employee, cash shortage, or mitigation changes."""
         self._compute_punishment_details()
@@ -1301,8 +1341,6 @@ class DisciplineCase(models.Model):
             elif case_sudo.state in ('submitted_chief', 'chief_review'):
                 if case_sudo.escalation_target == 'audit':
                     rec.next_escalation_target_name = _("Internal Audit Directorate")
-                elif case_sudo.case_action_track == 'committee_escalation':
-                    rec.next_escalation_target_name = _("Discipline Committee / CPCO Review")
                 else:
                     next_usr, is_ceo, target_label = case_sudo._get_next_escalation_supervisor()
                     rec.next_escalation_target_name = target_label or _("Chief Executive Officer (CEO)")
@@ -1493,6 +1531,8 @@ class DisciplineCase(models.Model):
         ('ceo', 'Chief Executive Officer (CEO)'),
     ], string='Chief Escalation Target', tracking=True)
     ceo_assignment_notes = fields.Text(string='CEO Assignment Remarks', tracking=True)
+    ceo_committee_notes = fields.Text(string='CEO Note to Committee', tracking=True)
+    chair_forward_notes = fields.Text(string='Chairman Instruction / Remark to Secretary', tracking=True)
     delivery_receipt_date = fields.Date(string='Decision Letter Delivery / Receipt Date', tracking=True)
 
     appeal_ids = fields.One2many(
@@ -1660,21 +1700,42 @@ class DisciplineCase(models.Model):
                 (rec.state == 'closed' and not effective_punish and (rec.fine_days or 0.0) == 0.0 and (rec.penalty_percentage or 0.0) == 0.0)
             )
 
+    @api.model
+    def _get_coach_hierarchy_chain(self, start_emp):
+        """Return ordered list of superior hr.employee records up the coach/manager chain to CEO."""
+        chain = []
+        curr = start_emp.sudo() if start_emp else False
+        visited = {curr.id} if curr else set()
+        while curr:
+            sup = curr.parent_id or curr.coach_id or (curr.department_id and curr.department_id.manager_id)
+            if not sup or sup.id in visited:
+                break
+            visited.add(sup.id)
+            chain.append(sup)
+            curr = sup
+        return chain
+
+    @api.model
+    def _is_superior_in_chain(self, subject_emp, actor_emp):
+        """Return True if actor_emp is in subject_emp's coach/manager hierarchy chain."""
+        if not subject_emp or not actor_emp:
+            return False
+        actor_id = actor_emp.id
+        return any(sup.id == actor_id for sup in self._get_coach_hierarchy_chain(subject_emp))
+
     @api.depends_context('uid')
     def _compute_is_coach_or_manager(self):
         current_user = self.env.user
-        current_emp = current_user.employee_id
+        current_emp = current_user.sudo().employee_id
         is_admin = current_user.has_group('discipline_management.group_discipline_admin') or current_user.has_group('base.group_system')
         for rec in self:
-            # 1. Contextual Direct Supervisor check (strict hierarchy)
+            # 1. Contextual Direct Supervisor / Hierarchy Chain check (direct coach up to CEO)
             is_direct_sub = False
             emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
             rep_sudo = rec.reported_by_id.sudo() if rec.reported_by_id else False
             if current_emp and emp_sudo:
                 is_direct_sub = bool(
-                    emp_sudo.coach_id.id == current_emp.id or
-                    emp_sudo.parent_id.id == current_emp.id or
-                    (emp_sudo.department_id and emp_sudo.department_id.manager_id and emp_sudo.department_id.manager_id.id == current_emp.id) or
+                    self._is_superior_in_chain(emp_sudo, current_emp) or
                     (rep_sudo and rep_sudo.id == current_emp.id)
                 )
             rec.is_case_direct_supervisor = is_direct_sub or bool(rec.create_uid and rec.create_uid.id == current_user.id) or is_admin
@@ -2001,6 +2062,48 @@ class DisciplineCase(models.Model):
     reference = fields.Char(string='Reference')
     active = fields.Boolean(string='Active', default=True, readonly=True, tracking=True)
     chief_review_notes = fields.Text(string='Executive Remark', tracking=True)
+    deputy_chief_review_notes = fields.Text(string='Deputy Chief Review Remarks', tracking=True)
+    is_current_reviewer_deputy_chief = fields.Boolean(
+        string='Is Active Reviewer Deputy Chief',
+        compute='_compute_is_current_reviewer_deputy_chief',
+        compute_sudo=True,
+    )
+    can_executive_modify_case = fields.Boolean(
+        string='Can Executive Modify Case',
+        compute='_compute_can_executive_modify_case',
+    )
+
+    @api.depends('chief_id', 'state')
+    def _compute_is_current_reviewer_deputy_chief(self):
+        for rec in self:
+            is_dep = False
+            if rec.state == 'submitted_chief' and rec.chief_id:
+                emp = rec.chief_id.sudo().employee_id
+                job_name = (emp.job_id.name or '').lower() if emp and emp.job_id else ''
+                is_dep = 'deputy' in job_name
+            rec.is_current_reviewer_deputy_chief = is_dep
+
+    @api.depends_context('uid')
+    @api.depends('state', 'employee_id', 'chief_id', 'is_case_chief_user', 'is_ceo_user', 'is_hr_admin')
+    def _compute_can_executive_modify_case(self):
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        for rec in self:
+            if is_admin:
+                rec.can_executive_modify_case = rec.state in ('draft', 'initiated', 'submitted_director', 'submitted_chief', 'ceo_review')
+                continue
+            emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
+            if emp_sudo and emp_sudo.user_id and emp_sudo.user_id.id == user.id:
+                rec.can_executive_modify_case = False
+                continue
+            if rec.state in ('draft', 'initiated'):
+                rec.can_executive_modify_case = True
+            elif rec.state == 'submitted_chief':
+                rec.can_executive_modify_case = bool(rec.is_case_chief_user or rec.is_hr_admin)
+            elif rec.state == 'ceo_review':
+                rec.can_executive_modify_case = bool(rec.is_ceo_user or rec.is_hr_admin)
+            else:
+                rec.can_executive_modify_case = False
     # State Machine
     state = fields.Selection([
         ('draft', 'Draft'),
@@ -2079,6 +2182,19 @@ class DisciplineCase(models.Model):
     decision_summary = fields.Text(string='Final Decision Summary', tracking=True)
     appeal_deadline = fields.Date(string='Appeal Deadline', compute='_compute_appeal_deadline', store=True, tracking=True)
     is_appeal_window_open = fields.Boolean(string='Appeal Window Open', compute='_compute_is_appeal_window_open')
+    is_notification_pending_leave = fields.Boolean(
+        string='Notification Held (Employee on Leave)',
+        default=False,
+        copy=False,
+        tracking=True,
+        help='True when enforcement notice dispatch is held until the employee returns from approved leave.'
+    )
+    notification_held_until_leave_end = fields.Date(
+        string='Notification Held Until',
+        copy=False,
+        tracking=True,
+        help='Expected return-to-duty date (leave end date) after which the held disciplinary notice will be dispatched.'
+    )
     
     # Revocation Data
     is_revoked = fields.Boolean(string='Is Revoked', default=False, readonly=True, tracking=True)
@@ -2260,7 +2376,7 @@ class DisciplineCase(models.Model):
             return 'committee'
         initiator_emp = self.reported_by_id.sudo() if self.reported_by_id else (self.env.user.employee_id.sudo() if self.env.user.employee_id else False)
         if not initiator_emp and self.employee_id:
-            initiator_emp = self.employee_id.sudo().coach_id or self.employee_id.sudo().parent_id
+            initiator_emp = self.employee_id.sudo().parent_id or self.employee_id.sudo().coach_id
         level = getattr(initiator_emp, 'executive_level', False) if initiator_emp else False
         if not level and initiator_emp:
             job_name = (initiator_emp.job_id.sudo().name or '').lower() if initiator_emp.job_id else ''
@@ -2289,6 +2405,62 @@ class DisciplineCase(models.Model):
                 added += 1
         return current
 
+    @api.model
+    def _get_active_employee_leave(self, emp, ref_date=None):
+        """Return active validated hr.leave covering ref_date for emp, or False."""
+        if not emp or 'hr.leave' not in self.env:
+            return False
+        ref_d = ref_date or fields.Date.context_today(self)
+        Leave = self.env['hr.leave'].sudo()
+        leaves = Leave.search([
+            ('employee_id', '=', emp.id),
+            ('state', '=', 'validate'),
+        ])
+        for lv in leaves:
+            d_from = lv.date_from.date() if hasattr(lv.date_from, 'date') else lv.date_from
+            d_to = lv.date_to.date() if hasattr(lv.date_to, 'date') else lv.date_to
+            if d_from and d_to and d_from <= ref_d <= d_to:
+                return lv
+        return False
+
+    @api.model
+    def _extend_deadline_for_leave(self, emp, start_date, base_deadline):
+        """Extend base_deadline by the exact number of validated leave days overlapping [start_date, deadline]."""
+        if not emp or not start_date or not base_deadline or 'hr.leave' not in self.env:
+            return base_deadline
+        Leave = self.env['hr.leave'].sudo()
+        leaves = Leave.search([
+            ('employee_id', '=', emp.id),
+            ('state', '=', 'validate'),
+        ])
+        if not leaves:
+            return base_deadline
+
+        leave_dates = set()
+        for lv in leaves:
+            d_from = lv.date_from.date() if hasattr(lv.date_from, 'date') else lv.date_from
+            d_to = lv.date_to.date() if hasattr(lv.date_to, 'date') else lv.date_to
+            if not d_from or not d_to or d_to < start_date:
+                continue
+            cur = max(d_from, start_date)
+            while cur <= d_to:
+                leave_dates.add(cur)
+                cur += timedelta(days=1)
+
+        if not leave_dates:
+            return base_deadline
+
+        # Iteratively count leave days falling inside [start_date, extended_deadline]
+        extended = base_deadline
+        counted_days = set()
+        for _ in range(10):
+            new_days = {d for d in leave_dates if start_date <= d <= extended and d not in counted_days}
+            if not new_days:
+                break
+            counted_days |= new_days
+            extended = extended + timedelta(days=len(new_days))
+        return extended
+
     def get_appeal_window_days(self):
         """Returns the configured appeal submission window in working days."""
         self.ensure_one()
@@ -2301,7 +2473,7 @@ class DisciplineCase(models.Model):
             return 5
 
     def get_effective_appeal_deadline(self):
-        """Dynamically computes the effective appeal deadline using the currently configured appeal window days."""
+        """Dynamically computes the effective appeal deadline using the currently configured appeal window days and leave extensions."""
         self.ensure_one()
         appeal_days = self.get_appeal_window_days()
         first_appeal = self.appeal_ids.filtered(lambda a: a.appeal_level == 'first')
@@ -2310,14 +2482,16 @@ class DisciplineCase(models.Model):
 
         if not first_appeal:
             base_date = self.final_decision_date or self.delivery_receipt_date or (self.write_date.date() if self.write_date else fields.Date.today())
-            return self._add_working_days(base_date, appeal_days) if base_date else False
+            dl = self._add_working_days(base_date, appeal_days) if base_date else False
+            return self._extend_deadline_for_leave(self.employee_id, base_date, dl) if (base_date and dl) else dl
         elif first_appeal and not second_appeal:
             if origin_type in ('committee', 'chief'):
                 return False
             f_app = first_appeal[0]
             if f_app.state == 'decided' and f_app.decision_outcome in ('upheld', 'penalty_reduced'):
                 base_date = f_app.review_date or f_app.submission_date or self.final_decision_date
-                return self._add_working_days(base_date, appeal_days) if base_date else False
+                dl = self._add_working_days(base_date, appeal_days) if base_date else False
+                return self._extend_deadline_for_leave(self.employee_id, base_date, dl) if (base_date and dl) else dl
             return False
         return self.appeal_deadline or self._add_working_days(self.final_decision_date or fields.Date.today(), appeal_days)
 
@@ -2344,7 +2518,8 @@ class DisciplineCase(models.Model):
             # 1. No appeal filed yet -> deadline based on initial decision
             if not first_appeal:
                 base_date = rec.final_decision_date or rec.delivery_receipt_date
-                rec.appeal_deadline = rec._add_working_days(base_date, appeal_days) if base_date else False
+                dl = rec._add_working_days(base_date, appeal_days) if base_date else False
+                rec.appeal_deadline = rec._extend_deadline_for_leave(rec.employee_id, base_date, dl) if (base_date and dl) else dl
 
             # 2. First appeal exists
             elif first_appeal and not second_appeal:
@@ -2356,7 +2531,8 @@ class DisciplineCase(models.Model):
                     f_app = first_appeal[0]
                     if f_app.state == 'decided' and f_app.decision_outcome in ('upheld', 'penalty_reduced'):
                         base_date = f_app.review_date or f_app.submission_date or rec.final_decision_date
-                        rec.appeal_deadline = rec._add_working_days(base_date, appeal_days) if base_date else False
+                        dl = rec._add_working_days(base_date, appeal_days) if base_date else False
+                        rec.appeal_deadline = rec._extend_deadline_for_leave(rec.employee_id, base_date, dl) if (base_date and dl) else dl
                     else:
                         rec.appeal_deadline = False
 
@@ -2370,7 +2546,8 @@ class DisciplineCase(models.Model):
                     s_app = second_appeal[0]
                     if s_app.state == 'decided' and s_app.decision_outcome in ('upheld', 'penalty_reduced'):
                         base_date = s_app.review_date or s_app.submission_date or rec.final_decision_date
-                        rec.appeal_deadline = rec._add_working_days(base_date, appeal_days) if base_date else False
+                        dl = rec._add_working_days(base_date, appeal_days) if base_date else False
+                        rec.appeal_deadline = rec._extend_deadline_for_leave(rec.employee_id, base_date, dl) if (base_date and dl) else dl
                     else:
                         rec.appeal_deadline = False
 
@@ -2520,8 +2697,8 @@ class DisciplineCase(models.Model):
         # 3. POMD / Committee Secretary User
         is_pomd = bool(
             (sec_user and current_user.id == sec_user.id) or
-            current_user.has_group('discipline_management.group_discipline_pomd_director') or
-            current_user.has_group('discipline_management.group_discipline_pomd') or
+            ((current_user.has_group('discipline_management.group_discipline_pomd_director') or
+              current_user.has_group('discipline_management.group_discipline_pomd')) and not is_ceo) or
             is_admin
         )
 
@@ -2715,7 +2892,7 @@ class DisciplineCase(models.Model):
             raise UserError(_("No pending appeal decision found to accept. Decisions that are exonerated or rendered by the final authority do not require employee acceptance."))
         return acceptable_appeals[0].action_employee_accept_decision()
 
-    @api.onchange('reported_by_id', 'employee_id', 'initiator_type')
+    @api.onchange('reported_by_id', 'employee_id', 'public_employee_id', 'initiator_type')
     def _onchange_employee_id(self):
         self.reviewer_id = False
         if self.initiator_type == 'manager':
@@ -2889,11 +3066,21 @@ class DisciplineCase(models.Model):
                 ((rec.severity_level != 'level_1' and rec.punishment_type != 'dismissal') or max_rank >= 6)
             )
             if not is_direct_mgr_enforcement:
+                ceo_user = self.env['hr.employee'].sudo().get_ceo_user()
+                is_ceo_committee_approver = bool(
+                    rec.case_action_track == 'committee_escalation'
+                    and rec.approver_id
+                    and (
+                        (ceo_user and rec.approver_id.id == ceo_user.id)
+                        or rec.approver_id.has_group('discipline_management.group_discipline_ceo')
+                    )
+                    and rec.committee_meeting_ids.filtered(lambda m: m.state == 'completed')
+                )
                 if rec.initiator_id and rec.reviewer_id and rec.initiator_id == rec.reviewer_id:
                     raise ValidationError(_('Segregation of Duties Violation: Case Initiator and Reviewer must be different individuals.'))
-                if rec.initiator_id and rec.approver_id and rec.initiator_id == rec.approver_id and rec.case_action_track != 'direct_enforce':
+                if rec.initiator_id and rec.approver_id and rec.initiator_id == rec.approver_id and not is_ceo_committee_approver:
                     raise ValidationError(_('Segregation of Duties Violation: Case Initiator and Approver must be different individuals for escalated cases.'))
-                if rec.reviewer_id and rec.approver_id and rec.reviewer_id == rec.approver_id:
+                if rec.reviewer_id and rec.approver_id and rec.reviewer_id == rec.approver_id and not is_ceo_committee_approver:
                     raise ValidationError(_('Segregation of Duties Violation: Case Reviewer and Approver must be different individuals.'))
 
             if (rec.severity_level == 'level_1' or rec.punishment_type == 'dismissal') and not is_direct_mgr_enforcement:
@@ -2947,14 +3134,23 @@ class DisciplineCase(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('public_employee_id') and not vals.get('employee_id'):
+                vals['employee_id'] = vals['public_employee_id']
+            elif vals.get('employee_id') and not vals.get('public_employee_id'):
+                vals['public_employee_id'] = vals['employee_id']
         user = self.env.user
         if not self._user_can_create_cases(user):
             raise exceptions.AccessError(_("Permission Denied: You do not have supervisory authority to initiate disciplinary cases. Only coaches, line managers, and authorized governance personnel can initiate cases."))
 
         is_privileged = (
             user.has_group('discipline_management.group_discipline_pomd') or
+            user.has_group('discipline_management.group_discipline_pomd_director') or
             user.has_group('discipline_management.group_discipline_admin') or
             user.has_group('discipline_management.group_discipline_ceo') or
+            user.has_group('discipline_management.group_discipline_cpco') or
+            user.has_group('discipline_management.group_discipline_auditor') or
+            user.has_group('discipline_management.group_discipline_legal') or
             user.has_group('base.group_system') or
             user._is_admin() or
             self.env.su
@@ -2972,10 +3168,13 @@ class DisciplineCase(models.Model):
                 except Exception:
                     delegated_ids = []
             all_allowed_sub_ids = set(child_subs.ids) | set(delegated_ids or [])
+            EmpSudo = self.env['hr.employee'].sudo()
             for vals in vals_list:
                 subj_emp_id = vals.get('employee_id')
                 if subj_emp_id and subj_emp_id not in all_allowed_sub_ids:
-                    raise ValidationError(_("Permission Denied: You can only initiate disciplinary cases for your direct subordinates."))
+                    subj_emp = EmpSudo.browse(subj_emp_id)
+                    if not self._is_superior_in_chain(subj_emp, emp):
+                        raise ValidationError(_("Permission Denied: You can only initiate disciplinary cases for employees in your reporting hierarchy."))
 
         default_lang = self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
         for vals in vals_list:
@@ -3024,7 +3223,7 @@ class DisciplineCase(models.Model):
     def get_views(self, views, options=None):
         res = super().get_views(views, options)
         if not self._user_can_create_cases(self.env.user):
-            import xml.etree.ElementTree as ET
+            import defusedxml.ElementTree as ET
             for vtype in ('list', 'form'):
                 if vtype in res.get('views', {}):
                     try:
@@ -3039,7 +3238,7 @@ class DisciplineCase(models.Model):
     def get_view(self, view_id=None, view_type='form', **options):
         res = super().get_view(view_id=view_id, view_type=view_type, **options)
         if view_type in ('list', 'form') and not self._user_can_create_cases(self.env.user):
-            import xml.etree.ElementTree as ET
+            import defusedxml.ElementTree as ET
             try:
                 root = ET.fromstring(res['arch'])
                 root.set('create', 'false')
@@ -3049,7 +3248,7 @@ class DisciplineCase(models.Model):
         return res
 
 
-    @api.depends('state', 'coach_id', 'coach_id.user_id', 'director_id', 'chief_id')
+    @api.depends('state', 'coach_id', 'coach_id.user_id', 'director_id', 'chief_id', 'appeal_ids.state', 'appeal_ids.designated_reviewer_id')
     def _compute_current_stage_authority(self):
         Emp = self.env['hr.employee'].sudo()
         ICP = self.env['ir.config_parameter'].sudo()
@@ -3080,7 +3279,15 @@ class DisciplineCase(models.Model):
             elif rec.state in ['ceo_review', 'pending_approval']:
                 user = ceo
                 label = ceo.name if ceo else _('Chief Executive Officer (CEO)')
-            elif rec.state in ['enforced', 'closed', 'revoked', 'appealed']:
+            elif rec.state == 'appealed':
+                active_appeal = rec.appeal_ids.filtered(lambda a: a.state in ('draft', 'submitted', 'under_review', 'committee_review'))[:1]
+                if active_appeal and active_appeal.designated_reviewer_id:
+                    user = active_appeal.designated_reviewer_id
+                    label = _('Appeal Review (%s)') % user.name
+                else:
+                    user = False
+                    label = st_dict.get(rec.state, rec.state)
+            elif rec.state in ['enforced', 'closed', 'revoked']:
                 user = False
                 label = st_dict.get(rec.state, rec.state)
             else:
@@ -3094,26 +3301,24 @@ class DisciplineCase(models.Model):
 
     @api.depends('current_stage_authority_user_id', 'state')
     def _compute_is_my_executive_case(self):
-        user = self.env.user
-        exec_user = user.discipline_effective_boss_id
+        coach_user = self.env.user.get_followup_coach_user()
         for rec in self:
-            if exec_user:
-                rec.is_my_executive_case = bool(rec.current_stage_authority_user_id and rec.current_stage_authority_user_id.id == exec_user.id)
+            if coach_user:
+                rec.is_my_executive_case = bool(rec.current_stage_authority_user_id and rec.current_stage_authority_user_id.id == coach_user.id)
             else:
                 rec.is_my_executive_case = False
 
     def _search_is_my_executive_case(self, operator, value):
-        user = self.env.user
-        exec_user = user.discipline_effective_boss_id
-        if not exec_user:
+        coach_user = self.env.user.get_followup_coach_user()
+        if not coach_user:
             return [('id', '=', 0)] if value else [(1, '=', 1)]
 
         if operator in ('=', '!=') and value:
             op = '=' if operator == '=' else '!='
-            return [('current_stage_authority_user_id', op, exec_user.id)]
+            return [('current_stage_authority_user_id', op, coach_user.id)]
         elif operator in ('=', '!=') and not value:
             op = '!=' if operator == '=' else '='
-            return [('current_stage_authority_user_id', op, exec_user.id)]
+            return [('current_stage_authority_user_id', op, coach_user.id)]
         return []
 
     @api.model
@@ -3205,24 +3410,124 @@ class DisciplineCase(models.Model):
             }
         }
 
+    @api.model
+    def get_pending_user_alerts(self):
+        """Return count and brief summary of ALL pending disciplinary items awaiting the current user's action."""
+        user = self.env.user
+        if not user or user._is_public():
+            return {'count': 0}
+
+        pending_cases = self.sudo().search([
+            ('current_stage_authority_user_id', '=', user.id),
+            ('state', 'not in', ['draft', 'enforced', 'closed', 'revoked']),
+        ], limit=5, order='id desc')
+        case_cnt = self.sudo().search_count([
+            ('current_stage_authority_user_id', '=', user.id),
+            ('state', 'not in', ['draft', 'enforced', 'closed', 'revoked']),
+        ])
+
+        Appeal = self.env.get('discipline.appeal')
+        app_cnt = Appeal.sudo().search_count([
+            ('designated_reviewer_id', '=', user.id),
+            ('state', 'in', ['under_review', 'committee_review']),
+        ]) if Appeal is not None else 0
+
+        AttCase = self.env.get('discipline.attendance.case')
+        att_cnt = AttCase.sudo().search_count([
+            '|',
+            '&', ('state', '=', 'coach_review'), ('coach_id.user_id', '=', user.id),
+            '&', ('state', '=', 'director_review'), ('director_id', '=', user.id),
+        ]) if AttCase is not None else 0
+
+        Committee = self.env.get('discipline.committee.meeting')
+        comm_cnt = Committee.sudo().search_count([
+            ('state', '=', 'chair_review'),
+            ('committee_chair_id', '=', user.id),
+        ]) if Committee is not None else 0
+
+        Investigation = self.env.get('discipline.investigation')
+        inv_cnt = Investigation.sudo().search_count([
+            ('state', '=', 'assigned'),
+            ('investigator_id', '=', user.id),
+        ]) if Investigation is not None else 0
+
+        total = case_cnt + app_cnt + att_cnt + comm_cnt + inv_cnt
+        if not total:
+            return {'count': 0}
+
+        parts = []
+        if case_cnt:
+            parts.append(_("%s case(s)") % case_cnt)
+        if app_cnt:
+            parts.append(_("%s appeal(s)") % app_cnt)
+        if att_cnt:
+            parts.append(_("%s attendance case(s)") % att_cnt)
+        if comm_cnt:
+            parts.append(_("%s committee review(s)") % comm_cnt)
+        if inv_cnt:
+            parts.append(_("%s investigation(s)") % inv_cnt)
+
+        refs = ', '.join(pending_cases.mapped('name'))
+        ref_hint = f" ({refs})" if refs else ""
+        return {
+            'count': total,
+            'message': _("You have %s awaiting your action%s. Please open Discipline Management.") % (', '.join(parts), ref_hint),
+        }
+
+    @api.model
+    def action_dashboard_remind_coach(self, case_id):
+        """RPC endpoint for one-click 'Remind Coach' from the Follow-up Dashboard."""
+        case = self.sudo().browse(int(case_id))
+        if not case.exists():
+            raise UserError(_("Disciplinary case not found."))
+        return case.with_user(self.env.user).action_secretary_remind_boss()
+
+    def _send_followup_email_notification(self, recipient_user, subject, html_body):
+        """Dispatch an email notification when discipline email notifications are enabled."""
+        if not recipient_user:
+            return False
+        ICP = self.env['ir.config_parameter'].sudo()
+        if ICP.get_param('discipline.enable_email_notifications', 'False').lower() not in ('true', '1'):
+            return False
+        to_email = (
+            (recipient_user.email and recipient_user.email.strip())
+            or (recipient_user.employee_id and recipient_user.employee_id.work_email and recipient_user.employee_id.work_email.strip())
+            or (recipient_user.partner_id and recipient_user.partner_id.email and recipient_user.partner_id.email.strip())
+        )
+        if not to_email:
+            return False
+        try:
+            mail_vals = {
+                'subject': subject,
+                'email_to': to_email,
+                'body_html': str(html_body),
+                'auto_delete': True,
+            }
+            mail = self.env['mail.mail'].sudo().create(mail_vals)
+            mail.send(raise_exception=False)
+            return True
+        except Exception as e:
+            _logger.warning("Follow-up email dispatch failed for %s: %s", to_email, e)
+            return False
+
     def action_secretary_remind_boss(self):
-        """Allow Executive Secretaries to dispatch an urgent deadline reminder to their direct executive."""
+        """Allow Follow-up Users to dispatch an urgent deadline reminder to their HR Coach."""
         self.ensure_one()
         user = self.env.user
-        exec_boss = user.discipline_effective_boss_id
+        coach_user = user.get_followup_coach_user()
         is_admin = user.has_group('discipline_management.group_discipline_admin') or user._is_superuser()
 
-        # Non-admin secretaries are strictly confined to their assigned executive boss
+        # Non-admin follow-up users are strictly confined to their HR Coach
         if not is_admin:
-            if not exec_boss:
-                raise UserError(_("Access Restriction: You are not assigned as an executive secretary to any executive officer."))
-            if not self.is_my_executive_case or (self.current_stage_authority_user_id and self.current_stage_authority_user_id.id != exec_boss.id):
+            if not coach_user:
+                raise UserError(_("Access Restriction: No HR Coach is configured on your employee profile."))
+            if not self.is_my_executive_case or (self.current_stage_authority_user_id and self.current_stage_authority_user_id.id != coach_user.id):
                 raise UserError(_(
-                    "Authority Boundary: You are designated as secretary for %(boss)s. "
+                    "Authority Boundary: Your Coach is %(coach)s. "
                     "You can only dispatch urgent reminders for cases currently awaiting their direct review and action."
-                ) % {'boss': exec_boss.name})
+                ) % {'coach': coach_user.name})
 
-        target_user = exec_boss if (not is_admin and exec_boss) else self.current_stage_authority_user_id
+        target_user = coach_user if (not is_admin and coach_user) else self.current_stage_authority_user_id
         if not target_user:
             Emp = self.env['hr.employee'].sudo()
             if self.state in ['draft', 'initiated']:
@@ -3245,7 +3550,7 @@ class DisciplineCase(models.Model):
             target_user = self.approver_id or self.reviewer_id
 
         if not target_user:
-            raise UserError(_("No responsible executive could be resolved for Case %s in stage '%s'.") % (self.name, self.state))
+            raise UserError(_("No responsible Coach/Authority could be resolved for Case %s in stage '%s'.") % (self.name, self.state))
 
         # Cooldown: prevent accidental double-reminder within 4 hours
         if self.last_secretary_reminder_date and not self.env.context.get('force_remind'):
@@ -3256,7 +3561,7 @@ class DisciplineCase(models.Model):
                     'tag': 'display_notification',
                     'params': {
                         'title': _('Reminder Already Sent'),
-                        'message': _('A follow-up was already dispatched to %s %.1f hour(s) ago. To prevent spamming, please allow sufficient time for executive action.') % (target_user.name, elapsed_hours),
+                        'message': _('A follow-up was already dispatched to %s %.1f hour(s) ago. To prevent spamming, please allow sufficient time for action.') % (target_user.name, elapsed_hours),
                         'type': 'warning',
                         'sticky': False,
                     }
@@ -3273,7 +3578,7 @@ class DisciplineCase(models.Model):
 
         msg = Markup(
             f"<div style='font-family: Arial, sans-serif;'>"
-            f"<p style='color: #856404; font-weight: bold; font-size: 14px;'>🔔 URGENT SLA FOLLOW-UP FROM EXECUTIVE OFFICE ({sender.name})</p>"
+            f"<p style='color: #856404; font-weight: bold; font-size: 14px;'>🔔 URGENT SLA FOLLOW-UP FROM {sender.name.upper()}</p>"
             f"<p>Dear {target_user.name},</p>"
             f"<p>This is a formal follow-up regarding active Disciplinary Case <strong>{self.name}</strong> currently awaiting your review/action in stage <strong>{stage_name}</strong>.</p>"
             f"<table style='width: 100%; border: 1px solid #dee2e6; border-collapse: collapse; font-size: 13px; margin: 10px 0;'>"
@@ -3295,6 +3600,32 @@ class DisciplineCase(models.Model):
         )
 
         self._post_discuss_dm(sender, target_user, msg, subscribe_case=False)
+        self._send_followup_email_notification(
+            target_user,
+            subject=_("[URGENT SLA Follow-up] Disciplinary Case %s Awaiting Your Action") % self.name,
+            html_body=msg,
+        )
+        # Ensure an Odoo To-Do Activity appears in the Coach's top-bar clock
+        try:
+            todo_type = self.env.ref('mail.mail_activity_data_todo', raise_if_not_found=False)
+            if todo_type:
+                existing_act = self.env['mail.activity'].sudo().search([
+                    ('res_model', '=', 'discipline.case'),
+                    ('res_id', '=', self.id),
+                    ('user_id', '=', target_user.id),
+                    ('activity_type_id', '=', todo_type.id),
+                ], limit=1)
+                if not existing_act:
+                    self.sudo().activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        date_deadline=self.stage_deadline or fields.Date.context_today(self),
+                        summary=_('Urgent Follow-up: Case %s (%s)') % (self.name, stage_name),
+                        note=msg,
+                        user_id=target_user.id,
+                    )
+        except Exception:
+            pass
+
         self.sudo().write({'last_secretary_reminder_date': fields.Datetime.now()})
 
         return {
@@ -3312,96 +3643,246 @@ class DisciplineCase(models.Model):
     def _cron_case_expiration_followup_alerts(self):
         """
         Daily automated expiration follow-up cron:
-        1. Finds all active disciplinary cases that are in 'warning' or 'overdue' SLA status.
-        2. Groups cases by responsible executive (current_stage_authority_user_id).
-        3. Sends a consolidated executive morning digest via Discuss DM to the executive and their secretary.
+        1. Sends a consolidated executive morning digest via Discuss DM to each Coach/Executive
+           for active disciplinary cases in 'warning' or 'overdue' SLA status.
+        2. Sends a daily confidential Discuss DM + Email briefing to every Follow-up Secretary
+           whose HR Coach has pending, approaching, or overdue Cases, Appeals, or Attendance Dismissals,
+           instructing them to tell and follow up with their Coach.
         """
-        active_cases = self.search([
+        base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
+        admin_user = self.env.ref('base.user_root') or self.env.user
+
+        # ---------------------------------------------------------------------
+        # 1. Executive / Coach Morning Digest (Warning & Overdue Cases)
+        # ---------------------------------------------------------------------
+        active_warning_cases = self.search([
             ('state', 'not in', ['closed', 'revoked', 'enforced']),
             ('sla_status', 'in', ['warning', 'overdue']),
         ])
-        if not active_cases:
-            return
-
         cases_by_user = {}
-        for case in active_cases:
+        for case in active_warning_cases:
             exec_user = case.current_stage_authority_user_id
             if not exec_user:
                 continue
             cases_by_user.setdefault(exec_user, self.env['discipline.case'])
             cases_by_user[exec_user] |= case
 
-        base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
-        admin_user = self.env.ref('base.user_root') or self.env.user
+        ICP = self.env['ir.config_parameter'].sudo()
+        today_str = fields.Date.context_today(self).isoformat()
 
         for exec_user, cases in cases_by_user.items():
+            # Throttle: send at most once per calendar day per recipient
+            icp_key = f'discipline.sla_digest_last_sent.{exec_user.id}'
+            if ICP.get_param(icp_key) == today_str:
+                continue
+
             overdue_cases = cases.filtered(lambda c: c.sla_status == 'overdue')
             warning_cases = cases.filtered(lambda c: c.sla_status == 'warning')
 
             items_html = ""
             for c in cases:
-                urgency_badge = (
-                    "<span style='background-color: #dc3545; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold;'>OVERDUE</span>"
-                    if c.sla_status == 'overdue'
-                    else "<span style='background-color: #ffc107; color: black; padding: 2px 6px; border-radius: 3px; font-weight: bold;'>APPROACHING</span>"
-                )
+                is_over = (c.sla_status == 'overdue')
+                badge_bg = '#dc3545' if is_over else '#ffc107'
+                badge_fg = '#ffffff' if is_over else '#212529'
+                badge_lbl = 'OVERDUE' if is_over else 'APPROACHING'
+                border_col = '#dc3545' if is_over else '#ffc107'
                 link = f"{base_url}/web#id={c.id}&model=discipline.case&view_type=form" if base_url else f"/web#id={c.id}&model=discipline.case&view_type=form"
                 st_dict = dict(c._fields['state'].selection) if 'state' in c._fields else {}
                 st_name = st_dict.get(c.state, c.state)
+                deadline_str = c.prescription_deadline.strftime('%b %d, %Y') if c.prescription_deadline else '-'
                 items_html += f"""
-                <tr style='border-bottom: 1px solid #dee2e6;'>
-                    <td style='padding: 6px;'><a href='{link}'><strong>{c.name}</strong></a></td>
-                    <td style='padding: 6px;'>{c.department_id.name or '-'}</td>
-                    <td style='padding: 6px;'>{st_name}</td>
-                    <td style='padding: 6px;'>{c.days_in_stage} d</td>
-                    <td style='padding: 6px;'>{c.prescription_deadline.strftime('%b %d, %Y') if c.prescription_deadline else '-'}</td>
-                    <td style='padding: 6px;'>{urgency_badge} {c.sla_countdown_display or ''}</td>
-                    <td style='padding: 6px;'><a href='{link}' style='color: #007bff; text-decoration: underline;'>Review 👉</a></td>
-                </tr>
+                <div style='border: 1px solid #dee2e6; border-left: 4px solid {border_col}; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; background: #ffffff;'>
+                    <div style='display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px;'>
+                        <a href='{link}' style='font-weight: 700; color: #541718; text-decoration: none;'>{c.name}</a>
+                        <span style='background-color: {badge_bg}; color: {badge_fg}; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700;'>{badge_lbl}</span>
+                    </div>
+                    <div style='font-size: 12px; color: #495057; line-height: 1.45;'>
+                        <div><strong>Dept:</strong> {c.department_id.name or '-'}</div>
+                        <div><strong>Stage:</strong> {st_name} ({c.days_in_stage} d)</div>
+                        <div><strong>Deadline:</strong> {deadline_str} &middot; {c.sla_countdown_display or ''}</div>
+                    </div>
+                    <div style='margin-top: 6px;'>
+                        <a href='{link}' style='display: inline-block; background-color: #795548; color: #ffffff; padding: 3px 10px; border-radius: 4px; text-decoration: none; font-size: 12px; font-weight: 600;'>Review 👉</a>
+                    </div>
+                </div>
                 """
 
             body = Markup(f"""
-            <div style='font-family: Arial, sans-serif; max-width: 800px;'>
-                <h3 style='color: #894b15; margin-bottom: 5px;'>⚖️ Executive Disciplinary SLA &amp; Expiration Digest</h3>
-                <p>Dear {exec_user.name},</p>
-                <p>The system has identified <strong>{len(cases)} active case(s)</strong> awaiting your direct review that are near statutory prescription or exceeding SLA targets:</p>
-                <ul>
-                    <li style='color: #dc3545;'><strong>{len(overdue_cases)} Overdue Case(s)</strong> (Immediate action required to avoid statutory expiration)</li>
-                    <li style='color: #856404;'><strong>{len(warning_cases)} Case(s) Approaching Deadline</strong></li>
-                </ul>
-                <table style='width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px;'>
-                    <thead>
-                        <tr style='background-color: #f8f9fa; text-align: left; border-bottom: 2px solid #dee2e6;'>
-                            <th style='padding: 6px;'>Case Ref</th>
-                            <th style='padding: 6px;'>Department</th>
-                            <th style='padding: 6px;'>Stage</th>
-                            <th style='padding: 6px;'>In Stage</th>
-                            <th style='padding: 6px;'>Prescription Deadline</th>
-                            <th style='padding: 6px;'>Status</th>
-                            <th style='padding: 6px;'>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {items_html}
-                    </tbody>
-                </table>
-                <p style='margin-top: 15px; color: #666; font-size: 12px;'>
+            <div style='font-family: Arial, sans-serif; max-width: 480px;'>
+                <div style='font-weight: 700; font-size: 14px; color: #894b15; margin-bottom: 6px;'>⚖️ Executive Disciplinary SLA &amp; Expiration Digest</div>
+                <p style='margin: 0 0 6px 0; font-size: 13px;'>Dear {exec_user.name},</p>
+                <p style='margin: 0 0 8px 0; font-size: 12px; color: #333;'>
+                    <strong>{len(cases)} active case(s)</strong> awaiting your review near statutory prescription or SLA targets:
+                    <span style='color: #dc3545; font-weight: 700;'>{len(overdue_cases)} Overdue</span> &middot;
+                    <span style='color: #856404; font-weight: 700;'>{len(warning_cases)} Approaching</span>
+                </p>
+                {items_html}
+                <p style='margin: 8px 0 0 0; color: #666; font-size: 11px;'>
                     <em>Bunna Bank Disciplinary Governance System. Decisions delayed beyond statutory prescription periods risk legal forfeiture.</em>
                 </p>
             </div>
             """)
 
-            # Send Discuss DM to Executive
             cases[0]._post_discuss_dm(admin_user, exec_user, body, subscribe_case=False)
+            ICP.set_param(icp_key, today_str)
 
-            # Also notify any secretary assigned strictly to this executive
-            sec_users = exec_user.get_assigned_secretary_users()
-            for sec in sec_users:
-                if sec.id != exec_user.id:
-                    cases[0]._post_discuss_dm(admin_user, sec, body, subscribe_case=False)
+        # ---------------------------------------------------------------------
+        # 2. Daily Secretary Follow-up Briefing (Discuss DM + Email)
+        # ---------------------------------------------------------------------
+        sec_group = self.env.ref('discipline_management.group_discipline_secretary', raise_if_not_found=False)
+        if not sec_group:
+            return
+
+        AppealModel = self.env.get('discipline.appeal')
+        AttModel = self.env.get('discipline.attendance.case')
+        case_st_dict = dict(self._fields['state'].selection) if 'state' in self._fields else {}
+        app_st_dict = dict(AppealModel._fields['state'].selection) if (AppealModel is not None and 'state' in AppealModel._fields) else {}
+
+        for sec in sec_group.user_ids.filtered(lambda u: u.active):
+            sec_icp_key = f'discipline.sec_briefing_last_sent.{sec.id}'
+            if ICP.get_param(sec_icp_key) == today_str:
+                continue
+
+            coach_user = sec.get_followup_coach_user()
+            if not coach_user or coach_user.id == sec.id:
+                continue
+
+            # Gather all pending items on the Coach's desk (Cases, Appeals, Attendance Dismissals)
+            pending_cases = self.sudo().search([
+                ('state', 'not in', ['closed', 'revoked', 'enforced']),
+                ('current_stage_authority_user_id', '=', coach_user.id),
+            ], order='stage_deadline asc, id desc')
+
+            pending_appeals = AppealModel.sudo().search([
+                ('state', 'in', ['submitted', 'under_review', 'committee_review']),
+                ('designated_reviewer_id', '=', coach_user.id),
+            ]) if AppealModel is not None else []
+
+            pending_att = AttModel.sudo().search([
+                ('state', '=', 'director_review'),
+                ('director_id', '=', coach_user.id),
+            ]) if AttModel is not None else []
+
+            total_pending = len(pending_cases) + len(pending_appeals) + len(pending_att)
+            if total_pending == 0:
+                continue
+
+            overdue_cnt = len(pending_cases.filtered(lambda c: c.sla_status == 'overdue'))
+            warning_cnt = len(pending_cases.filtered(lambda c: c.sla_status == 'warning'))
+            if pending_appeals:
+                overdue_cnt += len(pending_appeals.filtered(lambda a: getattr(a, 'is_sla_overdue', False)))
+
+            rows_html = ""
+            for c in pending_cases:
+                if c.sla_status == 'overdue':
+                    badge = "<span style='background-color: #dc3545; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold;'>OVERDUE</span>"
+                elif c.sla_status == 'warning':
+                    badge = "<span style='background-color: #ffc107; color: black; padding: 2px 6px; border-radius: 3px; font-weight: bold;'>APPROACHING</span>"
+                else:
+                    badge = "<span style='background-color: #6c757d; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold;'>PENDING</span>"
+                link = f"{base_url}/web#id={c.id}&model=discipline.case&view_type=form" if base_url else f"/web#id={c.id}&model=discipline.case&view_type=form"
+                st_name = case_st_dict.get(c.state, c.state)
+                ou_name = (c.operating_unit_id.name if c.operating_unit_id else (c.department_id.name if c.department_id else '-'))
+                presc = c.prescription_deadline.strftime('%b %d, %Y') if c.prescription_deadline else '-'
+                rows_html += f"""
+                <tr style='border-bottom: 1px solid #dee2e6;'>
+                    <td style='padding: 6px;'><a href='{link}'><strong>{c.name}</strong></a><br/><small style='color:#666;'>Case</small></td>
+                    <td style='padding: 6px;'>{ou_name}</td>
+                    <td style='padding: 6px;'>{st_name}</td>
+                    <td style='padding: 6px;'>{presc}</td>
+                    <td style='padding: 6px;'>{badge}</td>
+                </tr>
+                """
+
+            for a in pending_appeals:
+                is_ov = getattr(a, 'is_sla_overdue', False)
+                badge = (
+                    "<span style='background-color: #dc3545; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold;'>OVERDUE</span>"
+                    if is_ov
+                    else "<span style='background-color: #0d6efd; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold;'>APPEAL PENDING</span>"
+                )
+                link = f"{base_url}/web#id={a.id}&model=discipline.appeal&view_type=form" if base_url else f"/web#id={a.id}&model=discipline.appeal&view_type=form"
+                st_name = app_st_dict.get(a.state, a.state)
+                ou_name = a.case_operating_unit_id.name if getattr(a, 'case_operating_unit_id', False) else '-'
+                rows_html += f"""
+                <tr style='border-bottom: 1px solid #dee2e6;'>
+                    <td style='padding: 6px;'><a href='{link}'><strong>{a.name}</strong></a><br/><small style='color:#666;'>Appeal</small></td>
+                    <td style='padding: 6px;'>{ou_name}</td>
+                    <td style='padding: 6px;'>{st_name}</td>
+                    <td style='padding: 6px;'>{a.sla_deadline.strftime('%b %d, %Y') if getattr(a, 'sla_deadline', False) else '-'}</td>
+                    <td style='padding: 6px;'>{badge}</td>
+                </tr>
+                """
+
+            for att in pending_att:
+                link = f"{base_url}/web#id={att.id}&model=discipline.attendance.case&view_type=form" if base_url else f"/web#id={att.id}&model=discipline.attendance.case&view_type=form"
+                ou_name = att.operating_unit_id.name if att.operating_unit_id else (att.department_id.name if att.department_id else '-')
+                rows_html += f"""
+                <tr style='border-bottom: 1px solid #dee2e6;'>
+                    <td style='padding: 6px;'><a href='{link}'><strong>{att.name}</strong></a><br/><small style='color:#666;'>Attendance Dismissal</small></td>
+                    <td style='padding: 6px;'>{ou_name}</td>
+                    <td style='padding: 6px;'>Pending Dismissal Review</td>
+                    <td style='padding: 6px;'>-</td>
+                    <td style='padding: 6px;'><span style='background-color: #6c757d; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold;'>PENDING</span></td>
+                </tr>
+                """
+
+            sec_body = Markup(f"""
+            <div style='font-family: Arial, sans-serif; max-width: 820px;'>
+                <h3 style='color: #795548; margin-bottom: 5px;'>📋 Daily Disciplinary Follow-Up Briefing</h3>
+                <p>Dear {sec.name},</p>
+                <p style='background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 10px; color: #856404;'>
+                    <strong>Daily Action Required:</strong> Your Coach (<strong>{coach_user.name}</strong>) currently has
+                    <strong>{total_pending} pending item(s)</strong> awaiting direct review
+                    ({overdue_cnt} Overdue, {warning_cnt} Approaching Deadline).
+                    <strong>Please make sure to tell and follow up with your Coach today</strong> so action is taken before deadlines or statutory prescription periods expire.
+                </p>
+                <table style='width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px;'>
+                    <thead>
+                        <tr style='background-color: #f8f9fa; text-align: left; border-bottom: 2px solid #dee2e6;'>
+                            <th style='padding: 6px;'>Reference</th>
+                            <th style='padding: 6px;'>Operating Unit</th>
+                            <th style='padding: 6px;'>Current Stage</th>
+                            <th style='padding: 6px;'>Deadline</th>
+                            <th style='padding: 6px;'>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows_html}
+                    </tbody>
+                </table>
+                <p style='color: #6c757d; font-size: 11px; margin-top: 12px; font-style: italic;'>
+                    🔒 Confidentiality Notice: Employee identities, misconduct details, and evidence dossiers remain confidential to the reviewing Coach.
+                </p>
+            </div>
+            """)
+
+            anchor = pending_cases[0] if pending_cases else self
+            anchor._post_discuss_dm(admin_user, sec, sec_body, subscribe_case=False)
+            anchor._send_followup_email_notification(
+                sec,
+                subject=_("[Daily Follow-Up] %s Pending Item(s) on Your Coach's Desk (%s)") % (total_pending, coach_user.name),
+                html_body=sec_body,
+            )
+            ICP.set_param(sec_icp_key, today_str)
 
     def write(self, vals):
         force_write = self.env.context.get('force_write')
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        if not force_write and not self.env.su and not is_admin:
+            chatter_only_fields = {'message_follower_ids', 'message_ids', 'activity_ids'}
+            non_chatter_keys = set(vals.keys()) - chatter_only_fields
+            for rec in self:
+                emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
+                if emp_sudo and emp_sudo.user_id and emp_sudo.user_id.id == user.id and non_chatter_keys:
+                    raise UserError(_('Access Restriction: You cannot modify your own disciplinary case record.'))
+            if 'state' in vals or 'is_locked_for_committee' in vals:
+                raise UserError(_('Workflow Protection: Case stage and committee lock status can only be changed through authorized workflow actions.'))
+            if 'offense_id' in vals or 'description' in vals:
+                for rec in self:
+                    if rec.state in ('submitted_chief', 'ceo_review') and not rec.can_executive_modify_case:
+                        raise UserError(_('Authority Restriction: Only the active reviewing executive can modify this case at the current stage.'))
         if 'state' in vals and 'stage_entry_date' not in vals:
             vals['stage_entry_date'] = fields.Datetime.now()
         if 'employee_id' in vals and not force_write and not self.env.su:
@@ -3422,23 +3903,18 @@ class DisciplineCase(models.Model):
             for rec in self:
                 if rec.state in ('enforced', 'closed', 'appealed', 'revoked'):
                     raise UserError(_('Tamper Protection: Official notice configuration cannot be altered after decision enforcement.'))
-        if not force_write and not self.env.su:
+        if not force_write and not self.env.su and not is_admin:
             whitelisted_fields = {
-                'state', 'revocation_reason', 'revocation_date', 'revoked_by_id', 'is_revoked',
-                'message_follower_ids', 'message_ids', 'activity_ids', 'is_locked_for_committee',
-                'approver_id', 'final_decision_date', 'delivery_receipt_date', 'chief_id',
-                'escalation_target', 'ceo_assignment_notes', 'occurrence_count',
+                'message_follower_ids', 'message_ids', 'activity_ids',
+                'final_decision_date', 'delivery_receipt_date',
+                'escalation_target', 'ceo_assignment_notes', 'ceo_committee_notes', 'chair_forward_notes', 'occurrence_count',
                 'is_escalated_by_active_warning', 'auto_applied_rule_summary',
-                'original_punishment_type', 'original_penalty_percentage', 'original_fine_days',
-                'punishment_type', 'penalty_percentage', 'fine_days',
-                'decided_punishment_type', 'decided_penalty_percentage', 'decided_fine_days',
-                'dismissal_authority_id', 'enforced_by_id', 'enforcement_date', 'executive_decision_notes',
-                'is_punishment_modified_by_committee', 'is_cash_shortage',
+                'executive_decision_notes', 'is_punishment_modified_by_committee', 'is_cash_shortage',
                 'statutory_deadline_date', 'is_deadline_exceeded', 'active_penalty_end_date',
-                'active_duration_days', 'legal_article_display', 'legal_clause_text',
+                'legal_article_display', 'legal_clause_text',
                 'appeal_outcome_type', 'appeal_outcome_display', 'appeal_ids',
-                'deduction_status', 'computed_deduction_month', 'payroll_month',
-                'chief_review_notes', 'notice_language', 'signatory_signature', 'bank_stamp',
+                'computed_deduction_month', 'payroll_month',
+                'chief_review_notes', 'deputy_chief_review_notes', 'notice_language', 'signatory_signature', 'bank_stamp',
                 'stage_entry_date', 'stage_target_days', 'days_in_stage', 'stage_deadline',
                 'prescription_deadline', 'sla_status', 'executive_summary_misconduct', 'executive_summary_sanction', 'executive_summary_financial', 'executive_summary_committee', 'current_stage_authority_name', 'last_secretary_reminder_date',
                 'employee_name_amharic',
@@ -3450,13 +3926,18 @@ class DisciplineCase(models.Model):
                 if k in self._fields and not self._fields[k].compute
             }
             for rec in self:
-                if rec.state in ('enforced', 'closed', 'appealed'):
+                if rec.state in ('enforced', 'closed', 'appealed', 'revoked'):
                     if explicit_user_fields - whitelisted_fields:
-                        raise UserError(_('Enforced, closed, or appealed disciplinary cases are immutable and cannot be edited. Use formal revocation if required.'))
+                        raise UserError(_('Enforced, closed, appealed, or revoked disciplinary cases are immutable and cannot be edited. Use formal revocation if required.'))
                 if rec.is_locked_for_committee:
                     if explicit_user_fields - whitelisted_fields:
                         raise UserError(_('Case %s is currently locked for committee review and cannot be edited.') % rec.name)
         res = super().write(vals)
+        if not force_write and not self.env.su and ('offense_id' in vals or 'description' in vals):
+            for rec in self:
+                if rec.state in ('submitted_chief', 'ceo_review'):
+                    stage_label = dict(rec._fields['state'].selection).get(rec.state, rec.state)
+                    rec.message_post(body=_('Case details modified by %s during %s.') % (self.env.user.name, stage_label))
         if vals.get('employee_name_amharic'):
             for rec in self:
                 emp = rec.employee_id.sudo() if rec.employee_id else False
@@ -3511,7 +3992,14 @@ class DisciplineCase(models.Model):
     def action_discard_draft_case(self):
         """Safely soft-delete/discard a pre-enforcement draft case by creator or admin."""
         self.ensure_one()
-        self.unlink()
+        if self.state not in ('draft', 'initiated'):
+            raise UserError(_('Only pre-enforcement draft or initiated cases can be discarded.'))
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        is_creator = bool(self.create_uid and self.create_uid.id == user.id)
+        if not (is_admin or is_creator or self.env.su):
+            raise UserError(_('Permission Denied: Only the case creator or an HR Administrator can discard this case.'))
+        self.sudo().unlink()
         return {
             'type': 'ir.actions.client',
             'tag': 'history_back',

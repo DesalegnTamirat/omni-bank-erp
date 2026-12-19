@@ -62,6 +62,7 @@ class DisciplineDashboard extends Component {
             date_to: "",
             active_date_from: false,
             active_date_to: false,
+            drilldown_domains: {},
             selectedDepartment: "",
             selected_unit_id: "",
             show_unit_filter: false,
@@ -83,6 +84,8 @@ class DisciplineDashboard extends Component {
                 pending_appeals: 0,
                 active_investigations: 0,
                 active_committee_meetings: 0,
+                is_committee_panel_member: false,
+                panel_meeting_ids: [],
                 payroll_pending_count: 0,
                 payroll_pending_amount: 0.0,
                 payroll_total_recovery: 0.0,
@@ -551,6 +554,7 @@ class DisciplineDashboard extends Component {
                 this.state.employee_standing = result.employee_standing || null;
                 this.state.active_date_from = result.active_date_from || false;
                 this.state.active_date_to = result.active_date_to || false;
+                this.state.drilldown_domains = result.drilldown_domains || {};
                 this.state.is_governance_user = result.is_governance_user !== undefined ? result.is_governance_user : true;
                 this.state.is_executive = result.is_executive !== undefined ? result.is_executive : true;
                 this.state.is_secretary = result.is_secretary !== undefined ? result.is_secretary : false;
@@ -618,16 +622,16 @@ class DisciplineDashboard extends Component {
             additionalContext.search_default_filter_my_executive = 1;
             additionalContext.search_default_filter_active_cases = 1;
         } else if (filter === "active") {
-            additionalContext.search_default_filter_my_executive = 0;
+            additionalContext.search_default_filter_my_executive = 1;
             additionalContext.search_default_filter_active_cases = 1;
         } else if (filter === "warning") {
-            additionalContext.search_default_filter_my_executive = 0;
+            additionalContext.search_default_filter_my_executive = 1;
             additionalContext.search_default_filter_warning = 1;
         } else if (filter === "overdue") {
-            additionalContext.search_default_filter_my_executive = 0;
+            additionalContext.search_default_filter_my_executive = 1;
             additionalContext.search_default_filter_overdue = 1;
         } else if (filter === "all") {
-            additionalContext.search_default_filter_my_executive = 0;
+            additionalContext.search_default_filter_my_executive = 1;
             additionalContext.search_default_filter_active_cases = 0;
         }
         this.action.doAction("discipline_management.action_discipline_case_followup", {
@@ -635,22 +639,40 @@ class DisciplineDashboard extends Component {
         });
     }
 
-    openCaseTrackerRecord(caseId) {
+    openCaseTrackerRecord(caseId, resModel = "discipline.case") {
         if (!caseId) return;
+        const model = resModel || "discipline.case";
+        const ctx = {
+            discipline_scope: true,
+            is_tracker_followup: true,
+        };
+        if (model === "discipline.case") {
+            ctx.form_view_ref = "discipline_management.view_discipline_case_tracker_form";
+        }
         this.action.doAction({
             type: "ir.actions.act_window",
             name: "Case Expiration Tracking & Follow-up",
-            res_model: "discipline.case",
+            res_model: model,
             res_id: caseId,
             views: [[false, "form"]],
             view_mode: "form",
-            context: {
-                discipline_scope: true,
-                is_tracker_followup: true,
-                form_view_ref: "discipline_management.view_discipline_case_tracker_form",
-            },
+            context: ctx,
             target: "current",
         });
+    }
+
+    async remindCoachFromDashboard(caseId) {
+        if (!caseId) return;
+        try {
+            const res = await this.orm.call("discipline.case", "action_dashboard_remind_coach", [caseId]);
+            if (res && res.type) {
+                await this.action.doAction(res);
+            }
+        } catch (err) {
+            this.notification.add(err.data?.message || err.message || "Unable to send reminder.", {
+                type: "danger",
+            });
+        }
     }
 
     // ── Helper Domain & Label Resolvers for Drill-Down Consistency ──
@@ -668,6 +690,9 @@ class DisciplineDashboard extends Component {
     }
 
     _getBaseCaseDomain() {
+        if (this.state.drilldown_domains && Array.isArray(this.state.drilldown_domains.case)) {
+            return [...this.state.drilldown_domains.case];
+        }
         const domain = [];
         if (this.state.active_date_from) {
             domain.push(["incident_date", ">=", this.state.active_date_from]);
@@ -704,7 +729,13 @@ class DisciplineDashboard extends Component {
         return domain;
     }
 
-    _getBaseAppealDomain() {
+    _getBaseAppealDomain(live = false) {
+        if (this.state.drilldown_domains) {
+            const key = live ? "appeal_live" : "appeal";
+            if (Array.isArray(this.state.drilldown_domains[key])) {
+                return [...this.state.drilldown_domains[key]];
+            }
+        }
         const domain = [];
         if (this.state.active_date_from) {
             domain.push(["submission_date", ">=", this.state.active_date_from]);
@@ -727,6 +758,9 @@ class DisciplineDashboard extends Component {
     }
 
     _getBaseSuspensionDomain(liveActiveOnly = false) {
+        if (liveActiveOnly && this.state.drilldown_domains && Array.isArray(this.state.drilldown_domains.suspension)) {
+            return [...this.state.drilldown_domains.suspension];
+        }
         const domain = [];
         if (!liveActiveOnly) {
             if (this.state.active_date_from) {
@@ -750,7 +784,13 @@ class DisciplineDashboard extends Component {
         return domain;
     }
 
-    _getBaseInvestigationDomain() {
+    _getBaseInvestigationDomain(live = false) {
+        if (this.state.drilldown_domains) {
+            const key = live ? "investigation_live" : "investigation";
+            if (Array.isArray(this.state.drilldown_domains[key])) {
+                return [...this.state.drilldown_domains[key]];
+            }
+        }
         const domain = [];
         if (this.state.active_date_from) {
             domain.push(["investigation_date", ">=", this.state.active_date_from]);
@@ -772,8 +812,17 @@ class DisciplineDashboard extends Component {
         return domain;
     }
 
-    _getBaseCommitteeDomain() {
+    _getBaseCommitteeDomain(live = false) {
+        if (this.state.drilldown_domains) {
+            const key = live ? "committee_live" : "committee";
+            if (Array.isArray(this.state.drilldown_domains[key])) {
+                return [...this.state.drilldown_domains[key]];
+            }
+        }
         const domain = [];
+        if (this.state.is_employee_only && this.state.panel_meeting_ids && this.state.panel_meeting_ids.length) {
+            domain.push(["id", "in", this.state.panel_meeting_ids]);
+        }
         if (this.state.active_date_from) {
             domain.push(["meeting_date", ">=", `${this.state.active_date_from} 00:00:00`]);
         }
@@ -795,6 +844,9 @@ class DisciplineDashboard extends Component {
     }
 
     _getBaseAttendanceDomain() {
+        if (this.state.drilldown_domains && Array.isArray(this.state.drilldown_domains.attendance)) {
+            return [...this.state.drilldown_domains.attendance];
+        }
         const domain = [];
         if (this.state.is_employee_only) {
             return domain;
@@ -832,6 +884,7 @@ class DisciplineDashboard extends Component {
             name: this.state.selectedPeriod === "all" ? "All Disciplinary Cases" : `Disciplinary Cases (${label})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -852,6 +905,7 @@ class DisciplineDashboard extends Component {
             name: `In Progress Disciplinary Cases (${label})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -867,6 +921,7 @@ class DisciplineDashboard extends Component {
             name: `Managerial Staff Cases (${this._getPeriodLabel()})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -882,6 +937,7 @@ class DisciplineDashboard extends Component {
             name: `Non-Managerial Staff Cases (${this._getPeriodLabel()})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -897,6 +953,7 @@ class DisciplineDashboard extends Component {
             name: `Direct Line Manager / Coach Track Cases (${this._getPeriodLabel()})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -912,6 +969,7 @@ class DisciplineDashboard extends Component {
             name: `Disciplinary Committee Track Cases (${this._getPeriodLabel()})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -943,6 +1001,7 @@ class DisciplineDashboard extends Component {
             name: `${titleMap[stageKey] || "Disciplinary Cases"} (${this._getPeriodLabel()})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -978,6 +1037,7 @@ class DisciplineDashboard extends Component {
             name: `Cases Pending Executive Approval (${this._getPeriodLabel()})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -993,6 +1053,7 @@ class DisciplineDashboard extends Component {
             name: `SLA Breached Cases (Article 33.11) (${this._getPeriodLabel()})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1005,6 +1066,7 @@ class DisciplineDashboard extends Component {
             name: `Attendance Disciplinary Cases (${this._getPeriodLabel()})`,
             res_model: "discipline.attendance.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1017,6 +1079,7 @@ class DisciplineDashboard extends Component {
             name: `Attendance Cases Pending Coach Action (${this._getPeriodLabel()})`,
             res_model: "discipline.attendance.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1026,9 +1089,10 @@ class DisciplineDashboard extends Component {
         const domain = [...this._getBaseAttendanceDomain(), ["state", "in", ["director_review", "pomd_review"]]];
         this.action.doAction({
             type: "ir.actions.act_window",
-            name: `Attendance Cases Escalated to Director (${this._getPeriodLabel()})`,
+            name: `Attendance Cases Pending Dismissal Review (${this._getPeriodLabel()})`,
             res_model: "discipline.attendance.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1041,6 +1105,7 @@ class DisciplineDashboard extends Component {
             name: `Enforced Attendance Sanctions (${this._getPeriodLabel()})`,
             res_model: "discipline.attendance.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1053,6 +1118,7 @@ class DisciplineDashboard extends Component {
             name: `Excused / Exonerated Attendance Cases (${this._getPeriodLabel()})`,
             res_model: "discipline.attendance.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1073,6 +1139,7 @@ class DisciplineDashboard extends Component {
             name: type === "without_pay" ? "Suspensions Without Pay" : (type === "with_pay" ? "Suspensions With Pay" : "Active Precautionary Suspensions"),
             res_model: "discipline.suspension",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1091,11 +1158,12 @@ class DisciplineDashboard extends Component {
     }
 
     openAppeals(state = "pending") {
-        let domain = [...this._getBaseAppealDomain()];
+        const isLive = state === "pending";
+        let domain = [...this._getBaseAppealDomain(isLive)];
         let name = `All Appeals (${this._getPeriodLabel()})`;
         if (state === "pending") {
             domain.push(["state", "in", ["submitted", "under_review", "committee_review"]]);
-            name = `Appeals Under Review (${this._getPeriodLabel()})`;
+            name = `Appeals Under Review`;
         } else if (state === "committee_review") {
             domain.push(["state", "=", "committee_review"]);
             name = `Appeals Under Committee Review (${this._getPeriodLabel()})`;
@@ -1111,6 +1179,7 @@ class DisciplineDashboard extends Component {
             name: name,
             res_model: "discipline.appeal",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1129,7 +1198,8 @@ class DisciplineDashboard extends Component {
     }
 
     openInvestigations(stage = "active") {
-        let domain = [...this._getBaseInvestigationDomain()];
+        const isLive = stage === "active";
+        let domain = [...this._getBaseInvestigationDomain(isLive)];
         let name = "All Investigations";
         if (stage === "active") {
             domain.push(["state", "not in", ["approved", "cancelled"]]);
@@ -1152,6 +1222,7 @@ class DisciplineDashboard extends Component {
             name: name,
             res_model: "discipline.investigation",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1165,6 +1236,10 @@ class DisciplineDashboard extends Component {
         this.openCommittees("scheduled");
     }
 
+    openActiveCommittees() {
+        this.openCommittees("active");
+    }
+
     openInProgressCommittees() {
         this.openCommittees("in_progress");
     }
@@ -1174,16 +1249,17 @@ class DisciplineDashboard extends Component {
     }
 
     openCommittees(stage = "all") {
-        let domain = [...this._getBaseCommitteeDomain()];
+        const isLive = stage === "active";
+        let domain = [...this._getBaseCommitteeDomain(isLive)];
         let name = `All Disciplinary Committee Meetings (${this._getPeriodLabel()})`;
         if (stage === "active") {
-            domain.push(["state", "in", ["scheduled", "in_progress"]]);
-            name = `Active Scheduled & In-Session Hearings (${this._getPeriodLabel()})`;
+            domain.push(["state", "in", ["scheduled", "in_progress", "chair_review"]]);
+            name = `Active Scheduled & In-Session Hearings`;
         } else if (stage === "scheduled") {
             domain.push(["state", "=", "scheduled"]);
             name = `Hearings Scheduled (${this._getPeriodLabel()})`;
         } else if (stage === "in_progress") {
-            domain.push(["state", "=", "in_progress"]);
+            domain.push(["state", "in", ["in_progress", "chair_review"]]);
             name = `In-Progress Committee Hearings (${this._getPeriodLabel()})`;
         } else if (stage === "completed") {
             domain.push(["state", "=", "completed"]);
@@ -1194,6 +1270,7 @@ class DisciplineDashboard extends Component {
             name: name,
             res_model: "discipline.committee.meeting",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });
@@ -1272,6 +1349,7 @@ class DisciplineDashboard extends Component {
             name: `Cases — ${levelCode.toUpperCase()} (${this._getPeriodLabel()})`,
             res_model: "discipline.case",
             domain: domain,
+            context: { active_test: false },
             views: [[false, "list"], [false, "form"]],
             target: "current",
         });

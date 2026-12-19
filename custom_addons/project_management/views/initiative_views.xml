@@ -17,6 +17,9 @@
                 <field name="state" string="Status" widget="badge" decoration-info="state == 'draft'" decoration-warning="state == 'in_progress'" decoration-success="state == 'achieved'"/>
                 <field name="health_state" string="Health" widget="badge" decoration-success="health_state in ('on_track', 'done')" decoration-warning="health_state == 'at_risk'" decoration-danger="health_state == 'off_track'"/>
                 <field name="progress_rate" widget="progressbar" string="Progress"/>
+                <field name="expected_progress_rate" widget="progressbar" string="Expected (%)"/>
+                <field name="objective_weight" string="Weight in Objective (%)" optional="show"/>
+                <field name="initiative_owner" string="Initiative Owner" optional="show"/>
                 <field name="project_count" string="Projects"/>
             </list>
         </field>
@@ -48,44 +51,80 @@
                             <field name="strategic_issue_id" options="{'no_create_edit': False}"/>
                             <!-- Feedback Line 37: Strategic objectives: list -->
                             <field name="strategic_objective_ids" widget="many2many_tags" placeholder="Select aligned strategic objectives..."/>
+                            <field name="objective_weight" string="Weight in Objective (%)" invisible="not strategic_objective_ids"/>
                             <!-- Feedback Line 38: Strategic sources: list -->
                             <field name="strategic_source_ids" widget="many2many_tags" placeholder="Select strategic sources..."/>
                         </group>
                         <group string="Timeline">
                             <!-- Feedback Line 39-40: Start & End dates -->
+                            <field name="initiative_owner" string="Initiative Owner"/>
                             <field name="date_start"/>
                             <field name="date_end"/>
+                            <field name="progress_rate" widget="progressbar" string="Initiative Progress"/>
+                            <field name="expected_progress_rate" widget="progressbar" string="Expected Progress (%)"/>
                         </group>
                     </group>
 
                     <notebook>
-                        <!-- Description First -->
+                        <!-- 1. Description -->
                         <page string="Description" name="description">
                             <field name="description" placeholder="Comprehensive initiative description, strategic impact, and governance scope..."/>
                         </page>
 
-                        <!-- Aligned Projects -->
+                        <!-- 2. In Scope -->
+                        <page string="In Scope" name="in_scope">
+                            <field name="in_scope" placeholder="Specify what is included within the scope of this initiative..."/>
+                        </page>
+
+                        <!-- 3. Out of Scope -->
+                        <page string="Out of Scope" name="out_of_scope">
+                            <field name="out_of_scope" placeholder="Specify what is excluded from the scope of this initiative..."/>
+                        </page>
+
+                        <!-- 4. Key Deliverables (Note) -->
+                        <page string="Key Deliverables" name="key_deliverables">
+                            <field name="key_deliverables_note" placeholder="Outline the key strategic deliverables for this initiative..."/>
+                        </page>
+
+                        <!-- 5. Aligned Projects -->
                         <page string="Aligned Projects" name="aligned_projects">
                             <field name="project_ids">
                                 <list>
                                     <field name="name"/>
                                     <field name="manager_id"/>
+                                    <field name="initiative_weight" string="Weight in Initiative (%)"/>
                                     <field name="date_start"/>
                                     <field name="date_end"/>
                                     <field name="status" widget="badge"/>
                                     <field name="health_state" widget="badge"/>
                                     <field name="progress_rate" widget="progressbar"/>
+                                    <field name="expected_progress_rate" string="Expected (%)" widget="progressbar"/>
                                 </list>
                             </field>
                         </page>
 
-                        <!-- KPIs -->
-                        <page string="KPIs" name="kpis">
+                        <!-- 6. Performance and Measurement -->
+                        <page string="Performance and Measurement" name="kpis">
                             <field name="kpi_ids">
                                 <list editable="bottom">
                                     <field name="sequence" widget="handle"/>
                                     <field name="name" string="KPI Name"/>
                                     <field name="target" string="Target"/>
+                                    <field name="remark" string="Remark"/>
+                                </list>
+                            </field>
+                        </page>
+
+                        <!-- 7. Expected Benefit -->
+                        <page string="Expected Benefit" name="expected_benefits">
+                            <field name="benefit_ids">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="name" string="Expected Benefit"/>
+                                    <field name="benefit_type" string="Type"/>
+                                    <field name="baseline" string="Baseline"/>
+                                    <field name="target" string="Target"/>
+                                    <field name="realization_date" string="Realization Date"/>
                                     <field name="remark" string="Remark"/>
                                 </list>
                             </field>

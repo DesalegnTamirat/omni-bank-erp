@@ -31,7 +31,7 @@ class HelpdeskTicketInProgressWizard(models.TransientModel):
 
     send_acceptance_notification = fields.Boolean(
         string="Send Acceptance Notification to Customer",
-        default=True,
+        default=False,
         help="If checked, the customer will be notified via SMS that their ticket has been accepted and is being processed.",
     )
 
@@ -47,10 +47,25 @@ class HelpdeskTicketInProgressWizard(models.TransientModel):
 
     def action_confirm_inprogress(self):
         self.ensure_one()
+        ticket = self.ticket_id
+        if not ticket or not ticket.exists():
+            raise ValidationError(_("Please save the ticket in 'New' first before accepting it into 'In Progress'."))
+        if ticket.stage_id and ticket._is_new_stage(ticket.stage_id) and not ticket._user_can_accept_ticket():
+            if (
+                not self.env.su
+                and self.env.user.id != 1
+                and ticket.create_uid
+                and ticket.create_uid.id == self.env.user.id
+            ):
+                raise ValidationError(_(
+                    "The ticket creator is not allowed to move ticket '%s' from 'New' to 'In Progress'."
+                ) % (ticket.number or ticket.name))
+            raise ValidationError(_(
+                "You are not authorized to move ticket '%s' from 'New' to 'In Progress'."
+            ) % (ticket.number or ticket.name))
         if not self.action_notes or not self.action_notes.strip():
             raise ValidationError(_("Please provide initial action notes before accepting the ticket."))
 
-        ticket = self.ticket_id
         stage_name = (ticket.stage_id.name or "").lower() if ticket.stage_id else ""
         if ticket.closed or (ticket.stage_id and ticket.stage_id.closed) or any(w in stage_name for w in ("resolve", "resolved", "done", "close", "reject")):
             raise ValidationError(_("Ticket '%s' is %s. You must first Reopen the ticket before moving it to In Progress.") % (ticket.number or ticket.name, ticket.stage_id.name or "terminal"))

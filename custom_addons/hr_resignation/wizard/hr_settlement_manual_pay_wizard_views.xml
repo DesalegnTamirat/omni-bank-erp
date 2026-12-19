@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_settlement_manual_pay_wizard_form" model="ir.ui.view">
+        <field name="name">hr.settlement.manual.pay.wizard.form</field>
+        <field name="model">hr.settlement.manual.pay.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Manual Pay &amp; Close Settlement">
+                <sheet>
+                    <div class="alert alert-info mb-3" role="alert">
+                        <strong>Manual Settlement Override:</strong> This will mark the settlement as <strong>Paid</strong> without posting to CBS, log your justification in the audit trail, and complete the resignation process.
+                    </div>
+                    <group>
+                        <field name="settlement_id" readonly="1"/>
+                        <field name="payment_reference" placeholder="e.g. Manual Voucher / Cheque No."/>
+                        <field name="justification" placeholder="Explain why manual payment/override is used..."/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_confirm_manual_pay"
+                            string="Confirm Manual Pay &amp; Close"
+                            type="object"
+                            class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

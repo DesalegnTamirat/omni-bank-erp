@@ -45,7 +45,6 @@
                             
                             <group string="Pre-Separation Validations (Displayed before POMD Approval)">
                                 <field name="check_disciplinary" widget="boolean_toggle"/>
-                                <field name="check_commitments" widget="boolean_toggle"/>
                             </group>
                         </div>
 

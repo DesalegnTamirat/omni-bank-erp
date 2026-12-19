@@ -1,9 +1,8 @@
-{
+{  # NOSONAR
     'name': 'Bunna Survey',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Marketing/Surveys',
-    'summary': 'Audience targeting, assignment, notifications, closure, response management '
-               'and anonymous feedback on top of Odoo Survey',
+    'summary': 'Audience targeting, assignment, notifications, closure, response management and anonymous feedback on top of Odoo Survey',
     'author': 'Bunna',
     'license': 'LGPL-3',
     'depends': ['survey', 'hr', 'mail', 'portal'],
@@ -17,6 +16,7 @@
         'views/survey_survey_views.xml',
         'views/survey_user_input_views.xml',
         'views/question_bank_views.xml',
+        'views/survey_question_views.xml',
         'wizard/survey_export_wizard_views.xml',
         'wizard/question_bank_wizard_views.xml',
         'report/survey_executive_report.xml',
@@ -29,9 +29,12 @@
     'assets': {
         'survey.survey_assets': [
             'custom_bunna_survey/static/src/scss/bunna_survey_public.scss',
+            'custom_bunna_survey/static/src/js/bunna_survey_dropdown.js',
+            'custom_bunna_survey/static/src/js/bunna_survey_charts.js',
         ],
         'web.assets_backend': [
             'custom_bunna_survey/static/src/scss/bunna_survey_dashboard.scss',
+            'custom_bunna_survey/static/src/scss/bunna_survey_backend.scss',
             'custom_bunna_survey/static/src/js/bunna_survey_dashboard.js',
             'custom_bunna_survey/static/src/xml/bunna_survey_dashboard.xml',
         ],

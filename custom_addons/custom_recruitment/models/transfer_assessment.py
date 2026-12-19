@@ -256,10 +256,11 @@ class TransferAssessment(models.Model):
                 "final": rec.final_transfer_result,
             }
             rec.message_post(body=body)
-            partner = rec.employee_id.user_id.partner_id if rec.employee_id.user_id else False
+            emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
+            partner = emp_sudo.user_id.partner_id if (emp_sudo and emp_sudo.user_id) else False
             if partner:
                 try:
-                    channel = self.env["discuss.channel"]._get_or_create_chat(partners_to=[partner.id])
+                    channel = self.env["discuss.channel"].sudo()._get_or_create_chat(partners_to=[partner.id])
                     channel.message_post(body=body, message_type="comment", subtype_xmlid="mail.mt_comment")
                 except Exception:
                     pass  # : publication/archiving must not fail on notification errors

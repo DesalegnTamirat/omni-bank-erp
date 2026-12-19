@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_audit_log_archive_list" model="ir.ui.view">
+        <field name="name">audit.log.archive.list</field>
+        <field name="model">audit.log.archive</field>
+        <field name="arch" type="xml">
+            <list string="Audit Retention History" create="false" edit="false" delete="false"
+                  class="o_audit_compact_list"
+                  decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy')"
+                  decoration-success="operation in ('create', 'install', 'accept', 'confirm')"
+                  decoration-info="operation in ('write', 'upgrade')">
+                <field name="event_date" string="Event Date &amp; Time" widget="datetime"/>
+                <field name="archived_date" string="Archived On" widget="datetime"/>
+                <field name="user_name" string="User"/>
+                <field name="model_description" string="Model"/>
+                <field name="res_name" string="Record Name"/>
+                <field name="operation" string="Operation" widget="badge"
+                       decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy')"
+                       decoration-success="operation in ('create', 'install', 'accept', 'confirm')"
+                       decoration-info="operation in ('write', 'upgrade')"/>
+                <field name="field_description" string="Field"/>
+                <field name="new_value" string="New Value"/>
+                <field name="old_value" string="Old Value" optional="hide"/>
+                <field name="batch_ref" string="Batch Ref" optional="hide"/>
+                <field name="event_type" string="Event Type" widget="badge" optional="hide"/>
+                <field name="employee_name" string="Employee" optional="hide"/>
+                <field name="ip_address" string="IP Address" optional="hide"/>
+                <field name="module" string="Module" optional="hide"/>
+                <field name="model_name" string="Technical Model" optional="hide"/>
+                <field name="res_id" string="Record ID" optional="hide"/>
+                <field name="transaction_id" string="Transaction ID" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_audit_log_archive_form" model="ir.ui.view">
+        <field name="name">audit.log.archive.form</field>
+        <field name="model">audit.log.archive</field>
+        <field name="arch" type="xml">
+            <form string="Archived Audit Entry" create="false" edit="false" delete="false">
+                <sheet>
+                    <widget name="web_ribbon" title="Immutable Archive" bg_color="text-bg-secondary"/>
+                    <group>
+                        <group string="Retention Metadata">
+                            <field name="original_log_id"/>
+                            <field name="transaction_id"/>
+                            <field name="batch_ref"/>
+                            <field name="archived_date"/>
+                            <field name="archived_by"/>
+                        </group>
+                        <group string="Actor &amp; Event Timestamp">
+                            <field name="event_date"/>
+                            <field name="event_type" widget="badge"/>
+                            <field name="operation" widget="badge"/>
+                            <field name="employee_id"/>
+                            <field name="user_id"/>
+                            <field name="user_login"/>
+                            <field name="ip_address"/>
+                        </group>
+                    </group>
+                    <group string="Target Record &amp; Change">
+                        <group>
+                            <field name="module"/>
+                            <field name="model_description"/>
+                            <field name="model_name"/>
+                            <field name="res_id"/>
+                            <field name="res_name"/>
+                        </group>
+                        <group>
+                            <field name="field_description"/>
+                            <field name="field_name"/>
+                            <field name="old_value" widget="text"/>
+                            <field name="new_value" widget="text"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_audit_log_archive_search" model="ir.ui.view">
+        <field name="name">audit.log.archive.search</field>
+        <field name="model">audit.log.archive</field>
+        <field name="arch" type="xml">
+            <search string="Search Audit History">
+                <field name="batch_ref"/>
+                <field name="transaction_id"/>
+                <field name="employee_name" string="Employee"/>
+                <field name="user_name" string="User"/>
+                <field name="module"/>
+                <field name="model_description" string="Model"/>
+                <field name="res_name" string="Record Name"/>
+                <field name="event_type"/>
+                <separator/>
+                <filter name="filter_data_change" string="Data Changes" domain="[('event_type', '=', 'data_change')]"/>
+                <filter name="filter_lifecycle" string="Module Lifecycle" domain="[('event_type', '=', 'module_lifecycle')]"/>
+                <filter name="filter_privacy" string="Privacy Acceptances" domain="[('event_type', '=', 'privacy_acceptance')]"/>
+                <separator/>
+                <filter name="group_by_batch" string="Batch Ref" context="{'group_by': 'batch_ref'}"/>
+                <filter name="group_by_event_type" string="Event Type" context="{'group_by': 'event_type'}"/>
+                <filter name="group_by_module" string="Module" context="{'group_by': 'module'}"/>
+                <filter name="group_by_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                <filter name="group_by_archived_date" string="Archived Date" context="{'group_by': 'archived_date:day'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_audit_log_archive" model="ir.actions.act_window">
+        <field name="name">Audit History (Archived Logs)</field>
+        <field name="res_model">audit.log.archive</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_audit_log_archive_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No archived audit logs yet.
+            </p>
+            <p>
+                Logs older than the configured retention period are moved here automatically by the daily retention job or manually from Settings.
+            </p>
+        </field>
+    </record>
+
+</odoo>

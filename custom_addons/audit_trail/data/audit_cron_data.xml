@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!-- Default Parameters -->
+        <record id="param_audit_retention_days" model="ir.config_parameter">
+            <field name="key">audit.retention_days</field>
+            <field name="value">365</field>
+        </record>
+        <record id="param_audit_privacy_policy_enabled" model="ir.config_parameter">
+            <field name="key">audit.privacy_policy_enabled</field>
+            <field name="value">True</field>
+        </record>
+        <record id="param_audit_privacy_policy_title" model="ir.config_parameter">
+            <field name="key">audit.privacy_policy_title</field>
+            <field name="value">Bunna Bank Data Privacy &amp; Acceptable Use Policy</field>
+        </record>
+        <record id="param_audit_privacy_policy_version" model="ir.config_parameter">
+            <field name="key">audit.privacy_policy_version</field>
+            <field name="value">1.0</field>
+        </record>
+        <record id="param_audit_profile_validation_enabled" model="ir.config_parameter">
+            <field name="key">audit.profile_validation_enabled</field>
+            <field name="value">True</field>
+        </record>
+        <record id="param_audit_profile_chat_push_enabled" model="ir.config_parameter">
+            <field name="key">audit.profile_chat_push_enabled</field>
+            <field name="value">True</field>
+        </record>
+        <record id="param_audit_profile_validation_cycle" model="ir.config_parameter">
+            <field name="key">audit.profile_validation_cycle</field>
+            <field name="value">1</field>
+        </record>
+
+        <!-- Daily Audit Log Retention Cron -->
+        <record id="ir_cron_audit_log_retention" model="ir.cron">
+            <field name="name">Audit: Archive Expired Logs (Retention)</field>
+            <field name="model_id" ref="model_audit_log_archive"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_archive_expired_logs()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="active" eval="True"/>
+        </record>
+
+        <!-- Daily Employee Profile Validation Chat Reminder Cron -->
+        <record id="ir_cron_audit_profile_chat_reminder" model="ir.cron">
+            <field name="name">Audit: Push Employee Profile Validation Chat Reminders</field>
+            <field name="model_id" ref="model_audit_profile_confirmation"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_push_pending_chat_notifications()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="active" eval="True"/>
+        </record>
+    </data>
+
+    <data>
+        <!-- Seeded Report Event Types -->
+        <record id="event_type_data_change" model="audit.report.event.type">
+            <field name="name">Data Change</field>
+            <field name="code">data_change</field>
+            <field name="sequence">10</field>
+        </record>
+        <record id="event_type_module_lifecycle" model="audit.report.event.type">
+            <field name="name">Module Lifecycle</field>
+            <field name="code">module_lifecycle</field>
+            <field name="sequence">20</field>
+        </record>
+        <record id="event_type_privacy_acceptance" model="audit.report.event.type">
+            <field name="name">Privacy Policy Acceptance</field>
+            <field name="code">privacy_acceptance</field>
+            <field name="sequence">30</field>
+        </record>
+        <record id="event_type_profile_confirmation" model="audit.report.event.type">
+            <field name="name">Profile Confirmation</field>
+            <field name="code">profile_confirmation</field>
+            <field name="sequence">40</field>
+        </record>
+        <record id="event_type_profile_discrepancy" model="audit.report.event.type">
+            <field name="name">Profile Discrepancy</field>
+            <field name="code">profile_discrepancy</field>
+            <field name="sequence">50</field>
+        </record>
+        <record id="event_type_retention_archive" model="audit.report.event.type">
+            <field name="name">Log Retention / Archive</field>
+            <field name="code">retention_archive</field>
+            <field name="sequence">60</field>
+        </record>
+        <record id="event_type_cron_execution" model="audit.report.event.type">
+            <field name="name">Cron Execution</field>
+            <field name="code">cron_execution</field>
+            <field name="sequence">70</field>
+        </record>
+    </data>
+</odoo>

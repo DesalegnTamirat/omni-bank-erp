@@ -22,6 +22,21 @@
                         do not, up to this number. "Requests one employee can guarantee" (default 2)
                         is how many borrowers one employee may guarantee at the same time.
                     </div>
+                    <h2>Loan amount and term</h2>
+                    <group string="Shorter term (default x3)">
+                        <field name="resl_low_min_months"/>
+                        <field name="resl_low_multiplier"/>
+                    </group>
+                    <group string="Longer term (default x6)">
+                        <field name="resl_high_min_months"/>
+                        <field name="resl_high_multiplier"/>
+                    </group>
+                    <div class="text-muted">
+                        Defaults: 3+ months of service -> basic salary x3 (3-month term);
+                        6+ months of service -> basic salary x6 (6-month term). Below the first
+                        number of months the employee cannot request a loan. Existing requests
+                        keep the amount they were calculated with until they are recalculated.
+                    </div>
                 </sheet>
             </form>
         </field>
@@ -36,7 +51,7 @@
         <field name="context">{}</field>
     </record>
 
-    <menuitem id="menu_resl_config_settings" name="Number of guarantors"
+    <menuitem id="menu_resl_config_settings" name="Settings"
         parent="resl.menu_resl_config_root"
         action="action_resl_config_settings" sequence="5"/>
 </odoo>

@@ -33,24 +33,20 @@
 
     <!-- Master Dispatcher Template -->
     <template id="report_resignation_acceptance">
-        <t t-call="web.html_container">
-            <t t-foreach="docs" t-as="doc">
-                <t t-if="doc.notice_period_accepted == 'no'">
-                    <t t-call="hr_resignation.report_notification_of_termination_document"/>
-                </t>
-                <t t-else="">
-                    <t t-call="hr_resignation.report_resignation_acceptance_document"/>
-                </t>
+        <t t-foreach="docs" t-as="doc">
+            <t t-if="doc.notice_period_accepted == 'no'">
+                <t t-call="hr_resignation.report_notification_of_termination_document"/>
+            </t>
+            <t t-else="">
+                <t t-call="hr_resignation.report_resignation_acceptance_document"/>
             </t>
         </t>
     </template>
 
     <!-- Dedicated Standalone Notification of Termination Template -->
     <template id="report_notification_of_termination">
-        <t t-call="web.html_container">
-            <t t-foreach="docs" t-as="doc">
-                <t t-call="hr_resignation.report_notification_of_termination_document"/>
-            </t>
+        <t t-foreach="docs" t-as="doc">
+            <t t-call="hr_resignation.report_notification_of_termination_document"/>
         </t>
     </template>
 
@@ -64,7 +60,7 @@
                     size: A4 portrait;
                     margin: 0;
                 }
-                html, body, body.container, body.o_body_pdf, .container, .container-fluid, .article {
+                html, body, body.container, body.o_body_html, body.o_body_pdf, .o_body_html, .o_body_pdf, #wrapwrap, main, .container, .container-fluid, .article {
                     margin: 0 !important;
                     padding: 0 !important;
                     width: 100% !important;
@@ -105,6 +101,21 @@
                     margin: 0;
                     padding: 0;
                     border: none !important;
+                }
+                @media print {
+                    @page {
+                        size: A4 portrait;
+                        margin: 0 !important;
+                    }
+                    html, body, body.container, body.o_body_html, body.o_body_pdf, .o_body_html, .o_body_pdf, #wrapwrap, main, .container, .container-fluid, .article, .page {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        width: 100% !important;
+                        max-width: 100% !important;
+                        min-width: 100% !important;
+                        -webkit-print-color-adjust: exact !important;
+                        print-color-adjust: exact !important;
+                    }
                 }
                 <t t-out="data.get('barlow_font_faces', '')"/>
             </style>
@@ -208,21 +219,6 @@
                         <div><t t-out="data.get('signatory_title')"/></div>
                     </div>
 
-                    <!-- CC: Distribution Block -->
-                    <div style="margin-top: 10px; font-size: 9.5pt; line-height: 1.3; color: #000000;">
-                        <div style="font-weight: bold; text-decoration: underline; margin-bottom: 3px;">CC: -</div>
-                        <div style="padding-left: 2px;">
-                            <t t-foreach="data.get('cc_list', [])" t-as="cc_item">
-                                <div style="margin-bottom: 2px; vertical-align: middle;">
-                                    <svg style="width: 9px; height: 9px; vertical-align: -0.5px; margin-right: 5px;" viewBox="0 0 24 24">
-                                        <path d="M2,3 L22,12 L2,21 L7,12 Z" fill="#000000"/>
-                                    </svg>
-                                    <span style="font-weight: bold;"><t t-out="cc_item"/></span>
-                                </div>
-                            </t>
-                        </div>
-                    </div>
-
                 </div>
 
                 <!-- Bunna Bank Letterhead Official Footer (Pinned to bottom) -->
@@ -282,7 +278,7 @@
                     size: A4 portrait;
                     margin: 0;
                 }
-                html, body, body.container, body.o_body_pdf, .container, .container-fluid, .article {
+                html, body, body.container, body.o_body_html, body.o_body_pdf, .o_body_html, .o_body_pdf, #wrapwrap, main, .container, .container-fluid, .article {
                     margin: 0 !important;
                     padding: 0 !important;
                     width: 100% !important;
@@ -326,6 +322,21 @@
                     font-weight: bold;
                     font-size: 13pt;
                     color: #833c0b;
+                }
+                @media print {
+                    @page {
+                        size: A4 portrait;
+                        margin: 0 !important;
+                    }
+                    html, body, body.container, body.o_body_html, body.o_body_pdf, .o_body_html, .o_body_pdf, #wrapwrap, main, .container, .container-fluid, .article, .page {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        width: 100% !important;
+                        max-width: 100% !important;
+                        min-width: 100% !important;
+                        -webkit-print-color-adjust: exact !important;
+                        print-color-adjust: exact !important;
+                    }
                 }
                 <t t-out="data.get('barlow_font_faces', '')"/>
             </style>

@@ -1149,3 +1149,10 @@ $bunna-secondary-pine: #1E2917;      /* Swatch 5: C:73 M:56 Y:81 K:73 | R:30 G:4
         transform: translateY(0);
     }
 }
+
+// First paint while the dashboard data is still being fetched (does not affect later refreshes)
+.o_bunna_helpdesk_dashboard.o_bunna_initial_loading {
+    opacity: 0.55;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}

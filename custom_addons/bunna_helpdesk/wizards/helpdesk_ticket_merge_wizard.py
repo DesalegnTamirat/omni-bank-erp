@@ -1,5 +1,6 @@
 from odoo import api, fields, models
 from odoo.exceptions import UserError
+from odoo.tools import html_escape
 
 
 class HelpdeskTicketMergeWizard(models.TransientModel):
@@ -41,28 +42,38 @@ class HelpdeskTicketMergeWizard(models.TransientModel):
         if not sources:
             raise UserError(self.env._("Please select at least one source ticket to merge."))
 
-        for source in sources:
-            # 1. Move chatter messages to target
-            source.message_ids.sudo().write({
+        # 1. Batch move chatter messages to target
+        source_messages = sources.mapped("message_ids").sudo()
+        if source_messages:
+            source_messages.write({
                 "res_id": target.id,
                 "record_name": target.display_name,
             })
-            # 2. Re-link attachments
-            self.env["ir.attachment"].sudo().search([
-                ("res_model", "=", "helpdesk.ticket"),
-                ("res_id", "=", source.id),
-            ]).write({"res_id": target.id})
-            # 3. Merge tags
-            target.tag_ids |= source.tag_ids
-            # 4. Optionally append description
-            if self.merge_descriptions and source.description:
-                separator = "<hr/><p><em>— Merged from %s —</em></p>" % source.display_name
-                target.description = (target.description or "") + separator + source.description
-            # 5. Mark source as duplicate of target and archive it
-            source.write({
-                "duplicate_id": target.id,
-                "active": False,
-            })
+        # 2. Batch re-link attachments
+        source_attachments = self.env["ir.attachment"].sudo().search([
+            ("res_model", "=", "helpdesk.ticket"),
+            ("res_id", "in", sources.ids),
+        ])
+        if source_attachments:
+            source_attachments.write({"res_id": target.id})
+        # 3. Batch merge tags and optionally append descriptions
+        merged_tags = sources.mapped("tag_ids")
+        if merged_tags:
+            target.tag_ids |= merged_tags
+        if self.merge_descriptions:
+            extra_parts = [
+                f"<hr/><p><em>— Merged from {html_escape(source.display_name)} —</em></p>{source.description}"
+                for source in sources
+                if source.description
+            ]
+            if extra_parts:
+                target.description = (target.description or "") + "".join(extra_parts)
+        # 4. Batch mark sources as duplicates and archive
+        sources.write({
+            "duplicate_id": target.id,
+            "active": False,
+        })
+        for source in sources:
             source.message_post(
                 body=self.env._("This ticket was merged into %s and archived.") % target.display_name
             )

@@ -13,6 +13,8 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,confirmed,in_progress,completed"/>
                 </header>
                 <sheet>
+                    <field name="active" invisible="1"/>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
                     <field name="eligible_competency_ids" invisible="1"/>
                     <div class="oe_title">
                         <label for="name" string="Session Reference"/>
@@ -83,7 +85,7 @@
         <field name="name">cbis.interview.session.list</field>
         <field name="model">cbis.interview.session</field>
         <field name="arch" type="xml">
-            <list string="Interview Sessions" decoration-info="state == 'draft'" decoration-warning="state == 'confirmed'" decoration-success="state == 'completed'">
+            <list string="Interview Sessions" decoration-info="state == 'draft'" decoration-warning="state == 'confirmed'" decoration-success="state == 'completed'" decoration-muted="state == 'archived'">
                 <field name="name"/>
                 <field name="vacancy_reference"/>
                 <field name="job_id"/>
@@ -92,8 +94,22 @@
                 <field name="total_competency_weight" string="Comp Weight (%)"/>
                 <field name="candidate_count"/>
                 <field name="completed_count"/>
-                <field name="state" widget="badge"/>
+                <field name="state" widget="badge" decoration-muted="state == 'archived'"/>
             </list>
+        </field>
+    </record>
+
+    <!-- Search View: CBIS Interview Session -->
+    <record id="view_cbis_interview_session_search" model="ir.ui.view">
+        <field name="name">cbis.interview.session.search</field>
+        <field name="model">cbis.interview.session</field>
+        <field name="arch" type="xml">
+            <search string="Search Interview Sessions">
+                <field name="name" string="Session Reference"/>
+                <field name="vacancy_reference" string="Vacancy Number"/>
+                <field name="job_id" string="Job Position"/>
+                <filter string="Archived" name="inactive" domain="[('active', '=', False)]"/>
+            </search>
         </field>
     </record>
 
@@ -102,6 +118,7 @@
         <field name="name">Interview Sessions</field>
         <field name="res_model">cbis.interview.session</field>
         <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_cbis_interview_session_search"/>
     </record>
 
     <!-- Form View: Individual Interviewer Evaluation Sheet  -->
@@ -130,6 +147,7 @@
                             <field name="job_id" readonly="1"/>
                             <field name="vacancy_id" readonly="1"/>
                             <field name="total_score" string="Total Evaluation Score (%)" readonly="1" class="fw-bold"/>
+                            <field name="remarks" string="Remarks" required="candidate_status == 'present'" readonly="state == 'submitted' or not is_current_interviewer" placeholder="Enter mandatory interview remarks..."/>
                         </group>
                         <group>
                             <field name="interviewer_user_id" readonly="1"/>
@@ -185,6 +203,7 @@
                 <field name="interviewer_user_id"/>
                 <field name="candidate_status" widget="badge" decoration-success="candidate_status == 'present'" decoration-danger="candidate_status == 'absent'"/>
                 <field name="total_score"/>
+                <field name="remarks" optional="show"/>
                 <field name="state" widget="badge"/>
             </list>
         </field>
@@ -269,7 +288,7 @@
         <field name="res_model">cbis.interview.candidate</field>
         <field name="view_mode">list,form</field>
         <field name="search_view_id" ref="view_cbis_interview_candidate_search"/>
-        <field name="domain">[("|"), ("submitted_eval_count", "&gt;", 0), ("state", "=", "absent")]</field>
+        <field name="domain">[("session_id.active", "=", True), "|", ("submitted_eval_count", "&gt;", 0), ("state", "=", "absent")]</field>
         <field name="context">{'search_default_group_by_vacancy': 1}</field>
     </record>
 
@@ -300,7 +319,7 @@
         <field name="res_model">cbis.interviewer.evaluation</field>
         <field name="view_mode">list,form</field>
         <field name="search_view_id" ref="view_cbis_interviewer_evaluation_search"/>
-        <field name="domain">[("interviewer_user_id", "=", uid)]</field>
+        <field name="domain">[("interviewer_user_id", "=", uid), ("session_id.active", "=", True)]</field>
         <field name="context">{'search_default_group_by_vacancy': 1}</field>
     </record>
 
@@ -310,6 +329,7 @@
         <field name="res_model">cbis.interviewer.evaluation</field>
         <field name="view_mode">list,form</field>
         <field name="search_view_id" ref="view_cbis_interviewer_evaluation_search"/>
+        <field name="domain">[("session_id.active", "=", True)]</field>
         <field name="context">{'search_default_group_by_vacancy': 1}</field>
     </record>
 

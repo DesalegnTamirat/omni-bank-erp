@@ -15,6 +15,8 @@ import json
 import logging
 import re
 
+from markupsafe import Markup
+
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
 
@@ -22,6 +24,13 @@ _logger = logging.getLogger(__name__)
 
 BRANCH_TYPES = ('branch', 'sub_branch', 'service_center')
 _BM_LEVEL = {'i': 1, '1': 1, 'ii': 2, '2': 2, 'iii': 3, '3': 3}
+_CLIENT_ACTION = 'ir.actions.client'
+
+
+def _agreement_title(name):
+    return _("Loan Agreement – %s") % (name or '')
+
+
 
 ETH = re.compile(r'[ሀ-፿]')
 DATE_RE = re.compile(r'^[ሀ-፿]+\s+\d{1,2}\s*(ቀን|,)?\s*\d{4}\s*ዓ\.ም$')
@@ -206,6 +215,10 @@ def amount_in_words(amount):
 
 # Article 7: the amount is always paid back in 24 monthly instalments
 AGR_MONTHS = 24
+LOAN_MODEL = 'resl.loan'
+USERS_MODEL = 'res.users'
+TODO_ACTIVITY = 'mail.mail_activity_data_todo'
+_AGR_OPEN_STATUSES = ('draft', 'guarantor_pending', 'rejected')
 
 
 def _title_for(gender, marital):
@@ -239,13 +252,13 @@ def _txt(value):
 
 
 class ReslLoan(models.Model):
-    _inherit = 'resl.loan'
+    _inherit = LOAN_MODEL
 
     agr_data = fields.Text(string="Agreement – borrower data", copy=False)
     agr_sig_borrower = fields.Binary(string="Borrower signature", attachment=False, copy=False)
     agr_borrower_signed_on = fields.Datetime(copy=False)
     agr_sig_bank = fields.Binary(string="Bank approver signature", attachment=False, copy=False)
-    agr_bank_signed_by = fields.Many2one('res.users', string="Bank signed by", copy=False)
+    agr_bank_signed_by = fields.Many2one(USERS_MODEL, string="Bank signed by", copy=False)
     agr_bank_signed_on = fields.Datetime(copy=False)
 
     agr_borrower_complete = fields.Boolean(compute='_compute_agr_flags')
@@ -271,7 +284,7 @@ class ReslLoan(models.Model):
     # on this loan AFTER it was approved. Mandatory before requesting or doing
     # the disbursement.
     agr_viewer_ids = fields.Many2many(
-        'res.users', 'resl_loan_agr_viewer_rel', 'loan_id', 'user_id',
+        USERS_MODEL, 'resl_loan_agr_viewer_rel', 'loan_id', 'user_id',
         string="Agreement viewed by", copy=False)
     # True when the current user has to open the agreement before acting.
     agr_view_pending = fields.Boolean(compute='_compute_agr_view_pending')
@@ -327,30 +340,39 @@ class ReslLoan(models.Model):
         required = self._agr_required()
         user = self.env.user
         for loan in self:
-            role, todo = 'viewer', False
-            if not loan.id:
-                # brand-new, unsaved request: only the requester sees it
-                # (the borrower agrees later, after the guarantors accepted)
-                if loan.employee_id and loan.employee_id.user_id == user:
-                    role, todo = 'requester', False
-            else:
-                role, line = loan._agr_resolve()
-                status = loan.sudo().status
-                if role == 'requester':
-                    # Requester can only agree AFTER all guarantors
-                    # have agreed (the new flow: guarantor first).
-                    g_lines = loan.sudo().guarantor_line_ids.filtered(
-                        lambda l: l.active and l.state == 'accepted')
-                    all_g_signed = bool(g_lines) and all(l.agr_complete for l in g_lines)
-                    todo = (status in ('draft', 'guarantor_pending', 'rejected')
-                            and not loan.agr_borrower_complete
-                            and all_g_signed)
-                elif role == 'guarantor':
-                    todo = bool(line and line.state in ('pending', 'accepted') and not line.agr_complete)
-                elif role == 'approver':
-                    todo = status == 'manager_review' and not loan.agr_bank_signed
+            role, todo = loan._agr_role_and_todo(user)
             loan.agr_role = role
             loan.agr_todo = bool(todo and required)
+
+    def _agr_all_guarantors_agreed(self):
+        """Every accepted guarantor has agreed their part (and there is one)."""
+        g_lines = self.sudo().guarantor_line_ids.filtered(
+            lambda l: l.active and l.state == 'accepted')
+        return bool(g_lines) and all(l.agr_complete for l in g_lines)
+
+    def _agr_role_and_todo(self, user):
+        """-> (role, todo): the user's role on this agreement and whether the
+        user still has to agree."""
+        self.ensure_one()
+        if not self.id:
+            # brand-new, unsaved request: only the requester sees it
+            # (the borrower agrees later, after the guarantors accepted)
+            is_requester = bool(self.employee_id and self.employee_id.user_id == user)
+            return ('requester' if is_requester else 'viewer'), False
+        role, line = self._agr_resolve()
+        status = self.sudo().status
+        if role == 'requester':
+            # The requester can only agree AFTER all guarantors have agreed.
+            todo = (status in _AGR_OPEN_STATUSES
+                    and not self.agr_borrower_complete
+                    and self._agr_all_guarantors_agreed())
+        elif role == 'guarantor':
+            todo = bool(line and line.state in ('pending', 'accepted') and not line.agr_complete)
+        elif role == 'approver':
+            todo = status == 'manager_review' and not self.agr_bank_signed
+        else:
+            todo = False
+        return role, todo
 
     @api.depends_context('uid')
     @api.depends('status', 'designated_approver_id', 'manager_user_id', 'custom_saved', 'name',
@@ -411,25 +433,11 @@ class ReslLoan(models.Model):
         return False  # no Request Disbursement step any more
 
     def _agr_view_needed(self, user=None, step=None):
-        """Must `user` still open the agreement before `step`
-        ('request' = Request Disbursement, 'disburse' = disburse, None = either)?"""
+        """Must `user` still open the agreement before `step`? Never: the
+        agreement is already signed before approval, so the approver /
+        disburser no longer has to open and read it again."""
         self.ensure_one()
-        # The agreement is already signed before approval, so the approver /
-        # disburser no longer has to open and read it again.
         return False
-        user = user or self.env.user
-        loan = self.sudo()
-        if (not loan.id or not self._agr_required() or loan.status != 'approved'
-                or loan.core_banking_status == 'disbursed'
-                or user in loan.agr_viewer_ids):
-            return False
-        acts = []
-        if not loan.disbursement_requested and self._agr_can_request_disb(user):
-            acts.append('request')
-        if (loan.disbursement_requested or loan._live_disbursement_officer()) \
-                and loan._user_can_disburse(user):
-            acts.append('disburse')
-        return bool(acts) if step is None else step in acts
 
     def _agr_check_viewed(self, step):
         for loan in self:
@@ -471,29 +479,32 @@ class ReslLoan(models.Model):
             return 'requester', line[:1]
         mine = lines.filtered(lambda l: l.guarantor_id.user_id == user)
         if mine:
-            # A guarantor who is ALSO the approver / an administrator of this
-            # request. As long as his / her own guarantor agreement is still
-            # open (not accepted yet, or accepted but not agreed) they act as
-            # the GUARANTOR - so the guarantor button / banner and the "Agree
-            # and continue" of their own copy are available to them (an admin
-            # used to be treated as the approver at once and could not agree
-            # as the guarantor). The one exception is the approval stage: when
-            # the request waits for the approver's agreement they act as the
-            # approver first, then as the guarantor.
-            open_lines = mine.filtered(
-                lambda l: l.state == 'pending' or (l.state == 'accepted' and not l.agr_complete))
-            approver_turn = (loan.status == 'manager_review' and not loan.agr_bank_signed_on
-                             and loan._agr_can_sign_bank(user))
-            if open_lines and not approver_turn:
-                pick = (open_lines.filtered(lambda l: l.id == line_id) or open_lines)[:1]
-                return 'guarantor', pick
-            if loan._agr_can_sign_bank(user):
-                return 'approver', (mine.filtered(lambda l: l.id == line_id) or mine)[:1]
-            return 'guarantor', mine[:1]
+            return loan._agr_resolve_guarantor(user, line_id, mine)
         line = lines.filtered(lambda l: l.id == line_id) or lines[:1]
         if loan._agr_can_sign_bank(user):
             return 'approver', line[:1]
         return 'viewer', line[:1]
+
+    def _agr_resolve_guarantor(self, user, line_id, mine):
+        """Role of a user who is a guarantor of this request (`mine` = their lines).
+
+        A guarantor who is ALSO the approver / an administrator of this
+        request acts as the GUARANTOR as long as his / her own guarantor
+        agreement is still open (not accepted yet, or accepted but not
+        agreed) - so the guarantor button / banner and the "Agree and
+        continue" of their own copy are available to them. The one exception
+        is the approval stage: when the request waits for the approver's
+        agreement they act as the approver first, then as the guarantor."""
+        open_lines = mine.filtered(
+            lambda l: l.state == 'pending' or (l.state == 'accepted' and not l.agr_complete))
+        approver_turn = (self.status == 'manager_review' and not self.agr_bank_signed_on
+                         and self._agr_can_sign_bank(user))
+        if open_lines and not approver_turn:
+            pick = (open_lines.filtered(lambda l: l.id == line_id) or open_lines)[:1]
+            return 'guarantor', pick
+        if self._agr_can_sign_bank(user):
+            return 'approver', (mine.filtered(lambda l: l.id == line_id) or mine)[:1]
+        return 'guarantor', mine[:1]
 
     def _agr_is_admin(self, user=None):
         """RESL Admin role or Odoo Administrator (own role or a delegated one)."""
@@ -562,10 +573,7 @@ class ReslLoan(models.Model):
         loan = self.sudo()
         if role == 'requester':
             # Requester can only agree after ALL guarantors agreed
-            g_lines = loan.guarantor_line_ids.filtered(
-                lambda l: l.active and l.state == 'accepted')
-            all_g_signed = bool(g_lines) and all(l.agr_complete for l in g_lines)
-            return loan.status in ('draft', 'guarantor_pending', 'rejected') and all_g_signed
+            return loan.status in _AGR_OPEN_STATUSES and loan._agr_all_guarantors_agreed()
         if role == 'guarantor':
             # ONE step: "Accept and Agree" - a pending request is accepted by
             # the same press that agrees (see agr_save).
@@ -578,8 +586,7 @@ class ReslLoan(models.Model):
     def _agr_system_values(self):
         self.ensure_one()
         loan = self.sudo()
-        return self._agr_system_values_for(
-            loan.employee_id, loan._agr_amount(), AGR_MONTHS)
+        return self._agr_system_values_for(loan.employee_id, loan._agr_amount())
 
     def _agr_amount(self):
         """The amount written in the agreement = the REQUESTED amount."""
@@ -587,11 +594,10 @@ class ReslLoan(models.Model):
         loan = self.sudo()
         return loan.requested_amount or loan.approved_amount or 0.0
 
-    def _agr_system_values_for(self, emp, amount, term=None):
+    def _agr_system_values_for(self, emp, amount):
         """Amount block of the agreement for an employee / amount (works for a
         saved request AND for the not-yet-created request preview). The monthly
         instalment is always the amount / 24."""
-        term = AGR_MONTHS
         # ADJUST: use whichever field holds your "employee ID" (መታወቂያ ቁጥር)
         code = ''
         for fname in ('employee_code', 'employee_number', 'identification_id', 'barcode'):
@@ -602,7 +608,7 @@ class ReslLoan(models.Model):
             'borrower': emp.name or '',
             'empId': code,
             'amount': '{:,.2f}'.format(amount),
-            'installment': '{:,.2f}'.format(amount / term),
+            'installment': '{:,.2f}'.format(amount / AGR_MONTHS),
         }
 
     # ── values read from the HR record (nothing is typed on the page) ────
@@ -674,14 +680,13 @@ class ReslLoan(models.Model):
         self.ensure_one()
         loan = self.sudo()
         return self._agr_borrower_values_for(
-            loan.employee_id, loan._agr_amount(), AGR_MONTHS,
+            loan.employee_id, loan._agr_amount(),
             snapshot=loan.agr_data if loan.agr_borrower_signed_on else None)
 
-    def _agr_borrower_values_for(self, emp, amount, term, snapshot=None):
+    def _agr_borrower_values_for(self, emp, amount, snapshot=None):
         """Part A values for an employee. `snapshot` = the stored Part A data
         once the borrower has agreed (None before that)."""
         c = self._agr_emp_col
-        term = AGR_MONTHS          # Article 7: amount / 24
         vals = {
             'a_date': self._agr_today_text(),
             'a_name': self._agr_titled_name(emp),
@@ -698,7 +703,7 @@ class ReslLoan(models.Model):
         # Article 7: the payment starts ONE MONTH after the agreement date
         vals['a_start'] = eth_add_month(vals['a_date']) or vals['a_date']
         vals['a_amtw'] = amount_in_words(amount)
-        vals['a_instw'] = amount_in_words(amount / term)
+        vals['a_instw'] = amount_in_words(amount / AGR_MONTHS)   # Article 7: amount / 24
         return vals
 
     def _agr_guarantor_values(self, line):
@@ -734,7 +739,7 @@ class ReslLoan(models.Model):
     def _agr_files(self):
         self.ensure_one()
         atts = self.env['ir.attachment'].sudo().search([
-            ('res_model', '=', 'resl.loan'), ('res_id', '=', self.id),
+            ('res_model', '=', LOAN_MODEL), ('res_id', '=', self.id),
             ('description', '=', FILE_TAG)], order='id')
         return [{
             'id': a.id, 'name': a.name, 'type': a.mimetype,
@@ -743,7 +748,7 @@ class ReslLoan(models.Model):
         } for a in atts]
 
     @api.model
-    def _agr_config_new(self, amount=0.0, term=1, agreed=False):
+    def _agr_config_new(self, amount=0.0, agreed=False):
         """Agreement page data for a request that does not exist yet (opened
         from the New form). Read-only preview of the borrower's part built from the current
         user's HR record; nothing is created or saved."""
@@ -759,8 +764,7 @@ class ReslLoan(models.Model):
                 amount = float(self.new({'employee_id': emp.id}).net_eligible_amount or 0.0)
             except Exception:
                 _logger.exception("Agreement: could not compute the amount for the new request")
-        term = AGR_MONTHS
-        values = self._agr_borrower_values_for(emp, amount, term)
+        values = self._agr_borrower_values_for(emp, amount)
         return {
             'loanId': 0,
             'preview': True,
@@ -770,7 +774,7 @@ class ReslLoan(models.Model):
             'lines': [],
             'parts': [],
             'editable': True,
-            'system': self._agr_system_values_for(emp, amount, term),
+            'system': self._agr_system_values_for(emp, amount),
             'values': {k: v for k, v in values.items() if v},
             'sigs': {'sig_borrower': 'Agreed'} if agreed else {},
             'files': [],
@@ -787,49 +791,29 @@ class ReslLoan(models.Model):
         role, line = self._agr_resolve(line_id)
         values = self._agr_borrower_values()
         # "Agreed" marks (no drawn signatures any more)
+        bank_mark = 'Agreed' if loan.agr_bank_signed_on else ''
         sigs = {
             'sig_borrower': 'Agreed' if loan.agr_borrower_signed_on else '',
-            'sig_bank_a': 'Agreed' if loan.agr_bank_signed_on else '',
-            'sig_bank_b': 'Agreed' if loan.agr_bank_signed_on else '',
+            'sig_bank_a': bank_mark,
+            'sig_bank_b': bank_mark,
         }
         all_lines = loan.guarantor_line_ids.filtered(
             lambda l: l.active and l.state in ('draft', 'pending', 'accepted')).sorted('id')
-        # One copy of Part B (guarantee pages) per guarantor.  EVERYBODY sees all
-        # the copies (requestor, approver, every guarantor); a guarantor can only
-        # agree to his / her own copy ('mine' / 'editable').
-        part_lines = all_lines
         editable = self._agr_editable(role, line)
-        parts = [{
-            'lineId': l.id,
-            'name': l.guarantor_id.name or '',
-            'state': l.state,
-            'values': self._agr_guarantor_values(l),
-            'sig': 'Agreed' if l.agr_signed_on else '',
-            'complete': bool(l.agr_complete),
-            'mine': bool(role == 'guarantor' and line and l.id == line.id),
-            'editable': bool(role == 'guarantor' and editable and line and l.id == line.id),
-        } for l in part_lines]
-        # Dynamic PDF & text layout from admin configuration
-        pdf_cfg = self.env['resl.pdf.config'].get_active_config()
-        signer_names = {
-            'sig_borrower': loan.employee_id.name or '',
-            'sig_bank_a': (loan.agr_bank_signed_by.name or loan.designated_approver_id.name or self.env.user.name or ''),
-            'sig_bank_b': (loan.agr_bank_signed_by.name or loan.designated_approver_id.name or self.env.user.name or ''),
-        }
-        for k, l in enumerate(part_lines):
-            signer_names[f'sig_guarantor@{k}'] = l.guarantor_id.name or ''
         return {
             'loanId': loan.id,
             'ref': loan.name,
             'role': role,
             'lineId': line.id if line else 0,
             'lines': [{'id': l.id, 'name': l.guarantor_id.name, 'state': l.state} for l in all_lines],
-            'parts': parts,
+            # One copy of Part B per guarantor, seen by everybody; a guarantor
+            # can only agree to his / her own copy.
+            'parts': self._agr_config_parts(role, line, editable, all_lines),
             'editable': editable,
             'system': self._agr_system_values(),
             'values': {k: v for k, v in values.items() if v},
             'sigs': {k: v for k, v in sigs.items() if v},
-            'names': signer_names,
+            'names': self._agr_signer_names(all_lines),
             'files': self._agr_files(),
             'status': {
                 'requester': loan.agr_borrower_complete,
@@ -838,10 +822,39 @@ class ReslLoan(models.Model):
                 # "Approve and Agree" stays available
                 'approver': bool(loan.agr_bank_signed and loan.status != 'manager_review'),
             },
-            'pdf': pdf_cfg,
+            # Dynamic PDF & text layout from admin configuration
+            'pdf': self.env['resl.pdf.config'].get_active_config(),
             'why': self._agr_why_not_approver() if role == 'viewer' else '',
             'canPrint': self._agr_can_print(),
         }
+
+    def _agr_config_parts(self, role, line, editable, part_lines):
+        """The Part B copy (guarantee page) of every guarantor."""
+        mine_role = role == 'guarantor'
+        return [{
+            'lineId': l.id,
+            'name': l.guarantor_id.name or '',
+            'state': l.state,
+            'values': self._agr_guarantor_values(l),
+            'sig': 'Agreed' if l.agr_signed_on else '',
+            'complete': bool(l.agr_complete),
+            'mine': bool(mine_role and line and l.id == line.id),
+            'editable': bool(mine_role and editable and line and l.id == line.id),
+        } for l in part_lines]
+
+    def _agr_signer_names(self, part_lines):
+        """Printed name under each signature box."""
+        loan = self.sudo()
+        bank_name = (loan.agr_bank_signed_by.name or loan.designated_approver_id.name
+                     or self.env.user.name or '')
+        names = {
+            'sig_borrower': loan.employee_id.name or '',
+            'sig_bank_a': bank_name,
+            'sig_bank_b': bank_name,
+        }
+        for k, l in enumerate(part_lines):
+            names[f'sig_guarantor@{k}'] = l.guarantor_id.name or ''
+        return names
 
     # ── save (called by the controller) ─────────────────────────────────
     def agr_save(self, role_claimed, values=None, sigs=None, line_id=None):
@@ -853,60 +866,9 @@ class ReslLoan(models.Model):
         if role != role_claimed or not self._agr_editable(role, line):
             raise UserError(_("You cannot edit this part of the agreement now."))
         loan = self.sudo()
-        now = fields.Datetime.now()
         if role == 'guarantor' and line.sudo().state == 'pending':
-            # "Accept and Agree": accept the guarantee in the same step
-            line.action_accept()
-            line = line.sudo()
-            if line.state != 'accepted':
-                raise UserError(_("The guarantee could not be accepted."))
-        if role == 'requester':
-            loan._agr_record_borrower_agreement()
-            who = _("%s (Borrower)") % (loan.employee_id.name or '')
-        elif role == 'guarantor':
-            if not line.sudo().agr_signed_on:
-                vals = self._agr_guarantor_values(line)
-                line.sudo().write({'agr_data': json.dumps({k: vals[k] for k in SNAP_B}, ensure_ascii=False),
-                                   'agr_signed_on': now})
-                # Notify the borrower when this guarantor has agreed
-                try:
-                    all_signed = all(
-                        l.agr_complete
-                        for l in loan.guarantor_line_ids.filtered(
-                            lambda l: l.active and l.state == 'accepted')
-                    )
-                    borrower_user = loan.employee_id.user_id
-                    if borrower_user:
-                        if all_signed:
-                            note = _(
-                                "All guarantors have signed the agreement for loan %(loan)s. "
-                                "Please open the agreement, press Agree and continue, and then submit to your manager."
-                            ) % {'loan': loan.name}
-                            subj = _("All Guarantors Signed – Please Sign and Submit: %s") % loan.name
-                        else:
-                            note = _(
-                                "Guarantor %(guarantor)s has agreed the loan agreement for %(loan)s."
-                            ) % {'guarantor': line.guarantor_id.name, 'loan': loan.name}
-                            subj = _("Guarantor Signed Agreement: %s") % loan.name
-                        loan.activity_schedule(
-                            'mail.mail_activity_data_todo',
-                            user_id=borrower_user.id,
-                            summary=subj,
-                            note=note,
-                        )
-                        if borrower_user.partner_id:
-                            loan.message_notify(
-                                partner_ids=[borrower_user.partner_id.id],
-                                subject=subj,
-                                body=note,
-                            )
-                except Exception:
-                    _logger.exception("Agreement: could not notify borrower after guarantor signed Part B")
-            who = _("%s (Guarantor)") % (line.guarantor_id.name or '')
-        else:  # approver
-            if not loan.agr_bank_signed_on:
-                loan.write({'agr_bank_signed_by': self.env.user.id, 'agr_bank_signed_on': now})
-            who = _("%s (Approver)") % self.env.user.name
+            line = self._agr_accept_line(line)
+        who = self._agr_record_agreement(role, loan, line)
         loan.message_post(body=_("Agreement agreed by %s.") % who)
         if role == 'approver':
             # "Approve and Agree": approve the request in the same step
@@ -921,6 +883,69 @@ class ReslLoan(models.Model):
             exclude_users=(loan.employee_id.user_id if role == 'guarantor' else None),
         )
         return {}
+
+    def _agr_accept_line(self, line):
+        """"Accept and Agree": accept the guarantee in the same step."""
+        line.action_accept()
+        line = line.sudo()
+        if line.state != 'accepted':
+            raise UserError(_("The guarantee could not be accepted."))
+        return line
+
+    def _agr_record_agreement(self, role, loan, line):
+        """Store the agreement of `role`; returns who agreed, for the log."""
+        if role == 'requester':
+            loan._agr_record_borrower_agreement()
+            return _("%s (Borrower)") % (loan.employee_id.name or '')
+        if role == 'guarantor':
+            self._agr_record_guarantor_agreement(loan, line)
+            return _("%s (Guarantor)") % (line.guarantor_id.name or '')
+        # approver
+        if not loan.agr_bank_signed_on:
+            loan.write({'agr_bank_signed_by': self.env.user.id,
+                        'agr_bank_signed_on': fields.Datetime.now()})
+        return _("%s (Approver)") % self.env.user.name
+
+    def _agr_record_guarantor_agreement(self, loan, line):
+        if line.sudo().agr_signed_on:
+            return
+        vals = self._agr_guarantor_values(line)
+        line.sudo().write({'agr_data': json.dumps({k: vals[k] for k in SNAP_B}, ensure_ascii=False),
+                           'agr_signed_on': fields.Datetime.now()})
+        self._agr_notify_borrower_guarantor_agreed(loan, line)
+
+    def _agr_notify_borrower_guarantor_agreed(self, loan, line):
+        """Notify the borrower when this guarantor has agreed Part B."""
+        try:
+            borrower_user = loan.employee_id.user_id
+            if not borrower_user:
+                return
+            # "All guarantors" only when EVERY guarantor of the request (pending
+            # ones too, except one being replaced) has accepted and agreed.
+            # With two guarantors, one agreeing is not "all".
+            current = loan.guarantor_line_ids.filtered(
+                lambda l: l.active and l.state in ('draft', 'pending', 'accepted')
+                and not l.is_superseded)
+            all_signed = bool(current) and all(
+                l.state == 'accepted' and l.agr_complete for l in current)
+            if all_signed:
+                note = _(
+                    "All guarantors have signed the agreement for loan %(loan)s. "
+                    "Please open the agreement, press Agree and continue, and then submit to your manager."
+                ) % {'loan': loan.name}
+                subj = _("All Guarantors Signed – Please Sign and Submit: %s") % loan.name
+            else:
+                note = _(
+                    "Guarantor %(guarantor)s has agreed the loan agreement for %(loan)s."
+                ) % {'guarantor': line.guarantor_id.name, 'loan': loan.name}
+                subj = _("Guarantor Signed Agreement: %s") % loan.name
+            loan.activity_schedule(TODO_ACTIVITY, user_id=borrower_user.id,
+                                   summary=subj, note=note)
+            if borrower_user.partner_id:
+                loan.message_notify(partner_ids=[borrower_user.partner_id.id],
+                                    subject=subj, body=note)
+        except Exception:
+            _logger.exception("Agreement: could not notify borrower after guarantor signed Part B")
 
     def _agr_record_borrower_agreement(self):
         """Store the borrower's agreement (snapshot of the HR data + today's date).
@@ -954,7 +979,7 @@ class ReslLoan(models.Model):
                 ) % {'borrower': loan.employee_id.name, 'loan': loan.name}
             try:
                 loan.activity_schedule(
-                    'mail.mail_activity_data_todo',
+                    TODO_ACTIVITY,
                     user_id=g_user.id,
                     summary=_("Guarantee Request – Accept or Reject: %s") % loan.name,
                     note="%s<br/><a href='%s' target='_blank'>%s</a>" % (
@@ -967,8 +992,9 @@ class ReslLoan(models.Model):
                     loan.message_notify(
                         partner_ids=[g_user.partner_id.id],
                         subject=_("Loan Agreement Ready for Guarantee: %s") % loan.name,
-                        body="%s<br/><p><a href='%s' style='display:inline-block;padding:8px 14px;"
-                             "background:#7a1f2b;color:#fff;border-radius:6px;text-decoration:none;'>%s</a></p>" % (
+                        # Markup: the link must be shown as a button, not as text
+                        body=Markup("%s<br/><p><a href='%s' style='display:inline-block;padding:8px 14px;"
+                                    "background:#7a1f2b;color:#fff;border-radius:6px;text-decoration:none;'>%s</a></p>") % (
                                  note_text, agr_url, _("Open Agreement")),
                     )
                 except Exception:
@@ -992,7 +1018,7 @@ class ReslLoan(models.Model):
         att = self.env['ir.attachment'].sudo().create({
             # stored as base64 INSIDE the database (db_datas), not in the filestore
             'name': filename[:200], 'db_datas': base64.b64encode(content), 'mimetype': mimetype,
-            'res_model': 'resl.loan', 'res_id': self.id, 'description': FILE_TAG,
+            'res_model': LOAN_MODEL, 'res_id': self.id, 'description': FILE_TAG,
         })
         self.sudo().message_post(body=_("%s uploaded %s to the agreement.") % (self.env.user.name, att.name))
         return att
@@ -1006,11 +1032,11 @@ class ReslLoan(models.Model):
         # Opens the agreement as a popup on the current page (see
         # static/src/js/agreement_popup.js); the page is refreshed when it closes.
         return {
-            'type': 'ir.actions.client',
+            'type': _CLIENT_ACTION,
             'tag': 'resl_agreement_popup',
             'params': {
                 'url': '/resl/agreement/%d' % self.id,
-                'title': _("Loan Agreement – %s") % (self.name or ''),
+                'title': _agreement_title(self.name),
             },
         }
 
@@ -1022,11 +1048,11 @@ class ReslLoan(models.Model):
         agrees with "Accept and Agree" on the guarantor line)."""
         self.ensure_one()
         return {
-            'type': 'ir.actions.client',
+            'type': _CLIENT_ACTION,
             'tag': 'resl_agreement_popup',
             'params': {
                 'url': '/resl/agreement/%d?view=1' % self.id,
-                'title': _("Loan Agreement – %s") % (self.name or ''),
+                'title': _agreement_title(self.name),
             },
         }
 
@@ -1124,14 +1150,14 @@ class ReslLoan(models.Model):
     def _agr_branch_manager_by_level(self, ou):
         """The Branch Manager of `ou` with the LOWEST level present
         (I, else II, else III). Only employees with a user count."""
-        Employee = self.env['hr.employee'].sudo()
+        employee_model = self.env['hr.employee'].sudo()
         domain = [('user_id', '!=', False), ('default_operating_unit_id', '=', ou.id)]
-        if 'job_title' in Employee._fields:
+        if 'job_title' in employee_model._fields:
             domain += ['|', ('job_id.name', 'ilike', 'manager'), ('job_title', 'ilike', 'manager')]
         else:
             domain += [('job_id.name', 'ilike', 'manager')]
-        best, best_lvl = Employee.browse(), 99
-        for e in Employee.search(domain, order='id'):
+        best, best_lvl = employee_model.browse(), 99
+        for e in employee_model.search(domain, order='id'):
             lvl = self._agr_branch_manager_level(e)
             if lvl and lvl < best_lvl:
                 best, best_lvl = e, lvl
@@ -1146,7 +1172,44 @@ class ReslLoan(models.Model):
             found = self._find_role_employee_by_group(xmlid, exclude_employee_ids=exclude)
             if found and found.user_id:
                 return found.user_id, role
-        return self.env['res.users'], False
+        return self.env[USERS_MODEL], False
+
+    def _agr_assign_approver(self, user, role):
+        self.designated_approver_id = user.id
+        self.manager_user_id = user.id
+        self.designated_approver_role = role
+
+    def _agr_branch_approver(self, emp):
+        """(user, role) for a Branch / Sub-branch / Service Center request:
+        Branch Manager-I first, then -II, then -III. (False, False) when the
+        unit is not a branch or has no manager."""
+        ou = self.sudo().operating_unit_id
+        wut = getattr(ou, 'work_unit_type', False) if ou else False
+        if not (ou and wut in BRANCH_TYPES):
+            return False, False
+        mgr = self._agr_branch_manager_by_level(ou)
+        if not mgr:
+            return False, False
+        if mgr.id != emp.id:
+            return mgr.user_id, _("Manager")
+        # the borrower IS the top branch manager: the Accountant
+        # (Disbursement) approves for him / her
+        acct = self._find_branch_accountant(ou, exclude_employee_ids=[emp.id])
+        if not acct:
+            return False, False
+        return acct.user_id, _("Accountant (Disbursement)")
+
+    def _agr_designate_approver(self, emp, fallback_on):
+        user, role = self._agr_branch_approver(emp)
+        if user and not (emp.user_id and user.id == emp.user_id.id):
+            self._agr_assign_approver(user, role)
+        # Nobody found at all: route to Head Office instead of nobody.
+        # Done HERE (not only at submit) because this field is recomputed
+        # every time the form is opened.
+        if fallback_on and not self.designated_approver_id:
+            user, role = self._agr_fallback_approver(emp)
+            if user:
+                self._agr_assign_approver(user, role)
 
     def _compute_designated_approver(self):
         super()._compute_designated_approver()
@@ -1160,33 +1223,7 @@ class ReslLoan(models.Model):
             # approver: keep it.
             if loan.approver_routing_source == 'rule' and loan.designated_approver_id:
                 continue
-            ou = loan.sudo().operating_unit_id
-            wut = getattr(ou, 'work_unit_type', False) if ou else False
-            # Branch / Sub-branch / Service Center: Branch Manager-I first,
-            # then -II, then -III.
-            if ou and wut in BRANCH_TYPES:
-                mgr = loan._agr_branch_manager_by_level(ou)
-                if mgr:
-                    if mgr.id == emp.id:
-                        # the borrower IS the top branch manager: the
-                        # Accountant (Disbursement) approves for him / her
-                        acct = loan._find_branch_accountant(ou, exclude_employee_ids=[emp.id])
-                        user, role = (acct.user_id, _("Accountant (Disbursement)")) if acct else (False, False)
-                    else:
-                        user, role = mgr.user_id, _("Manager")
-                    if user and not (emp.user_id and user.id == emp.user_id.id):
-                        loan.designated_approver_id = user.id
-                        loan.manager_user_id = user.id
-                        loan.designated_approver_role = role
-            # Nobody found at all: route to Head Office instead of nobody.
-            # Done HERE (not only at submit) because this field is recomputed
-            # every time the form is opened.
-            if fallback_on and not loan.designated_approver_id:
-                user, role = loan._agr_fallback_approver(emp)
-                if user:
-                    loan.designated_approver_id = user.id
-                    loan.manager_user_id = user.id
-                    loan.designated_approver_role = role
+            loan._agr_designate_approver(emp, fallback_on)
 
     def action_submit_manager(self):
         for loan in self:
@@ -1248,11 +1285,11 @@ class ReslLoanGuarantee(models.Model):
         self.ensure_one()
         loan = self.loan_id
         return {
-            'type': 'ir.actions.client',
+            'type': _CLIENT_ACTION,
             'tag': 'resl_agreement_popup',
             'params': {
                 'url': '/resl/agreement/%d?g=%d' % (loan.id, self.id),
-                'title': _("Loan Agreement – %s") % (loan.name or ''),
+                'title': _agreement_title(loan.name),
             },
         }
 
@@ -1271,7 +1308,7 @@ class ReslLoanGuarantee(models.Model):
                      "and agreed the agreement. You will be notified when you can "
                      "agree it as the borrower.") % {'g': g.guarantor_id.name, 'loan': loan.name}
             try:
-                loan.activity_schedule('mail.mail_activity_data_todo',
+                loan.activity_schedule(TODO_ACTIVITY,
                                        user_id=borrower_user.id, summary=subj, note=note)
                 if borrower_user.partner_id:
                     loan.message_notify(partner_ids=[borrower_user.partner_id.id],
@@ -1289,7 +1326,7 @@ class ReslLoanGuarantee(models.Model):
         return res
 
     def _compute_guarantor_release_date(self):
-        dates = self.env['resl.loan']._resignation_release_dates(
+        dates = self.env[LOAN_MODEL]._resignation_release_dates(
             self.mapped('guarantor_id').ids)
         for line in self:
             line.guarantor_release_date = dates.get(line.guarantor_id.id) or False

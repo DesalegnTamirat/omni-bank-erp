@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ══════════════════════════════════════════════════════════════════
+         1. MAIL MESSAGE HISTORY VIEWS
+    ══════════════════════════════════════════════════════════════════ -->
+    <record id="view_mail_message_history_search" model="ir.ui.view">
+        <field name="name">mail.message.history.search</field>
+        <field name="model">mail.message.history</field>
+        <field name="arch" type="xml">
+            <search string="Search Archived Mail Messages">
+                <field name="subject" filter_domain="['|', '|', ('subject', 'ilike', self), ('body', 'ilike', self), ('record_name', 'ilike', self)]"/>
+                <field name="original_message_id"/>
+                <field name="author_id"/>
+                <field name="author_name"/>
+                <field name="email_from"/>
+                <field name="partner_ids"/>
+                <field name="recipient_summary"/>
+                <field name="model"/>
+                <field name="res_id"/>
+                <field name="record_name"/>
+                <field name="message_type"/>
+                <separator/>
+                <filter name="filter_comments" string="Comments" domain="[('message_type', '=', 'comment')]"/>
+                <filter name="filter_notifications" string="System Notifications" domain="[('message_type', '=', 'notification')]"/>
+                <filter name="filter_emails" string="Emails (In/Out)" domain="[('message_type', 'in', ['email', 'email_outgoing'])]"/>
+                <filter name="filter_has_attachments" string="Has Attachments" domain="[('attachment_ids', '!=', False)]"/>
+                <filter name="filter_has_failure" string="Has Delivery Failure" domain="[('has_failure', '=', True)]"/>
+                <separator/>
+                <filter name="filter_orig_create_date" string="Original Created Date" date="original_create_date"/>
+                <filter name="filter_archived_date" string="Archived Date" date="archived_date"/>
+                <group>
+                    <filter name="group_model" string="Related Model" context="{'group_by': 'model'}"/>
+                    <filter name="group_type" string="Message Type" context="{'group_by': 'message_type'}"/>
+                    <filter name="group_author" string="Author / Sender" context="{'group_by': 'author_id'}"/>
+                    <filter name="group_create_month" string="Creation Month" context="{'group_by': 'original_create_date:month'}"/>
+                    <filter name="group_archived_month" string="Archived Month" context="{'group_by': 'archived_date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_mail_message_history_list" model="ir.ui.view">
+        <field name="name">mail.message.history.list</field>
+        <field name="model">mail.message.history</field>
+        <field name="arch" type="xml">
+            <list string="Mail Message History" create="0" edit="0" delete="0" default_order="original_create_date desc, id desc">
+                <field name="original_message_id" string="Orig. ID"/>
+                <field name="original_create_date" string="Created On"/>
+                <field name="author_id"/>
+                <field name="author_name" optional="hide"/>
+                <field name="email_from" optional="hide"/>
+                <field name="recipient_summary" string="Recipients"/>
+                <field name="subject"/>
+                <field name="preview"/>
+                <field name="model" string="Model"/>
+                <field name="record_name" string="Document"/>
+                <field name="res_id" optional="hide"/>
+                <field name="message_type" widget="badge"/>
+                <field name="attachment_count" string="Attach."/>
+                <field name="notification_count" string="Notifs"/>
+                <field name="has_failure" string="Failure" widget="boolean"/>
+                <field name="archived_date"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_mail_message_history_form" model="ir.ui.view">
+        <field name="name">mail.message.history.form</field>
+        <field name="model">mail.message.history</field>
+        <field name="arch" type="xml">
+            <form string="Archived Mail Message" create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_open_document" string="Open Related Document" type="object" class="btn-primary" icon="fa-external-link" invisible="not model or not res_id"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" icon="fa-bell" disabled="1">
+                            <field name="notification_count" widget="statinfo" string="Notifications"/>
+                        </button>
+                        <button class="oe_stat_button" icon="fa-paperclip" disabled="1">
+                            <field name="attachment_count" widget="statinfo" string="Attachments"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="subject" string="Subject"/>
+                        <h1>
+                            <field name="subject" placeholder="No Subject"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Origin &amp; Recipients">
+                            <field name="author_id"/>
+                            <field name="author_name"/>
+                            <field name="email_from"/>
+                            <field name="partner_ids" widget="many2many_tags"/>
+                            <field name="recipient_summary"/>
+                            <field name="incoming_email_to" invisible="not incoming_email_to"/>
+                            <field name="incoming_email_cc" invisible="not incoming_email_cc"/>
+                            <field name="outgoing_email_to" invisible="not outgoing_email_to"/>
+                        </group>
+                        <group string="Related Document &amp; Traceability">
+                            <field name="model"/>
+                            <field name="res_id"/>
+                            <field name="record_name"/>
+                            <field name="message_type" widget="badge"/>
+                            <field name="subtype_id"/>
+                            <field name="subtype_name" invisible="subtype_id"/>
+                            <field name="original_message_id"/>
+                            <field name="original_parent_id"/>
+                            <field name="original_create_date"/>
+                            <field name="original_create_uid"/>
+                            <field name="archived_date"/>
+                            <field name="archive_log_id"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Message Content" name="content">
+                            <field name="body" readonly="1"/>
+                            <group string="Tracked Field Changes" invisible="not tracking_summary">
+                                <field name="tracking_summary" nolabel="1" readonly="1"/>
+                            </group>
+                        </page>
+                        <page string="Notifications &amp; Delivery Status" name="notifications">
+                            <field name="notification_ids" readonly="1">
+                                <list create="0" edit="0" delete="0">
+                                    <field name="original_notification_id" string="Orig. Notif ID"/>
+                                    <field name="res_partner_id"/>
+                                    <field name="recipient_name" optional="hide"/>
+                                    <field name="mail_email_address"/>
+                                    <field name="notification_type" widget="badge"/>
+                                    <field name="notification_status" widget="badge" decoration-success="notification_status == 'sent'" decoration-danger="notification_status in ('bounce', 'exception')" decoration-warning="notification_status in ('ready', 'process', 'canceled')"/>
+                                    <field name="is_read"/>
+                                    <field name="read_date"/>
+                                    <field name="failure_type"/>
+                                    <field name="failure_reason"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Attachments" name="attachments">
+                            <field name="attachment_ids" readonly="1">
+                                <list create="0" edit="0" delete="0">
+                                    <field name="name"/>
+                                    <field name="mimetype"/>
+                                    <field name="file_size"/>
+                                    <field name="datas" widget="binary" filename="name" string="Download"/>
+                                    <field name="res_model"/>
+                                    <field name="res_id"/>
+                                    <field name="create_date"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Technical Metadata" name="technical">
+                            <group>
+                                <group>
+                                    <field name="date"/>
+                                    <field name="is_internal"/>
+                                    <field name="mail_activity_type_id"/>
+                                    <field name="record_company_id"/>
+                                    <field name="record_alias_domain_id"/>
+                                </group>
+                                <group>
+                                    <field name="message_id"/>
+                                    <field name="reply_to"/>
+                                    <field name="pinned_at"/>
+                                    <field name="original_write_uid"/>
+                                    <field name="original_write_date"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_mail_message_history" model="ir.actions.act_window">
+        <field name="name">Mail Message History</field>
+        <field name="res_model">mail.message.history</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_mail_message_history_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No archived mail messages yet.
+            </p>
+            <p>
+                Historical mail messages and notifications archived by the scheduled policy appear here in read-only audit mode.
+            </p>
+        </field>
+    </record>
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         2. MAIL NOTIFICATION HISTORY VIEWS
+    ══════════════════════════════════════════════════════════════════ -->
+    <record id="view_mail_notification_history_search" model="ir.ui.view">
+        <field name="name">mail.notification.history.search</field>
+        <field name="model">mail.notification.history</field>
+        <field name="arch" type="xml">
+            <search string="Search Archived Notifications">
+                <field name="res_partner_id"/>
+                <field name="mail_email_address"/>
+                <field name="original_notification_id"/>
+                <field name="original_mail_message_id"/>
+                <field name="message_subject"/>
+                <field name="message_model"/>
+                <separator/>
+                <filter name="filter_unread" string="Unread" domain="[('is_read', '=', False)]"/>
+                <filter name="filter_failures" string="Delivery Failures" domain="[('notification_status', 'in', ['bounce', 'exception', 'canceled'])]"/>
+                <group>
+                    <filter name="group_recipient" string="Recipient" context="{'group_by': 'res_partner_id'}"/>
+                    <filter name="group_status" string="Status" context="{'group_by': 'notification_status'}"/>
+                    <filter name="group_type" string="Type" context="{'group_by': 'notification_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_mail_notification_history_list" model="ir.ui.view">
+        <field name="name">mail.notification.history.list</field>
+        <field name="model">mail.notification.history</field>
+        <field name="arch" type="xml">
+            <list string="Mail Notification History" create="0" edit="0" delete="0">
+                <field name="original_notification_id" string="Orig. ID"/>
+                <field name="original_mail_message_id" string="Orig. Msg ID"/>
+                <field name="history_message_id"/>
+                <field name="message_create_date"/>
+                <field name="res_partner_id"/>
+                <field name="mail_email_address"/>
+                <field name="notification_type" widget="badge"/>
+                <field name="notification_status" widget="badge" decoration-success="notification_status == 'sent'" decoration-danger="notification_status in ('bounce', 'exception')" decoration-warning="notification_status in ('ready', 'process', 'canceled')"/>
+                <field name="is_read"/>
+                <field name="read_date"/>
+                <field name="failure_type"/>
+                <field name="archived_date"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_mail_notification_history" model="ir.actions.act_window">
+        <field name="name">Mail Notification History</field>
+        <field name="res_model">mail.notification.history</field>
+        <field name="view_mode">list</field>
+        <field name="search_view_id" ref="view_mail_notification_history_search"/>
+    </record>
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         3. ARCHIVE EXECUTION LOGS
+    ══════════════════════════════════════════════════════════════════ -->
+    <record id="view_mail_archive_execution_log_list" model="ir.ui.view">
+        <field name="name">mail.archive.execution.log.list</field>
+        <field name="model">mail.archive.execution.log</field>
+        <field name="arch" type="xml">
+            <list string="Mail Archiving Execution Logs" create="0" edit="0" delete="0">
+                <field name="name"/>
+                <field name="execution_date"/>
+                <field name="finished_date"/>
+                <field name="trigger_mode" widget="badge"/>
+                <field name="retention_days"/>
+                <field name="batch_size"/>
+                <field name="eligible_count"/>
+                <field name="archived_messages_count"/>
+                <field name="archived_notifications_count"/>
+                <field name="preserved_attachments_count"/>
+                <field name="failed_records_count"/>
+                <field name="state" widget="badge" decoration-success="state == 'done'" decoration-warning="state in ('running', 'partial')" decoration-danger="state == 'failed'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_mail_archive_execution_log_form" model="ir.ui.view">
+        <field name="name">mail.archive.execution.log.form</field>
+        <field name="model">mail.archive.execution.log</field>
+        <field name="arch" type="xml">
+            <form string="Mail Archiving Execution Log" create="0" edit="0" delete="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="execution_date"/>
+                            <field name="finished_date"/>
+                            <field name="trigger_mode"/>
+                            <field name="state" widget="badge"/>
+                        </group>
+                        <group>
+                            <field name="retention_days"/>
+                            <field name="batch_size"/>
+                            <field name="eligible_count"/>
+                            <field name="archived_messages_count"/>
+                            <field name="archived_notifications_count"/>
+                            <field name="preserved_attachments_count"/>
+                            <field name="failed_records_count"/>
+                        </group>
+                    </group>
+                    <group string="Error / Diagnostic Details" invisible="not error_details">
+                        <field name="error_details" nolabel="1" readonly="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_mail_archive_execution_log" model="ir.actions.act_window">
+        <field name="name">Mail Archive Execution Logs</field>
+        <field name="res_model">mail.archive.execution.log</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         4. CONFIGURATION MENUS (Employees -> Configuration)
+    ══════════════════════════════════════════════════════════════════ -->
+    <menuitem id="menu_mail_message_history"
+              name="Mail Message History"
+              action="action_mail_message_history"
+              parent="hr.menu_human_resources_configuration"
+              sequence="11"
+              groups="hr.group_hr_user,hr.group_hr_manager,base.group_system"/>
+
+    <menuitem id="menu_mail_archive_execution_log"
+              name="Mail Archive Execution Logs"
+              action="action_mail_archive_execution_log"
+              parent="hr.menu_human_resources_configuration"
+              sequence="12"
+              groups="hr.group_hr_manager,base.group_system"/>
+</odoo>

@@ -287,17 +287,17 @@ class HelpdeskApiController(http.Controller):
             or ""
         ).strip()
 
-        if not description and not subject:
-            return self._json_error("Either 'subject' or 'description' is required to create a ticket.", status=400)
-
+        # Description and Customer Inquiries are optional; keep empty when omitted
         if not subject:
-            subject = description[:60]
+            subject = description[:60] if description else "/"
 
         # Extract customer profile data
+        TicketModel = request.env["helpdesk.ticket"]
         cust = payload.get("customer") or {}
-        customer_name = (cust.get("name") or payload.get("customer_name") or payload.get("partner_name") or "").strip()
+        raw_customer_name = (cust.get("name") or payload.get("customer_name") or payload.get("partner_name") or "").strip()
         phone = (cust.get("phone") or payload.get("phone_number") or payload.get("phone") or payload.get("partner_phone") or "").strip()
         phone_secondary = (cust.get("secondary_phone") or payload.get("secondary_phone") or payload.get("partner_phone_secondary") or "").strip()
+        customer_name = raw_customer_name if TicketModel._is_valid_customer_name(raw_customer_name, (phone, phone_secondary)) else ""
         email = (cust.get("email") or payload.get("customer_email") or payload.get("email") or payload.get("partner_email") or "").strip()
         account_number = (cust.get("account_number") or payload.get("account_number") or "").strip()
         cif_number = (cust.get("cif_number") or payload.get("cif_number") or "").strip()
@@ -344,8 +344,8 @@ class HelpdeskApiController(http.Controller):
             if domain:
                 partner = partner_model.search(["|"] * (len(domain) - 1) + domain, limit=1)
 
-        # Create partner if not found and an actual customer name is provided
-        if not partner and customer_name:
+        # Create partner if not found and customer details are provided
+        if not partner and (customer_name or phone or email or account_number):
             try:
                 partner_vals = {
                     "name": customer_name or phone or account_number or "API Customer",
@@ -481,6 +481,14 @@ class HelpdeskApiController(http.Controller):
             else:
                 category = cat_model.search([("name", "=ilike", str(category_id))], limit=1)
 
+        valid_partner_name = (
+            partner.name
+            if (partner and TicketModel._is_valid_customer_name(partner.name, (phone, phone_secondary, partner.phone)))
+            else False
+        )
+        effective_customer_name = customer_name or valid_partner_name or False
+        plain_desc = tools.html2plaintext(description).strip() if description else False
+
         # Build ticket create dictionary
         ticket_vals = {
             "name": subject,
@@ -491,15 +499,15 @@ class HelpdeskApiController(http.Controller):
             "case_type_id": case_type.id if case_type else False,
             "company_id": user.company_id.id or 1,
             "partner_id": partner.id if partner else False,
-            "partner_name": partner.name if partner else (customer_name or False),
-            "customer_name": customer_name or (partner.name if partner else False),
+            "partner_name": effective_customer_name,
+            "customer_name": effective_customer_name,
             "partner_phone": phone or (partner.phone if partner else False),
             "phone_number": phone or (partner.phone if partner else False),
             "partner_phone_secondary": phone_secondary,
             "partner_email": email or (partner.email if partner else False),
             "customer_email": email or (partner.email if partner else False),
-            "customer_inquires": inquires or (tools.html2plaintext(description).strip() if description else False),
-            "customer_request_details": inquires or (tools.html2plaintext(description).strip() if description else False),
+            "customer_inquires": inquires or plain_desc or False,
+            "customer_request_details": inquires or plain_desc or False,
             "account_number": account_number or (partner.account_number if partner else False),
             "cif_number": cif_number or (partner.cif_number if partner else False),
             "fayda_number": fayda_number or (partner.fayda_number if partner else False),
@@ -543,7 +551,9 @@ class HelpdeskApiController(http.Controller):
 
         # Create ticket record (bypass UI Finacle search guard for REST API integrations)
         try:
-            ticket = request.env["helpdesk.ticket"].sudo().with_context(bunna_skip_cbs_check=True).create(ticket_vals)
+            ticket = request.env["helpdesk.ticket"].sudo().with_context(
+                bunna_skip_cbs_check=True, bunna_third_party_api=True
+            ).create(ticket_vals)
             if hasattr(ticket, "_sync_customer_type_id"):
                 ticket._sync_customer_type_id()
             request.env.cr.commit()
@@ -554,7 +564,7 @@ class HelpdeskApiController(http.Controller):
         # Auto-fetch CBS customer & account info when a phone number is sent without account/CIF
         if phone and not account_number and not cif_number:
             try:
-                ticket._lookup_and_apply_cbs(phone, "phone")
+                ticket._lookup_and_apply_cbs(phone, "phone", mark_searched=True)
                 request.env.cr.commit()
             except Exception as cbs_err:
                 _logger.warning("Auto CBS lookup failed for ticket %s (phone=%s): %s", ticket.id, phone, str(cbs_err))
@@ -626,7 +636,11 @@ class HelpdeskApiController(http.Controller):
                     "contact_center_agent": ticket.sudo().contact_center_agent_id.name if ticket.sudo().contact_center_agent_id else None,
                     "customer": {
                         "id": ticket.partner_id.id if ticket.partner_id else None,
-                        "name": ticket.partner_name or (ticket.partner_id.name if ticket.partner_id else None),
+                        "name": ticket.customer_name or (
+                            ticket.partner_name
+                            if TicketModel._is_valid_customer_name(ticket.partner_name, (ticket.partner_phone, ticket.partner_phone_secondary))
+                            else None
+                        ),
                         "phone": ticket.partner_phone,
                         "email": ticket.partner_email,
                         "account_number": ticket.account_number,
@@ -693,7 +707,11 @@ class HelpdeskApiController(http.Controller):
                     "contact_center_agent": ticket.sudo().contact_center_agent_id.name if ticket.sudo().contact_center_agent_id else None,
                     "customer": {
                         "id": ticket.partner_id.id if ticket.partner_id else None,
-                        "name": ticket.partner_name or (ticket.partner_id.name if ticket.partner_id else None),
+                        "name": ticket.customer_name or (
+                            ticket.partner_name
+                            if TicketModel._is_valid_customer_name(ticket.partner_name, (ticket.partner_phone, ticket.partner_phone_secondary))
+                            else None
+                        ),
                         "phone": ticket.partner_phone,
                         "email": ticket.partner_email,
                         "account_number": ticket.account_number,

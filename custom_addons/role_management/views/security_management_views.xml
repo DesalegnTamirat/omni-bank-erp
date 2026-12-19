@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ========================================================== -->
+    <!-- 1. MODEL ACCESS RIGHTS (ir.model.access)                   -->
+    <!-- ========================================================== -->
+    <record id="view_role_mgmt_ir_model_access_list" model="ir.ui.view">
+        <field name="name">role.mgmt.ir.model.access.list</field>
+        <field name="model">ir.model.access</field>
+        <field name="arch" type="xml">
+            <list string="Model Access Rights (ACLs)" class="o_role_coffee_list" editable="top">
+                <field name="name"/>
+                <field name="model_id" options="{'no_create': True}"/>
+                <field name="group_id" options="{'no_create': True}"/>
+                <field name="perm_read" string="Read"/>
+                <field name="perm_write" string="Write"/>
+                <field name="perm_create" string="Create"/>
+                <field name="perm_unlink" string="Delete"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_role_mgmt_ir_model_access_form" model="ir.ui.view">
+        <field name="name">role.mgmt.ir.model.access.form</field>
+        <field name="model">ir.model.access</field>
+        <field name="arch" type="xml">
+            <form string="Model Access Right (ACL)" class="o_role_coffee_form">
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger"
+                            invisible="active"/>
+                    <div class="alert alert-info mb-3" role="alert">
+                        Every create, update, archive, or delete here is automatically recorded in <strong>Role Activity Logs</strong>.
+                    </div>
+                    <group>
+                        <group string="Target">
+                            <field name="name" placeholder="e.g. sales.order custom manager acl"/>
+                            <field name="model_id" options="{'no_create': True}"/>
+                            <field name="group_id" options="{'no_create': True}"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Permissions">
+                            <field name="perm_read"/>
+                            <field name="perm_write"/>
+                            <field name="perm_create"/>
+                            <field name="perm_unlink"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_role_mgmt_ir_model_access_search" model="ir.ui.view">
+        <field name="name">role.mgmt.ir.model.access.search</field>
+        <field name="model">ir.model.access</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="model_id"/>
+                <field name="group_id"/>
+                <filter name="global_acl" string="Global (All Users)" domain="[('group_id', '=', False)]"/>
+                <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
+                <group>
+                    <filter name="g_model" string="Model" context="{'group_by': 'model_id'}"/>
+                    <filter name="g_group" string="Security Group" context="{'group_by': 'group_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_role_mgmt_model_access" model="ir.actions.act_window">
+        <field name="name">Model Access Rights (ACLs)</field>
+        <field name="res_model">ir.model.access</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_role_mgmt_ir_model_access_search"/>
+        <field name="view_ids" eval="[
+            (5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_role_mgmt_ir_model_access_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_role_mgmt_ir_model_access_form')}),
+        ]"/>
+    </record>
+
+    <!-- ========================================================== -->
+    <!-- 2. RECORD RULES (ir.rule)                                  -->
+    <!-- ========================================================== -->
+    <record id="view_role_mgmt_ir_rule_list" model="ir.ui.view">
+        <field name="name">role.mgmt.ir.rule.list</field>
+        <field name="model">ir.rule</field>
+        <field name="arch" type="xml">
+            <list string="Record Rules" class="o_role_coffee_list">
+                <field name="name"/>
+                <field name="model_id"/>
+                <field name="groups" widget="many2many_tags"/>
+                <field name="global" string="Global" widget="boolean"/>
+                <field name="domain_force" string="Domain Filter"/>
+                <field name="perm_read" string="Read"/>
+                <field name="perm_write" string="Write"/>
+                <field name="perm_create" string="Create"/>
+                <field name="perm_unlink" string="Delete"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_role_mgmt_ir_rule_form" model="ir.ui.view">
+        <field name="name">role.mgmt.ir.rule.form</field>
+        <field name="model">ir.rule</field>
+        <field name="arch" type="xml">
+            <form string="Record Rule" class="o_role_coffee_form">
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger"
+                            invisible="active"/>
+                    <div class="alert alert-info mb-3" role="alert">
+                        Row-level security filter on model records. Changes are logged in <strong>Role Activity Logs</strong>.
+                    </div>
+                    <group>
+                        <group string="General">
+                            <field name="name" placeholder="e.g. Employee Own Department Records"/>
+                            <field name="model_id" options="{'no_create': True}"/>
+                            <field name="active"/>
+                            <field name="global" readonly="1"/>
+                        </group>
+                        <group string="Apply To Permissions">
+                            <field name="perm_read"/>
+                            <field name="perm_write"/>
+                            <field name="perm_create"/>
+                            <field name="perm_unlink"/>
+                        </group>
+                    </group>
+                    <group string="Security Groups (Leave empty for Global Rule)">
+                        <field name="groups" nolabel="1" widget="many2many_tags" options="{'no_create': True}"/>
+                    </group>
+                    <group string="Rule Domain Definition">
+                        <field name="domain_force" nolabel="1" placeholder="e.g. [('user_id', '=', user.id)]"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_role_mgmt_ir_rule_search" model="ir.ui.view">
+        <field name="name">role.mgmt.ir.rule.search</field>
+        <field name="model">ir.rule</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="model_id"/>
+                <field name="groups"/>
+                <field name="domain_force"/>
+                <filter name="global_rule" string="Global Rules" domain="[('global', '=', True)]"/>
+                <filter name="group_rule" string="Group Rules" domain="[('global', '=', False)]"/>
+                <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
+                <group>
+                    <filter name="g_model" string="Model" context="{'group_by': 'model_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_role_mgmt_record_rules" model="ir.actions.act_window">
+        <field name="name">Record Rules</field>
+        <field name="res_model">ir.rule</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_role_mgmt_ir_rule_search"/>
+        <field name="view_ids" eval="[
+            (5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_role_mgmt_ir_rule_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_role_mgmt_ir_rule_form')}),
+        ]"/>
+    </record>
+
+    <!-- ========================================================== -->
+    <!-- 3. SECURITY GROUPS & PERMISSIONS INSPECTOR (res.groups)    -->
+    <!-- ========================================================== -->
+    <record id="view_role_mgmt_res_groups_list" model="ir.ui.view">
+        <field name="name">role.mgmt.res.groups.list</field>
+        <field name="model">res.groups</field>
+        <field name="arch" type="xml">
+            <list string="Security Groups &amp; Permissions" create="0" delete="0" class="o_role_coffee_list">
+                <field name="full_name" string="Role / Group"/>
+                <field name="privilege_id" string="Category / Privilege"/>
+                <field name="all_users_count" string="Users"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_role_mgmt_res_groups_form" model="ir.ui.view">
+        <field name="name">role.mgmt.res.groups.form</field>
+        <field name="model">res.groups</field>
+        <field name="arch" type="xml">
+            <form string="Security Group Permissions" create="0" edit="0" delete="0" class="o_role_coffee_form">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="full_name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <field name="privilege_id" readonly="1"/>
+                        <field name="all_users_count" readonly="1"/>
+                        <field name="comment" readonly="1"/>
+                    </group>
+                    <notebook>
+                        <page string="Model Access Rights (ACLs)" name="acls">
+                            <field name="model_access" nolabel="1" readonly="1">
+                                <list create="0" delete="0">
+                                    <field name="name"/>
+                                    <field name="model_id"/>
+                                    <field name="perm_read" string="Read"/>
+                                    <field name="perm_write" string="Write"/>
+                                    <field name="perm_create" string="Create"/>
+                                    <field name="perm_unlink" string="Delete"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Record Rules" name="rules">
+                            <field name="rule_groups" nolabel="1" readonly="1">
+                                <list create="0" delete="0">
+                                    <field name="name"/>
+                                    <field name="model_id"/>
+                                    <field name="domain_force"/>
+                                    <field name="perm_read" string="Read"/>
+                                    <field name="perm_write" string="Write"/>
+                                    <field name="perm_create" string="Create"/>
+                                    <field name="perm_unlink" string="Delete"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Inherited Roles" name="implied">
+                            <field name="implied_ids" nolabel="1" readonly="1">
+                                <list create="0" delete="0">
+                                    <field name="full_name" string="Inherited Group"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Menus" name="menus">
+                            <field name="menu_access" nolabel="1" readonly="1">
+                                <list create="0" delete="0">
+                                    <field name="complete_name" string="Menu"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_role_mgmt_res_groups_search" model="ir.ui.view">
+        <field name="name">role.mgmt.res.groups.search</field>
+        <field name="model">res.groups</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="full_name"/>
+                <field name="privilege_id"/>
+                <filter name="internal_groups" string="Internal Roles" domain="[('share', '=', False)]"/>
+                <group>
+                    <filter name="g_priv" string="Category / Privilege" context="{'group_by': 'privilege_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_role_mgmt_security_groups" model="ir.actions.act_window">
+        <field name="name">Security Groups &amp; Permissions</field>
+        <field name="res_model">res.groups</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_role_mgmt_res_groups_search"/>
+        <field name="context">{'search_default_internal_groups': 1, 'search_default_g_priv': 1}</field>
+        <field name="view_ids" eval="[
+            (5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_role_mgmt_res_groups_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_role_mgmt_res_groups_form')}),
+        ]"/>
+    </record>
+</odoo>

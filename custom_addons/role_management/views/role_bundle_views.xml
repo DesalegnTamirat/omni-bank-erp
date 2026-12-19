@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_auto_role_bundle_list" model="ir.ui.view">
+        <field name="name">hr.auto.role.bundle.list</field>
+        <field name="model">hr.auto.role.bundle</field>
+        <field name="arch" type="xml">
+            <list string="Role Bundles / Job Profiles" class="o_role_coffee_list">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code" optional="show"/>
+                <field name="group_ids" widget="many2many_tags"/>
+                <field name="group_count" string="Roles"/>
+                <field name="rule_count" string="Linked Rules"/>
+                <field name="active" widget="boolean_toggle" groups="role_management.group_role_admin"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_auto_role_bundle_form" model="ir.ui.view">
+        <field name="name">hr.auto.role.bundle.form</field>
+        <field name="model">hr.auto.role.bundle</field>
+        <field name="arch" type="xml">
+            <form string="Role Bundle / Job Profile" class="o_role_coffee_form">
+                <header>
+                    <button name="action_sync_linked_rules" type="object"
+                            string="Sync Linked Rules" class="btn-primary" icon="fa-refresh"
+                            groups="role_management.group_role_admin"
+                            invisible="rule_count == 0"/>
+                    <button name="action_open_assign_wizard" type="object"
+                            string="Assign to Employee" class="btn-secondary" icon="fa-user-plus"
+                            groups="role_management.group_role_user"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger"
+                            invisible="active"/>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_rules" type="object"
+                                class="oe_stat_button" icon="fa-cogs">
+                            <field name="rule_count" widget="statinfo" string="Linked Rules"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name" string="Bundle / Profile Name"/>
+                        <h1>
+                            <field name="name" placeholder="e.g. Branch Manager Profile"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Profile Details">
+                            <field name="code" placeholder="e.g. BR_MGR"/>
+                            <field name="sequence"/>
+                            <field name="active" invisible="1"/>
+                        </group>
+                        <group string="Summary">
+                            <field name="group_count"/>
+                            <field name="description" placeholder="Describe which job function or team uses this role bundle..."/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Included Roles" name="groups">
+                            <div class="alert alert-info mb-3" role="alert">
+                                Updating the roles in this bundle automatically updates linked rules and re-syncs active rules.
+                            </div>
+                            <field name="group_ids" nolabel="1">
+                                <list>
+                                    <field name="display_name" string="Role / Group"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Linked Automated Rules" name="rules">
+                            <field name="rule_ids" nolabel="1" readonly="1">
+                                <list create="0" delete="0">
+                                    <field name="name"/>
+                                    <field name="state" widget="badge"
+                                           decoration-success="state == 'active'"
+                                           decoration-warning="state == 'draft'"/>
+                                    <field name="rule_type"/>
+                                    <field name="granted_count" string="Users"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_auto_role_bundle_search" model="ir.ui.view">
+        <field name="name">hr.auto.role.bundle.search</field>
+        <field name="model">hr.auto.role.bundle</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="group_ids"/>
+                <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_auto_role_bundle" model="ir.actions.act_window">
+        <field name="name">Role Bundles / Job Profiles</field>
+        <field name="res_model">hr.auto.role.bundle</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

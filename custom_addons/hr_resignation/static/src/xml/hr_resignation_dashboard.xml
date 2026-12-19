@@ -136,6 +136,15 @@
                         <div class="o_kpi_info">
                             <h3><t t-esc="state.stats.waiting_payment || 0"/></h3>
                             <span>Waiting Payment</span>
+                            <div class="mt-1" t-if="(state.stats.liability_due_count || 0) > 0">
+                                <span class="badge rounded-pill bg-danger text-white"
+                                      t-on-click.stop="onKpiClick"
+                                      data-domain="liability_due"
+                                      style="cursor: pointer; font-size: 0.7rem;"
+                                      title="View cases where employee owes Notice Liability / Staff Revolving to Bank">
+                                    <t t-esc="state.stats.liability_due_count"/> Liability Due
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -146,6 +155,15 @@
                         <div class="o_kpi_info">
                             <h3><t t-esc="state.stats.payment_completed || 0"/></h3>
                             <span>Payment Completed</span>
+                            <div class="mt-1" t-if="(state.stats.partial_od_count || 0) > 0">
+                                <span class="badge rounded-pill bg-warning text-dark"
+                                      t-on-click.stop="onKpiClick"
+                                      data-domain="partial_od"
+                                      style="cursor: pointer; font-size: 0.7rem;"
+                                      title="View partially paid settlements with unpaid OD balance">
+                                    <t t-esc="state.stats.partial_od_count"/> Partial OD Left
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </div>

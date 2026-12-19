@@ -17,6 +17,7 @@ def get_sender_signoff_html(env, sender_user=None, default_ou=None):
         sender_user = env.user
     elif isinstance(sender_user, int):
         sender_user = env['res.users'].browse(sender_user)
+    sender_user = sender_user.sudo()
 
     sender_emp = getattr(sender_user, 'employee_id', False) or env['hr.employee'].sudo().search([('user_id', '=', sender_user.id)], limit=1)
     sender_name = (sender_emp.name if sender_emp else sender_user.name) or 'People Operation Management Directorate'
@@ -42,6 +43,7 @@ def get_sender_signoff_text(env, sender_user=None, default_ou=None):
         sender_user = env.user
     elif isinstance(sender_user, int):
         sender_user = env['res.users'].browse(sender_user)
+    sender_user = sender_user.sudo()
 
     sender_emp = getattr(sender_user, 'employee_id', False) or env['hr.employee'].sudo().search([('user_id', '=', sender_user.id)], limit=1)
     sender_name = (sender_emp.name if sender_emp else sender_user.name) or 'People Operation Management Directorate'

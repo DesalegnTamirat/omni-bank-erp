@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import re
+
 from odoo import api, fields, models, tools, _
 from odoo.exceptions import UserError
 

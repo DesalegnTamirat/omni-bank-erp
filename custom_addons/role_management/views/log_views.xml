@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_auto_role_log_list" model="ir.ui.view">
+        <field name="name">hr.auto.role.log.list</field>
+        <field name="model">hr.auto.role.log</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0"
+                  class="o_role_coffee_list"
+                  decoration-success="action == 'granted'"
+                  decoration-danger="action == 'revoked'"
+                  decoration-muted="action in ('dry_granted','dry_revoked')">
+                <field name="change_date" string="Date &amp; Time"/>
+                <field name="origin_type" string="Changed Via" widget="badge"
+                       decoration-primary="origin_type == 'rule'"
+                       decoration-info="origin_type in ('manual_wizard', 'bundle')"
+                       decoration-success="origin_type == 'temporary'"
+                       decoration-danger="origin_type == 'security'"
+                       decoration-warning="origin_type in ('settings', 'config')"/>
+                <field name="rule_id" string="Rule" optional="show"/>
+                <field name="group_name" string="Role"/>
+                <field name="employee_name" string="Employee"/>
+                <field name="user_login" string="User Login" optional="show"/>
+                <field name="actor_name" string="Changed By"/>
+                <field name="old_role" string="Previous Role" optional="hide"/>
+                <field name="new_role" string="New Role" optional="hide"/>
+                <field name="action" widget="badge"
+                       decoration-success="action == 'granted'"
+                       decoration-danger="action == 'revoked'"/>
+                <field name="source" string="Trigger Source"/>
+                <field name="details" string="Details" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_auto_role_log_search" model="ir.ui.view">
+        <field name="name">hr.auto.role.log.search</field>
+        <field name="model">hr.auto.role.log</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="employee_name"/>
+                <field name="user_login"/>
+                <field name="rule_id"/>
+                <field name="group_name"/>
+                <field name="actor_name"/>
+                <filter name="granted" string="Granted" domain="[('action','=','granted')]"/>
+                <filter name="revoked" string="Revoked" domain="[('action','=','revoked')]"/>
+                <filter name="dry" string="Dry run" domain="[('action','in',('dry_granted','dry_revoked'))]"/>
+                <separator/>
+                <filter name="filter_change_date" string="Date" date="change_date"/>
+                <separator/>
+                <filter name="src_rules" string="Role Management (Rule)" domain="[('origin_type', '=', 'rule')]"/>
+                <filter name="src_manual" string="Role Management (Manual)" domain="[('origin_type', '=', 'manual_wizard')]"/>
+                <filter name="src_temporary" string="Role Management (Temporary)" domain="[('origin_type', '=', 'temporary')]"/>
+                <filter name="src_bundle" string="Role Management (Bundle)" domain="[('origin_type', '=', 'bundle')]"/>
+                <filter name="src_security" string="Security / ACL / Record Rule" domain="[('origin_type', '=', 'security')]"/>
+                <filter name="src_config" string="Configuration" domain="[('origin_type', '=', 'config')]"/>
+                <filter name="src_settings" string="Settings / External" domain="[('origin_type', '=', 'settings')]"/>
+                <group>
+                    <filter name="g_origin" string="Changed Via" context="{'group_by': 'origin_type'}"/>
+                    <filter name="g_rule" string="Rule" context="{'group_by': 'rule_id'}"/>
+                    <filter name="g_actor" string="Changed By" context="{'group_by': 'actor_name'}"/>
+                    <filter name="g_action" string="Result" context="{'group_by': 'action'}"/>
+                    <filter name="g_source" string="Triggered By" context="{'group_by': 'source'}"/>
+                    <filter name="g_date" string="Date" context="{'group_by': 'create_date:day'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_auto_role_log" model="ir.actions.act_window">
+        <field name="name">Role Activity Logs</field>
+        <field name="res_model">hr.auto.role.log</field>
+        <field name="view_mode">list</field>
+    </record>
+</odoo>

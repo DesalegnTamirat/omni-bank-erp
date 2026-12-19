@@ -121,12 +121,11 @@ class ReslCbsClient(models.AbstractModel):
         except requests.RequestException as e:
             _logger.error("CBS call %s failed: %s", path, self._redact(e, cfg))
             raise UserError(_("Could not reach the Core Banking service (%s). Please try again or contact IT.") % path)
-        if not resp.ok and allow_error:
-            return resp          # caller inspects the error body itself
-        if not resp.ok:
+        if not resp.ok and not allow_error:
             body = self._redact(resp.text, cfg)[:500]
             _logger.error("CBS call %s returned HTTP %s: %s", path, resp.status_code, body)
             raise UserError(self._format_error(body))
+        # With allow_error the caller inspects the error body itself.
         return resp
 
     @staticmethod
@@ -143,15 +142,15 @@ class ReslCbsClient(models.AbstractModel):
             for k in keys:
                 if data.get(k):
                     return data[k]
-            for v in data.values():
-                found = cls._find_key(v, keys)
-                if found:
-                    return found
+            children = data.values()
         elif isinstance(data, list):
-            for v in data:
-                found = cls._find_key(v, keys)
-                if found:
-                    return found
+            children = data
+        else:
+            return None
+        for child in children:
+            found = cls._find_key(child, keys)
+            if found:
+                return found
         return None
 
     # ── 1. Authentication ─────────────────────────────────────────────────
@@ -191,10 +190,10 @@ class ReslCbsClient(models.AbstractModel):
         if version and 'salary_account' in version._fields and version.salary_account:
             return str(version.salary_account).strip() or False
 
-        Version = self.env['hr.version'].sudo()
-        if 'salary_account' in Version._fields and 'employee_id' in Version._fields:
-            order = 'date_version desc, id desc' if 'date_version' in Version._fields else 'id desc'
-            found = Version.search(
+        version_model = self.env['hr.version'].sudo()
+        if 'salary_account' in version_model._fields and 'employee_id' in version_model._fields:
+            order = 'date_version desc, id desc' if 'date_version' in version_model._fields else 'id desc'
+            found = version_model.search(
                 [('employee_id', '=', emp.id), ('salary_account', '!=', False)],
                 order=order, limit=1,
             )
@@ -206,6 +205,49 @@ class ReslCbsClient(models.AbstractModel):
     def _expiry_date(self, loan):
         months = int(loan.loan_term_months or 0) or 12
         return (fields.Date.context_today(self) + relativedelta(months=months)).strftime(CBS_DATE_FORMAT)
+
+    def _get_branch_id(self, loan):
+        """Branch ID = the operating unit's SOL id (operating_unit.sol_id).
+        NB: operating_unit.code is an unrelated FK to hr_report_code."""
+        ou = self.env['resl.validations'].get_employee_operating_unit(loan.employee_id)
+        if not ou:
+            raise UserError(_(
+                "%s has no operating unit set (neither on the employee nor on any HR version)."
+            ) % loan.employee_id.name)
+        branch_id = str(ou.sol_id).strip() if 'sol_id' in ou._fields and ou.sol_id else ''
+        if not branch_id:
+            raise UserError(_(
+                "Operating unit '%s' has no SOL ID, so branchId cannot be sent. "
+                "Set its SOL ID under Operating Units."
+            ) % ou.name)
+        if CBS_BRANCH_ID_WIDTH:
+            branch_id = branch_id.zfill(CBS_BRANCH_ID_WIDTH)
+        return branch_id
+
+    @staticmethod
+    def _existing_active_account(data):
+        """The 13-digit account Finacle reports as already active for this
+        customer, or None."""
+        if not isinstance(data, dict):
+            return None
+        existing = data.get('activeAccount')
+        message = str(data.get('message') or '')
+        if (existing and re.fullmatch(r'\d{13}', str(existing).strip())
+                and 'already has an active' in message.lower()):
+            return str(existing).strip()
+        return None
+
+    def _account_number_from_response(self, resp, data, cfg):
+        number = None
+        if data is not None:
+            number = self._find_key(data, ('accountNumber', 'accountNo', 'acctNum', 'foracid', 'account', 'data', 'result'))
+        if not number or isinstance(number, (dict, list)):
+            number = resp.text
+        match = re.search(r'\d{13}', str(number or ''))
+        if not match:
+            _logger.error("CBS open-account: no 13-digit account in response: %s", self._redact(resp.text, cfg)[:300])
+            raise UserError(_("Core Banking did not return a valid account number."))
+        return match.group(0)
 
     def open_account(self, loan):
         """Open a new ODA account for the loan's borrower.
@@ -224,21 +266,7 @@ class ReslCbsClient(models.AbstractModel):
                 "%s has no salary account on their HR version, so a new account "
                 "cannot be opened (the CIF is resolved from it)."
             ) % loan.employee_id.name)
-        ou = self.env['resl.validations'].get_employee_operating_unit(loan.employee_id)
-        if not ou:
-            raise UserError(_(
-                "%s has no operating unit set (neither on the employee nor on any HR version)."
-            ) % loan.employee_id.name)
-        # Branch ID = the operating unit's SOL id (operating_unit.sol_id).
-        # NB: operating_unit.code is an unrelated FK to hr_report_code.
-        branch_id = str(ou.sol_id).strip() if 'sol_id' in ou._fields and ou.sol_id else ''
-        if not branch_id:
-            raise UserError(_(
-                "Operating unit '%s' has no SOL ID, so branchId cannot be sent. "
-                "Set its SOL ID under Operating Units."
-            ) % ou.name)
-        if CBS_BRANCH_ID_WIDTH:
-            branch_id = branch_id.zfill(CBS_BRANCH_ID_WIDTH)
+        branch_id = self._get_branch_id(loan)
 
         # The sanction limit is set by the opening call itself (new field `amount`),
         # so a brand-new account needs no separate extend-od-limit call.
@@ -256,26 +284,15 @@ class ReslCbsClient(models.AbstractModel):
         if not resp.ok:
             # Finacle: "Customer already has an active RESL1 account (...)".
             # The account already exists for this CIF, so link it instead of failing.
-            existing = data.get('activeAccount') if isinstance(data, dict) else None
-            message = str(data.get('message') or '') if isinstance(data, dict) else ''
-            if existing and re.fullmatch(r'\d{13}', str(existing).strip()) \
-                    and 'already has an active' in message.lower():
+            existing = self._existing_active_account(data)
+            if existing:
                 _logger.info("CBS open-account: customer already has active account %s; linking it.", existing)
-                return str(existing).strip(), False
+                return existing, False
             body = self._redact(resp.text, cfg)[:500]
             _logger.error("CBS call /api/cbs/open-account returned HTTP %s: %s", resp.status_code, body)
             raise UserError(self._format_error(body))
 
-        number = None
-        if data is not None:
-            number = self._find_key(data, ('accountNumber', 'accountNo', 'acctNum', 'foracid', 'account', 'data', 'result'))
-        if not number or isinstance(number, (dict, list)):
-            number = resp.text
-        match = re.search(r'\d{13}', str(number or ''))
-        if not match:
-            _logger.error("CBS open-account: no 13-digit account in response: %s", self._redact(resp.text, cfg)[:300])
-            raise UserError(_("Core Banking did not return a valid account number."))
-        return match.group(0), True
+        return self._account_number_from_response(resp, data, cfg), True
 
     # ── 3. Extend / set OD sanction limit ─────────────────────────────────
 
@@ -297,7 +314,7 @@ class ReslCbsClient(models.AbstractModel):
         term = int(loan.loan_term_months or 0) or loan._max_eligible_loan_term(emp)
         if not wage or wage <= 0:
             raise UserError(_("%s has no basic salary on record; cannot compute the new sanction limit.") % emp.name)
-        if term not in (3, 6):
+        if term not in (int(v) for v, _label in loan._selection_loan_term()):
             raise UserError(_("%(name)s is not eligible for a sanction limit (service-based multiplier is %(term)s).")
                             % {'name': emp.name, 'term': term})
         return float(wage) * term, wage, term

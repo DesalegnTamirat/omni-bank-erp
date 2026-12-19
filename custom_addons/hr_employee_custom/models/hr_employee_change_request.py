@@ -411,8 +411,10 @@ CATEGORY_FIELDS_MAP = {
     ],
     'contact': [
         'work_phone', 'mobile_phone', 'personal_phone', 'phone', 'work_email', 'private_email',
-        'private_street', 'private_street2', 'private_city', 'sub_city', 'private_state_id',
-        'private_zip', 'private_country_id'
+        'private_street', 'private_street2', 'private_city',
+        'city', 'city_amharic', 'sub_city', 'sub_city_amharic',
+        'region', 'region_amharic', 'woreda', 'woreda_amharic',
+        'private_state_id', 'private_zip', 'private_country_id'
     ],
     'identification': [
         'national_id', 'passport_id', 'passport_expiration_date', 'employee_tin', 'ssnid',

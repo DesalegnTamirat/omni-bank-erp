@@ -104,6 +104,7 @@ class SuccessionCandidateSetReadinessWizard(models.TransientModel):
             'candidate_assessed',
             'PPDD finalized assessment for candidate %s (Readiness: %s)' % (cand.employee_id.name, level_label)
         )
+        cand._notify_spmc_for_candidate_approval(score_val=cand.final_assessment_score)
 
         return {
             'type': 'ir.actions.client',

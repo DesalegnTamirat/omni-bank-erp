@@ -34,7 +34,10 @@ class BunnaSurveyParticipation(models.Model):
     survey_id = fields.Many2one(
         'survey.survey', string="Survey", required=True, ondelete='cascade', index=True)
     employee_id = fields.Many2one(
-        'hr.employee', string="Employee", required=True, ondelete='cascade', index=True)
+        'hr.employee', string="Employee", required=False, ondelete='cascade', index=True)
+    user_id = fields.Many2one(
+        'res.users', string="User", index=True,
+        compute='_compute_user_id', store=True, readonly=False)
     department_id = fields.Many2one(
         'hr.department', related='employee_id.department_id', store=True)
     state = fields.Selection([
@@ -48,24 +51,53 @@ class BunnaSurveyParticipation(models.Model):
     reminder_sent = fields.Boolean(default=False)
     overdue_sent = fields.Boolean(default=False)
 
+    @api.depends('employee_id', 'employee_id.user_id')
+    def _compute_user_id(self):
+        for rec in self:
+            if rec.employee_id and rec.employee_id.user_id:
+                rec.user_id = rec.employee_id.user_id
+
     @api.model
     def mark_employee_state(self, survey, user, state):
         """Update or create the one-way participation marker for `user` on `survey`."""
         if not survey or not user or user._is_public():
             return self.browse()
         employee = self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
-        if not employee:
+        if employee:
+            return self.mark_employee_record(survey, employee, state)
+        rec = self.sudo().search([
+            ('survey_id', '=', survey.id),
+            ('user_id', '=', user.id),
+        ], limit=1)
+        vals = {'state': state, 'user_id': user.id}
+        if state == 'completed':
+            vals['responded_date'] = fields.Datetime.now()
+        if rec:
+            if rec.state != 'completed' or state == 'completed':
+                rec.write(vals)
+            return rec
+        vals['survey_id'] = survey.id
+        return self.sudo().create(vals)
+
+    @api.model
+    def mark_employee_record(self, survey, employee, state):
+        """Same as `mark_employee_state` but starting from an hr.employee (no Odoo user needed)."""
+        if not survey or not employee:
             return self.browse()
         rec = self.sudo().search([
             ('survey_id', '=', survey.id),
             ('employee_id', '=', employee.id),
         ], limit=1)
         vals = {'state': state}
+        if employee.user_id:
+            vals['user_id'] = employee.user_id.id
         if state == 'completed':
             vals['responded_date'] = fields.Datetime.now()
         if rec:
             if rec.state != 'completed' or state == 'completed':
                 rec.write(vals)
+            elif employee.user_id and not rec.user_id:
+                rec.write({'user_id': employee.user_id.id})
             return rec
         vals.update({'survey_id': survey.id, 'employee_id': employee.id})
         return self.sudo().create(vals)

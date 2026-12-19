@@ -113,13 +113,23 @@ class ResUsersOperatingUnit(models.Model):
         default=lambda self: self._default_operating_unit(),
     )
 
+    @api.onchange("default_operating_unit_id")
+    def _onchange_default_operating_unit_id(self):
+        for record in self:
+            if (
+                record.default_operating_unit_id
+                and record.default_operating_unit_id.id
+                not in record.operating_unit_ids.ids
+            ):
+                record.operating_unit_ids |= record.default_operating_unit_id
+
     @api.onchange("operating_unit_ids")
     def _onchange_operating_unit_ids(self):
         for record in self:
             if (
                 record.default_operating_unit_id
-                and record.default_operating_unit_id
-                not in record.operating_unit_ids._origin
+                and record.default_operating_unit_id.id
+                not in record.operating_unit_ids.ids
             ):
                 record.default_operating_unit_id = False
 
@@ -160,6 +170,32 @@ class ResUsersOperatingUnit(models.Model):
         for user in self:
             user.assigned_operating_unit_ids = user.operating_unit_ids
         self.env.registry.clear_cache()
+
+    def _ensure_default_ou_in_assigned(self):
+        for user in self:
+            if (
+                user.default_operating_unit_id
+                and user.default_operating_unit_id.id not in user.assigned_operating_unit_ids.ids
+            ):
+                user.sudo().with_context(_skip_default_ou_sync=True).write({
+                    "assigned_operating_unit_ids": [(4, user.default_operating_unit_id.id)]
+                })
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        users = super().create(vals_list)
+        if not self.env.context.get("_skip_default_ou_sync"):
+            users.filtered("default_operating_unit_id")._ensure_default_ou_in_assigned()
+        return users
+
+    def write(self, vals):
+        res = super().write(vals)
+        if (
+            not self.env.context.get("_skip_default_ou_sync")
+            and vals.get("default_operating_unit_id")
+        ):
+            self._ensure_default_ou_in_assigned()
+        return res
 
 
 
@@ -289,10 +325,17 @@ class Users(models.Model):
     @api.model
     def _register_hook(self):
         super()._register_hook()
-        base_group = self.env.ref('base.group_user', raise_if_not_found=False)
-        user_group = self.env.ref('hr_employee_custom.group_hr_employee_user', raise_if_not_found=False)
-        if base_group and user_group and user_group not in base_group.implied_ids:
-            base_group.sudo().write({'implied_ids': [(4, user_group.id)]})
+        try:
+            with self.env.cr.savepoint(flush=False):
+                self.env.cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('hr_emp_custom_res_users_hook'))")
+                if not self.env.cr.fetchone()[0]:
+                    return
+                base_group = self.env.ref('base.group_user', raise_if_not_found=False)
+                user_group = self.env.ref('hr_employee_custom.group_hr_employee_user', raise_if_not_found=False)
+                if base_group and user_group and user_group.id not in base_group.implied_ids.ids:
+                    base_group.sudo().write({'implied_ids': [(4, user_group.id)]})
+        except Exception:
+            pass
 
     role = fields.Selection(inverse='_inverse_role')
 
@@ -300,15 +343,19 @@ class Users(models.Model):
         group_admin = self.env.ref('base.group_system', raise_if_not_found=False)
         group_user = self.env.ref('base.group_user', raise_if_not_found=False)
         for user in self:
-            if not user.role:
+            if not user.id or not user.role:
                 continue
             if user.role == 'group_system' and group_admin:
-                user.sudo().write({'group_ids': [(4, group_admin.id)]})
+                if group_admin not in user.group_ids:
+                    user.sudo().write({'group_ids': [(4, group_admin.id)]})
             elif user.role == 'group_user' and group_user:
-                cmds = [(4, group_user.id)]
+                cmds = []
+                if group_user not in user.group_ids:
+                    cmds.append((4, group_user.id))
                 if group_admin and group_admin in user.group_ids:
                     cmds.append((3, group_admin.id))
-                user.sudo().write({'group_ids': cmds})
+                if cmds:
+                    user.sudo().write({'group_ids': cmds})
 
     @api.onchange('role')
     def _onchange_role(self):
@@ -346,7 +393,7 @@ class Users(models.Model):
     def write(self, vals):
         res = super().write(vals)
         user_group = self.env.ref('hr_employee_custom.group_hr_employee_user', raise_if_not_found=False)
-        for user in self:
+        for user in self.filtered('id'):
             if user.company_id and not user.company_ids:
                 user.sudo().write({'company_ids': [(4, user.company_id.id)]})
             if user_group and ('group_ids' in vals or 'groups_id' in vals):
@@ -358,17 +405,26 @@ class Users(models.Model):
         super().init()
         # ——Home menu ——
         # Ensure users are redirected to Home menu instead of Apps upon module install or upgrade
-        self.env.cr.execute("""
-            DO $$
-            BEGIN
-                IF EXISTS (
-                    SELECT 1 
-                    FROM information_schema.columns 
+        try:
+            with self.env.cr.savepoint(flush=False):
+                self.env.cr.execute("""
+                    SELECT 1 FROM information_schema.columns
                     WHERE table_name = 'res_users' AND column_name = 'is_redirect_home'
-                ) THEN
-                    UPDATE res_users
-                    SET is_redirect_home = TRUE
-                    WHERE (is_redirect_home IS NULL OR is_redirect_home = FALSE) AND action_id IS NULL;
-                END IF;
-            END $$;
-        """)
+                    LIMIT 1
+                """)
+                if not self.env.cr.fetchone():
+                    return
+                self.env.cr.execute("""
+                    SELECT 1 FROM res_users
+                    WHERE (is_redirect_home IS NULL OR is_redirect_home = FALSE) AND action_id IS NULL
+                    LIMIT 1
+                """)
+                if self.env.cr.fetchone():
+                    self.env.cr.execute("SET LOCAL lock_timeout = '3s';")
+                    self.env.cr.execute("""
+                        UPDATE res_users
+                        SET is_redirect_home = TRUE
+                        WHERE (is_redirect_home IS NULL OR is_redirect_home = FALSE) AND action_id IS NULL
+                    """)
+        except Exception:
+            pass

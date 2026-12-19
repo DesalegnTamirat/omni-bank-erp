@@ -199,11 +199,24 @@ class HrEmployee(models.Model):
             'expert': 'Level 4 · Expert',
         }
 
-        # Helper to fetch required competencies for a given job position (no employee comparison)
+        from collections import defaultdict, deque
+
+        _job_comp_cache = {}
+        _job_static_cache = {}
+
+        # Pre-fetch active employee counts per job in a single query
+        emp_count_by_job = {}
+        for job_rec_grp, cnt in self.env['hr.employee']._read_group([('active', '=', True), ('job_id', '!=', False)], ['job_id'], ['__count']):
+            if job_rec_grp:
+                emp_count_by_job[job_rec_grp.id] = cnt
+
+        # Helper to fetch required competencies for a given job position (cached per job)
         def get_job_competencies(job):
-            comps = []
             if not job:
-                return comps
+                return []
+            if job.id in _job_comp_cache:
+                return _job_comp_cache[job.id]
+            comps = []
                 
             # 1. Try to fetch from competency.role.mapping
             if 'competency.role.mapping' in self.env:
@@ -230,6 +243,7 @@ class HrEmployee(models.Model):
                             'required': req,
                             'required_level_name': lvl_name,
                         })
+                    _job_comp_cache[job.id] = comps
                     return comps
             
             # 2. Fallback to the default job.competencies_id
@@ -251,7 +265,22 @@ class HrEmployee(models.Model):
                         'required': req,
                         'required_level_name': lvl_name,
                     })
+            _job_comp_cache[job.id] = comps
             return comps
+
+        def get_record_grade(rec, field_names=('grade', 'required_grade_id', 'grade_id', 'job_grade')):
+            if not rec:
+                return ''
+            for fname in field_names:
+                if hasattr(rec, fname):
+                    g = getattr(rec, fname)
+                    if g:
+                        val = (getattr(g, 'grade_name', False) or
+                               getattr(g, 'name', False) or
+                               getattr(g, 'display_name', False) or '')
+                        if val:
+                            return val
+            return ''
 
         def get_initials(name):
             clean = ''.join(c for c in (name or '') if c.isalpha() or c.isspace())
@@ -262,23 +291,42 @@ class HrEmployee(models.Model):
                 return parts[0][:2].upper()
             return (parts[0][0] + parts[-1][0]).upper()
 
-        # Build Graph of approved career path transitions first
+        # Build Graph of approved career path transitions in bulk (single node search + O(1) adjacency dicts)
         approved_paths = self.env['hr.career.path'].search([('state', 'in', ('approved', 'confirmed'))])
         if not approved_paths:
             approved_paths = self.env['hr.career.path'].search([])
         edges = []
+        edges_by_src = defaultdict(list)
+        vert_edges_by_src = defaultdict(list)
+        lat_edges_by_src = defaultdict(list)
+        nodes_by_path = defaultdict(list)
+        paths_by_anchor = defaultdict(list)
+        paths_by_target_job = defaultdict(list)
         all_target_job_ids = set()
-        
+
+        for p in approved_paths:
+            if p.anchor_job_id:
+                paths_by_anchor[p.anchor_job_id.id].append(p)
+
+        all_path_nodes = self.env['hr.career.path.node'].search(
+            [('career_path_id', 'in', approved_paths.ids)],
+            order='career_path_id, sequence, id'
+        ) if approved_paths else self.env['hr.career.path.node']
+        for n in all_path_nodes:
+            nodes_by_path[n.career_path_id.id].append(n)
+
         for p in approved_paths:
             anchor = p.anchor_job_id
             if not anchor:
                 continue
-            sorted_nodes = p.node_ids.sorted(key=lambda n: (n.sequence, n.id))
             prev_vertical = anchor
-            for n in sorted_nodes:
+            for n in nodes_by_path.get(p.id, ()):
                 if not n.target_job_id:
                     continue
-                all_target_job_ids.add(n.target_job_id.id)
+                tgt_id = n.target_job_id.id
+                all_target_job_ids.add(tgt_id)
+                if not paths_by_target_job[tgt_id] or paths_by_target_job[tgt_id][-1].id != p.id:
+                    paths_by_target_job[tgt_id].append(p)
                 if n.previous_job_id:
                     src_job = n.previous_job_id
                 elif n.parent_id and n.parent_id.target_job_id:
@@ -286,87 +334,87 @@ class HrEmployee(models.Model):
                 else:
                     src_job = prev_vertical
                 
-                edges.append({
+                edge_dict = {
                     'path_id': p.id,
                     'path_name': p.name,
                     'src_id': src_job.id,
                     'src_job': src_job,
-                    'dst_id': n.target_job_id.id,
+                    'dst_id': tgt_id,
                     'dst_job': n.target_job_id,
                     'movement_type': n.movement_type,
                     'node': n,
-                })
+                }
+                edges.append(edge_dict)
+                edges_by_src[src_job.id].append(edge_dict)
                 if n.movement_type == 'vertical':
+                    vert_edges_by_src[src_job.id].append(edge_dict)
                     prev_vertical = n.target_job_id
+                elif n.movement_type == 'lateral':
+                    lat_edges_by_src[src_job.id].append(edge_dict)
 
-        def build_node_payload(job, node_rec=None, is_root=False, is_leaf=False, is_intermediate=False, is_target=False, step_num=0, total_steps=0, movement_type='vertical'):
-            # 1. Experience Required: strictly from job position's Experience tab (experiance_id)
+        def get_job_static_data(job):
+            if job.id in _job_static_cache:
+                return _job_static_cache[job.id]
+            import re
             min_tenure = 0.0
-            if job:
-                if hasattr(job, 'experiance_id') and job.experiance_id:
-                    import re
-                    total_exp = 0.0
-                    for exp in job.experiance_id:
-                        req_num = getattr(exp, 'requirement', 0.0)
-                        if req_num > 0:
-                            total_exp += req_num
-                        else:
-                            exp_text = exp.experience.experience if hasattr(exp, 'experience') and hasattr(exp.experience, 'experience') and exp.experience.experience else ''
-                            if exp_text:
-                                match = re.search(r'\d+(\.\d+)?', str(exp_text))
-                                if match:
-                                    total_exp += float(match.group())
-                    min_tenure = total_exp
-                elif not hasattr(job, 'experiance_id') and node_rec and hasattr(node_rec, 'min_tenure_years') and node_rec.min_tenure_years:
-                    min_tenure = float(node_rec.min_tenure_years)
-            elif node_rec and hasattr(node_rec, 'min_tenure_years') and node_rec.min_tenure_years:
-                min_tenure = float(node_rec.min_tenure_years)
+            if hasattr(job, 'experiance_id') and job.experiance_id:
+                total_exp = 0.0
+                for exp in job.experiance_id:
+                    req_num = getattr(exp, 'requirement', 0.0)
+                    if req_num > 0:
+                        total_exp += req_num
+                    else:
+                        exp_text = exp.experience.experience if hasattr(exp, 'experience') and hasattr(exp.experience, 'experience') and exp.experience.experience else ''
+                        if exp_text:
+                            match = re.search(r'\d+(\.\d+)?', str(exp_text))
+                            if match:
+                                total_exp += float(match.group())
+                min_tenure = total_exp
 
-            # 2. Minimum PMS Score: from HR Policies tab on Job Position (minimum_pms_score) or Career Path Node
-            min_pms = 0.0
-            if job and hasattr(job, 'minimum_pms_score') and job.minimum_pms_score:
-                min_pms = float(job.minimum_pms_score)
-            elif node_rec and hasattr(node_rec, 'min_pms_score') and node_rec.min_pms_score:
-                min_pms = float(node_rec.min_pms_score)
+            min_pms = float(job.minimum_pms_score) if (hasattr(job, 'minimum_pms_score') and job.minimum_pms_score) else 0.0
 
-            req_qual = node_rec.required_qualification if node_rec and hasattr(node_rec, 'required_qualification') else ''
-            if not req_qual and job and hasattr(job, 'qualification_id') and job.qualification_id:
-                quals = job.qualification_id
+            req_qual = ''
+            if hasattr(job, 'qualification_id') and job.qualification_id:
                 qual_strings = []
-                for q in quals:
+                for q in job.qualification_id:
                     if q.qualification:
                         qual_strings.append(getattr(q.qualification, 'display_name', False) or getattr(q.qualification, 'qualification', False) or getattr(q.qualification, 'name', ''))
                 req_qual = ', '.join([s for s in qual_strings if s])
-            job_desc = node_rec.job_description if node_rec and hasattr(node_rec, 'job_description') else (job.description if job and hasattr(job, 'description') else '')
-            m_type = node_rec.movement_type if node_rec else movement_type
-            dept_name = job.department_id.name if (job and hasattr(job, 'department_id') and job.department_id) else ''
-            
+
+            job_desc = job.description if hasattr(job, 'description') and job.description else ''
+            dept_name = job.department_id.name if (hasattr(job, 'department_id') and job.department_id) else ''
             job_comps = get_job_competencies(job)
-            meets_tenure = True
-            meets_pms = True
-            
-            comp_gaps_count = 0
-            comp_met_count = len(job_comps)
+            data = {
+                'min_tenure': min_tenure,
+                'min_pms': min_pms,
+                'req_qual': req_qual,
+                'job_desc': job_desc,
+                'dept_name': dept_name,
+                'job_comps': job_comps,
+                'child_count': len(edges_by_src.get(job.id, ())),
+                'emp_count': emp_count_by_job.get(job.id, 0),
+                'grade_str': get_record_grade(job, ('grade', 'required_grade_id', 'grade_id')),
+                'career_lvl': getattr(job, 'career_level', 0),
+                'job_initials': get_initials(job.name),
+            }
+            _job_static_cache[job.id] = data
+            return data
+
+        def build_node_payload(job, node_rec=None, is_root=False, is_leaf=False, is_intermediate=False, is_target=False, step_num=0, total_steps=0, movement_type='vertical'):
+            static = get_job_static_data(job) if job else {}
+            min_tenure = static.get('min_tenure', 0.0)
+            if not min_tenure and (not job or not hasattr(job, 'experiance_id')) and node_rec and hasattr(node_rec, 'min_tenure_years') and node_rec.min_tenure_years:
+                min_tenure = float(node_rec.min_tenure_years)
+            min_pms = static.get('min_pms', 0.0)
+            if not min_pms and node_rec and hasattr(node_rec, 'min_pms_score') and node_rec.min_pms_score:
+                min_pms = float(node_rec.min_pms_score)
+
+            req_qual = (node_rec.required_qualification if node_rec and hasattr(node_rec, 'required_qualification') and node_rec.required_qualification else static.get('req_qual', ''))
+            job_desc = (node_rec.job_description if node_rec and hasattr(node_rec, 'job_description') and node_rec.job_description else static.get('job_desc', ''))
+            m_type = node_rec.movement_type if node_rec else movement_type
+            job_comps = static.get('job_comps', [])
             comp_total = len(job_comps)
-            readiness_pct = 100
             readiness_status = 'current' if is_root else 'ready'
-            
-            # Child count (outgoing branches from this job in the career path graph)
-            out_branches = [e for e in edges if e['src_id'] == job.id]
-            child_count = len(out_branches)
-            
-            emp_count = self.env['hr.employee'].search_count([('job_id', '=', job.id), ('active', '=', True)])
-
-            # Grade metadata
-            job_family = False
-
-            grade_str = ''
-            if hasattr(job, 'required_grade_id') and job.required_grade_id:
-                grade_str = getattr(job.required_grade_id, 'display_name', False) or getattr(job.required_grade_id, 'grade_name', False) or getattr(job.required_grade_id, 'name', '')
-            elif hasattr(job, 'grade_id') and job.grade_id:
-                grade_str = getattr(job.grade_id, 'display_name', False) or getattr(job.grade_id, 'grade_name', False) or getattr(job.grade_id, 'name', '')
-
-            career_lvl = getattr(job, 'career_level', 0)
                 
             if is_root:
                 badge_label = 'STARTING POSITION' if start_job_id else 'CURRENT ROLE'
@@ -385,12 +433,12 @@ class HrEmployee(models.Model):
                 'id': node_rec.id if node_rec else (0 if is_root else job.id),
                 'job_id': job.id,
                 'job_name': job.name,
-                'job_initials': get_initials(job.name),
-                'job_family_name': job_family,
-                'grade_name': grade_str,
-                'career_level': career_lvl,
-                'department_name': dept_name,
-                'employee_count': emp_count,
+                'job_initials': static.get('job_initials', 'EM'),
+                'job_family_name': False,
+                'grade_name': static.get('grade_str', ''),
+                'career_level': static.get('career_lvl', 0),
+                'department_name': static.get('dept_name', ''),
+                'employee_count': static.get('emp_count', 0),
                 'is_current': is_root,
                 'is_root': is_root,
                 'is_intermediate': is_intermediate,
@@ -398,50 +446,49 @@ class HrEmployee(models.Model):
                 'is_target': is_target,
                 'step_number': step_num,
                 'total_steps': total_steps,
-                'child_count': child_count,
+                'child_count': static.get('child_count', 0),
                 'badge_label': badge_label,
                 'movement_type': m_type,
                 'movement_label': (
                     'Promotion' if m_type in ('vertical', 'promotion') else
                     'Lateral (Cross-Functional / Same Grade)' if m_type == 'lateral' else 'Current Role'
                 ),
-                'readiness_percentage': readiness_pct,
+                'readiness_percentage': 100,
                 'readiness_status': readiness_status,
-                'competencies_gap_count': comp_gaps_count,
-                'competencies_met_count': comp_met_count,
+                'competencies_gap_count': 0,
+                'competencies_met_count': comp_total,
                 'competencies_total_count': comp_total,
                 'requirements': {
                     'current_tenure': round(curr_tenure, 1),
                     'min_tenure_years': min_tenure,
-                    'meets_tenure': meets_tenure,
+                    'meets_tenure': True,
                     'current_pms': round(curr_pms, 2),
                     'min_pms_score': min_pms,
-                    'meets_pms': meets_pms,
+                    'meets_pms': True,
                     'required_qualification': req_qual or '',
                     'job_description': job_desc or '',
                     'competencies': job_comps
                 }
             }
 
-        # Find all reachable jobs from current_job with BFS
+        # Find all reachable jobs from current_job with BFS (O(V+E) using edges_by_src)
         reachable_job_map = {} # job_id -> set of movement types
-        bfs_q = [(current_job.id, set())]
+        bfs_q = deque([(current_job.id, set())])
         visited_in_bfs = {current_job.id}
         while bfs_q:
-            c_jid, c_moves = bfs_q.pop(0)
-            for e in edges:
-                if e['src_id'] == c_jid:
-                    nxt_id = e['dst_id']
-                    nxt_moves = set(c_moves) | {e['movement_type']}
-                    if nxt_id not in reachable_job_map:
-                        reachable_job_map[nxt_id] = set()
-                    reachable_job_map[nxt_id].update(nxt_moves)
-                    # Only traverse along VERTICAL promotion edges.
-                    # Lateral transitions are direct terminal moves from the current position;
-                    # do NOT chain through lateral moves into other roles' career paths.
-                    if e['movement_type'] == 'vertical' and nxt_id not in visited_in_bfs:
-                        visited_in_bfs.add(nxt_id)
-                        bfs_q.append((nxt_id, nxt_moves))
+            c_jid, c_moves = bfs_q.popleft()
+            for e in edges_by_src.get(c_jid, ()):
+                nxt_id = e['dst_id']
+                nxt_moves = set(c_moves) | {e['movement_type']}
+                if nxt_id not in reachable_job_map:
+                    reachable_job_map[nxt_id] = set()
+                reachable_job_map[nxt_id].update(nxt_moves)
+                # Only traverse along VERTICAL promotion edges.
+                # Lateral transitions are direct terminal moves from the current position;
+                # do NOT chain through lateral moves into other roles' career paths.
+                if e['movement_type'] == 'vertical' and nxt_id not in visited_in_bfs:
+                    visited_in_bfs.add(nxt_id)
+                    bfs_q.append((nxt_id, nxt_moves))
 
         # Build list of available target jobs for search dropdown
         all_target_jobs_records = self.env['hr.job'].browse(list(all_target_job_ids)).filtered(lambda j: j.id != current_job.id)
@@ -496,26 +543,16 @@ class HrEmployee(models.Model):
                 cur_dst = start_job.id
                 visited = {start_job.id}
                 while True:
-                    # Next edge: same path, preferred movement type first
-                    next_e = next((e for e in edges
-                                   if e['src_id'] == cur_dst
-                                   and e['path_id'] == path_id
+                    # Next edge: same path first, strictly matching movement_cat
+                    cur_out = edges_by_src.get(cur_dst, ())
+                    next_e = next((e for e in cur_out
+                                   if e['path_id'] == path_id
                                    and e['movement_type'] == movement_cat
                                    and e['dst_id'] not in visited), None)
                     if not next_e:
-                        next_e = next((e for e in edges
-                                       if e['src_id'] == cur_dst
-                                       and e['path_id'] == path_id
-                                       and e['dst_id'] not in visited), None)
-                    if not next_e:
-                        # Allow multi-path transitions in approved career graph
-                        next_e = next((e for e in edges
-                                       if e['src_id'] == cur_dst
-                                       and e['movement_type'] == movement_cat
-                                       and e['dst_id'] not in visited), None)
-                    if not next_e:
-                        next_e = next((e for e in edges
-                                       if e['src_id'] == cur_dst
+                        # Allow multi-path transitions of the same movement_cat
+                        next_e = next((e for e in cur_out
+                                       if e['movement_type'] == movement_cat
                                        and e['dst_id'] not in visited), None)
                     if not next_e:
                         break
@@ -529,8 +566,8 @@ class HrEmployee(models.Model):
             # Try all career paths, collect valid chains, pick the longest
             all_chains = []
             seen_path_ids = set()
-            for e in edges:
-                if e['src_id'] == current_job.id and e['path_id'] not in seen_path_ids:
+            for e in edges_by_src.get(current_job.id, ()):
+                if e['path_id'] not in seen_path_ids:
                     seen_path_ids.add(e['path_id'])
                     req_cat = category if category in ('vertical', 'lateral') else 'vertical'
                     chain = build_chain_to_target(current_job, target_job.id, e['path_id'], req_cat)
@@ -543,20 +580,19 @@ class HrEmployee(models.Model):
                 chosen_path_steps = best_chain
             else:
                 # Fallback to BFS if edge-chain method finds nothing
-                path_queue = [[(current_job, None)]]
+                path_queue = deque([[(current_job, None)]])
                 all_found_paths = []
                 while path_queue:
-                    cur_path = path_queue.pop(0)
+                    cur_path = path_queue.popleft()
                     cur_last_job = cur_path[-1][0]
                     if cur_last_job.id == target_job.id:
                         all_found_paths.append(cur_path)
                         if len(all_found_paths) >= 20:
                             break
                         continue
-                    for e in edges:
-                        if e['src_id'] == cur_last_job.id:
-                            if not any(step[0].id == e['dst_id'] for step in cur_path):
-                                path_queue.append(cur_path + [(e['dst_job'], e)])
+                    for e in edges_by_src.get(cur_last_job.id, ()):
+                        if not any(step[0].id == e['dst_id'] for step in cur_path):
+                            path_queue.append(cur_path + [(e['dst_job'], e)])
                 if all_found_paths:
                     req_cat = category if category in ('vertical', 'lateral') else 'vertical'
                     vert_found = [p for p in all_found_paths
@@ -598,24 +634,22 @@ class HrEmployee(models.Model):
         else:
             # NO target searched yet: provide default progression tree for current_job
             for move_cat in ['vertical', 'lateral']:
-                cat_edges = [e for e in edges if e['src_id'] == current_job.id and e['movement_type'] == move_cat]
+                cat_edges = vert_edges_by_src.get(current_job.id, ()) if move_cat == 'vertical' else lat_edges_by_src.get(current_job.id, ())
                 for direct_e in cat_edges:
                     chain = [(direct_e['dst_job'], direct_e)]
                     cur_dst = direct_e['dst_id']
-                    while True:
-                        # Prioritize matching movement_type in the chain, same path first
-                        next_e = next((e for e in edges if e['src_id'] == cur_dst and e['path_id'] == direct_e['path_id'] and e['movement_type'] == move_cat and not any(step[0].id == e['dst_id'] for step in chain)), None)
-                        if not next_e:
-                            next_e = next((e for e in edges if e['src_id'] == cur_dst and e['movement_type'] == move_cat and not any(step[0].id == e['dst_id'] for step in chain)), None)
-                        if not next_e:
-                            next_e = next((e for e in edges if e['src_id'] == cur_dst and e['path_id'] == direct_e['path_id'] and not any(step[0].id == e['dst_id'] for step in chain)), None)
-                        if not next_e:
-                            next_e = next((e for e in edges if e['src_id'] == cur_dst and not any(step[0].id == e['dst_id'] for step in chain)), None)
-                        if next_e:
-                            chain.append((next_e['dst_job'], next_e))
-                            cur_dst = next_e['dst_id']
-                        else:
-                            break
+                    if move_cat == 'vertical':
+                        while True:
+                            # Strictly follow vertical promotion moves (same path first, then across paths)
+                            cur_v_out = vert_edges_by_src.get(cur_dst, ())
+                            next_e = next((e for e in cur_v_out if e['path_id'] == direct_e['path_id'] and not any(step[0].id == e['dst_id'] for step in chain)), None)
+                            if not next_e:
+                                next_e = next((e for e in cur_v_out if not any(step[0].id == e['dst_id'] for step in chain)), None)
+                            if next_e:
+                                chain.append((next_e['dst_job'], next_e))
+                                cur_dst = next_e['dst_id']
+                            else:
+                                break
                     
                     total_steps = len(chain)
                     hierarchical_nodes = [root_node]
@@ -653,7 +687,7 @@ class HrEmployee(models.Model):
                         n_rec = self.env['hr.career.path.node'].browse(n_data['id']) if n_data.get('id') else None
                         chosen_path_steps.append((j_rec, {'node': n_rec, 'movement_type': n_data.get('movement_type', 'lateral')}))
                 else:
-                    direct_lats = [e for e in edges if e['src_id'] == current_job.id and e['movement_type'] == 'lateral']
+                    direct_lats = lat_edges_by_src.get(current_job.id, ())
                     if direct_lats:
                         chosen_path_steps = [(current_job, None)]
                         for de in direct_lats[:4]:
@@ -678,7 +712,8 @@ class HrEmployee(models.Model):
                         chosen_path_steps.append((j_rec, {'node': n_rec, 'movement_type': n_data.get('movement_type', 'vertical')}))
 
         # Construct structured hierarchy_tree with lateral branches at each step
-        path_rec = approved_paths.filtered(lambda p: p.anchor_job_id.id == current_job.id)
+        anchor_paths = paths_by_anchor.get(current_job.id, [])
+        path_rec = self.env['hr.career.path'].browse([p.id for p in anchor_paths]) if anchor_paths else self.env['hr.career.path']
         hierarchy_tree = []
         if chosen_path_steps:
             total_steps = len(chosen_path_steps) - 1
@@ -705,10 +740,10 @@ class HrEmployee(models.Model):
                     )
                 
                 # Lateral nodes originating from this level
-                lat_edges = [e for e in edges if e['src_id'] == step_job.id and e['movement_type'] == 'lateral']
+                lat_edges = list(lat_edges_by_src.get(step_job.id, ()))
                 if not lat_edges and is_root and path_rec:
                     for p in path_rec:
-                        for n in p.node_ids:
+                        for n in nodes_by_path.get(p.id, ()):
                             if n.movement_type == 'lateral' and n.target_job_id and n.target_job_id.id != step_job.id:
                                 lat_edges.append({
                                     'path_id': p.id,
@@ -732,7 +767,7 @@ class HrEmployee(models.Model):
                     )
                     lat_p['badge_label'] = '⇄ LATERAL (SAME GRADE)'
                     # Downstream steps following this lateral move
-                    downstream = [e for e in edges if e['src_id'] == le['dst_id']]
+                    downstream = edges_by_src.get(le['dst_id'], ())
                     lat_p['child_count'] = len(downstream)
                     lat_p['downstream_moves'] = [{
                         'job_id': de['dst_id'],
@@ -752,12 +787,16 @@ class HrEmployee(models.Model):
                     'child_count': main_payload.get('child_count', 2)
                 })
 
-        # Construct full branching tree for the cards workspace
+        # Construct branching tree for the cards workspace (capped to rendered depth 4 unless target searched)
+        max_card_depth = 7 if target_job else 4
+        card_node_budget = [500]
+
         def build_branch_tree_recursive(job_rec, node_rec=None, movement_type='vertical', step_num=0, visited=None):
             if visited is None:
                 visited = set()
-            if not job_rec or job_rec.id in visited:
+            if not job_rec or job_rec.id in visited or card_node_budget[0] <= 0:
                 return None
+            card_node_budget[0] -= 1
             curr_visited = visited | {job_rec.id}
 
             is_root = (step_num == 0)
@@ -772,19 +811,20 @@ class HrEmployee(models.Model):
                 movement_type=movement_type
             )
 
-            # Find outgoing edges from this job
-            if is_root:
+            # Find outgoing edges from this job (O(1) dict lookup)
+            if step_num >= max_card_depth:
+                child_edges = []
+            elif is_root:
                 req_cat = category if category in ('vertical', 'lateral') else 'vertical'
-                child_edges = [e for e in edges if e['src_id'] == job_rec.id and e['movement_type'] == req_cat]
+                child_edges = vert_edges_by_src.get(job_rec.id, ()) if req_cat == 'vertical' else lat_edges_by_src.get(job_rec.id, ())
                 if not child_edges and req_cat != 'vertical':
-                    child_edges = [e for e in edges if e['src_id'] == job_rec.id and e['movement_type'] == 'vertical']
+                    child_edges = vert_edges_by_src.get(job_rec.id, ())
             else:
-                # Issue 2: For lateral cards (or when viewing lateral tab), do NOT include the next path / child levels!
-                # Only display the direct lateral moves defined for this position.
+                # For lateral cards (or when viewing lateral tab), do NOT include child levels
                 if category == 'lateral' or movement_type == 'lateral':
                     child_edges = []
                 else:
-                    child_edges = [e for e in edges if e['src_id'] == job_rec.id]
+                    child_edges = vert_edges_by_src.get(job_rec.id, ())
 
             children = []
             seen_dst = set()
@@ -830,8 +870,8 @@ class HrEmployee(models.Model):
         seen_cand = set()
         
         # 1. Direct transitions from current_job
-        for e in edges:
-            if e['src_id'] == current_job.id and e['dst_id'] not in seen_cand:
+        for e in edges_by_src.get(current_job.id, ()):
+            if e['dst_id'] not in seen_cand:
                 seen_cand.add(e['dst_id'])
                 cand_payload = build_node_payload(e['dst_job'], node_rec=e['node'], movement_type=e['movement_type'])
                 suggested_next_moves.append({
@@ -845,10 +885,9 @@ class HrEmployee(models.Model):
                 })
 
         # 2. Family path laterals (nodes defined in the same career path)
-        emp_paths = approved_paths.filtered(lambda p: p.anchor_job_id.id == current_job.id)
-        if emp_paths:
-            for p in emp_paths:
-                for n in p.node_ids:
+        if path_rec:
+            for p in path_rec:
+                for n in nodes_by_path.get(p.id, ()):
                     if n.movement_type == 'lateral' and n.target_job_id and n.target_job_id.id not in seen_cand:
                         seen_cand.add(n.target_job_id.id)
                         cand_payload = build_node_payload(n.target_job_id, node_rec=n, movement_type='lateral')
@@ -867,23 +906,12 @@ class HrEmployee(models.Model):
 
         # ---------------------------------------------------------------
         # Calculate Quick Targets for instant suggestion chips.
-        #
-        # Rules:
-        #  1. Collect every (job, movement_type) pair that is explicitly
-        #     defined as a direct next-step in any approved career path
-        #     whose source is the employee's current job.
-        #  2. One chip per (job_id, movement_type) pair — so if a job is
-        #     defined as BOTH a lateral AND a vertical move it gets two
-        #     separate chips.
-        #  3. Sort: vertical (promotions) first, then laterals.
         # ---------------------------------------------------------------
         qt_seen = set()          # (job_id, movement_type) dedup key
         quick_targets = []
 
         # Primary source: direct edges from current_job in the path graph
-        for e in edges:
-            if e['src_id'] != current_job.id:
-                continue
+        for e in edges_by_src.get(current_job.id, ()):
             key = (e['dst_id'], e['movement_type'])
             if key in qt_seen:
                 continue
@@ -895,10 +923,8 @@ class HrEmployee(models.Model):
             })
 
         # Secondary source: nodes from career paths anchored at current_job
-        # (catches lateral nodes that may not appear as forward edges yet)
-        emp_paths_qt = approved_paths.filtered(lambda p: p.anchor_job_id.id == current_job.id)
-        for p in emp_paths_qt:
-            for n in p.node_ids:
+        for p in path_rec:
+            for n in nodes_by_path.get(p.id, ()):
                 if not n.target_job_id:
                     continue
                 key = (n.target_job_id.id, n.movement_type)
@@ -919,11 +945,10 @@ class HrEmployee(models.Model):
         if cpath_req:
             track_name = cpath_req.name
         else:
-            path_rec = approved_paths.filtered(lambda p: p.anchor_job_id.id == current_job.id)
-            if not path_rec:
-                path_rec = approved_paths.filtered(lambda p: current_job.id in p.node_ids.mapped('target_job_id.id'))
             if path_rec:
                 track_name = path_rec[0].name
+            elif paths_by_target_job.get(current_job.id):
+                track_name = paths_by_target_job[current_job.id][0].name
             elif current_job.department_id:
                 track_name = current_job.department_id.name
             else:
@@ -931,8 +956,6 @@ class HrEmployee(models.Model):
 
         # ---------------------------------------------------------------
         # Construct Branching Progression Maps (Promotion & Lateral)
-        # matching the approved Career Path Progression Visualizer
-        # 100% Dynamically derived from hr.career.path and hr.career.path.node
         # ---------------------------------------------------------------
         anchor_data = {
             'id': current_job.id,
@@ -945,9 +968,9 @@ class HrEmployee(models.Model):
         if cpath_req:
             emp_paths_qt = cpath_req
         else:
-            emp_paths_qt = approved_paths.filtered(lambda p: p.anchor_job_id.id == current_job.id)
-            if not emp_paths_qt:
-                emp_paths_qt = approved_paths.filtered(lambda p: current_job.id in p.node_ids.mapped('target_job_id.id'))
+            emp_paths_qt = path_rec
+            if not emp_paths_qt and paths_by_target_job.get(current_job.id):
+                emp_paths_qt = self.env['hr.career.path'].browse([p.id for p in paths_by_target_job[current_job.id]])
 
         def format_node_data(job, m_type):
             return {
@@ -963,6 +986,7 @@ class HrEmployee(models.Model):
 
         if emp_paths_qt:
             active_p = emp_paths_qt[0]
+            active_p_nodes = nodes_by_path.get(active_p.id, ())
 
             def node_originates_from(n, job_rec):
                 anchor_id = n.career_path_id.anchor_job_id.id if (hasattr(n, 'career_path_id') and n.career_path_id and n.career_path_id.anchor_job_id) else active_p.anchor_job_id.id
@@ -972,40 +996,109 @@ class HrEmployee(models.Model):
                     (n.parent_id and n.parent_id.target_job_id.id == job_rec.id and n.target_job_id.id != job_rec.id)
                 )
 
-            def trace_paths_from_node(start_node, m_type, visited_ids=None):
-                if visited_ids is None:
-                    visited_ids = set()
-                visited_ids = visited_ids | {start_node.id}
-                
-                # 1. Primary: search within active_p
-                children = active_p.node_ids.filtered(
-                    lambda n: n.movement_type == m_type and n.id not in visited_ids and (
-                        (n.previous_job_id and n.previous_job_id.id == start_node.target_job_id.id) or
-                        (n.parent_id and n.parent_id.id == start_node.id)
-                    )
-                ).sorted(key=lambda n: (n.sequence, n.id))
+            def get_direct_vertical_nodes(src_job, visited_job_ids, parent_node=None):
+                """Return unique direct vertical target nodes from src_job using O(1) adjacency dicts."""
+                candidates = []
+                for n in active_p_nodes:
+                    if n.movement_type == 'vertical' and n.target_job_id and n.target_job_id.id not in visited_job_ids and (
+                        (n.previous_job_id and n.previous_job_id.id == src_job.id) or
+                        (parent_node and n.parent_id and n.parent_id.id == parent_node.id) or
+                        (not n.parent_id and not n.previous_job_id and active_p.anchor_job_id and src_job.id == active_p.anchor_job_id.id)
+                    ):
+                        candidates.append(n)
+                if not candidates:
+                    for e in vert_edges_by_src.get(src_job.id, ()):
+                        n = e['node']
+                        if e['dst_id'] not in visited_job_ids:
+                            candidates.append(n)
+                unique_nodes = []
+                seen_tgt_ids = set()
+                for n in candidates:
+                    if n.target_job_id.id not in seen_tgt_ids:
+                        seen_tgt_ids.add(n.target_job_id.id)
+                        unique_nodes.append(n)
+                return unique_nodes
 
-                # 2. Secondary: search across ALL approved career paths for transitions from this node's target
-                if not children:
-                    next_node_ids = []
-                    for e in edges:
-                        if e['src_id'] == start_node.target_job_id.id and e['movement_type'] == m_type:
-                            n = e['node']
-                            if n.id not in visited_ids and n.target_job_id.id != start_node.target_job_id.id:
-                                if n.id not in next_node_ids:
-                                    next_node_ids.append(n.id)
-                    if next_node_ids:
-                        children = self.env['hr.career.path.node'].browse(next_node_ids).sorted(key=lambda n: (n.sequence, n.id))
+            _TRACK_STOP_WORDS = frozenset({
+                'junior', 'senior', 'principal', 'lead', 'chief', 'team', 'leader',
+                'of', 'and', 'the', 'division', 'department', 'branch', 'section',
+                'unit', 'office', 'officer', 'manager', 'director', 'executive',
+                'head', 'assistant', 'associate', 'trainee', 'i', 'ii', 'iii', 'iv',
+            })
 
-                if not children:
-                    return [[start_node]]
+            def _role_track_tokens(name):
+                tokens = set()
+                for part in (name or '').lower().replace('-', ' ').replace('&', ' ').split():
+                    cleaned = ''.join(ch for ch in part if ch.isalnum())
+                    if cleaned and cleaned not in _TRACK_STOP_WORDS:
+                        tokens.add(cleaned)
+                return tokens
 
-                all_subpaths = []
-                for c in children:
-                    subpaths = trace_paths_from_node(c, m_type, visited_ids)
-                    for sp in subpaths:
-                        all_subpaths.append([start_node] + sp)
-                return all_subpaths
+            def pick_next_linear_vertical_node(src_job, chain_visited, parent_node, anchor_tokens):
+                candidates = get_direct_vertical_nodes(src_job, chain_visited, parent_node=parent_node)
+                if not candidates:
+                    return None
+                if len(candidates) == 1:
+                    return candidates[0]
+                src_tokens = _role_track_tokens(src_job.name)
+                best_node = candidates[0]
+                best_score = -1
+                for cand in candidates:
+                    cand_tokens = _role_track_tokens(cand.target_job_id.name)
+                    score = len(anchor_tokens & cand_tokens) * 2 + len(src_tokens & cand_tokens)
+                    if score > best_score:
+                        best_score = score
+                        best_node = cand
+                return best_node
+
+            def build_promo_branch_item(node_rec, base_visited):
+                """Build a Level-1 branch item with 1 deduplicated flat chain per unique Level-2 child."""
+                job_rec = node_rec.target_job_id
+                primary_role = format_node_data(job_rec, 'vertical')
+                level1_visited = base_visited | {job_rec.id}
+                direct_children = get_direct_vertical_nodes(job_rec, level1_visited, parent_node=node_rec)
+                sub_branches = []
+                for child_node in direct_children:
+                    child_job = child_node.target_job_id
+                    chain = [format_node_data(child_job, 'vertical')]
+                    anchor_tokens = _role_track_tokens(child_job.name)
+                    chain_visited = level1_visited | {child_job.id}
+                    curr_job = child_job
+                    curr_node = child_node
+                    while len(chain) < 12:
+                        nxt = pick_next_linear_vertical_node(curr_job, chain_visited, curr_node, anchor_tokens)
+                        if not nxt:
+                            break
+                        nxt_job = nxt.target_job_id
+                        chain.append(format_node_data(nxt_job, 'vertical'))
+                        chain_visited = chain_visited | {nxt_job.id}
+                        curr_job = nxt_job
+                        curr_node = nxt
+                    sub_branches.append(chain)
+
+                visible_cnt = min(len(sub_branches), 3) if len(sub_branches) > 1 else 1
+                sub_layout = compute_bracket_layout(len(sub_branches)) if len(sub_branches) > 1 else None
+                return {
+                    'key': f"b_{job_rec.id}",
+                    'primary_role': primary_role,
+                    'children': [],
+                    'has_sub_branches': len(sub_branches) > 1,
+                    'is_single_chain': len(sub_branches) == 1,
+                    'sub_branches': sub_branches,
+                    'sub_layout': sub_layout,
+                    'weight': max(1, visible_cnt),
+                }
+
+            def collect_branch_roles(items, out_roles=None):
+                if out_roles is None:
+                    out_roles = []
+                for it in items or []:
+                    if it.get('primary_role'):
+                        out_roles.append(it['primary_role'])
+                    for chain in it.get('sub_branches') or []:
+                        out_roles.extend(chain)
+                    collect_branch_roles(it.get('children'), out_roles)
+                return out_roles
 
             def compute_bracket_layout(num_arms):
                 if num_arms <= 1:
@@ -1041,108 +1134,51 @@ class HrEmployee(models.Model):
             # -----------------------------------------------------------
             # 1. PROMOTION BRANCHING
             # -----------------------------------------------------------
-            direct_v_nodes = active_p.node_ids.filtered(
-                lambda n: n.movement_type == 'vertical' and node_originates_from(n, current_job)
-            ).sorted(key=lambda n: (n.sequence, n.id))
-            if not direct_v_nodes:
-                v_node_ids = []
-                for e in edges:
-                    if e['src_id'] == current_job.id and e['movement_type'] == 'vertical':
-                        if e['node'].id not in v_node_ids:
-                            v_node_ids.append(e['node'].id)
-                if v_node_ids:
-                    direct_v_nodes = self.env['hr.career.path.node'].browse(v_node_ids).sorted(key=lambda n: (n.sequence, n.id))
+            direct_v_nodes = get_direct_vertical_nodes(current_job, {current_job.id})
 
             if direct_v_nodes:
                 single_v = direct_v_nodes[0]
-                single_v_children = active_p.node_ids.filtered(
-                    lambda n: n.movement_type == 'vertical' and (
-                        (n.previous_job_id and n.previous_job_id.id == single_v.target_job_id.id) or
-                        (n.parent_id and n.parent_id.id == single_v.id)
-                    )
-                ).sorted(key=lambda n: (n.sequence, n.id))
-                if not single_v_children:
-                    next_node_ids = []
-                    for e in edges:
-                        if e['src_id'] == single_v.target_job_id.id and e['movement_type'] == 'vertical':
-                            n = e['node']
-                            if n.id != single_v.id and n.target_job_id.id != single_v.target_job_id.id:
-                                if n.id not in next_node_ids:
-                                    next_node_ids.append(n.id)
-                    if next_node_ids:
-                        single_v_children = self.env['hr.career.path.node'].browse(next_node_ids).sorted(key=lambda n: (n.sequence, n.id))
+                pivot_visited = {current_job.id, single_v.target_job_id.id}
+                single_v_children = get_direct_vertical_nodes(single_v.target_job_id, pivot_visited, parent_node=single_v)
 
                 if len(direct_v_nodes) == 1 and len(single_v_children) >= 1:
-                    # Pattern 1: Single intermediate pivot node (e.g. Junior Accountant -> Accountant -> branches)
+                    # Pattern 1: Single intermediate pivot node (e.g. Junior Accountant -> Accountant -> flat branch chains)
                     primary_job = format_node_data(single_v.target_job_id, 'vertical')
-                    vert_chains = []
-                    for dc in single_v_children:
-                        vert_chains.extend(trace_paths_from_node(dc, 'vertical'))
-
-                    main_chain = max(vert_chains, key=lambda c: (len(c), c[0].sequence))
-                    other_chains = [c for c in vert_chains if c != main_chain]
-                    other_chains.sort(key=lambda c: c[0].sequence)
-
-                    top_branches = [[format_node_data(n.target_job_id, 'vertical') for n in c] for c in other_chains]
-                    main_ladder = [format_node_data(n.target_job_id, 'vertical') for n in main_chain]
-                    all_branches = top_branches + [main_ladder]
-
-                    layout = compute_bracket_layout(len(all_branches))
+                    branch_items = [
+                        build_promo_branch_item(dc, pivot_visited)
+                        for dc in single_v_children
+                    ]
+                    layout = compute_weighted_bracket_layout(branch_items)
                     branching_promotion = {
                         'anchor_job': anchor_data,
                         'label': 'Promotions',
                         'has_primary_pivot': True,
                         'primary_job': primary_job,
-                        'top_branches': top_branches,
-                        'main_ladder': main_ladder,
-                        'branches': all_branches,
+                        'top_branches': [],
+                        'main_ladder': [],
+                        'branch_items': branch_items,
+                        'branches': [collect_branch_roles(branch_items)],
                         'arm_positions': layout['arm_positions'],
                         'arm_min_y': layout['arm_min_y'],
                         'arm_max_y': layout['arm_max_y'],
                     }
                 else:
-                    # Pattern 2: Direct branches originating from current_job (e.g. Enterprise Application)
-                    # Keep direct promotion roles unique (no duplicate boxes) and nest sub-branches hierarchically
-                    branch_items = []
-                    all_branches = []
-                    for dvn in direct_v_nodes:
-                        primary_role = format_node_data(dvn.target_job_id, 'vertical')
-                        raw_chains = trace_paths_from_node(dvn, 'vertical')
-                        sub_chains = [[format_node_data(n.target_job_id, 'vertical') for n in c[1:]]
-                                      for c in raw_chains if len(c) > 1]
-
-                        sub_layout = None
-                        if len(sub_chains) > 1:
-                            sub_layout = compute_bracket_layout(len(sub_chains))
-
-                        branch_item = {
-                            'primary_role': primary_role,
-                            'has_sub_branches': len(sub_chains) > 1,
-                            'is_single_chain': len(sub_chains) == 1,
-                            'sub_branches': sub_chains,
-                            'sub_layout': sub_layout,
-                            'weight': max(1, len(sub_chains)),
-                        }
-                        branch_items.append(branch_item)
-
-                        if sub_chains:
-                            for sc in sub_chains:
-                                all_branches.append([primary_role] + sc)
-                        else:
-                            all_branches.append([primary_role])
-
+                    # Pattern 2: Direct branches originating from current_job (1 chain per unique Senior child)
+                    root_visited = {current_job.id}
+                    branch_items = [
+                        build_promo_branch_item(dvn, root_visited)
+                        for dvn in direct_v_nodes
+                    ]
                     layout = compute_weighted_bracket_layout(branch_items)
-                    label_str = 'Promotions'
-
                     branching_promotion = {
                         'anchor_job': anchor_data,
-                        'label': label_str,
+                        'label': 'Promotions',
                         'has_primary_pivot': False,
                         'primary_job': branch_items[0]['primary_role'] if branch_items else None,
                         'top_branches': [],
                         'main_ladder': [],
                         'branch_items': branch_items,
-                        'branches': all_branches,
+                        'branches': [collect_branch_roles(branch_items)],
                         'arm_positions': layout['arm_positions'],
                         'arm_min_y': layout['arm_min_y'],
                         'arm_max_y': layout['arm_max_y'],
@@ -1152,17 +1188,12 @@ class HrEmployee(models.Model):
             # 2. LATERAL BRANCHING
             # -----------------------------------------------------------
             # Only include genuine lateral nodes originating from current_job
-            direct_l_nodes = active_p.node_ids.filtered(
-                lambda n: n.movement_type == 'lateral' and node_originates_from(n, current_job)
-            ).sorted(key=lambda n: (n.sequence, n.id))
+            direct_l_nodes = [
+                n for n in active_p_nodes
+                if n.movement_type == 'lateral' and n.target_job_id and node_originates_from(n, current_job)
+            ]
             if not direct_l_nodes:
-                l_node_ids = []
-                for e in edges:
-                    if e['src_id'] == current_job.id and e['movement_type'] == 'lateral':
-                        if e['node'].id not in l_node_ids:
-                            l_node_ids.append(e['node'].id)
-                if l_node_ids:
-                    direct_l_nodes = self.env['hr.career.path.node'].browse(l_node_ids).sorted(key=lambda n: (n.sequence, n.id))
+                direct_l_nodes = [e['node'] for e in lat_edges_by_src.get(current_job.id, ())]
 
             if direct_l_nodes:
                 lat_branch_items = []
@@ -1268,23 +1299,17 @@ class HrEmployee(models.Model):
             collect_tree_jobs(card_branch_tree)
             available_target_jobs.sort(key=lambda j: j.get('name', ''))
 
-        # Grade representation — read from employee's grade_id (employee.grade model)
-        grade_str = ''
-        if hasattr(employee, 'grade_id') and employee.grade_id:
-            grade_str = (getattr(employee.grade_id, 'grade_name', '') or
-                         getattr(employee.grade_id, 'name', '') or
-                         getattr(employee.grade_id, 'display_name', '') or '')
-        if not grade_str and hasattr(employee, 'job_grade') and employee.job_grade:
-            grade_str = (getattr(employee.job_grade, 'grade_name', '') or
-                         getattr(employee.job_grade, 'display_name', '') or '')
-        # Fallback: read grade from the current job position
-        if not grade_str and current_job:
-            if hasattr(current_job, 'required_grade_id') and current_job.required_grade_id:
-                grade_str = (getattr(current_job.required_grade_id, 'grade_name', '') or
-                             getattr(current_job.required_grade_id, 'display_name', '') or '')
-            elif hasattr(current_job, 'grade_id') and current_job.grade_id:
-                grade_str = (getattr(current_job.grade_id, 'grade_name', '') or
-                             getattr(current_job.grade_id, 'display_name', '') or '')
+        # Grade & department representation:
+        # In position mode (start_job_id), always read from current_job rather than a sample employee.
+        if start_job_id:
+            grade_str = get_record_grade(current_job, ('grade', 'required_grade_id', 'grade_id'))
+            dept_name = current_job.department_id.name if (current_job and hasattr(current_job, 'department_id') and current_job.department_id) else ''
+        else:
+            grade_str = (
+                get_record_grade(employee, ('grade_id', 'job_grade')) or
+                get_record_grade(current_job, ('grade', 'required_grade_id', 'grade_id'))
+            )
+            dept_name = employee.department_id.name if (hasattr(employee, 'department_id') and employee.department_id) else (current_job.department_id.name if current_job.department_id else 'Bunna Bank S.C.')
 
         # Backward compatibility for flat nodes list
         active_cat = category if category in ('vertical', 'lateral') else 'vertical'
@@ -1309,9 +1334,9 @@ class HrEmployee(models.Model):
         }
 
         # Count reachable lateral opportunities
-        direct_laterals_count = len([e for e in edges if e['src_id'] == current_job.id and e['movement_type'] == 'lateral'])
+        direct_laterals_count = len(lat_edges_by_src.get(current_job.id, ()))
         if not direct_laterals_count and path_rec:
-            direct_laterals_count = sum(len(p.node_ids.filtered(lambda n: n.movement_type == 'lateral')) for p in path_rec)
+            direct_laterals_count = sum(1 for p in path_rec for n in nodes_by_path.get(p.id, ()) if n.movement_type == 'lateral')
         lateral_paths_count = max(len(paths_by_category.get('lateral', [])), direct_laterals_count)
 
         all_approved_paths = []
@@ -1325,6 +1350,8 @@ class HrEmployee(models.Model):
 
         if start_job_id:
             emp_display_name = current_job.name
+        elif employee_id and employee:
+            emp_display_name = employee.name
         elif cpath_req:
             emp_display_name = f"{cpath_req.name} ({current_job.name})"
         else:
@@ -1335,7 +1362,7 @@ class HrEmployee(models.Model):
             'employee_id': employee.id,
             'employee_name': emp_display_name,
             'employee_initials': get_initials(emp_display_name),
-            'department_name': employee.department_id.name if (hasattr(employee, 'department_id') and employee.department_id) else (current_job.department_id.name if current_job.department_id else 'Bunna Bank S.C.'),
+            'department_name': dept_name,
             'company_name': employee.company_id.name if (hasattr(employee, 'company_id') and employee.company_id) else 'Bunna Bank S.C.',
             'current_job': current_job.name,
             'current_job_id': current_job.id,
@@ -1365,7 +1392,8 @@ class HrEmployee(models.Model):
             'has_path_lateral': lateral_paths_count > 0,
             'has_career_path': bool(
                 path_rec or
-                any(e['src_id'] == current_job.id or e['dst_id'] == current_job.id for e in edges) or
+                edges_by_src.get(current_job.id) or
+                paths_by_target_job.get(current_job.id) or
                 quick_targets or
                 (card_branch_tree and card_branch_tree.get('children')) or
                 paths_by_category.get('vertical') or

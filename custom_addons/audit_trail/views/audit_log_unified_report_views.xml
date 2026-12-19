@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_audit_log_unified_report_list" model="ir.ui.view">
+        <field name="name">audit.log.unified.report.list</field>
+        <field name="model">audit.log.unified.report</field>
+        <field name="arch" type="xml">
+            <list string="Unified Audit Trail (Current &amp; Archived)" create="false" edit="false" delete="false">
+                <field name="log_date" string="Date &amp; Time" widget="datetime"/>
+                <field name="source" string="Source" widget="badge"
+                       decoration-success="source == 'current'"
+                       decoration-warning="source == 'archived'"/>
+                <field name="event_type" string="Event Type" widget="badge"/>
+                <field name="employee_name" string="Employee"/>
+                <field name="department_name" string="Department" optional="show"/>
+                <field name="user_name" string="User"/>
+                <field name="module" string="Module"/>
+                <field name="model_description" string="Model"/>
+                <field name="res_name" string="Record Name"/>
+                <field name="operation" string="Operation" widget="badge"/>
+                <field name="field_description" string="Field" optional="show"/>
+                <field name="old_value" string="Old Value" optional="show"/>
+                <field name="new_value" string="New Value"/>
+                <field name="ip_address" string="IP Address" optional="hide"/>
+                <field name="batch_ref" string="Batch Ref" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_audit_log_unified_report_pivot" model="ir.ui.view">
+        <field name="name">audit.log.unified.report.pivot</field>
+        <field name="model">audit.log.unified.report</field>
+        <field name="arch" type="xml">
+            <pivot string="Unified Audit Summary">
+                <field name="employee_id" type="row"/>
+                <field name="event_type" type="col"/>
+                <field name="id" type="measure" string="Events"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_audit_log_unified_report_graph" model="ir.ui.view">
+        <field name="name">audit.log.unified.report.graph</field>
+        <field name="model">audit.log.unified.report</field>
+        <field name="arch" type="xml">
+            <graph string="Unified Audit Activity" type="bar" stacked="True">
+                <field name="log_date" type="row" interval="day"/>
+                <field name="event_type" type="col"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_audit_log_unified_report_search" model="ir.ui.view">
+        <field name="name">audit.log.unified.report.search</field>
+        <field name="model">audit.log.unified.report</field>
+        <field name="arch" type="xml">
+            <search string="Search Unified Audit Logs">
+                <field name="employee_name" string="Employee"/>
+                <field name="department_name" string="Department"/>
+                <field name="user_name" string="User"/>
+                <field name="module"/>
+                <field name="model_description" string="Model"/>
+                <field name="res_name" string="Record Name"/>
+                <separator/>
+                <filter name="filter_current" string="Current Logs" domain="[('source', '=', 'current')]"/>
+                <filter name="filter_archived" string="Archived Logs" domain="[('source', '=', 'archived')]"/>
+                <separator/>
+                <filter name="group_by_source" string="Source" context="{'group_by': 'source'}"/>
+                <filter name="group_by_event_type" string="Event Type" context="{'group_by': 'event_type'}"/>
+                <filter name="group_by_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                <filter name="group_by_department" string="Department" context="{'group_by': 'department_id'}"/>
+                <filter name="group_by_date" string="Date" context="{'group_by': 'log_date:day'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_audit_log_unified_report" model="ir.actions.act_window">
+        <field name="name">Unified Audit Logs (Current + Archived)</field>
+        <field name="res_model">audit.log.unified.report</field>
+        <field name="view_mode">list,pivot,graph</field>
+        <field name="search_view_id" ref="view_audit_log_unified_report_search"/>
+    </record>
+
+</odoo>

@@ -8,3 +8,4 @@ from . import succession_candidate_plan_wizard
 from . import succession_candidate_set_readiness_wizard
 from . import succession_candidate_nomination_wizard
 from . import succession_report_wizard
+from . import succession_reopen_reassessment_wizard

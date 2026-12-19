@@ -16,7 +16,12 @@
             <t t-foreach="docs" t-as="o">
                 <t t-set="rdata" t-value="o._bunna_get_report_data()"/>
                 <t t-call="web.external_layout">
-                    <div class="page" style="font-size:12px;color:#1D2B32;">
+                    <div class="page" style="font-family:'Inter','Segoe UI',Arial,sans-serif;font-size:12px;line-height:1.45;color:#1D2B32;">
+                        <style>
+                            .page h2, .page h4 { page-break-after: avoid; }
+                            .page table, .page tr { page-break-inside: avoid; }
+                            .page h4 { font-size: 14px; margin: 16px 0 8px; }
+                        </style>
                         <div style="background:#541718;color:#fff;padding:16px 20px;border-bottom:3px solid #C17540;margin-bottom:16px;">
                             <h2 style="margin:0;color:#fff;font-size:20px;">Bunna Bank S.C. — Survey Executive Report</h2>
                             <div style="color:#f3d7c5;font-size:14px;margin-top:4px;" t-out="o.title"/>
@@ -83,6 +88,9 @@
                                 <li style="margin-bottom:3px;" t-out="ins"/>
                             </t>
                         </ul>
+                        <div t-if="rdata['suppressed']" style="margin-bottom:12px;padding:6px 10px;border:1px solid #726732;color:#541718;font-size:12px;">
+                            Some results are hidden to protect respondents of this anonymous survey (fewer than the minimum group size).
+                        </div>
                         <div t-if="o.bunna_executive_summary" style="margin-bottom:14px;" t-out="o.bunna_executive_summary"/>
 
                         <!-- Sentiment Chart -->

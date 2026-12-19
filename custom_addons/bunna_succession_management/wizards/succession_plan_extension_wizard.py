@@ -123,7 +123,7 @@ class SuccessionPlanExtensionWizard(models.TransientModel):
         """Allow PPDD or Admin."""
         self.ensure_one()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager') or user.has_group('bunna_succession_management.group_succession_spmc')
         is_admin = user.has_group('bunna_succession_management.group_succession_admin') or user._is_admin()
         if not (is_ppdd or is_admin):
             raise AccessError(_(
@@ -224,6 +224,19 @@ class SuccessionPlanExtensionWizard(models.TransientModel):
                 'development_extended',
                 'Development Plan %s extended to %s (%s days, cycle #%d). Submitted by: %s. Reason: %s' % (
                     plan.name, self.proposed_end_date, days_str, new_count, submitted_by.name, self.justification)
+            )
+
+        ext_targets = (plan._get_ppdd_notify_users() | plan._get_manager_and_candidate_users(include_candidate=True)) - submitted_by
+        if ext_targets:
+            emp_name = plan.employee_id.name if plan.employee_id else (plan.candidate_id.display_name if plan.candidate_id else '')
+            plan._notify_plan_users(
+                ext_targets,
+                summary=_('Plan Extension Applied: %s') % plan.name,
+                body=_(
+                    'Succession Development Plan "%(plan)s" for %(emp)s was extended to %(date)s (%(days)s days) by %(user)s.'
+                ) % {'plan': plan.name, 'emp': emp_name, 'date': self.proposed_end_date, 'days': days_str, 'user': submitted_by.name},
+                schedule_todo=False,
+                send_discuss=True,
             )
 
         return {

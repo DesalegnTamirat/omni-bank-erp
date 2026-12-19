@@ -15,14 +15,17 @@
             <field name="active" eval="True"/>
         </record>
 
+        <!-- Nightly at 00:30 Africa/Nairobi (21:30 UTC): deletes requests the web
+             client auto-saved but nobody ever saved. -->
         <record id="cron_resl_cleanup_unsaved_requests" model="ir.cron">
             <field name="name">RESL: clean up abandoned unsaved requests</field>
             <field name="model_id" ref="model_resl_loan"/>
             <field name="state">code</field>
             <field name="code">model._cron_cleanup_unsaved_requests()</field>
             <field name="user_id" ref="base.user_root"/>
-            <field name="interval_number">30</field>
-            <field name="interval_type">minutes</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="nextcall" eval="(DateTime.now().replace(hour=21, minute=30, second=0) + timedelta(days=1)).strftime('%Y-%m-%d %H:%M:%S')"/>
             <field name="active" eval="True"/>
         </record>
     </data>

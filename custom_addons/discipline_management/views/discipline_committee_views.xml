@@ -12,7 +12,7 @@
                       decoration-success="state == 'completed'">
                     <field name="name"/>
                     <field name="case_id"/>
-                    <field name="employee_id"/>
+                    <field name="employee_display_name" string="Affected Employee"/>
                     <field name="offense_id"/>
                     <field name="meeting_date"/>
                     <field name="location"/>
@@ -80,8 +80,7 @@
                                 type="object"
                                 class="oe_highlight btn-success"
                                 invisible="state != 'chair_review' or not can_submit_to_ceo"
-                                groups="discipline_management.group_discipline_cpco,discipline_management.group_discipline_admin"
-                                confirm="Are you sure you want to officially approve and enforce this Disciplinary Committee resolution and notify the CEO?"/>
+                                groups="discipline_management.group_discipline_cpco,discipline_management.group_discipline_admin"/>
 
                         <button name="action_submit_to_ceo"
                                 string="Submit to CEO"
@@ -89,7 +88,7 @@
                                 class="btn-primary"
                                 invisible="state != 'chair_review' or not can_submit_to_ceo"
                                 groups="discipline_management.group_discipline_cpco,discipline_management.group_discipline_admin"
-                                confirm="Are you sure you want to endorse and officially submit this recommendation to the CEO for final approval and enforcement?"/>
+                                confirm="Submit the committee's recommendation to the CEO for final approval and enforcement?"/>
 
                         <button name="action_return_to_secretary"
                                 string="Return"
@@ -179,7 +178,7 @@
                                        readonly="id or state != 'draft' or is_case_readonly"
                                        domain="['&amp;', ('state', '=', 'committee_review'), '|', ('id', '=', case_id), '&amp;', ('has_active_committee_meeting', '=', False), ('has_completed_committee_meeting', '=', False)]"
                                        options="{'no_create': True, 'no_create_edit': True, 'no_open': True}"/>
-                                <field name="employee_id" readonly="1" options="{'no_open': True}"/>
+                                <field name="employee_display_name" string="Affected Employee" readonly="1"/>
                                 <field name="job_id" readonly="1" options="{'no_open': True}"/>
                                 <field name="department_id" readonly="1" options="{'no_open': True}"/>
                                 <field name="staff_category" readonly="1"/>
@@ -196,11 +195,13 @@
                         <!-- Top Card 2: Hearing Logistics & Statutory Panel Officers -->
                         <group string="Hearing Logistics &amp; Statutory Panel Officers">
                             <group string="Hearing Logistics &amp; In-Person Venue">
-                                <field name="meeting_date" readonly="state != 'draft'"/>
-                                <field name="location" string="Hearing Room / In-Person Venue" readonly="state != 'draft'" placeholder="e.g. Main Boardroom / HR Conference Hall"/>
+                                <field name="meeting_date" readonly="state != 'draft' or not can_upload_employee_statement"/>
+                                <field name="location" string="Hearing Room / In-Person Venue" readonly="state != 'draft' or not can_upload_employee_statement" placeholder="e.g. Main Boardroom / HR Conference Hall"/>
+                                <field name="can_upload_employee_statement" invisible="1"/>
+                                <field name="can_edit_committee_verdict" invisible="1"/>
                                 <field name="employee_statement_file" filename="employee_statement_filename" 
                                        string="Employee Written Defense / Statement"
-                                       readonly="state == 'completed'"/>
+                                       readonly="state == 'completed' or not can_upload_employee_statement"/>
                                 <field name="employee_statement_filename" invisible="1"/>
                             </group>
                             <group string="Designated Panel Officers (Summoned)">
@@ -208,7 +209,7 @@
                                 <field name="pomd_secretary_id" readonly="1" options="{'no_open': True}"/>
                                 <field name="legal_director_id" readonly="1" options="{'no_open': True}"/>
                                 <field name="respective_director_id" readonly="1" options="{'no_open': True}"/>
-                                <field name="include_labour_union" readonly="state != 'draft'"/>
+                                <field name="include_labour_union" readonly="state != 'draft' or not can_upload_employee_statement"/>
                                 <field name="labour_union_rep_id" invisible="not include_labour_union" readonly="1" options="{'no_open': True}"/>
                             </group>
                         </group>
@@ -219,7 +220,7 @@
                                 <!-- Group 1: Official Signed Meeting Minutes -->
                                 <group string="Official Hearing Minutes &amp; Quorum Confirmation">
                                     <field name="signed_minutes_file" filename="signed_minutes_filename" 
-                                           readonly="state in ('chair_review', 'completed')" 
+                                           readonly="state != 'in_progress' or not can_upload_employee_statement" 
                                            required="state == 'in_progress'"
                                            help="Upload the official scanned meeting minutes containing physical signatures of all attending panel members."/>
                                     <field name="signed_minutes_filename" invisible="1"/>
@@ -228,19 +229,19 @@
                                 <!-- Group 2: Committee Recommended Disciplinary Measure -->
                                 <group string="Committee Prescribed Disciplinary Measure">
                                     <group>
-                                        <field name="recommended_penalty_type" widget="radio" readonly="state == 'completed'"/>
-                                        <field name="recommended_warning_validity_days" readonly="state == 'completed'"
+                                        <field name="recommended_penalty_type" widget="radio" readonly="not can_edit_committee_verdict"/>
+                                        <field name="recommended_warning_validity_days" readonly="not can_edit_committee_verdict"
                                                invisible="recommended_penalty_type not in ('verbal_warning', 'first_warning_penalty', 'second_warning_penalty', 'final_warning_penalty')"/>
                                     </group>
                                     <group>
-                                        <field name="recommended_penalty_percentage" readonly="state == 'completed'"
+                                        <field name="recommended_penalty_percentage" readonly="not can_edit_committee_verdict"
                                                invisible="staff_category == 'managerial' or recommended_penalty_type in ('verbal_warning', 'exonerate', 'dismissal')"/>
-                                        <field name="recommended_fine_days" readonly="state == 'completed'"
+                                        <field name="recommended_fine_days" readonly="not can_edit_committee_verdict"
                                                invisible="staff_category == 'non_managerial' or recommended_penalty_type in ('verbal_warning', 'exonerate', 'dismissal')"/>
                                         
                                         <!-- Demotion: Strictly Managerial Only -->
                                         <separator string="Managerial Auxiliary Sanction" invisible="staff_category != 'managerial' or recommended_penalty_type in ('dismissal', 'exonerate')"/>
-                                        <field name="is_demotion_recommended" widget="boolean_toggle" readonly="state == 'completed'"
+                                        <field name="is_demotion_recommended" widget="boolean_toggle" readonly="not can_edit_committee_verdict"
                                                invisible="staff_category != 'managerial' or recommended_penalty_type in ('dismissal', 'exonerate')"/>
                                         <div class="text-muted small" invisible="not is_demotion_recommended or staff_category != 'managerial' or recommended_penalty_type in ('dismissal', 'exonerate')">
                                             <i class="fa fa-info-circle text-info" title="Managerial Demotion Note"/> Demotion is recommended in addition to the warning measure above. Upon enforcement, an Employee Demotion draft record will be automatically created in Employee Service for HR placement.
@@ -255,13 +256,10 @@
                                     <group>
                                         <field name="chairman_review_notes" string="Chairperson Remarks / Endorsement Notes" readonly="state == 'completed'" placeholder="Optional: Chairperson notes, directives, or remarks..."/>
                                     </group>
-                                    <group string="Digital Sign-off">
-                                        <field name="chair_signature" widget="signature" string="Chairperson Digital Signature" readonly="state == 'completed'" help="Draw your digital signature on the canvas, or click 'Load My Saved Signature' to populate your profile signature."/>
-                                        <div class="mt-2" invisible="state == 'completed'">
-                                            <button name="action_load_saved_signature" string="Load My Saved Signature" type="object" class="btn btn-outline-primary btn-sm" icon="fa-download"/>
-                                        </div>
-                                        <div class="text-muted small mt-1" invisible="state != 'completed'">
-                                            <span invisible="not chair_signature"><i class="fa fa-lock text-success me-1"/> Chairperson digital signature verified and sealed upon enforcement.</span>
+                                    <group string="Digital Sign-off" invisible="not chair_signature">
+                                        <field name="chair_signature" widget="signature" string="Chairperson Digital Signature" readonly="1"/>
+                                        <div class="text-muted small mt-1">
+                                            <span><i class="fa fa-lock text-success me-1"/> Chairperson digital signature verified and sealed upon enforcement.</span>
                                         </div>
                                     </group>
                                 </group>

@@ -94,7 +94,7 @@
                         </div>
 
                         <!-- Matched candidates list -->
-                        <field name="match_line_ids">
+                        <field name="match_line_ids" widget="auto_save_x2many">
                             <list string="Eligible Candidates" default_order="service_in_company desc"
                                   create="false" delete="false" edit="true" editable="bottom"
                                   class="o_automatch_list">

@@ -4,8 +4,8 @@
         <xpath expr="//div[@id='wrap']" position="before">
             <div class="bunna-survey-topbar d-flex align-items-center justify-content-between">
                 <div class="d-flex align-items-center gap-3">
-                    <img src="/custom_bunna_survey/static/src/img/bunna_logo.png"
-                         alt="Bunna Bank" class="bunna-survey-topbar-logo"/>
+                    <img src="/survey/static/description/icon.png"
+                         alt="Surveys" class="bunna-survey-topbar-logo"/>
                     <div>
                         <div class="bunna-survey-topbar-brand">Bunna Bank S.C.</div>
                         <div class="bunna-survey-topbar-tag"
@@ -37,8 +37,8 @@
         <xpath expr="//div[@id='wrap']" position="before">
             <div class="bunna-survey-topbar d-flex align-items-center justify-content-between">
                 <div class="d-flex align-items-center gap-3">
-                    <img src="/custom_bunna_survey/static/src/img/bunna_logo.png"
-                         alt="Bunna Bank" class="bunna-survey-topbar-logo"/>
+                    <img src="/survey/static/description/icon.png"
+                         alt="Surveys" class="bunna-survey-topbar-logo"/>
                     <div>
                         <div class="bunna-survey-topbar-brand">Bunna Bank S.C.</div>
                         <div class="bunna-survey-topbar-tag"
@@ -50,6 +50,93 @@
                     Bunna Live Session
                 </span>
             </div>
+        </xpath>
+    </template>
+    <!-- 8. Description above the question (configurable per question) -->
+    <template id="question_container_bunna" name="Bunna Question Container" inherit_id="survey.question_container">
+        <xpath expr="//div[contains(@t-attf-class, 'js_question-wrapper')]/div[hasclass('mb-4')]" position="replace">
+            <div class="mb-4 o_bunna_question_header">
+                <div t-if="question.bunna_description_above and not is_html_empty(question.description)"
+                     t-field="question.description"
+                     class="o_bunna_question_description text-muted oe_no_empty mb-2 text-break"/>
+                <h3 t-if="not hide_question_title">
+                    <span t-field="question.title" class="text-break"/>
+                    <span t-if="question.constr_mandatory" class="text-danger">*</span>
+                </h3>
+                <div t-if="not question.bunna_description_above and not is_html_empty(question.description)"
+                     t-field="question.description"
+                     class="o_bunna_question_description text-muted oe_no_empty mt-1 text-break"/>
+            </div>
+        </xpath>
+
+        <!-- 6. Single-Select Dropdown: use the dropdown template instead of the button list -->
+        <xpath expr="//t[@t-call='survey.question_simple_choice']" position="attributes">
+            <attribute name="t-if">question.question_type == 'simple_choice' and question.bunna_display_type != 'dropdown'</attribute>
+        </xpath>
+        <xpath expr="//t[@t-call='survey.question_simple_choice']" position="after">
+            <t t-if="question.question_type == 'simple_choice' and question.bunna_display_type == 'dropdown'"
+               t-call="custom_bunna_survey.question_simple_choice_dropdown"/>
+        </xpath>
+    </template>
+
+    <template id="question_simple_choice_dropdown" name="Question: single-select dropdown">
+        <t t-set="answer_line" t-value="answer_lines.filtered(lambda line: line.suggested_answer_id)"/>
+        <t t-set="comment_line" t-value="answer_lines.filtered(lambda line: line.value_char_box)"/>
+        <t t-set="selected_id" t-value="answer_line[:1].suggested_answer_id.id if answer_line else (-1 if comment_line else 0)"/>
+        <div class="o_survey_answer_wrapper o_survey_form_choice o_bunna_dropdown_wrapper"
+             t-att-data-name="question.id"
+             t-att-data-is-skipped-question="is_skipped_question or None"
+             data-question-type="simple_choice_radio">
+            <t t-if="survey_form_readonly">
+                <div class="o_bunna_dropdown_readonly form-control" t-out="answer_line[:1].suggested_answer_id.value or comment_line[:1].value_char_box or '—'"/>
+            </t>
+            <t t-else="">
+                <select class="form-select o_bunna_dropdown_select" t-att-aria-label="question.title">
+                    <option value="" t-att-selected="not selected_id">— Select an answer —</option>
+                    <t t-foreach="question.suggested_answer_ids" t-as="label">
+                        <option t-att-value="label.id" t-att-selected="selected_id == label.id" t-out="label.value"/>
+                    </t>
+                    <option t-if="question.comments_allowed and question.comment_count_as_answer" value="-1"
+                            t-att-selected="selected_id == -1"
+                            t-out="question.comments_message or default_comments_message"/>
+                </select>
+                <!-- Hidden radios keep the standard Odoo survey JS (validation, saving, conditional questions) working -->
+                <t t-foreach="question.suggested_answer_ids" t-as="label">
+                    <input type="radio" t-att-id="str(question.id) + '_' + str(label.id)" t-att-value="label.id"
+                           t-att-name="question.id" t-att-checked="'checked' if selected_id == label.id else None"
+                           class="o_survey_form_choice_item d-none"/>
+                </t>
+                <input t-if="question.comments_allowed and question.comment_count_as_answer" type="radio" value="-1"
+                       t-att-name="question.id" t-att-checked="'checked' if selected_id == -1 else None"
+                       class="o_survey_form_choice_item o_survey_js_form_other_comment d-none"/>
+            </t>
+            <div t-if="question.comments_allowed and question.comment_count_as_answer"
+                 t-attf-class="o_survey_comment_container mt-3 py-0 px-1 h-auto #{'d-none' if not comment_line else ''}">
+                <textarea type="text" class="form-control o_survey_question_text_box bg-transparent rounded-0 p-0"
+                          t-att-disabled="None if comment_line else 'disabled'"><t t-esc="comment_line.value_char_box if comment_line else ''"/></textarea>
+            </div>
+            <div t-if="question.comments_allowed and not question.comment_count_as_answer"
+                 class="mb-2 o_survey_comment_container mt-3">
+                <textarea type="text" class="col form-control o_survey_comment o_survey_question_text_box bg-transparent rounded-0 p-0"
+                          t-att-placeholder="question.comments_message or default_comments_message if not survey_form_readonly else ''"><t t-esc="comment_line.value_char_box if comment_line else ''"/></textarea>
+            </div>
+        </div>
+    </template>
+
+    <!-- 10. Never crash on a matrix that has no rows: always expose a valid JSON list -->
+    <template id="question_matrix_bunna" name="Bunna Matrix Safety" inherit_id="survey.question_matrix">
+        <xpath expr="//table[hasclass('o_survey_question_matrix')]" position="attributes">
+            <attribute name="t-att-data-sub-questions">str(question.matrix_row_ids.ids)</attribute>
+        </xpath>
+    </template>
+
+    <!-- 12. Only quizzes display "You scored X%" and pass / fail messages -->
+    <template id="survey_fill_form_done_bunna" name="Bunna Finished Page" inherit_id="survey.survey_fill_form_done">
+        <xpath expr="//t[@t-if=&quot;survey.scoring_type != 'no_scoring'&quot;]" position="attributes">
+            <attribute name="t-if">survey.bunna_show_score</attribute>
+        </xpath>
+        <xpath expr="//t[@t-if=&quot;survey.scoring_type != 'no_scoring' and survey.scoring_success_min&quot;]" position="attributes">
+            <attribute name="t-if">survey.bunna_show_score and survey.scoring_success_min</attribute>
         </xpath>
     </template>
 </odoo>

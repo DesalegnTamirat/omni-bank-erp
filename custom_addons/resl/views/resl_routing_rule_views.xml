@@ -251,12 +251,6 @@
             <field name="search_view_id" ref="view_resl_routing_unit_search"/>
         </record>
 
-        <record id="action_resl_routing_unit_generate" model="ir.actions.server">
-            <field name="name">Restore default lines &amp; add missing districts</field>
-            <field name="model_id" ref="model_resl_routing_unit"/>
-            <field name="state">code</field>
-            <field name="code">action = model.action_generate_missing()</field>
-        </record>
 
         <menuitem id="menu_resl_routing_unit_district" name="District Setup"
             parent="resl.menu_resl_config_root"
@@ -267,8 +261,5 @@
         <menuitem id="menu_resl_routing_rule_ho" name="HO Setup"
             parent="resl.menu_resl_config_root"
             action="action_resl_routing_rule_ho" sequence="23"/>
-        <menuitem id="menu_resl_routing_unit_generate" name="Restore defaults / add districts"
-            parent="resl.menu_resl_config_root"
-            action="action_resl_routing_unit_generate" sequence="24"/>
     </data>
 </odoo>

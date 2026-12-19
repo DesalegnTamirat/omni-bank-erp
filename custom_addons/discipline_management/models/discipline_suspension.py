@@ -13,7 +13,7 @@ _logger = logging.getLogger(__name__)
 class DisciplineSuspension(models.Model):
     _name = 'discipline.suspension'
     _description = 'Employee Disciplinary Suspension'
-    _inherit = ['mail.thread']
+    _inherit = ['discipline.mail.sudo.mixin', 'mail.thread']
     _order = 'start_date desc, id desc'
 
     name = fields.Char(string='Suspension Ref', required=True, copy=False, readonly=True, default=lambda self: _('New'))
@@ -279,11 +279,22 @@ class DisciplineSuspension(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        protected_fields = {'suspension_type', 'start_date', 'end_date', 'case_id', 'initiating_unit'}
-        if not self.env.su and any(f in vals for f in protected_fields):
-            for rec in self:
-                if rec.state in ['active', 'extended', 'completed', 'converted_dismissal', 'revoked']:
-                    if not (self.env.user.has_group('discipline_management.group_discipline_admin') or self.env.user.has_group('base.group_system')):
+        protected_fields = {
+            'suspension_type', 'start_date', 'end_date', 'case_id', 'initiating_unit',
+            'backpay_status', 'backpay_days_count', 'reinstatement_date',
+            'bod_resolution_number', 'reason', 'is_extended',
+        }
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        if not self.env.su and not self.env.context.get('force_write') and not is_admin:
+            if 'state' in vals:
+                raise UserError(_('Workflow Protection: Suspension state can only be changed through authorized workflow actions.'))
+            if any(f in vals for f in protected_fields):
+                backpay_only = set(vals.keys()).issubset({'backpay_status', 'reinstatement_notes', 'message_follower_ids', 'message_ids', 'activity_ids'})
+                for rec in self:
+                    if backpay_only and rec.can_user_approve_suspension and rec.state in ('completed', 'revoked', 'converted_dismissal'):
+                        continue
+                    if rec.state in ['active', 'extended', 'completed', 'converted_dismissal', 'revoked']:
                         raise UserError(_('Cannot modify core suspension parameters while the suspension is active or finalized.'))
         return super().write(vals)
 
@@ -387,12 +398,26 @@ class DisciplineSuspension(models.Model):
 
     # Workflow Actions
     def action_submit_for_approval(self):
+        user = self.env.user
+        is_authorized = (
+            self.env.su or
+            user.has_group('discipline_management.group_discipline_pomd') or
+            user.has_group('discipline_management.group_discipline_pomd_director') or
+            user.has_group('discipline_management.group_discipline_cpco') or
+            user.has_group('discipline_management.group_discipline_ceo') or
+            user.has_group('discipline_management.group_discipline_admin') or
+            user.has_group('base.group_system')
+        )
+        if not is_authorized:
+            raise UserError(_('Authority Restriction: Only POMD, CPCO, CEO, or HR Administration can submit a suspension for approval.'))
         for rec in self:
+            if rec.state != 'draft':
+                raise UserError(_('Suspension %s can only be submitted for approval from Draft stage.') % rec.name)
             if rec.suspending_authority == 'bod':
-                rec.write({'state': 'referred_bod'})
+                rec.with_context(force_write=True).write({'state': 'referred_bod'})
                 rec.case_id.sudo().message_post(body=_('Suspension case for RMCD/IAD staff referred to Board of Directors (BOD) / Executive Office for review.'))
             else:
-                rec.write({'state': 'pending_approval'})
+                rec.with_context(force_write=True).write({'state': 'pending_approval'})
                 rec.case_id.sudo().message_post(body=_('Suspension %s submitted for approval to %s.') % (rec.name, rec.suspending_authority.upper()))
             
             # Send Discuss notifications to CPCO, POMD, and Audit (if audit)
@@ -436,9 +461,61 @@ class DisciplineSuspension(models.Model):
             )
             self._post_discuss_to_recipients(recipients, sender_partner, msg_body)
 
+    def _archive_suspended_employee_assets(self, emp):
+        """Deactivate ERP user and archive hr.version on suspension while keeping hr.employee active."""
+        self.ensure_one()
+        if not emp:
+            return
+        emp.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False).write({
+            'is_suspended': True,
+            'suspension_type': self.suspension_type,
+        })
+        if emp.user_id:
+            emp.user_id.sudo().with_context(active_test=False).write({'active': False})
+            self.message_post(body=_('Employee ERP user account (%s) deactivated for the duration of the suspension.') % emp.user_id.name)
+        if 'hr.version' in self.env:
+            active_versions = self.env['hr.version'].sudo().with_context(active_test=False).search([
+                ('employee_id', '=', emp.id),
+                ('active', '=', True),
+            ])
+            if active_versions:
+                active_versions.with_context(force_archive_version=True).write({'active': False})
+                self.message_post(body=_('Employment contract/version (hr.version) archived for the duration of the suspension.'))
+
+    def _restore_suspended_employee_assets(self, emp, clear_departure=False):
+        """Restore ERP user and hr.version when suspension is lifted, reinstated, or exonerated."""
+        self.ensure_one()
+        if not emp:
+            return
+        emp_vals = {
+            'is_suspended': False,
+            'suspension_type': False,
+        }
+        if clear_departure:
+            emp_vals.update({
+                'active': True,
+                'departure_date': False,
+                'departure_reason_id': False,
+                'departure_description': False,
+            })
+        emp.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False).write(emp_vals)
+        if emp.user_id:
+            emp.user_id.sudo().with_context(active_test=False).write({'active': True})
+            self.message_post(body=_('Employee ERP user account (%s) reactivated.') % emp.user_id.name)
+        if 'hr.version' in self.env:
+            archived_versions = self.env['hr.version'].sudo().with_context(active_test=False).search([
+                ('employee_id', '=', emp.id),
+                ('active', '=', False),
+            ])
+            if archived_versions:
+                archived_versions.write({'active': True})
+                self.message_post(body=_('Employment contract/version (hr.version) restored upon suspension completion.'))
+
     def action_activate_suspension(self):
-        """Activate suspension, validate approval authority, and deactivate ERP user account."""
+        """Activate suspension, validate approval authority, and archive ERP user and hr.version."""
         for rec in self:
+            if rec.state not in ('draft', 'pending_approval', 'referred_bod'):
+                raise UserError(_('Suspension %s cannot be activated from its current stage (%s).') % (rec.name, rec.state))
             current_user = self.env.user
             emp = rec.sudo().employee_id
             emp_name = emp.name if emp else _('Employee')
@@ -455,13 +532,8 @@ class DisciplineSuspension(models.Model):
                 else:
                     raise UserError(_('Authority Restriction: You do not have authorization to approve this suspension.'))
 
-            rec.write({'state': 'active'})
-            if emp:
-                emp.write({'is_suspended': True, 'suspension_type': rec.suspension_type})
-                # Deactivate employee ERP user account during active suspension
-                if emp.user_id:
-                    emp.user_id.sudo().write({'active': False})
-                    rec.message_post(body=_('Employee ERP user account (%s) deactivated for the duration of the suspension.') % emp.user_id.name)
+            rec.with_context(force_write=True).write({'state': 'active'})
+            rec._archive_suspended_employee_assets(emp)
 
             rec.case_id.sudo().message_post(
                 body=_('Suspension %s activated for employee %s (%s) from %s to %s by %s.') % (
@@ -489,8 +561,8 @@ class DisciplineSuspension(models.Model):
 
         chain = emp.get_supervisor_chain()
 
-        # 1. Direct Coach
-        coach_emp = emp.coach_id or emp.parent_id
+        # 1. Direct Coach (prioritize parent_id over coach_id)
+        coach_emp = emp.parent_id or emp.coach_id
         coach_user = coach_emp.user_id if coach_emp and coach_emp.user_id else False
 
         # 2. Director
@@ -859,6 +931,8 @@ class DisciplineSuspension(models.Model):
         """Executive early lift: recall employee to active duty before parent case is finalized."""
         today = fields.Date.context_today(self)
         for rec in self:
+            if rec.state not in ('active', 'extended'):
+                raise UserError(_('Only active or extended suspensions can be lifted early.'))
             current_user = self.env.user
             if not rec.can_user_approve_suspension:
                 raise UserError(_('Authority Restriction: Only the designated suspending authority (%s) or HR Administrator can lift this suspension early.') % rec.suspending_authority.upper())
@@ -868,16 +942,12 @@ class DisciplineSuspension(models.Model):
                 'state': 'completed',
                 'reinstatement_date': today,
                 'reinstatement_notes': _('Precautionary suspension lifted early by %s on %s prior to parent case closure.') % (current_user.name, today),
+                'backpay_status': 'not_applicable',
+                'backpay_days_count': 0,
             }
-            if rec.suspension_type == 'without_pay':
-                vals['backpay_status'] = 'pending_payroll'
-                vals['backpay_days_count'] = rec.working_days_count
 
-            rec.write(vals)
-            if emp:
-                emp.write({'is_suspended': False, 'suspension_type': False})
-                if emp.user_id:
-                    emp.user_id.sudo().write({'active': True})
+            rec.with_context(force_write=True).write(vals)
+            rec._restore_suspended_employee_assets(emp)
             rec.message_post(body=_('Precautionary suspension lifted early by %s. Employee %s returned to active duty.') % (current_user.name, emp_name))
             rec.case_id.sudo().message_post(
                 body=_('Precautionary suspension %s lifted early by %s. Employee %s returned to active duty while case proceedings continue.') % (
@@ -890,6 +960,8 @@ class DisciplineSuspension(models.Model):
         """Reinstate employee, restore ERP user account, and flag backpay if unpaid suspension."""
         today = fields.Date.context_today(self)
         for rec in self:
+            if not self.env.su and not self.env.context.get('force_reinstate') and rec.state not in ('active', 'extended', 'converted_dismissal'):
+                raise UserError(_('Employee can only be reinstated from an active, extended, or converted dismissal suspension.'))
             current_user = self.env.user
             emp = rec.sudo().employee_id
             emp_name = emp.name if emp else _('Employee')
@@ -907,25 +979,12 @@ class DisciplineSuspension(models.Model):
             vals = {
                 'state': 'completed',
                 'reinstatement_date': today,
+                'backpay_status': 'not_applicable',
+                'backpay_days_count': 0,
             }
-            if rec.suspension_type == 'without_pay':
-                vals['backpay_status'] = 'pending_payroll'
-                vals['backpay_days_count'] = rec.working_days_count
 
-            rec.write(vals)
-            if emp:
-                emp.write({
-                    'active': True,
-                    'is_suspended': False,
-                    'suspension_type': False,
-                    'departure_date': False,
-                    'departure_reason_id': False,
-                    'departure_description': False,
-                })
-                # Reactivate ERP user account
-                if emp.user_id:
-                    emp.user_id.sudo().write({'active': True})
-                    rec.message_post(body=_('Employee ERP user account (%s) reactivated upon formal reinstatement.') % emp.user_id.name)
+            rec.with_context(force_write=True).write(vals)
+            rec._restore_suspended_employee_assets(emp, clear_departure=True)
 
             rec.case_id.sudo().message_post(
                 body=_('Suspension %s completed. Employee %s formally reinstated to active duty on %s by %s.') % (
@@ -938,29 +997,26 @@ class DisciplineSuspension(models.Model):
         """Revoke suspension upon employee exoneration, restore access, and flag full backpay."""
         today = fields.Date.context_today(self)
         for rec in self:
+            if rec.state not in ('draft', 'pending_approval', 'referred_bod', 'active', 'extended', 'converted_dismissal'):
+                raise UserError(_('Suspension %s cannot be revoked from its current stage (%s).') % (rec.name, rec.state))
             current_user = self.env.user
             emp = rec.sudo().employee_id
             emp_name = emp.name if emp else _('Employee')
-            if not rec.can_user_approve_suspension:
+            if not (self.env.su or self.env.context.get('force_reinstate') or rec.can_user_approve_suspension):
                 raise UserError(_('Authority Restriction: Only the designated authority can revoke this suspension.'))
 
             vals = {
                 'state': 'revoked',
                 'reinstatement_date': today,
+                'backpay_status': 'not_applicable',
+                'backpay_days_count': 0,
             }
-            if rec.suspension_type == 'without_pay':
-                vals['backpay_status'] = 'pending_payroll'
-                vals['backpay_days_count'] = rec.working_days_count
 
-            rec.write(vals)
-            if emp:
-                emp.write({'is_suspended': False, 'suspension_type': False})
-                if emp.user_id:
-                    emp.user_id.sudo().write({'active': True})
+            rec.with_context(force_write=True).write(vals)
+            rec._restore_suspended_employee_assets(emp)
             
             rec.message_post(
-                body=_('Suspension revoked following executive exoneration. System access restored and %d working days flagged for payroll backpay.')
-                % rec.working_days_count
+                body=_('Suspension revoked following executive exoneration. System access and employment contract restored.')
             )
             rec.case_id.sudo().message_post(
                 body=_('Suspension %s REVOKED (Exonerated) by %s. Employee %s cleared of all charges.')
@@ -986,7 +1042,7 @@ class DisciplineSuspension(models.Model):
             emp_name = emp.name if emp else _('Employee')
             if emp:
                 emp.write({'is_suspended': False, 'suspension_type': False})
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'converted_dismissal',
                 'backpay_status': 'not_applicable',
             })
@@ -1004,7 +1060,8 @@ class DisciplineSuspension(models.Model):
         alert_date = today + timedelta(days=3)
         expiring_suspensions = self.search([
             ('state', 'in', ['active', 'extended']),
-            ('end_date', '<=', alert_date)
+            ('end_date', '!=', False),
+            ('end_date', '<=', alert_date),
         ])
         EmpModel = self.env['hr.employee'].sudo()
         cpco_user = EmpModel.get_cpco_user()
@@ -1012,22 +1069,20 @@ class DisciplineSuspension(models.Model):
         ceo_user = EmpModel.get_ceo_user()
 
         for susp in expiring_suspensions:
+            if susp.state not in ('active', 'extended'):
+                continue
             is_expired = susp.end_date <= today
             notice_type = "SUSPENSION EXPIRED" if is_expired else "SUSPENSION EXPIRING SOON"
-            msg = _(
-                "<strong>%s ALERT: %s</strong><br/>"
-                "Employee: <strong>%s</strong> (%s)<br/>"
-                "End Date: <strong>%s</strong> (%s working days total)<br/>"
-                "Designated Authority: <strong>%s</strong><br/>"
-                "<em>Action Required: Please review the case file and execute formal reinstatement or extension.</em>"
-            ) % (
-                notice_type,
-                susp.name,
-                (susp.sudo().employee_id.name if susp.employee_id else _('Employee')),
-                susp.department_id.name or 'N/A',
-                susp.end_date,
-                susp.working_days_count,
-                susp.suspending_authority.upper(),
+            action_url = f"/web#id={susp.id}&model=discipline.suspension&view_type=form"
+            msg = Markup(
+                f"<strong>{notice_type} ALERT: {susp.name}</strong><br/>"
+                f"Employee: <strong>{susp.sudo().employee_id.name if susp.employee_id else _('Employee')}</strong> ({susp.department_id.name or 'N/A'})<br/>"
+                f"End Date: <strong>{susp.end_date}</strong> ({susp.working_days_count} working days total)<br/>"
+                f"Designated Authority: <strong>{(susp.suspending_authority or '').upper()}</strong><br/>"
+                f"<em>Action Required: Please review the case file and execute formal reinstatement or extension.</em>"
+                f"<p style='margin-top:8px;margin-bottom:2px;'>"
+                f"<a href='{action_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+                f"👉 Open {susp.name} &amp; Take Action</a></p>"
             )
             susp.message_post(body=msg, message_type='notification')
 
@@ -1057,6 +1112,79 @@ class DisciplineSuspension(models.Model):
                             channel = self.env['discuss.channel'].sudo().browse(channel_info['id'])
 
                     if channel:
-                        channel.message_post(body=msg, message_type='comment', subtype_xmlid='mail.mt_comment')
+                        member = self.env['discuss.channel.member'].sudo().search([
+                            ('channel_id', '=', channel.id),
+                            ('partner_id', '=', target_user.partner_id.id),
+                        ], limit=1)
+                        if member:
+                            m_vals = {'is_pinned': True, 'unpin_dt': False}
+                            if 'fold_state' in member._fields and member.fold_state in ('closed', False):
+                                m_vals['fold_state'] = 'folded'
+                            member.write(m_vals)
+                        channel.message_post(
+                            body=msg,
+                            message_type='comment',
+                            subtype_xmlid='mail.mt_comment',
+                            author_id=admin_user.partner_id.id if admin_user.partner_id else False,
+                        )
+                    self.env['bus.bus'].sudo()._sendone(target_user.partner_id, 'simple_notification', {
+                        'title': _('%s ALERT: %s') % (notice_type, susp.name),
+                        'message': _('Employee %s suspension end date: %s. Please review and take action.') % (
+                            susp.sudo().employee_id.name if susp.employee_id else _('Employee'), susp.end_date
+                        ),
+                        'type': 'warning',
+                        'sticky': False,
+                    })
                 except Exception as e:
                     _logger.warning("Failed to send expiry alert to %s: %s", target_user.name, e)
+
+    @api.model
+    def _cron_process_monthly_suspension_penalties(self):
+        """Notify HR (POMD & CPCO) when any active/extended suspension exceeds 30 working days (manual payroll handling)."""
+        ICP = self.env['ir.config_parameter'].sudo()
+        max_days = int(ICP.get_param('discipline.max_suspension_days', 30))
+        today = fields.Date.context_today(self)
+        today_start = fields.Datetime.to_datetime(today)
+
+        long_suspensions = self.search([
+            ('state', 'in', ['active', 'extended']),
+            ('working_days_count', '>', max_days),
+        ])
+        if not long_suspensions:
+            return
+
+        EmpModel = self.env['hr.employee'].sudo()
+        cpco_user = EmpModel.get_cpco_user()
+        pomd_user = EmpModel.get_pomd_user()
+        sec_user = EmpModel.get_secretary_user()
+        sender_partner = self.env.user.partner_id
+        MailMessage = self.env['mail.message'].sudo()
+
+        for susp in long_suspensions:
+            already_alerted = MailMessage.search_count([
+                ('model', '=', 'discipline.suspension'),
+                ('res_id', '=', susp.id),
+                ('create_date', '>=', today_start),
+                ('body', 'ilike', '30+ Working Days'),
+            ])
+            if already_alerted:
+                continue
+
+            emp = susp.sudo().employee_id
+            emp_name = emp.name if emp else _('Employee')
+            dept_name = susp.department_id.name if susp.department_id else 'N/A'
+            action_url = f"/web#id={susp.id}&model=discipline.suspension&view_type=form"
+            msg = Markup(
+                f"<p><strong>⚠️ HR ALERT — Suspension Exceeded {max_days} Working Days (30+ Working Days): {susp.name}</strong></p>"
+                f"<ul>"
+                f"<li><strong>Employee:</strong> {emp_name} ({dept_name})</li>"
+                f"<li><strong>Duration:</strong> {susp.working_days_count} working days ({susp.start_date} to {susp.end_date})</li>"
+                f"<li><strong>Suspension Type:</strong> {dict(susp._fields['suspension_type'].selection).get(susp.suspension_type, susp.suspension_type)}</li>"
+                f"</ul>"
+                f"<p><em>Action Required: Please review for extension/reinstatement and handle any manual payroll adjustment if applicable.</em></p>"
+                f"<p><a href='{action_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+                f"👉 Open {susp.name} &amp; Review</a></p>"
+            )
+            susp.message_post(body=msg, message_type='notification')
+            recipients = [('CPCO', cpco_user), ('POMD Director', pomd_user), ('Committee Secretary', sec_user)]
+            susp._post_discuss_to_recipients(recipients, sender_partner, msg)

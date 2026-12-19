@@ -4,19 +4,31 @@
 
 import base64
 
+import io
+
+import json
+
+import logging
+
 import re
 
+import secrets
+
 from odoo import Command, api, fields, models, _
+
+_logger = logging.getLogger(__name__)
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from odoo.fields import Domain
 
+from odoo.tools import html_escape
+
 from odoo.tools.float_utils import float_is_zero
 
 from .pbms_plan_line_mixin import MONTH_FIELDS, QUARTERS
 
-from .pbms_access import PBMS_BRANCH_EDITABLE_STATES, PBMS_CONTENT_FIELDS, _safe_table_exists
+from .pbms_access import PBMS_BRANCH_EDITABLE_STATES, PBMS_CONTENT_FIELDS, PBMS_MONTH_FIELDS, _safe_table_exists
 
 def _process_workforce_document_vals(vals):
 
@@ -621,8 +633,8 @@ class PbmsLoanDisbursementCollection(models.Model):
                           OR LOWER(TRIM(c.name)) = LOWER(TRIM(COALESCE(l.loan_flow_type, '')))
                       )
                 """)
-        except Exception:
-            pass
+        except Exception as err:
+            _logger.debug("PBMS planning helper fallback: %s", err)
 
 class PbmsCreditPortfolioItem(models.Model):
 
@@ -957,8 +969,8 @@ class PbmsFixedAssetSubcategory(models.Model):
                   )
                   AND (l.category_id IS NULL OR l.category_id = s.category_id)
             """)
-        except Exception:
-            pass
+        except Exception as err:
+            _logger.debug("PBMS planning helper fallback: %s", err)
 
 class PbmsFxSourceType(models.Model):
 
@@ -1699,6 +1711,52 @@ class PbmsPlanCategoryLine(models.Model):
             else:
 
                 line.district_id = False
+
+    parent_unit_id = fields.Many2one(
+        "operating.unit",
+        string="Parent Workunit",
+        store=True,
+        index=True,
+        compute="_compute_parent_unit_id",
+        readonly=True,
+    )
+
+    @api.depends(
+        "source_unit_id",
+        "source_unit_id.parent_unit",
+        "plan_id.org_unit_id",
+        "plan_id.org_unit_id.parent_unit",
+        "planner_id",
+        "create_uid",
+    )
+    def _compute_parent_unit_id(self):
+        Employee = self.env["hr.employee"].sudo() if "hr.employee" in self.env else False
+        for line in self:
+            unit = line.source_unit_id or (line.plan_id.org_unit_id if line.plan_id else False)
+            if not unit and Employee:
+                user = (
+                    line.planner_id
+                    or (line.plan_id and (line.plan_id.submitted_by or line.plan_id.create_uid))
+                    or line.create_uid
+                    or self.env.user
+                )
+                if user:
+                    emp = getattr(user, "employee_id", False) or (
+                        getattr(user, "employee_ids", False) and user.employee_ids[:1]
+                    )
+                    if not emp:
+                        emp = Employee.search([("user_id", "=", user.id)], limit=1)
+                    if emp:
+                        unit = (
+                            getattr(emp, "operating_unit_id", False)
+                            or getattr(emp, "default_operating_unit_id", False)
+                            or (getattr(emp, "operating_unit_ids", False) and emp.operating_unit_ids[:1])
+                            or False
+                        )
+            parent = False
+            if unit:
+                parent = getattr(unit, "parent_unit", False) or getattr(unit, "parent_id", False) or False
+            line.parent_unit_id = parent.id if parent else False
 
     broad_category = fields.Char(
 
@@ -2492,8 +2550,8 @@ class PbmsPlanCategoryLine(models.Model):
             if not lines and hasattr(plan, "_get_category_lines"):
                 try:
                     lines = plan._get_category_lines(line_type)
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS planning helper fallback: %s", err)
             if not lines and hasattr(plan, "line_ids"):
                 lines = plan.line_ids.filtered(lambda l: l.line_type == line_type)
 
@@ -2537,7 +2595,6 @@ class PbmsPlanCategoryLine(models.Model):
     # 1. Deposit Mobilization
     @api.depends("line_type", "plan_id.org_unit_id", "plan_id.deposit_line_ids.deposit_type_id", "source_unit_id", "org_unit_id")
     def _compute_deposit_type_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("deposit", False):
@@ -2570,7 +2627,6 @@ class PbmsPlanCategoryLine(models.Model):
     # 2. Customer Base (EXEMPT from once-planned exclusion)
     @api.depends("line_type", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
     def _compute_customer_type_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("customer_base", False):
@@ -2598,7 +2654,6 @@ class PbmsPlanCategoryLine(models.Model):
     # 3. Digital Banking Channels
     @api.depends("line_type", "plan_id.org_unit_id", "plan_id.digital_banking_line_ids.channel_id", "source_unit_id", "org_unit_id")
     def _compute_channel_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("digital_banking", False):
@@ -2631,7 +2686,6 @@ class PbmsPlanCategoryLine(models.Model):
     # 4. FX Mobilization
     @api.depends("line_type", "plan_id.org_unit_id", "plan_id.fx_line_ids.fx_source_type", "source_unit_id", "org_unit_id")
     def _compute_fx_source_type_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("fx", False):
@@ -2664,7 +2718,6 @@ class PbmsPlanCategoryLine(models.Model):
     # 5. General Expense
     @api.depends("line_type", "plan_id.org_unit_id", "plan_id.expense_line_ids.expense_account_id", "source_unit_id", "org_unit_id")
     def _compute_expense_account_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("general_expense", False):
@@ -2702,8 +2755,8 @@ class PbmsPlanCategoryLine(models.Model):
             if not lines and hasattr(plan, "_get_category_lines"):
                 try:
                     lines = plan._get_category_lines("general_expense")
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS planning helper fallback: %s", err)
             if lines:
                 duplicates = lines.filtered(
                     lambda l: not self._is_same_line(l) and l.expense_account_id == self.expense_account_id
@@ -2725,7 +2778,6 @@ class PbmsPlanCategoryLine(models.Model):
     # 6. Fixed Asset Categories & Item Descriptions (Subcategories)
     @api.depends("line_type", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
     def _compute_fa_category_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("fixed_asset", False):
@@ -2741,7 +2793,6 @@ class PbmsPlanCategoryLine(models.Model):
 
     @api.depends("line_type", "category_id", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
     def _compute_item_description_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("fixed_asset", False):
@@ -2793,8 +2844,8 @@ class PbmsPlanCategoryLine(models.Model):
         if not lines and hasattr(plan, "_get_category_lines"):
             try:
                 lines = plan._get_category_lines("fixed_asset")
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS planning helper fallback: %s", err)
         if not lines and hasattr(plan, "line_ids"):
             lines = plan.line_ids.filtered(lambda l: l.line_type == "fixed_asset")
         if lines:
@@ -2821,7 +2872,6 @@ class PbmsPlanCategoryLine(models.Model):
     # 6b. Loan Disbursement & Collection
     @api.depends("line_type", "plan_id.org_unit_id", "plan_id.loan_disbursement_line_ids.loan_disbursement_collection_id", "source_unit_id", "org_unit_id")
     def _compute_loan_disbursement_collection_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("loan_disbursement_collection", False):
@@ -2861,8 +2911,8 @@ class PbmsPlanCategoryLine(models.Model):
             if not lines and hasattr(plan, "_get_category_lines"):
                 try:
                     lines = plan._get_category_lines("loan_disbursement_collection")
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS planning helper fallback: %s", err)
             if lines:
                 duplicates = lines.filtered(
                     lambda l: not self._is_same_line(l) and l.loan_disbursement_collection_id == self.loan_disbursement_collection_id
@@ -2916,8 +2966,8 @@ class PbmsPlanCategoryLine(models.Model):
             if not lines and hasattr(plan, "_get_category_lines"):
                 try:
                     lines = plan._get_category_lines("loan_outstanding")
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS planning helper fallback: %s", err)
             if lines:
                 duplicates = lines.filtered(
                     lambda l: not self._is_same_line(l) and l.loan_product_id == self.loan_product_id
@@ -2939,7 +2989,6 @@ class PbmsPlanCategoryLine(models.Model):
     # 8. Credit Portfolio Items (BB-APF-15)
     @api.depends("line_type", "plan_id.org_unit_id", "plan_id.credit_portfolio_line_ids.credit_portfolio_item_id", "source_unit_id", "org_unit_id")
     def _compute_credit_portfolio_item_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("credit_portfolio", False):
@@ -2979,8 +3028,8 @@ class PbmsPlanCategoryLine(models.Model):
             if not lines and hasattr(plan, "_get_category_lines"):
                 try:
                     lines = plan._get_category_lines("credit_portfolio")
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS planning helper fallback: %s", err)
             if lines:
                 duplicates = lines.filtered(
                     lambda l: not self._is_same_line(l) and l.credit_portfolio_item_id == self.credit_portfolio_item_id
@@ -3002,7 +3051,6 @@ class PbmsPlanCategoryLine(models.Model):
     # 9. Manpower Position Types & Justification Categories
     @api.depends("line_type", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
     def _compute_position_type_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("manpower", False):
@@ -3028,7 +3076,6 @@ class PbmsPlanCategoryLine(models.Model):
 
     @api.depends("line_type", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
     def _compute_justification_category_domain(self):
-        import json
         default_domain_json = json.dumps([("active", "=", True)])
         for line in self:
             if line.line_type not in ("manpower", False):
@@ -3509,8 +3556,6 @@ class PbmsPlanCategoryLine(models.Model):
 
         """
 
-        import random
-
         for line in self:
 
             if line.line_type != "manpower":
@@ -3595,7 +3640,7 @@ class PbmsPlanCategoryLine(models.Model):
 
                     highest_candidates = [s[0] for s in pos_sources if s[1] == max_val]
 
-                    chosen_field = random.choice(highest_candidates)
+                    chosen_field = secrets.choice(highest_candidates)
 
                     if chosen_field == "fulfillment_promotion":
 
@@ -3797,6 +3842,10 @@ class PbmsPlanCategoryLine(models.Model):
 
         All 12 months must be strictly non-zero upon submission (action_submit)."""
 
+        if self.env.context.get("pbms_header_resync"):
+
+            return
+
         category_labels = dict(self._fields["line_type"].selection)
 
         for line in self:
@@ -3949,6 +3998,8 @@ class PbmsPlanCategoryLine(models.Model):
         """Enforce a non-decreasing planning hierarchy when configured as incremental (greater or equal):
         1. Fixed Asset: validated across 4 quarters (QI <= QII <= QIII <= QIV).
         2. Consolidable Monthly Categories (deposit, customer_base, fx, digital_banking): validated across 12 fiscal months (Jul <= Aug <= ... <= Jun)."""
+        if self.env.context.get("pbms_header_resync"):
+            return
         category_labels = dict(self._fields["line_type"].selection)
         for line in self:
             if line.line_type == "customer_base" and line.base_type == "dormant_reduction":
@@ -4496,8 +4547,8 @@ class PbmsPlanCategoryLine(models.Model):
             if not lines and hasattr(plan, "_get_category_lines"):
                 try:
                     lines = plan._get_category_lines("credit_portfolio")
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS planning helper fallback: %s", err)
             if not lines and hasattr(plan, "line_ids"):
                 lines = plan.line_ids.filtered(lambda l: l.line_type == "credit_portfolio")
             if lines:
@@ -5120,13 +5171,19 @@ class PbmsPlanCategoryLine(models.Model):
 
         """Returns True only when the position type is strictly code 'additional'
 
-        or request type 'Additional Position', requiring operating unit eligible positions."""
+        or request type 'Additional Position', requiring operating unit eligible positions.
+
+        For 'additional request' (or code 'additional position'), all active job titles are allowed."""
 
         self.ensure_one()
 
         p_code = (self.position_type_id.code or "").strip().lower() if self.position_type_id else (self.position_type or "").strip().lower()
 
         p_name = (self.position_type_id.name or "").strip().lower() if self.position_type_id else ""
+
+        if "additional request" in p_name or p_code in ("additional position", "additional_request"):
+
+            return False
 
         return p_code == "additional" or p_name == "additional position"
 
@@ -5204,6 +5261,8 @@ class PbmsPlanCategoryLine(models.Model):
 
     @api.depends(
 
+        "line_type",
+
         "position_type_id",
 
         "position_type",
@@ -5213,8 +5272,6 @@ class PbmsPlanCategoryLine(models.Model):
     )
 
     def _compute_job_id_domain(self):
-
-        import json
 
         default_domain_json = json.dumps([("active", "=", True)])
 
@@ -7508,8 +7565,8 @@ class PbmsPlanCategoryLine(models.Model):
                             vals["item_description_id"] = subcat.id
                             if subcat.category_id:
                                 vals["category_id"] = subcat.category_id.id
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
             if _safe_table_exists(self.env, "pbms.loan.disbursement.collection"):
                 try:
@@ -7524,8 +7581,8 @@ class PbmsPlanCategoryLine(models.Model):
                         ], limit=1)
                         if ldc:
                             vals["loan_disbursement_collection_id"] = ldc.id
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
             _validate_month_values_not_text(vals)
 
@@ -7863,6 +7920,8 @@ class PbmsPlanCategoryLine(models.Model):
 
         "workforce_document_filename",
 
+        "parent_unit_id",
+
     }
 
     def write(self, vals):
@@ -7890,8 +7949,8 @@ class PbmsPlanCategoryLine(models.Model):
                         vals["item_description_id"] = subcat.id
                         if subcat.category_id:
                             vals["category_id"] = subcat.category_id.id
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS planning helper fallback: %s", err)
 
         if _safe_table_exists(self.env, "pbms.loan.disbursement.collection"):
             try:
@@ -7906,8 +7965,8 @@ class PbmsPlanCategoryLine(models.Model):
                     ], limit=1)
                     if ldc:
                         vals["loan_disbursement_collection_id"] = ldc.id
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS planning helper fallback: %s", err)
 
         _validate_month_values_not_text(vals)
 
@@ -8136,9 +8195,9 @@ class PbmsPlanCategoryLine(models.Model):
 
                     empty_plans.sudo().with_context(bypass_plan_lock=True, skip_empty_plan_cleanup=True).unlink()
 
-                except Exception:
+                except Exception as err:
 
-                    pass
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
         return res
 
@@ -8969,9 +9028,9 @@ class PbmsPlanCategoryLine(models.Model):
 
                     empty_plans.sudo().with_context(bypass_plan_lock=True).unlink()
 
-                except Exception:
+                except Exception as err:
 
-                    pass
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
                 parent_plans -= empty_plans
 
@@ -8981,9 +9040,9 @@ class PbmsPlanCategoryLine(models.Model):
 
                     parent_plans.sudo()._compute_totals()
 
-                except Exception:
+                except Exception as err:
 
-                    pass
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
         return {
 
@@ -9127,7 +9186,7 @@ class PbmsPlanCategoryLine(models.Model):
 
             user_ou_ids = user._pbms_operating_unit_ids()
             is_ho_reviewer = user.has_group("bunna_pbms.group_pbms_ho_reviewer") or user._pbms_is_ho_reviewer()
-            is_chief = user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief()
+            is_chief = user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief() or user._pbms_is_deputy_chief()
             if is_chief:
                 role_domains = []
             elif is_ho_reviewer:
@@ -9158,23 +9217,27 @@ class PbmsPlanCategoryLine(models.Model):
                             ("plan_state", "in", ("ho_endorse", "cpco_endorse", "approved")),
                         "&",
                             ("line_type", "in", ho_cats),
-                            "|", "|",
                             "&",
-                                ("org_unit_type", "=", "head_office"),
-                                ("plan_state", "in", ("submitted", "district_endorsed", "ho_reviewed", "committee_review", "board_ceo_approval", "approved", "info_requested", "returned")),
-                            "&",
+                                "!", "&", ("line_type", "=", "initiative_budget"),
+                                    "&", ("plan_state", "in", ("district_approved", "district_endorsed")),
+                                         ("respective_chief_id", "!=", False),
+                                "|", "|",
                                 "&",
-                                    ("line_type", "in", ("deposit", "customer_base", "fx", "digital_banking")),
-                                    ("plan_id.is_consolidated_district_plan", "=", True),
-                                ("plan_state", "in", ("district_endorsed", "ho_reviewed", "approved")),
-                            "&",
+                                    ("org_unit_type", "=", "head_office"),
+                                    ("plan_state", "in", ("submitted", "district_approved", "district_endorsed", "ho_reviewed", "committee_review", "board_ceo_approval", "approved", "info_requested", "returned")),
                                 "&",
-                                    ("line_type", "in", ("general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding")),
-                                    ("org_unit_type", "not in", ("head_office",)),
-                                ("plan_state", "in", ("district_approved", "district_endorsed", "committee_review", "board_ceo_approval", "ho_reviewed", "approved")),
+                                    "&",
+                                        ("line_type", "in", ("deposit", "customer_base", "fx", "digital_banking")),
+                                        ("plan_id.is_consolidated_district_plan", "=", True),
+                                    ("plan_state", "in", ("district_endorsed", "ho_reviewed", "approved")),
+                                "&",
+                                    "&",
+                                        ("line_type", "in", ("general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding")),
+                                        ("org_unit_type", "not in", ("head_office",)),
+                                    ("plan_state", "in", ("district_approved", "district_endorsed", "committee_review", "board_ceo_approval", "ho_reviewed", "approved")),
                 ])
 
-            if user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief():
+            if user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief() or user._pbms_is_deputy_chief():
                 chief_wf_states = (
                     "chief_review", "people_solutions_review", "cpco_review", "committee_review",
                     "ceo_approval", "board_ceo_approval", "ho_endorse", "cpco_endorse",
@@ -9185,7 +9248,13 @@ class PbmsPlanCategoryLine(models.Model):
                     ("is_consolidated_district_plan", "=", False),
                     ("source_line_id", "=", False),
                     "|",
-                        ("org_unit_id", "in", user_ou_ids),
+                        "&",
+                            ("org_unit_id", "in", user_ou_ids),
+                            "|",
+                                ("plan_state", "=", "draft"),
+                                "&",
+                                    ("plan_manager_id", "in", (False, user.id)),
+                                    ("respective_chief_id", "in", (False, user.id)),
                     "|",
                         ("plan_id.submitted_by", "=", user.id),
                     "|",
@@ -9193,14 +9262,22 @@ class PbmsPlanCategoryLine(models.Model):
                     "&",
                         ("plan_state", "!=", "draft"),
                         "|",
+                            ("plan_id.chief_approver_id", "=", user.id),
+                        "|",
                             ("plan_manager_id", "=", user.id),
                         "&",
                             ("respective_chief_id", "=", user.id),
-                        "&",
-                            ("plan_state", "in", chief_wf_states),
                             "|",
-                                ("org_unit_type", "=", "head_office"),
-                                ("line_type", "=", "manpower"),
+                                "&",
+                                    ("line_type", "=", "initiative_budget"),
+                                    "&",
+                                        ("plan_state", "=", "district_endorsed"),
+                                        ("plan_id.chief_approver_id", "!=", False),
+                                "&",
+                                    ("plan_state", "in", chief_wf_states),
+                                    "|",
+                                        ("org_unit_type", "=", "head_office"),
+                                        ("line_type", "=", "manpower"),
                 ]
                 role_domains.append(chief_line_domain)
 
@@ -9300,7 +9377,7 @@ class PbmsPlanCategoryLine(models.Model):
 
                     "&",
 
-                    ("line_type", "in", ("manpower", "fixed_asset", "initiative_budget")),
+                    ("line_type", "in", ("manpower", "fixed_asset", "general_expense", "initiative_budget")),
 
                     ("plan_state", "in", (
 
@@ -9407,15 +9484,6 @@ class PbmsPlanCategoryLine(models.Model):
             CREATE INDEX IF NOT EXISTS pbms_plan_line_grp_dist_cycle_idx
             ON pbms_plan_category_line (cycle_id, district_id, line_type, id) WHERE active = true;
 
-            CREATE INDEX IF NOT EXISTS pbms_plan_line_grp_plan_idx
-            ON pbms_plan_category_line (plan_id, line_type, id) WHERE active = true;
-
-            CREATE INDEX IF NOT EXISTS pbms_plan_line_grp_ou_cycle_idx
-            ON pbms_plan_category_line (cycle_id, org_unit_id, line_type, id) WHERE active = true;
-
-            CREATE INDEX IF NOT EXISTS pbms_plan_line_grp_dist_cycle_idx
-            ON pbms_plan_category_line (cycle_id, district_id, line_type, id) WHERE active = true;
-
             -- Ensure uncascaded District/Branch mobilization lines strictly have 0 approved values and 0 variance
             UPDATE pbms_plan_category_line l
             SET
@@ -9456,6 +9524,11 @@ class PbmsPlanCategoryLine(models.Model):
             SET plan_category = 'customer'
             WHERE category = 'customer_base'
               AND (plan_category != 'customer' OR plan_category IS NULL);
+
+            -- Sync stored is_expense_monetary flag for all existing planning records
+            UPDATE pbms_planning_category
+            SET is_expense_monetary = (COALESCE(expense_measurement_type, 'monetary') = 'monetary')
+            WHERE is_expense_monetary IS DISTINCT FROM (COALESCE(expense_measurement_type, 'monetary') = 'monetary');
 
             -- Clean up obsolete selection options for loan_flow_type
 
@@ -9651,9 +9724,9 @@ class PbmsPlanCategoryLine(models.Model):
 
                     }
 
-                except Exception:
+                except Exception as err:
 
-                    pass
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
         results = []
 
@@ -9745,7 +9818,48 @@ class PbmsPlanningCategory(models.Model):
             CREATE INDEX IF NOT EXISTS pbms_plan_cat_grp_act_state_idx
             ON pbms_planning_category (state, category, org_unit_id, id) WHERE active = true;
 
+            CREATE INDEX IF NOT EXISTS pbms_plan_cat_grp_cycle_parent_idx
+            ON pbms_planning_category (cycle_id, parent_unit_id, category, org_unit_id, id) WHERE active = true;
+
+            CREATE INDEX IF NOT EXISTS pbms_plan_cat_grp_act_parent_idx
+            ON pbms_planning_category (parent_unit_id, category, org_unit_id, id) WHERE active = true;
+
         """)
+        cr = self.env.cr
+        with cr.savepoint(flush=False):
+            cr.execute("""
+                SELECT
+                    EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'operating_unit' AND column_name = 'parent_unit'
+                    ),
+                    EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'pbms_planning_category' AND column_name = 'parent_unit_id'
+                    ),
+                    EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'pbms_plan_category_line' AND column_name = 'parent_unit_id'
+                    )
+            """)
+            has_ou_parent, has_plan_parent, has_line_parent = cr.fetchone()
+            if has_ou_parent and has_plan_parent:
+                cr.execute("""
+                    UPDATE pbms_planning_category p
+                    SET parent_unit_id = ou.parent_unit
+                    FROM operating_unit ou
+                    WHERE p.org_unit_id = ou.id
+                      AND p.parent_unit_id IS DISTINCT FROM ou.parent_unit;
+                """)
+            if has_ou_parent and has_line_parent:
+                cr.execute("""
+                    UPDATE pbms_plan_category_line l
+                    SET parent_unit_id = ou.parent_unit
+                    FROM pbms_planning_category p, operating_unit ou
+                    WHERE l.plan_id = p.id
+                      AND COALESCE(l.source_unit_id, p.org_unit_id) = ou.id
+                      AND l.parent_unit_id IS DISTINCT FROM ou.parent_unit;
+                """)
 
     # Active field for archive functionality
 
@@ -9807,6 +9921,40 @@ class PbmsPlanningCategory(models.Model):
 
     )
 
+    parent_unit_id = fields.Many2one(
+        "operating.unit",
+        string="Parent Workunit",
+        store=True,
+        index=True,
+        compute="_compute_parent_unit_id",
+        readonly=True,
+    )
+
+    @api.depends("org_unit_id", "org_unit_id.parent_unit", "submitted_by", "create_uid")
+    def _compute_parent_unit_id(self):
+        Employee = self.env["hr.employee"].sudo() if "hr.employee" in self.env else False
+        for rec in self:
+            unit = rec.org_unit_id
+            if not unit and Employee:
+                user = rec.submitted_by or rec.create_uid or self.env.user
+                if user:
+                    emp = getattr(user, "employee_id", False) or (
+                        getattr(user, "employee_ids", False) and user.employee_ids[:1]
+                    )
+                    if not emp:
+                        emp = Employee.search([("user_id", "=", user.id)], limit=1)
+                    if emp:
+                        unit = (
+                            getattr(emp, "operating_unit_id", False)
+                            or getattr(emp, "default_operating_unit_id", False)
+                            or (getattr(emp, "operating_unit_ids", False) and emp.operating_unit_ids[:1])
+                            or False
+                        )
+            parent = False
+            if unit:
+                parent = getattr(unit, "parent_unit", False) or getattr(unit, "parent_id", False) or False
+            rec.parent_unit_id = parent.id if parent else False
+
     respective_chief_id = fields.Many2one(
         "res.users",
         string="Respective Chief",
@@ -9826,11 +9974,13 @@ class PbmsPlanningCategory(models.Model):
     )
 
     @api.depends(
+        "state",
         "org_unit_id",
         "org_unit_id.manager_id",
         "org_unit_id.parent_unit",
         "district_id",
         "district_reviewer_id",
+        "chief_approver_id",
         "submitted_by",
         "create_uid",
         "category",
@@ -9838,28 +9988,45 @@ class PbmsPlanningCategory(models.Model):
     )
     def _compute_plan_routing_users(self):
         for rec in self:
-            chief_user = rec._get_plan_chief_user() if hasattr(rec, "_get_plan_chief_user") else False
-            rec.respective_chief_id = chief_user.id if chief_user else False
+            is_dist_unit = rec._is_district_plan() or rec.org_unit_type in ("district_office", "regional_office")
+            if is_dist_unit and getattr(rec, "category", False) != "manpower":
+                # District Reviewer requested categories (except workforce) do not route to Respective Chief
+                rec.respective_chief_id = False
+                rec.plan_manager_id = False
+                continue
 
-            mgr_user = False
+            is_branch_unit = rec.org_unit_type in ("branch", "sub_branch", "service_center", "other") or (
+                rec.org_unit_type not in ("head_office", "district_office")
+            )
+            if is_branch_unit and rec.category == "manpower":
+                chief_user = rec._get_plan_chief_user() if hasattr(rec, "_get_plan_chief_user") else False
+                rec.respective_chief_id = chief_user.id if chief_user else False
+                mgr_user = False
+                if rec.district_reviewer_id:
+                    mgr_user = rec._get_direct_manager_for_user(rec.district_reviewer_id)
+                if not mgr_user:
+                    submitter = rec.submitted_by or rec.create_uid
+                    mgr_user = rec._get_direct_manager_for_user(submitter) if submitter else False
+                rec.plan_manager_id = mgr_user.id if mgr_user else False
+                continue
+
+            # Initiative Budget endorsed by Deputy Chief or 1st Respective Chief routes to their direct Respective Chief manager
+            if (
+                rec.category == "initiative_budget"
+                and rec.state == "district_endorsed"
+                and rec.chief_approver_id
+            ):
+                dep_mgr = rec._get_direct_manager_for_user(rec.chief_approver_id)
+                elig_user, role = rec._classify_manager_chief_role(dep_mgr)
+                rec.plan_manager_id = elig_user.id if elig_user else False
+                rec.respective_chief_id = elig_user.id if role == "respective_chief" else False
+                continue
+
             submitter = rec.submitted_by or rec.create_uid
-            if submitter:
-                sub_emp = submitter.employee_id or (submitter.employee_ids and submitter.employee_ids[0])
-                if not sub_emp:
-                    sub_emp = self.env["hr.employee"].sudo().search([("user_id", "=", submitter.id)], limit=1)
-                if sub_emp and sub_emp.parent_id and sub_emp.parent_id.user_id:
-                    mgr_user = sub_emp.parent_id.user_id
-
-            if not mgr_user and rec.org_unit_id and rec.org_unit_id.manager_id and rec.org_unit_id.manager_id.user_id:
-                if not submitter or rec.org_unit_id.manager_id.user_id.id != submitter.id:
-                    mgr_user = rec.org_unit_id.manager_id.user_id
-                elif rec.org_unit_id.manager_id.parent_id and rec.org_unit_id.manager_id.parent_id.user_id:
-                    mgr_user = rec.org_unit_id.manager_id.parent_id.user_id
-
-            if not mgr_user and rec.org_unit_id and rec.org_unit_id.parent_unit and rec.org_unit_id.parent_unit.manager_id and rec.org_unit_id.parent_unit.manager_id.user_id:
-                mgr_user = rec.org_unit_id.parent_unit.manager_id.user_id
-
-            rec.plan_manager_id = mgr_user.id if mgr_user else False
+            direct_mgr = rec._get_direct_manager_for_user(submitter) if submitter else False
+            elig_user, role = rec._classify_manager_chief_role(direct_mgr)
+            rec.plan_manager_id = elig_user.id if elig_user else False
+            rec.respective_chief_id = elig_user.id if role == "respective_chief" else False
 
     # Configurable Business Justification
 
@@ -10136,7 +10303,7 @@ class PbmsPlanningCategory(models.Model):
 
         is_ceo = user._pbms_is_ceo()
 
-        is_chief = user._pbms_is_respective_chief()
+        is_chief = user._pbms_is_respective_chief() or user._pbms_is_deputy_chief()
 
         is_ho_user = user._pbms_is_ho_reviewer()
 
@@ -10198,7 +10365,7 @@ class PbmsPlanningCategory(models.Model):
 
             rec.can_committee_review = (
 
-                rec.category in ("manpower", "fixed_asset", "initiative_budget")
+                rec.category in ("manpower", "fixed_asset", "general_expense", "initiative_budget")
 
                 and rec.state == "committee_review"
 
@@ -10232,7 +10399,9 @@ class PbmsPlanningCategory(models.Model):
 
             if (
 
-                rec.state == "chief_review"
+                rec.state in ("chief_review", "district_approved", "district_endorsed")
+
+                and not (is_dist and rec.category != "manpower")
 
                 and rec.category in (
 
@@ -10247,56 +10416,59 @@ class PbmsPlanningCategory(models.Model):
             ):
 
                 is_self = rec._is_plan_self_submitted(user)
-
-                chief_user = rec.sudo()._get_plan_chief_user()
-
                 is_branch_plan = rec.org_unit_type in ("branch", "sub_branch", "service_center", "other") or (rec.org_unit_type not in ("head_office", "district_office"))
+                already_acted_chief = bool(rec.chief_approver_id and rec.chief_approver_id.id == user.id)
+                is_deputy_user = user._pbms_is_deputy_chief()
+                is_actual_chief = user._pbms_is_actual_chief()
 
-                is_chief_or_manager = False
-
-                if (rec.respective_chief_id and rec.respective_chief_id.id == user.id) or (rec.plan_manager_id and rec.plan_manager_id.id == user.id):
-                    is_chief_or_manager = True
-                elif chief_user:
-
-                    if chief_user.id == user.id:
-
-                        is_chief_or_manager = True
-
-                    else:
-
-                        chief_emp = chief_user.employee_id or (chief_user.employee_ids and chief_user.employee_ids[0])
-                        curr_mgr = chief_emp.parent_id if chief_emp else None
-                        visited_cm = {chief_emp.id} if chief_emp else set()
-                        while curr_mgr and curr_mgr.id not in visited_cm:
-                            visited_cm.add(curr_mgr.id)
-                            if curr_mgr.user_id and curr_mgr.user_id.id == user.id:
-                                is_chief_or_manager = True
-                                break
-                            curr_mgr = curr_mgr.parent_id
-
-                if is_branch_plan and rec.category == "manpower":
-
-                    is_designated_chief = is_chief_or_manager or is_ceo
-
-                else:
-
-                    is_designated_chief = is_chief_or_manager or not chief_user or is_ceo
-
-                rec.can_chief_review = (
-
-                    is_admin
-
-                    or (
-
-                        (is_chief or is_ceo or rec._is_plan_manager_user(user))
-
-                        and is_designated_chief
-
-                        and not is_self
-
-                    )
-
+                is_direct_holder = bool(
+                    (rec.respective_chief_id and rec.respective_chief_id.id == user.id)
+                    or (rec.plan_manager_id and rec.plan_manager_id.id == user.id)
+                    or rec._is_plan_manager_user(user)
                 )
+                if is_branch_plan and rec.category == "manpower":
+                    is_designated_chief = is_direct_holder or is_ceo
+                else:
+                    is_designated_chief = is_direct_holder
+
+                init_second_chief = (
+                    rec.category == "initiative_budget"
+                    and (
+                        bool(rec.chief_approver_id)
+                        or (rec.submitted_by and rec.submitted_by.sudo()._pbms_is_deputy_chief() and not rec.submitted_by.sudo()._pbms_is_actual_chief())
+                    )
+                )
+
+                if rec.state == "district_endorsed":
+                    # Only Initiative Budget endorsed by Deputy Chief / 1st Chief awaits direct manager (Respective Chief)
+                    deputy_manager_or_chief = bool(
+                        init_second_chief
+                        and not already_acted_chief
+                        and not is_self
+                        and is_designated_chief
+                        and (is_actual_chief or is_chief or is_ceo)
+                    )
+                    rec.can_chief_review = bool(is_admin or deputy_manager_or_chief)
+                else:
+                    # chief_review or district_approved
+                    deputy_holder = bool(
+                        is_deputy_user
+                        and not is_actual_chief
+                        and not is_self
+                        and not already_acted_chief
+                        and (
+                            is_direct_holder
+                            or (is_branch_plan and rec.state == "district_approved" and rec.org_unit_id and rec.org_unit_id.id in child_ou_ids and not rec.respective_chief_id)
+                        )
+                    )
+                    standard_chief = bool(
+                        (is_chief or is_ceo)
+                        and (not is_deputy_user or is_actual_chief)
+                        and is_designated_chief
+                        and not is_self
+                        and not already_acted_chief
+                    )
+                    rec.can_chief_review = bool(is_admin or deputy_holder or standard_chief)
 
             else:
 
@@ -10649,6 +10821,8 @@ class PbmsPlanningCategory(models.Model):
 
             rec.is_loan_outstanding_monetary = (rec.loan_outstanding_measurement_type == "monetary")
 
+            rec.is_expense_monetary = (rec.expense_measurement_type == "monetary")
+
             rec.is_fixed_asset_monetary = (rec.fixed_asset_measurement_type == "monetary")
 
             if rec.category == "customer_base":
@@ -10670,6 +10844,10 @@ class PbmsPlanningCategory(models.Model):
             elif rec.category == "loan_outstanding":
 
                 rec.is_category_monetary = rec.is_loan_outstanding_monetary
+
+            elif rec.category == "general_expense":
+
+                rec.is_category_monetary = rec.is_expense_monetary
 
             else:
 
@@ -10695,6 +10873,30 @@ class PbmsPlanningCategory(models.Model):
 
             rec.is_planning_request = is_req
 
+    ho_routes_to_committee = fields.Boolean(
+        string="HO Routes to Committee",
+        compute="_compute_ho_routes_to_committee",
+        compute_sudo=True,
+    )
+
+    @api.depends("category")
+    def _compute_ho_routes_to_committee(self):
+        CatDef = self.env["pbms.planning.category.definition"].sudo() if "pbms.planning.category.definition" in self.env else False
+        dest_map = {}
+        if CatDef is not None:
+            for cd in CatDef.search([("active", "=", True)]):
+                dest_map[cd.code] = cd.ho_approve_destination
+        for rec in self:
+            cat = rec.category
+            if cat in ("fixed_asset", "initiative_budget"):
+                dest = dest_map.get(cat, "default")
+                rec.ho_routes_to_committee = dest not in ("final_approved",)
+            elif cat == "general_expense":
+                dest = dest_map.get(cat, "final_approved")
+                rec.ho_routes_to_committee = (dest == "committee")
+            else:
+                rec.ho_routes_to_committee = False
+
     # Consolidation Stat Counts
 
     branch_plan_count = fields.Integer(
@@ -10710,41 +10912,67 @@ class PbmsPlanningCategory(models.Model):
     )
 
     def _compute_consolidation_counts(self):
+        dist_recs = self.filtered(
+            lambda r: r.cycle_id and r.org_unit_type in ("district_office", "head_office")
+        )
+        branch_recs = self.filtered(
+            lambda r: r.cycle_id and r.org_unit_id and r.org_unit_type == "district_office"
+        )
+
+        dist_counts_by_cycle = {}
+        if dist_recs:
+            for cyc, count in self._read_group(
+                [
+                    ("cycle_id", "in", dist_recs.mapped("cycle_id").ids),
+                    ("org_unit_type", "=", "district_office"),
+                    ("active", "=", True),
+                ],
+                groupby=["cycle_id"],
+                aggregates=["__count"],
+            ):
+                if cyc:
+                    dist_counts_by_cycle[cyc.id] = count
+
+        branch_counts_by_key = {}
+        if branch_recs:
+            for cyc, dist, count in self._read_group(
+                [
+                    ("cycle_id", "in", branch_recs.mapped("cycle_id").ids),
+                    ("district_id", "in", branch_recs.mapped("org_unit_id").ids),
+                    ("active", "=", True),
+                ],
+                groupby=["cycle_id", "district_id"],
+                aggregates=["__count"],
+            ):
+                if cyc and dist:
+                    branch_counts_by_key[(cyc.id, dist.id)] = count
+
+            # Exclude records whose org_unit_id == district_id (matching org_unit_id != rec.org_unit_id.id)
+            self_dist_counts = {}
+            for cyc, ou, count in self._read_group(
+                [
+                    ("cycle_id", "in", branch_recs.mapped("cycle_id").ids),
+                    ("org_unit_id", "in", branch_recs.mapped("org_unit_id").ids),
+                    ("district_id", "in", branch_recs.mapped("org_unit_id").ids),
+                    ("active", "=", True),
+                ],
+                groupby=["cycle_id", "org_unit_id"],
+                aggregates=["__count"],
+            ):
+                if cyc and ou:
+                    self_dist_counts[(cyc.id, ou.id)] = count
+            for key, count in list(branch_counts_by_key.items()):
+                branch_counts_by_key[key] = max(0, count - self_dist_counts.get(key, 0))
 
         for rec in self:
-
-            if rec.org_unit_type in ("district_office", "head_office"):
-
-                rec.district_plan_count = self.search_count([
-
-                    ("cycle_id", "=", rec.cycle_id.id),
-
-                    ("org_unit_type", "=", "district_office"),
-
-                    ("active", "=", True),
-
-                ])
-
+            if rec.org_unit_type in ("district_office", "head_office") and rec.cycle_id:
+                rec.district_plan_count = dist_counts_by_cycle.get(rec.cycle_id.id, 0)
             else:
-
                 rec.district_plan_count = 0
 
-            if rec.org_unit_type == "district_office":
-
-                rec.branch_plan_count = self.search_count([
-
-                    ("cycle_id", "=", rec.cycle_id.id),
-
-                    ("district_id", "=", rec.org_unit_id.id),
-
-                    ("org_unit_id", "!=", rec.org_unit_id.id),
-
-                    ("active", "=", True),
-
-                ])
-
+            if rec.org_unit_type == "district_office" and rec.cycle_id and rec.org_unit_id:
+                rec.branch_plan_count = branch_counts_by_key.get((rec.cycle_id.id, rec.org_unit_id.id), 0)
             else:
-
                 rec.branch_plan_count = 0
 
     # Permanent Review Comments and Audit Trail
@@ -10960,13 +11188,13 @@ class PbmsPlanningCategory(models.Model):
 
                 present_types = list(dict.fromkeys(l.line_type for l in plan.line_ids if l.line_type))
 
-                # If the plan has NO lines matching its own category, but has lines of another single category,
+                # If the plan has NO lines or header numbers of its own category,
+                # repurpose this empty draft card directly to the first entered line category
+                # so creating one Fixed Asset / Initiative Budget request never leaves behind
+                # or doubles an empty default (General Expense / Deposit) card.
+                has_plan_header_data = any(getattr(plan, m, 0.0) for m in PBMS_MONTH_FIELDS) or ((getattr(plan, "annual_total", 0.0) or 0.0) > 0.0)
 
-                # update this plan's category directly rather than creating a new card and leaving an empty one,
-
-                # unless an active card with data already exists for that category.
-
-                if plan.state in ("draft", "returned", "info_requested") and not self.env.context.get("is_planning_request") and plan.category not in present_types and len(present_types) == 1:
+                if plan.state in ("draft", "returned", "info_requested") and not has_plan_header_data and plan.category not in present_types and present_types:
 
                     new_cat = present_types[0]
 
@@ -10977,6 +11205,10 @@ class PbmsPlanningCategory(models.Model):
                         ("cycle_id", "=", cycle_id),
 
                         ("category", "=", new_cat),
+
+                        ("is_consolidated_district_plan", "=", bool(plan.is_consolidated_district_plan)),
+
+                        ("is_consolidated_ho_plan", "=", bool(plan.is_consolidated_ho_plan)),
 
                         ("active", "=", True),
 
@@ -11028,7 +11260,9 @@ class PbmsPlanningCategory(models.Model):
 
                         plan.with_context(bypass_plan_lock=True, skip_sync_category_records=True).write(write_vals)
 
-                        continue
+                        if len(present_types) == 1:
+
+                            continue
 
                 # Each category line must be attached to its dedicated category card
                 # so that each category follows its own independent review chain, approval states, and consolidation.
@@ -11038,7 +11272,8 @@ class PbmsPlanningCategory(models.Model):
 
                         continue
 
-                    target_card = CategoryPlan.with_context(active_test=False).search([
+                    # Only match active cards so deleted/archived requests are never resurrected.
+                    target_card = CategoryPlan.search([
 
                         ("org_unit_id", "=", org_unit_id),
 
@@ -11050,11 +11285,13 @@ class PbmsPlanningCategory(models.Model):
 
                         ("is_consolidated_ho_plan", "=", bool(plan.is_consolidated_ho_plan)),
 
+                        ("active", "=", True),
+
                     ], limit=1)
 
                     if not target_card:
 
-                        target_card = CategoryPlan.with_context(active_test=False).search([
+                        target_card = CategoryPlan.search([
 
                             ("org_unit_id", "=", org_unit_id),
 
@@ -11062,13 +11299,13 @@ class PbmsPlanningCategory(models.Model):
 
                             ("category", "=", line.line_type),
 
+                            ("is_consolidated_district_plan", "=", False),
+
+                            ("is_consolidated_ho_plan", "=", False),
+
                             ("active", "=", True),
 
                         ], limit=1)
-
-                    if target_card and not target_card.active:
-
-                        target_card.with_context(bypass_plan_lock=True).write({"active": True})
 
                     if not target_card:
 
@@ -11160,6 +11397,11 @@ class PbmsPlanningCategory(models.Model):
                             p.with_context(bypass_plan_lock=True).unlink()
                         except Exception:
                             p.with_context(bypass_plan_lock=True).write({"active": False})
+                elif not p_lines and not has_header_data and p.state == "draft" and not p.is_consolidated_district_plan and not p.is_consolidated_ho_plan and not (is_dist_or_ho and p.category in MOBILIZATION_CATS):
+                    # Archive empty leftover draft placeholder cards (e.g. default General Expense / Deposit
+                    # card whose lines were moved onto a different category card) so they never appear
+                    # or get submitted as a duplicate empty request.
+                    p.with_context(bypass_plan_lock=True).write({"active": False})
 
             for p in affected_plans:
 
@@ -11183,9 +11425,9 @@ class PbmsPlanningCategory(models.Model):
 
                     p._compute_plan_notification_details()
 
-        except Exception:
+        except Exception as err:
 
-            pass
+            _logger.debug("PBMS planning helper fallback: %s", err)
 
     @api.model
 
@@ -11363,9 +11605,9 @@ class PbmsPlanningCategory(models.Model):
 
                 to_delete.sudo().unlink()
 
-        except Exception:
+        except Exception as err:
 
-            pass
+            _logger.debug("PBMS planning helper fallback: %s", err)
 
     @api.model
 
@@ -11615,8 +11857,6 @@ class PbmsPlanningCategory(models.Model):
     @api.depends("org_unit_id")
 
     def _compute_fx_source_type_domain(self):
-
-        import json
 
         Config = self.env["pbms.planning.config"]
 
@@ -13607,9 +13847,16 @@ class PbmsPlanningCategory(models.Model):
 
                 rec.quarter4_total = sum(cat_lines.mapped("quarter4_total"))
 
+                month_vals = {}
                 for m in MONTH_FIELDS:
-
-                    setattr(rec, m, sum(cat_lines.mapped(m)))
+                    m_sum = sum(cat_lines.mapped(m))
+                    if (getattr(rec, m) or 0.0) != m_sum:
+                        month_vals[m] = m_sum
+                if month_vals:
+                    if isinstance(rec.id, int):
+                        rec.sudo().with_context(bypass_plan_lock=True, pbms_header_resync=True).write(month_vals)
+                    else:
+                        rec.update(month_vals)
 
             else:
                 is_req = bool(rec.is_planning_request or rec.env.context.get("is_planning_request"))
@@ -13619,8 +13866,12 @@ class PbmsPlanningCategory(models.Model):
                     rec.quarter3_total = 0.0
                     rec.quarter4_total = 0.0
                     rec.annual_total = 0.0
-                    for m in MONTH_FIELDS:
-                        setattr(rec, m, 0.0)
+                    zero_vals = {m: 0.0 for m in MONTH_FIELDS if (getattr(rec, m) or 0.0) != 0.0}
+                    if zero_vals:
+                        if isinstance(rec.id, int):
+                            rec.sudo().with_context(bypass_plan_lock=True, pbms_header_resync=True).write(zero_vals)
+                        else:
+                            rec.update(zero_vals)
                 else:
                     values = {f: (getattr(rec, f) or 0.0) for f in MONTH_FIELDS}
                     rec.quarter1_total = sum(values[f] for f in QUARTERS["q1"])
@@ -15682,15 +15933,15 @@ class PbmsPlanningCategory(models.Model):
 
                 if is_multi_category:
 
-                    cat_title = category_titles.get(cat, cat.title())
+                    cat_title = html_escape(category_titles.get(cat, cat.title()))
 
                     section_rows.append(
 
                         f'<div class="d-flex justify-content-between align-items-center text-muted fw-bold text-uppercase mt-2 mb-1" style="font-size: 0.68rem; letter-spacing: 0.5px; border-bottom: 1px solid #e9ecef; padding-bottom: 2px;">'
 
-                        f'  <span>{cat_title} ({col_left})</span>'
+                        f'  <span>{cat_title} ({html_escape(col_left)})</span>'
 
-                        f'  <span>{col_right}</span>'
+                        f'  <span>{html_escape(col_right)}</span>'
 
                         f'</div>'
 
@@ -15702,9 +15953,9 @@ class PbmsPlanningCategory(models.Model):
 
                         f'<div class="d-flex justify-content-between align-items-center text-muted fw-bold text-uppercase mb-1" style="font-size: 0.68rem; letter-spacing: 0.5px; border-bottom: 1px solid #e9ecef; padding-bottom: 2px;">'
 
-                        f'  <span>{col_left}</span>'
+                        f'  <span>{html_escape(col_left)}</span>'
 
-                        f'  <span>{col_right}</span>'
+                        f'  <span>{html_escape(col_right)}</span>'
 
                         f'</div>'
 
@@ -15732,21 +15983,23 @@ class PbmsPlanningCategory(models.Model):
 
                     if item.get("badge_text"):
 
-                        badge_html = f'<span class="badge {item["badge_cls"]} ms-1" style="font-size: 0.68rem; padding: 2px 5px;">{item["badge_text"]}</span>'
+                        badge_html = f'<span class="badge {html_escape(item["badge_cls"])} ms-1" style="font-size: 0.68rem; padding: 2px 5px;">{html_escape(item["badge_text"])}</span>'
 
-                    val_cls = item.get("value_cls", "text-dark")
+                    val_cls = html_escape(item.get("value_cls", "text-dark"))
+                    item_label_safe = html_escape(item["label"])
+                    item_value_safe = html_escape(item["value"])
 
                     section_rows.append(
 
                         f'<div class="d-flex justify-content-between align-items-center py-1" style="font-size: 0.78rem; line-height: 1.3; border-bottom: 1px dashed #f0f0f0;">'
 
-                        f'  <div class="text-truncate me-2" title="{item["label"]}">'
+                        f'  <div class="text-truncate me-2" title="{item_label_safe}">'
 
-                        f'    <span class="fw-bold text-dark">{item["label"]}</span>{badge_html}'
+                        f'    <span class="fw-bold text-dark">{item_label_safe}</span>{badge_html}'
 
                         f'  </div>'
 
-                        f'  <div class="text-end fw-bold text-nowrap {val_cls}" style="font-size: 0.78rem;">{item["value"]}</div>'
+                        f'  <div class="text-end fw-bold text-nowrap {val_cls}" style="font-size: 0.78rem;">{item_value_safe}</div>'
 
                         f'</div>'
 
@@ -15822,7 +16075,7 @@ class PbmsPlanningCategory(models.Model):
 
             else:
 
-                title = rec.plan_category_title or _("Planning Category")
+                title = html_escape(rec.plan_category_title or _("Planning Category"))
 
                 rec.plan_category_badge_html = (
 
@@ -15848,13 +16101,19 @@ class PbmsPlanningCategory(models.Model):
 
         for rec in self:
 
+            is_empty_own = (
+                not rec.line_ids
+                and hasattr(rec, "_pbms_has_valid_planning_data")
+                and not rec._pbms_has_valid_planning_data()
+                and rec._is_own_operating_unit_plan()
+            )
             if not rec._pbms_can_delete_plan():
 
                 if rec.org_unit_id and user_unit_ids and rec.org_unit_id.id not in user_unit_ids:
 
                     raise AccessError(_("You can only archive your own plans while they are still in draft or returned status."))
 
-                if rec.state not in ('draft', 'returned'):
+                if rec.state not in ('draft', 'returned') and not is_empty_own:
 
                     raise UserError(_(
 
@@ -16340,8 +16599,6 @@ class PbmsPlanningCategory(models.Model):
 
                 rec._sync_workforce_document_to_siblings()
 
-        self.env.registry.clear_cache()
-
         return records
 
     def write(self, vals):
@@ -16574,10 +16831,6 @@ class PbmsPlanningCategory(models.Model):
 
                     rec._check_all_dropdowns_planned()
 
-        if any(k in vals for k in ("state", "active", "category", "org_unit_id", "cycle_id")):
-
-            self.env.registry.clear_cache()
-
         return res
 
     def copy(self, default=None):
@@ -16624,11 +16877,17 @@ class PbmsPlanningCategory(models.Model):
 
                 if not rec._pbms_can_delete_plan():
 
+                    is_empty_own = (
+                        not rec.line_ids
+                        and hasattr(rec, "_pbms_has_valid_planning_data")
+                        and not rec._pbms_has_valid_planning_data()
+                        and rec._is_own_operating_unit_plan()
+                    )
                     if rec.org_unit_id and user_unit_ids and rec.org_unit_id.id not in user_unit_ids:
 
                         raise AccessError(_("You can only delete plans for your own work unit(s)."))
 
-                    if rec.state != "draft":
+                    if rec.state != "draft" and not is_empty_own:
 
                         raise UserError(_(
 
@@ -16639,8 +16898,6 @@ class PbmsPlanningCategory(models.Model):
                         ))
 
         res = super().unlink()
-
-        self.env.registry.clear_cache()
 
         return res
 
@@ -16660,9 +16917,9 @@ class PbmsPlanningCategory(models.Model):
 
                 self.with_context(skip_cleanup_district_cards=True, skip_sync_category_records=True, bypass_plan_lock=True)._cleanup_duplicate_district_cards()
 
-            except Exception:
+            except Exception as err:
 
-                pass
+                _logger.debug("PBMS planning helper fallback: %s", err)
 
         user = self.env.user
 
@@ -16734,7 +16991,7 @@ class PbmsPlanningCategory(models.Model):
 
             user_ou_ids = user._pbms_operating_unit_ids()
             is_ho_reviewer = user.has_group("bunna_pbms.group_pbms_ho_reviewer") or user._pbms_is_ho_reviewer()
-            is_chief = user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief()
+            is_chief = user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief() or user._pbms_is_deputy_chief()
             if is_chief:
                 role_domains = []
             elif is_ho_reviewer:
@@ -16765,23 +17022,27 @@ class PbmsPlanningCategory(models.Model):
                             ("state", "in", ("ho_endorse", "cpco_endorse", "approved")),
                         "&",
                             ("category", "in", ho_cats),
-                            "|", "|",
                             "&",
-                                ("org_unit_type", "=", "head_office"),
-                                ("state", "in", ("submitted", "district_endorsed", "ho_reviewed", "committee_review", "board_ceo_approval", "approved", "info_requested", "returned")),
-                            "&",
+                                "!", "&", ("category", "=", "initiative_budget"),
+                                    "&", ("state", "in", ("district_approved", "district_endorsed")),
+                                         ("respective_chief_id", "!=", False),
+                                "|", "|",
                                 "&",
-                                    ("category", "in", ("deposit", "customer_base", "fx", "digital_banking")),
-                                    ("is_consolidated_district_plan", "=", True),
-                                ("state", "in", ("district_endorsed", "ho_reviewed", "approved")),
-                            "&",
+                                    ("org_unit_type", "=", "head_office"),
+                                    ("state", "in", ("submitted", "district_approved", "district_endorsed", "ho_reviewed", "committee_review", "board_ceo_approval", "approved", "info_requested", "returned")),
                                 "&",
-                                    ("category", "in", ("general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding")),
-                                    ("org_unit_type", "not in", ("head_office",)),
-                                ("state", "in", ("district_approved", "district_endorsed", "committee_review", "board_ceo_approval", "ho_reviewed", "approved")),
+                                    "&",
+                                        ("category", "in", ("deposit", "customer_base", "fx", "digital_banking")),
+                                        ("is_consolidated_district_plan", "=", True),
+                                    ("state", "in", ("district_endorsed", "ho_reviewed", "approved")),
+                                "&",
+                                    "&",
+                                        ("category", "in", ("general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding")),
+                                        ("org_unit_type", "not in", ("head_office",)),
+                                    ("state", "in", ("district_approved", "district_endorsed", "committee_review", "board_ceo_approval", "ho_reviewed", "approved")),
                 ])
 
-            if user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief():
+            if user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief() or user._pbms_is_deputy_chief():
                 chief_wf_states = (
                     "chief_review", "people_solutions_review", "cpco_review", "committee_review",
                     "ceo_approval", "board_ceo_approval", "ho_endorse", "cpco_endorse",
@@ -16791,7 +17052,13 @@ class PbmsPlanningCategory(models.Model):
                     ("is_consolidated_ho_plan", "=", False),
                     ("is_consolidated_district_plan", "=", False),
                     "|",
-                        ("org_unit_id", "in", user_ou_ids),
+                        "&",
+                            ("org_unit_id", "in", user_ou_ids),
+                            "|",
+                                ("state", "=", "draft"),
+                                "&",
+                                    ("plan_manager_id", "in", (False, user.id)),
+                                    ("respective_chief_id", "in", (False, user.id)),
                     "|",
                         ("submitted_by", "=", user.id),
                     "|",
@@ -16799,14 +17066,22 @@ class PbmsPlanningCategory(models.Model):
                     "&",
                         ("state", "!=", "draft"),
                         "|",
+                            ("chief_approver_id", "=", user.id),
+                        "|",
                             ("plan_manager_id", "=", user.id),
                         "&",
                             ("respective_chief_id", "=", user.id),
-                        "&",
-                            ("state", "in", chief_wf_states),
                             "|",
-                                ("org_unit_type", "=", "head_office"),
-                                ("category", "=", "manpower"),
+                                "&",
+                                    ("category", "=", "initiative_budget"),
+                                    "&",
+                                        ("state", "=", "district_endorsed"),
+                                        ("chief_approver_id", "!=", False),
+                                "&",
+                                    ("state", "in", chief_wf_states),
+                                    "|",
+                                        ("org_unit_type", "=", "head_office"),
+                                        ("category", "=", "manpower"),
                 ]
                 role_domains.append(chief_domain)
 
@@ -16884,7 +17159,7 @@ class PbmsPlanningCategory(models.Model):
 
                     "&",
 
-                    ("category", "in", ("manpower", "fixed_asset", "initiative_budget")),
+                    ("category", "in", ("manpower", "fixed_asset", "general_expense", "initiative_budget")),
 
                     ("state", "in", (
 
@@ -17236,7 +17511,33 @@ class PbmsPlanningCategory(models.Model):
 
                         break
 
-            # 2. Prefer an editable draft/returned plan matching default_cat
+            # 2. Prefer an editable draft/returned plan that already has data (default_cat first)
+            def _plan_has_data(p_rec):
+                return bool(p_rec.line_ids) or any(getattr(p_rec, m, 0.0) for m in MONTH_FIELDS) or ((getattr(p_rec, "annual_total", 0.0) or 0.0) > 0.0)
+
+            if not plan:
+
+                for p in enabled_plans:
+
+                    if p.category == default_cat and p.state in PBMS_BRANCH_EDITABLE_STATES and _plan_has_data(p):
+
+                        plan = p
+
+                        break
+
+            # 3. Prefer ANY editable draft/returned plan with data for this unit
+
+            if not plan:
+
+                for p in enabled_plans:
+
+                    if p.state in PBMS_BRANCH_EDITABLE_STATES and _plan_has_data(p):
+
+                        plan = p
+
+                        break
+
+            # 3b. Prefer an empty editable draft/returned plan matching default_cat or any editable plan
 
             if not plan:
 
@@ -17247,8 +17548,6 @@ class PbmsPlanningCategory(models.Model):
                         plan = p
 
                         break
-
-            # 3. Prefer ANY editable draft/returned plan for this unit
 
             if not plan:
 
@@ -17310,27 +17609,10 @@ class PbmsPlanningCategory(models.Model):
 
                 if rec_real_id and plan.state in PBMS_BRANCH_EDITABLE_STATES:
 
-                    sibling_lines = self.env["pbms.plan.category.line"].sudo().search([
-
-                        ("plan_id.org_unit_id", "=", org_unit.id),
-
-                        ("plan_id.cycle_id", "=", cycle.id),
-
-                        ("plan_id.is_consolidated_district_plan", "=", bool(plan.is_consolidated_district_plan)),
-
-                        ("plan_id.is_consolidated_ho_plan", "=", bool(plan.is_consolidated_ho_plan)),
-
-                        ("plan_id.state", "in", list(PBMS_BRANCH_EDITABLE_STATES)),
-
-                        ("plan_id", "!=", rec_real_id),
-
-                    ])
-
-                    if sibling_lines:
-
-                        sibling_lines.with_context(bypass_plan_lock=True, skip_sync_category_records=True).write({"plan_id": rec_real_id})
-
-                    # Archive any other empty draft cards for this unit & cycle so they don't collide on save
+                    # Archive any other empty draft cards for this unit & cycle so they don't collide or double on submit
+                    unit_type_open = plan.org_unit_type or (org_unit.work_unit_type if org_unit else False)
+                    is_dist_or_ho_open = unit_type_open in ("district_office", "head_office", "regional_office")
+                    mob_cats_open = {"deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding"}
 
                     other_drafts = self.sudo().search([
 
@@ -17352,17 +17634,15 @@ class PbmsPlanningCategory(models.Model):
 
                     for od in other_drafts:
 
-                        is_dup_same_cat = (od.category == plan.category)
+                        if is_dist_or_ho_open and od.category in mob_cats_open:
 
-                        is_disabled = (Config is not None and not Config.is_category_enabled(od.category, org_unit))
+                            continue
 
-                        if is_dup_same_cat or is_disabled:
+                        has_od_data = bool(od.line_ids) or any(getattr(od, m, 0.0) for m in MONTH_FIELDS) or ((getattr(od, "annual_total", 0.0) or 0.0) > 0.0)
 
-                            has_od_data = bool(od.line_ids) or any(getattr(od, m, 0.0) for m in MONTH_FIELDS) or ((getattr(od, "annual_total", 0.0) or 0.0) > 0.0)
+                        if not has_od_data:
 
-                            if not has_od_data:
-
-                                od.with_context(bypass_plan_lock=True).write({"active": False})
+                            od.with_context(bypass_plan_lock=True).write({"active": False})
 
         view = self.env.ref("bunna_pbms.view_pbms_planning_request_form", raise_if_not_found=False)
 
@@ -17526,6 +17806,27 @@ class PbmsPlanningCategory(models.Model):
         ],
     }
 
+    def _get_workforce_doc_donor_map(self, records_needing_doc):
+        """Batch-fetch fallback workforce document donor plans keyed by (org_unit_id, cycle_id)."""
+        ou_ids = list({r.org_unit_id.id for r in records_needing_doc if r.org_unit_id and r.cycle_id and not r.workforce_document_base64})
+        cyc_ids = list({r.cycle_id.id for r in records_needing_doc if r.org_unit_id and r.cycle_id and not r.workforce_document_base64})
+        if not ou_ids or not cyc_ids:
+            return {}
+        donors = self.sudo().search([
+            ("org_unit_id", "in", ou_ids),
+            ("cycle_id", "in", cyc_ids),
+            ("active", "=", True),
+            "|",
+            ("workforce_document", "!=", False),
+            ("workforce_document_base64", "!=", False),
+        ])
+        donor_map = {}
+        for donor in donors:
+            key = (donor.org_unit_id.id, donor.cycle_id.id)
+            if key not in donor_map:
+                donor_map[key] = donor
+        return donor_map
+
     def read(self, fields=None, load="_classic_read"):
         """Fast read without synchronous database mutation."""
 
@@ -17574,6 +17875,17 @@ class PbmsPlanningCategory(models.Model):
         if requested_cat_fields or check_existing_emp or check_existing_summary or check_workforce_doc or check_summary:
 
             is_req_ctx = bool(self.env.context.get("is_planning_request"))
+            donor_map = {}
+            if check_workforce_doc:
+                missing_doc_recs = [
+                    rec for rec, r_dict in zip(self, res)
+                    if rec.org_unit_id and rec.cycle_id and not r_dict.get("workforce_document") and not rec.workforce_document_base64
+                ]
+                if missing_doc_recs:
+                    try:
+                        donor_map = self._get_workforce_doc_donor_map(missing_doc_recs)
+                    except Exception as err:
+                        _logger.debug("PBMS planning helper fallback: %s", err)
 
             for rec, r_dict in zip(self, res):
 
@@ -17588,21 +17900,7 @@ class PbmsPlanningCategory(models.Model):
 
                     try:
 
-                        donor = rec if rec.workforce_document_base64 else self.sudo().search([
-
-                            ("org_unit_id", "=", rec.org_unit_id.id),
-
-                            ("cycle_id", "=", rec.cycle_id.id),
-
-                            ("active", "=", True),
-
-                            "|",
-
-                            ("workforce_document", "!=", False),
-
-                            ("workforce_document_base64", "!=", False),
-
-                        ], limit=1)
+                        donor = rec if rec.workforce_document_base64 else donor_map.get((rec.org_unit_id.id, rec.cycle_id.id))
 
                         if donor:
 
@@ -17618,9 +17916,9 @@ class PbmsPlanningCategory(models.Model):
 
                                     r_dict["workforce_document_filename"] = donor_read[0].get("workforce_document_filename") or donor.workforce_document_filename or "Workforce_Document"
 
-                    except Exception:
+                    except Exception as err:
 
-                        pass
+                        _logger.debug("PBMS planning helper fallback: %s", err)
 
                 target_fnames = [
 
@@ -17668,9 +17966,9 @@ class PbmsPlanningCategory(models.Model):
 
                                     r_dict[fname] = cat_ids
 
-                    except Exception:
+                    except Exception as err:
 
-                        pass
+                        _logger.debug("PBMS planning helper fallback: %s", err)
 
                 if check_existing_emp and (is_req or not rec.category or rec.category == "manpower") and "existing_employee_line_ids" in r_dict and not r_dict["existing_employee_line_ids"]:
 
@@ -17694,9 +17992,9 @@ class PbmsPlanningCategory(models.Model):
 
                             r_dict["existing_employee_line_ids"] = emp_lines.ids
 
-                    except Exception:
+                    except Exception as err:
 
-                        pass
+                        _logger.debug("PBMS planning helper fallback: %s", err)
 
                 if check_existing_summary and (is_req or not rec.category or rec.category == "manpower") and "existing_manpower_summary_ids" in r_dict and not r_dict["existing_manpower_summary_ids"]:
 
@@ -17720,9 +18018,9 @@ class PbmsPlanningCategory(models.Model):
 
                             r_dict["existing_manpower_summary_ids"] = sum_lines.ids
 
-                    except Exception:
+                    except Exception as err:
 
-                        pass
+                        _logger.debug("PBMS planning helper fallback: %s", err)
 
                 if check_summary and (is_req or not rec.category):
 
@@ -17896,9 +18194,9 @@ class PbmsPlanningCategory(models.Model):
 
                                             r_dict["q4_total_cost"] = sum(s_lines.mapped("q4_cost"))
 
-                    except Exception:
+                    except Exception as err:
 
-                        pass
+                        _logger.debug("PBMS planning helper fallback: %s", err)
 
         return res
 
@@ -17956,6 +18254,17 @@ class PbmsPlanningCategory(models.Model):
             return values_list
 
         is_req_ctx = bool(self.env.context.get("is_planning_request"))
+        donor_map = {}
+        if check_workforce_doc:
+            missing_doc_recs = [
+                rec for rec, values in zip(self, values_list)
+                if rec.org_unit_id and rec.cycle_id and not values.get("workforce_document") and not rec.workforce_document_base64
+            ]
+            if missing_doc_recs:
+                try:
+                    donor_map = self._get_workforce_doc_donor_map(missing_doc_recs)
+                except Exception as err:
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
         for rec, values in zip(self, values_list):
 
@@ -17970,21 +18279,7 @@ class PbmsPlanningCategory(models.Model):
 
                 try:
 
-                    donor = rec if rec.workforce_document_base64 else self.sudo().search([
-
-                        ("org_unit_id", "=", rec.org_unit_id.id),
-
-                        ("cycle_id", "=", rec.cycle_id.id),
-
-                        ("active", "=", True),
-
-                        "|",
-
-                        ("workforce_document", "!=", False),
-
-                        ("workforce_document_base64", "!=", False),
-
-                    ], limit=1)
+                    donor = rec if rec.workforce_document_base64 else donor_map.get((rec.org_unit_id.id, rec.cycle_id.id))
 
                     if donor:
 
@@ -18002,9 +18297,9 @@ class PbmsPlanningCategory(models.Model):
 
                                 values["workforce_document_filename"] = donor_vals[0].get("workforce_document_filename") or donor.workforce_document_filename or "Workforce_Document"
 
-                except Exception:
+                except Exception as err:
 
-                    pass
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
             target_fnames = [
 
@@ -18064,9 +18359,9 @@ class PbmsPlanningCategory(models.Model):
 
                                     values[fname] = sibling_lines.ids
 
-                except Exception:
+                except Exception as err:
 
-                    pass
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
             if check_existing_emp and (is_req or not rec.category or rec.category == "manpower") and not rec.existing_employee_line_ids:
 
@@ -18102,9 +18397,9 @@ class PbmsPlanningCategory(models.Model):
 
                             values["existing_employee_line_ids"] = emp_lines.ids
 
-                except Exception:
+                except Exception as err:
 
-                    pass
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
             if check_existing_summary and (is_req or not rec.category or rec.category == "manpower") and not rec.existing_manpower_summary_ids:
 
@@ -18140,9 +18435,9 @@ class PbmsPlanningCategory(models.Model):
 
                             values["existing_manpower_summary_ids"] = sum_lines.ids
 
-                except Exception:
+                except Exception as err:
 
-                    pass
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
             if check_summary and (is_req or not rec.category):
 
@@ -18316,9 +18611,9 @@ class PbmsPlanningCategory(models.Model):
 
                                         values["q4_total_cost"] = sum(s_lines.mapped("q4_cost"))
 
-                except Exception:
+                except Exception as err:
 
-                    pass
+                    _logger.debug("PBMS planning helper fallback: %s", err)
 
         return values_list
 
@@ -18469,12 +18764,6 @@ class PbmsPlanningCategory(models.Model):
         if not records:
 
             raise UserError(_("No planning records selected for export."))
-
-        import base64
-
-        import io
-
-        import re
 
         try:
 
@@ -18722,25 +19011,14 @@ class PbmsPlanningCategory(models.Model):
 
             sol_id = line.sol_id or (unit.sol_id if unit and hasattr(unit, "sol_id") else 0)
 
-            district_name = ""
-
-            if line.district_id:
-
-                district_name = line.district_id.display_name or ""
-
-            elif rec and rec.district_id:
-
-                district_name = rec.district_id.display_name or ""
-
-            elif unit and unit.parent_unit:
-
-                district_name = unit.parent_unit.display_name or ""
+            parent_unit = (
+                getattr(line, "parent_unit_id", False)
+                or (getattr(unit, "parent_unit", False) or getattr(unit, "parent_id", False) if unit else False)
+                or (getattr(rec, "parent_unit_id", False) if rec else False)
+            )
+            district_name = parent_unit.display_name if parent_unit else ""
 
             wtype = (unit.work_unit_type if unit else False) or line.org_unit_type or (rec.org_unit_type if rec else "")
-
-            if wtype == "head_office" and not district_name:
-
-                district_name = unit.parent_unit.display_name if unit and unit.parent_unit else "Head Office"
 
             if line.broad_category:
 
@@ -18844,7 +19122,7 @@ class PbmsPlanningCategory(models.Model):
 
                 headers = [
 
-                    "SOL ID", "Work Unit Name", "Districts", "Broad Category", "Nature of the Request",
+                    "SOL ID", "Work Unit Name", "Parent Workunit", "Broad Category", "Nature of the Request",
 
                     "Fixed Asset Category*", "Item Description*", "Users Position or Purpose of the Item",
 
@@ -19018,7 +19296,7 @@ class PbmsPlanningCategory(models.Model):
 
                 ws.write(4, 0, "BB-APF-21", fmt_form_code)
 
-                headers = ["Sol ID", "Work Units Name", "Districts Name", "Broad Category", "Description", "Estimate"] + month_headers + ["Annual", "Proposed Plan"]
+                headers = ["Sol ID", "Work Units Name", "Parent Workunit", "Broad Category", "Description", "Estimate"] + month_headers + ["Annual", "Proposed Plan"]
 
                 if is_approved_ge:
 
@@ -19170,7 +19448,7 @@ class PbmsPlanningCategory(models.Model):
 
                 headers = [
 
-                    "SOL ID", "Work Unit Name", "Districts Name", "Broad Category",
+                    "SOL ID", "Work Unit Name", "Parent Workunit", "Broad Category",
 
                     "Type of Position", "Type of Employment", "Job Title", "Job Grade", "Employee Category",
 
@@ -19926,7 +20204,7 @@ class PbmsPlanningCategory(models.Model):
 
                 headers = [
 
-                    "Sol ID", "Work Unit Name", "Districts Name", "Broad Category",
+                    "Sol ID", "Work Unit Name", "Parent Workunit", "Broad Category",
 
                     "Section", "Portfolio Item", "Totals Basis", "Estimate"
 
@@ -20094,7 +20372,7 @@ class PbmsPlanningCategory(models.Model):
 
                 headers = [
 
-                    "Sol ID", "Work Unit Name", "Districts Name", "Broad Category",
+                    "Sol ID", "Work Unit Name", "Parent Workunit", "Broad Category",
 
                     "Initiative Name", "Description / Justification", "Initiative Cost"
 
@@ -20246,7 +20524,7 @@ class PbmsPlanningCategory(models.Model):
 
                 item_label = item_labels.get(cat, "Product / Item")
 
-                headers = ["Sol ID", "Work Unit Name", "Districts Name", "Broad Category", item_label, "Estimate"] + month_headers + ["Annual Target", "Proposed Plan"]
+                headers = ["Sol ID", "Work Unit Name", "Parent Workunit", "Broad Category", item_label, "Estimate"] + month_headers + ["Annual Target", "Proposed Plan"]
 
                 if is_approved_fx:
 
@@ -20792,6 +21070,10 @@ class PbmsPlanningCategory(models.Model):
 
     def _check_consolidable_plan_monthly_positive(self):
 
+        if self.env.context.get("pbms_header_resync"):
+
+            return
+
         CONSOLIDABLE_CATS = ("deposit", "customer_base", "digital_banking", "fx")
 
         MONTH_SEQUENCE = [
@@ -21226,9 +21508,9 @@ class PbmsPlanningCategory(models.Model):
 
                     if blocking_dup.state in ("draft", "returned", "info_requested"):
 
-                        for l in rec.line_ids:
+                        if rec.line_ids:
 
-                            l.with_context(bypass_plan_lock=True, skip_sync_category_records=True).write({"plan_id": blocking_dup.id})
+                            rec.line_ids.with_context(bypass_plan_lock=True, skip_sync_category_records=True).write({"plan_id": blocking_dup.id})
 
                         rec.sudo().with_context(bypass_plan_lock=True).write({"active": False})
 
@@ -21562,8 +21844,6 @@ class PbmsPlanningCategory(models.Model):
 
                 **{f: vals[f] for f in MONTH_FIELDS},
 
-                "active": True,
-
             }
 
             if category == "general_expense":
@@ -21681,7 +21961,7 @@ class PbmsPlanningCategory(models.Model):
 
             return False
 
-        district_plan = self.with_context(active_test=False).search([
+        district_plan = self.search([
 
             ("cycle_id", "=", cycle_id.id),
 
@@ -21724,10 +22004,6 @@ class PbmsPlanningCategory(models.Model):
         else:
 
             write_vals = {"is_consolidated_district_plan": True}
-
-            if not district_plan.active:
-
-                write_vals["active"] = True
 
             if district_plan.state in ("draft", "returned", "info_requested"):
 
@@ -22365,8 +22641,6 @@ class PbmsPlanningCategory(models.Model):
                 "is_consolidated_ho_plan": True,
 
                 **({"state": "district_endorsed"} if ho_plan.state in ("draft", "returned", "info_requested") else {}),
-
-                "active": True,
 
             })
 
@@ -23169,7 +23443,7 @@ class PbmsPlanningCategory(models.Model):
 
         Line = self.env["pbms.plan.category.line"].sudo().with_context(
 
-            active_test=False, bypass_plan_lock=True, auto_balancing_sourcing=True)
+            active_test=False, bypass_plan_lock=True, auto_balancing_sourcing=True, pbms_header_resync=True)
 
         for line in Line.search([("line_type", "=", "manpower")]):
 
@@ -23187,7 +23461,7 @@ class PbmsPlanningCategory(models.Model):
 
                 line.write(vals)
 
-        plans = self.sudo().with_context(active_test=False, bypass_plan_lock=True).search([])
+        plans = self.sudo().with_context(active_test=False, bypass_plan_lock=True, pbms_header_resync=True).search([])
 
         for i in range(0, len(plans), 200):
 
@@ -23257,7 +23531,7 @@ class PbmsPlanningCategory(models.Model):
 
         g_approver = is_admin or has("bunna_pbms.group_pbms_approver")
 
-        g_chief = is_admin or has("bunna_pbms.group_pbms_respective_chief") or has("bunna_pbms.group_pbms_ceo")
+        g_chief = is_admin or has("bunna_pbms.group_pbms_respective_chief") or has("bunna_pbms.group_pbms_deputy_chief") or has("bunna_pbms.group_pbms_ceo")
 
         g_ps = is_admin or has("bunna_pbms.group_pbms_people_solutions")
 
@@ -23269,7 +23543,7 @@ class PbmsPlanningCategory(models.Model):
 
         # Respective Chief stage (same for every category)
 
-        if state == "chief_review":
+        if state == "chief_review" or (g_chief and self.can_chief_review and state in ("district_approved", "district_endorsed")):
 
             return "action_chief_approve_escalate" if (g_chief and self.can_chief_review) else False
 
@@ -23321,17 +23595,20 @@ class PbmsPlanningCategory(models.Model):
 
                 return "action_district_approve"
 
-        if cat in ("fixed_asset", "initiative_budget"):
+        if cat in ("fixed_asset", "initiative_budget", "general_expense"):
 
-            if g_ho and (self._pbms_can_ho_review_plan() or is_admin):
+            if g_ho and (self._pbms_can_ho_review_plan() or is_admin) and not self._is_deputy_initiative_pending_chief():
 
-                if self.is_head_office_unit and state in ("submitted", "ho_reviewed", "info_requested"):
+                is_chief_submitted = bool(state == "submitted" and (self.chief_approver_id or (self.submitted_by and self.submitted_by.sudo()._pbms_is_actual_chief())))
+                ho_action = "action_submit_to_committee" if self.ho_routes_to_committee else "action_ho_approve"
 
-                    return "action_submit_to_committee"
+                if (self.is_head_office_unit or is_chief_submitted) and state in ("submitted", "district_endorsed", "ho_reviewed", "info_requested"):
+
+                    return ho_action
 
                 if not self.is_head_office_unit and state in ("district_approved", "district_endorsed", "ho_reviewed", "info_requested"):
 
-                    return "action_submit_to_committee"
+                    return ho_action
 
             if state == "committee_review" and g_committee:
 
@@ -23355,7 +23632,7 @@ class PbmsPlanningCategory(models.Model):
 
                 else:
 
-                    if self.is_head_office_unit and state in ("submitted", "ho_reviewed", "info_requested"):
+                    if self.is_head_office_unit and state in ("submitted", "district_endorsed", "ho_reviewed", "info_requested"):
 
                         return "action_ho_approve"
 
@@ -23384,6 +23661,7 @@ class PbmsPlanningCategory(models.Model):
             "bunna_pbms.group_pbms_district_reviewer", "bunna_pbms.group_pbms_ho_reviewer",
 
             "bunna_pbms.group_pbms_approver", "bunna_pbms.group_pbms_respective_chief",
+            "bunna_pbms.group_pbms_deputy_chief",
 
             "bunna_pbms.group_pbms_people_solutions", "bunna_pbms.group_pbms_cpco",
 
@@ -23465,7 +23743,7 @@ class PbmsPlanningCategory(models.Model):
 
             try:
 
-                if rec.category in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding", "general_expense", "credit_portfolio"):
+                if rec.category in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding", "credit_portfolio") or (rec.category in ("general_expense", "fixed_asset", "initiative_budget") and not rec.ho_routes_to_committee):
 
                     if rec.state in ("draft", "returned", "info_requested", "submitted", "district_approved", "district_endorsed", "ho_reviewed"):
 
@@ -23481,7 +23759,7 @@ class PbmsPlanningCategory(models.Model):
 
                         count += 1
 
-                elif rec.category in ("fixed_asset", "initiative_budget"):
+                elif rec.category in ("fixed_asset", "initiative_budget", "general_expense") and rec.ho_routes_to_committee:
 
                     if rec.state in ("submitted", "district_approved", "district_endorsed", "ho_reviewed", "info_requested"):
 
@@ -23827,9 +24105,9 @@ class PbmsPlanningCategory(models.Model):
 
                     etb.sudo().write({"symbol": ""})
 
-        except Exception:
+        except Exception as err:
 
-            pass
+            _logger.debug("PBMS planning helper fallback: %s", err)
 
 def _is_transaction_aborted(env):
     try:
@@ -23839,8 +24117,8 @@ def _is_transaction_aborted(env):
                 return True
             if hasattr(cr_obj, "get_transaction_status") and cr_obj.get_transaction_status() == 3:
                 return True
-    except Exception:
-        pass
+    except Exception as err:
+        _logger.debug("PBMS planning helper fallback: %s", err)
     return False
 
 
@@ -23860,8 +24138,8 @@ def _safe_in_memory_ou_display_name(ou):
                 val = cache.get(orig, f_name)
                 if val:
                     return str(val)
-    except Exception:
-        pass
+    except Exception as err:
+        _logger.debug("PBMS planning helper fallback: %s", err)
     ou_id = getattr(ou, "id", None) or (getattr(ou, "_origin", None) and getattr(ou._origin, "id", None))
     return f"Operating Unit #{ou_id}" if ou_id else "Operating Unit"
 
@@ -23874,7 +24152,6 @@ class OperatingUnitPbmsPlanActions(models.Model):
         super()._compute_display_name()
         if not self.env.context.get("pbms_clean_ou_name"):
             return
-        import re
         for ou in self:
             if _is_transaction_aborted(self.env):
                 continue
@@ -23882,8 +24159,8 @@ class OperatingUnitPbmsPlanActions(models.Model):
                 raw_name = ou.display_name or ou.name or ""
                 clean_name = re.sub(r"^(\[.*?\]\s*)+", "", raw_name).strip()
                 ou.display_name = clean_name or raw_name
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS planning helper fallback: %s", err)
 
     pbms_group_line_type = fields.Char(
 
@@ -24292,17 +24569,19 @@ class OperatingUnitPbmsPlanActions(models.Model):
             can_reviewer_wizards = False
 
             for p in plans:
-                if p.can_use_reviewer_actions and p.state not in ("draft", "returned", "approved", "rejected", "closed"):
-                    if not (p.category == "manpower" and p.state in ("ho_endorse", "cpco_endorse")):
-                        can_reviewer_wizards = True
                 next_act = p._bulk_approve_next_action()
+                if p.can_use_reviewer_actions and p.state not in ("draft", "returned", "approved", "rejected", "closed", "rejection_recommended"):
+                    if not (p.category == "manpower" and p.state in ("ho_endorse", "cpco_endorse")) and (
+                        bool(next_act) or (user.has_group("bunna_pbms.group_pbms_manager") and not p._is_plan_self_submitted(user))
+                    ):
+                        can_reviewer_wizards = True
                 if not next_act:
                     continue
                 if next_act == "action_district_approve":
-                    if p.org_unit_type in ("district_office", "regional_office") or p.is_district_unit or getattr(unit, "work_unit_type", False) in ("district_office", "regional_office"):
+                    if p.category != "manpower" and (p.org_unit_type in ("district_office", "regional_office") or p.is_district_unit or getattr(unit, "work_unit_type", False) in ("district_office", "regional_office")):
                         if p.state in ("submitted", "district_approved", "info_requested"):
                             can_dist_endorse = True
-                    else:
+                    elif p.category != "manpower":
                         can_dist = True
                 elif next_act == "action_district_approve_workforce":
                     can_dist_wf = True
@@ -24578,7 +24857,7 @@ class OperatingUnitPbmsPlanActions(models.Model):
 
                 if not target:
 
-                    sample._consolidate_ho_plan_data(ho_unit)
+                    sample._consolidate_ho_plan_data(sample.cycle_id, ho_unit)
 
                     target = self.env["pbms.planning.category"].search([
 
@@ -24757,6 +25036,29 @@ class OperatingUnitPbmsPlanActions(models.Model):
             }
         }
 
+    def action_pbms_unit_district_approve_workforce(self):
+        """District Approve & Escalate branch workforce plan(s) to Respective Chief."""
+        plans = self._pbms_get_unit_plans().filtered(
+            lambda p: p.category == "manpower"
+            and p.state in ("submitted", "info_requested")
+            and not p.is_district_unit
+            and not p.is_head_office_unit
+        )
+        if not plans:
+            raise UserError(_("No branch workforce plan pending District approval for '%s'.") % (self.name or self.display_name))
+        plans.action_district_approve_workforce()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _("Approved & Escalated"),
+                'message': _("Branch workforce plan has been approved by District and escalated to Respective Chief."),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
+            }
+        }
+
     def action_pbms_unit_ho_approve(self):
         """HO / Final Approve plan(s) for this operating unit."""
         plans = self._pbms_get_unit_plans()
@@ -24780,8 +25082,8 @@ class OperatingUnitPbmsPlanActions(models.Model):
                 p.state in ("district_endorsed", "ho_reviewed")
                 if p.org_unit_type in ("district_office", "regional_office") and p.category in ("deposit", "customer_base", "fx", "digital_banking")
                 else (
-                    p.state in ("submitted", "chief_approved", "ho_reviewed", "info_requested")
-                    if p.org_unit_type == "head_office"
+                    p.state in ("submitted", "district_endorsed", "chief_approved", "ho_reviewed", "info_requested")
+                    if p.org_unit_type == "head_office" or (p.submitted_by and p.submitted_by.sudo()._pbms_is_actual_chief())
                     else p.state in ("district_approved", "district_endorsed", "ho_reviewed")
                 )
             )

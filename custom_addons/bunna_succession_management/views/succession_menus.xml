@@ -128,7 +128,7 @@
                   groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
         <menuitem id="menu_succession_report_wizard"
-                  name="Reports &amp; Excel Export"
+                  name="Reports (Excel &amp; PDF)"
                   parent="menu_succession_reporting_root"
                   sequence="10"
                   action="action_succession_report_wizard"
@@ -139,21 +139,21 @@
                   name="Configuration"
                   parent="menu_succession_root"
                   sequence="100"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
         <menuitem id="menu_succession_settings"
                   name="Succession Policy"
                   parent="menu_succession_configuration_root"
                   sequence="10"
                   action="action_succession_governance_policy"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
         <menuitem id="menu_succession_assessment_config"
                   name="Assessment Configuration"
                   parent="menu_succession_configuration_root"
                   sequence="15"
                   action="action_succession_assessment_config"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
 
         <menuitem id="menu_succession_ninebox_designer"
@@ -161,7 +161,7 @@
                   parent="menu_succession_configuration_root"
                   sequence="30"
                   action="action_succession_ninebox_configuration"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
         <record id="action_succession_risk_level" model="ir.actions.act_window">
             <field name="name">Risk Levels</field>
@@ -175,7 +175,7 @@
                   parent="menu_succession_configuration_root"
                   sequence="40"
                   action="action_succession_risk_level"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
         <record id="action_succession_timeframe" model="ir.actions.act_window">
             <field name="name">Target Timeframes</field>
@@ -189,7 +189,7 @@
                   parent="menu_succession_configuration_root"
                   sequence="50"
                   action="action_succession_timeframe"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
         <record id="action_succession_category" model="ir.actions.act_window">
             <field name="name">Criticality Categories</field>
@@ -203,7 +203,7 @@
                   parent="menu_succession_configuration_root"
                   sequence="55"
                   action="action_succession_category"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
 
         <record id="action_succession_readiness_level" model="ir.actions.act_window">
@@ -218,7 +218,7 @@
                   parent="menu_succession_configuration_root"
                   sequence="65"
                   action="action_succession_readiness_level"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
         <!-- ============================================================
              DEVELOPMENT ACTIVITIES CONFIGURATION
@@ -246,7 +246,7 @@
                   parent="menu_succession_configuration_root"
                   sequence="68"
                   action="action_succession_activity_category"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
         <!-- ========================================================
              EMPLOYEE MASTER INTEGRATION (Employees App Navbar)

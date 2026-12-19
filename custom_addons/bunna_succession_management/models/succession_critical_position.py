@@ -280,7 +280,7 @@ class SuccessionCriticalPosition(models.Model):
 
     _description = 'Succession: Critical Position'
 
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'succession.notify.mixin']
 
     _order = 'create_date desc, id desc'
 
@@ -918,6 +918,17 @@ class SuccessionCriticalPosition(models.Model):
     plan_locked = fields.Boolean(
         string='Plan Locked', compute='_compute_plan_locked', store=True, tracking=True,
         help='Indicates whether this assessment plan is locked against unauthorized modifications.')
+    allow_reassessment = fields.Boolean(
+        string='Enable Reassessment', default=False, tracking=True,
+        help='When enabled, designated assessors can trigger reassessment for eligible candidates under this plan.')
+    reassessment_assessor_ids = fields.Many2many(
+        'res.users',
+        'succession_critical_position_reassessment_assessor_rel',
+        'position_id',
+        'user_id',
+        string='Designated Reassessment Assessors',
+        tracking=True,
+        help='Users authorized to see and trigger the Re-Assess Candidate action when reassessment is enabled in this plan.')
     plan_locked_by_id = fields.Many2one(
         'res.users', string='Locked By', readonly=True, tracking=True, index=True)
     plan_locked_date = fields.Datetime(
@@ -1105,6 +1116,20 @@ class SuccessionCriticalPosition(models.Model):
 
 
 
+    def _notify_position_users(self, users, summary, body, date_deadline=None, schedule_todo=True, send_discuss=True, send_inbox=True, sender_mode='auto'):
+        """Dispatch To-Do, Discuss Inbox, Discuss DM, and Toast notifications for this Critical Position."""
+        return self._send_succession_notification(
+            users,
+            summary=summary,
+            body_text=body,
+            button_label=_('Open Critical Position'),
+            date_deadline=date_deadline,
+            schedule_todo=schedule_todo,
+            send_discuss=send_discuss,
+            send_inbox=send_inbox,
+            sender_mode=sender_mode,
+        )
+
     # --- Workflow Actions ---
 
     def action_submit_for_spmc_approval(self):
@@ -1133,6 +1158,16 @@ class SuccessionCriticalPosition(models.Model):
 
             rec.with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(body=_('Critical position %s submitted by PPDD for SPMC approval.') % rec.display_name)
 
+            spmc_users = rec._get_group_users('bunna_succession_management.group_succession_spmc')
+            rec._notify_position_users(
+                spmc_users,
+                summary=_('SPMC Approval Required: %s') % rec.display_name,
+                body=_(
+                    'Critical Position "%(pos)s" has been submitted by %(user)s for SPMC approval. '
+                    'Please review and approve or return it.'
+                ) % {'pos': rec.display_name, 'user': self.env.user.name},
+            )
+
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -1159,6 +1194,31 @@ class SuccessionCriticalPosition(models.Model):
             rec.sudo().with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(
                 body=_('Critical position %s officially approved by SPMC (%s). Succession pipeline is now active.') % (
                     rec.display_name, self.env.user.name))
+            try:
+                rec.sudo().with_context(
+                    mail_notify_force_send=False, mail_post_autofollow=False
+                ).activity_feedback(['mail.mail_activity_data_todo'])
+            except Exception:
+                pass
+            ppdd_targets = self.env['res.users'].sudo()
+            if rec.ppdd_reviewed_by_id and rec.ppdd_reviewed_by_id.active and not rec.ppdd_reviewed_by_id.share:
+                ppdd_targets |= rec.ppdd_reviewed_by_id
+            if rec.create_uid and rec.create_uid.active and not rec.create_uid.share:
+                ppdd_targets |= rec.create_uid
+            if not ppdd_targets:
+                ppdd_targets = rec._get_group_users(
+                    'bunna_succession_management.group_succession_ppdd',
+                    'bunna_succession_management.group_succession_ppdd_manager',
+                )
+            rec._notify_position_users(
+                ppdd_targets,
+                summary=_('Critical Position Approved: %s') % rec.display_name,
+                body=_(
+                    'Critical Position "%(pos)s" has been approved by SPMC (%(user)s) and is now active for candidate matching.'
+                ) % {'pos': rec.display_name, 'user': self.env.user.name},
+                schedule_todo=False,
+                send_discuss=True,
+            )
 
         return {
             'type': 'ir.actions.client',
@@ -2599,19 +2659,18 @@ class SuccessionCriticalPosition(models.Model):
             ])
 
             if not existing:
-
-                pos.activity_schedule(
-
-                    'mail.mail_activity_data_todo',
-
-                    user_id=pos.spmc_approved_by_id.id or self.env.ref('base.user_admin').id,
-
-                    date_deadline=pos.next_review_date,
-
+                reviewer = pos.spmc_approved_by_id if (pos.spmc_approved_by_id and pos.spmc_approved_by_id.active and not pos.spmc_approved_by_id.share) else self.env.ref('base.user_admin')
+                pos._send_succession_notification(
+                    reviewer,
                     summary='Critical Position Review Due',
-
-                    note='Please review and validate this critical position and its successor requirements.'
-
+                    body_text='Please review and validate this critical position and its successor requirements.',
+                    button_label=_('Review Position'),
+                    date_deadline=pos.next_review_date,
+                    schedule_todo=True,
+                    send_discuss=True,
+                    send_inbox=True,
+                    send_toast=False,
+                    sender_mode='system',
                 )
 
         if not self.env.context.get('skip_pool_sync'):
@@ -2625,7 +2684,7 @@ class SuccessionCriticalPosition(models.Model):
     @api.model
     def _cron_succession_risk_alert(self):
         """
-        FR-NOT-006: Weekly alert to PPDD when a critical position has
+        FR-NOT-006: Weekly alert to PPDD & SPMC when an approved critical position has
         insufficient successors (zero Ready Now candidates).
         Guarded by succession policy: succ_alert_critical_no_successors.
         """
@@ -2633,71 +2692,92 @@ class SuccessionCriticalPosition(models.Model):
         if not policy.succ_alert_critical_no_successors:
             return
 
-        ppdd_group = self.env.ref(
+        notify_users = self._get_group_users(
             'bunna_succession_management.group_succession_ppdd',
-            raise_if_not_found=False)
-
-        if not ppdd_group:
-
+            'bunna_succession_management.group_succession_ppdd_manager',
+            'bunna_succession_management.group_succession_spmc',
+        )
+        if not notify_users:
             return
 
-
-
+        Activity = self.env['mail.activity'].sudo()
+        Notification = self.env['mail.notification'].sudo()
+        pos_model_id = self.env['ir.model'].sudo()._get_id('succession.critical.position')
+        today = fields.Date.today()
         positions = self.search([('state', '=', 'approved')])
 
         for pos in positions:
-
-            ready_now = self.env['succession.candidate'].search_count([
-
+            nominated_count = self.env['succession.candidate'].search_count([
                 ('critical_position_id', '=', pos.id),
-
-                ('readiness_level_id.is_ready_for_deployment', '=', True),
-
-                ('state', 'in', ['assessed', 'approved']),
-
+                ('state', 'not in', ['draft', 'rejected', 'resigned', 'demoted', 'promoted_other']),
             ])
+            talent_pool_count = self.env['succession.candidate'].search_count([
+                ('critical_position_id', '=', pos.id),
+                ('state', 'in', ['assessed', 'approved', 'placed']),
+            ])
+            if nominated_count == 0:
+                summary = _('Zero Nominated Candidates: %s') % pos.display_name
+                note = _(
+                    'SUCCESSION RISK ALERT: The critical position "%s" currently '
+                    'has ZERO nominated candidates. Immediate action is required to '
+                    'nominate and assess suitable candidates.'
+                ) % pos.display_name
+            elif talent_pool_count == 0:
+                summary = _('Zero Talent Pool: %s') % pos.display_name
+                note = _(
+                    'SUCCESSION RISK ALERT: The critical position "%s" currently '
+                    'has ZERO candidates in the Talent Pool (Assessed/Approved). '
+                    'Please review and advance nominated candidates.'
+                ) % pos.display_name
+            else:
+                continue
 
-            if ready_now == 0:
+            if True:
 
-                # Send alert activity to all PPDD users
+                existing_todo_uids = set(Activity.search([
+                    ('res_id', '=', pos.id),
+                    ('res_model_id', '=', pos_model_id),
+                    ('user_id', 'in', notify_users.ids),
+                    ('summary', '=', summary),
+                ]).mapped('user_id.id'))
+                todo_users = notify_users.filtered(lambda u: u.id not in existing_todo_uids)
 
-                for user in ppdd_group.user_ids:
+                existing_inbox_pids = set(Notification.search([
+                    ('mail_message_id.model', '=', 'succession.critical.position'),
+                    ('mail_message_id.res_id', '=', pos.id),
+                    ('notification_type', '=', 'inbox'),
+                    ('mail_message_id.subject', '=', summary),
+                    ('res_partner_id', 'in', notify_users.mapped('partner_id').ids),
+                ]).mapped('res_partner_id.id'))
+                msg_users = notify_users.filtered(lambda u: u.partner_id.id not in existing_inbox_pids)
 
-                    existing = self.env['mail.activity'].sudo().search([
-
-                        ('res_id', '=', pos.id),
-
-                        ('res_model_id', '=', self.env['ir.model'].sudo()._get_id(
-
-                            'succession.critical.position')),
-
-                        ('user_id', '=', user.id),
-
-                        ('summary', 'ilike', 'No Ready-Now Successor'),
-
-                    ], limit=1)
-
-                    if not existing:
-
-                        pos.activity_schedule(
-
-                            'mail.mail_activity_data_todo',
-
-                            user_id=user.id,
-
-                            summary='Ã¢Å¡Â Ã¯Â¸Â No Ready-Now Successor: %s' % pos.display_name,
-
-                            note=_(
-
-                                'SUCCESSION RISK ALERT: The critical position "%s" currently '
-
-                                'has NO approved "Ready Now" successors. Immediate action is '
-
-                                'required to identify, assess, and develop suitable candidates.'
-
-                            ) % pos.display_name,
-
-                        )
+                if msg_users:
+                    pos._send_succession_notification(
+                        msg_users,
+                        summary=summary,
+                        body_text=note,
+                        button_label=_('Open Critical Position'),
+                        date_deadline=today,
+                        schedule_todo=False,
+                        send_discuss=True,
+                        send_inbox=True,
+                        send_toast=False,
+                        toast_type='warning',
+                        sender_mode='system',
+                    )
+                if todo_users:
+                    pos._send_succession_notification(
+                        todo_users,
+                        summary=summary,
+                        body_text=note,
+                        button_label=_('Open Critical Position'),
+                        date_deadline=today,
+                        schedule_todo=True,
+                        send_discuss=False,
+                        send_inbox=False,
+                        send_toast=False,
+                        sender_mode='system',
+                    )
 
 
 
@@ -3341,6 +3421,7 @@ class SuccessionCriticalPosition(models.Model):
         if not (
             self.env.user.has_group('bunna_succession_management.group_succession_ppdd')
             or self.env.user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+            or self.env.user.has_group('bunna_succession_management.group_succession_spmc')
             or self.env.user.has_group('bunna_succession_management.group_succession_admin')
         ):
             raise UserError(_(
@@ -3441,55 +3522,7 @@ class SuccessionCriticalPosition(models.Model):
 
                 # Dispatch notifications & activities if competency assessment is in plan
                 pos_title = self.job_id.name if self.job_id else self.display_name
-                emp = cand.employee_id
-                if cand.has_competency_assessment:
-                    if cand.plan_include_manager and not cand.manager_evaluation_submitted:
-                        mgr_user = (emp.parent_id and emp.parent_id.user_id) or (cand.parent_id and cand.parent_id.user_id)
-                        if mgr_user:
-                            try:
-                                act_summary = f"Evaluate Competencies: {emp.name}"
-                                existing_act = self.env['mail.activity'].sudo().search([
-                                    ('res_model', '=', 'succession.candidate'),
-                                    ('res_id', '=', cand.id),
-                                    ('user_id', '=', mgr_user.id),
-                                    ('summary', '=', act_summary),
-                                ], limit=1)
-                                if not existing_act:
-                                    cand.activity_schedule(
-                                        'mail.mail_activity_data_todo',
-                                        user_id=mgr_user.id,
-                                        summary=act_summary,
-                                        note=f"Assessment criteria synchronized for {emp.name} targeting {pos_title}. Please rate and submit the Manager Competency Evaluation.",
-                                        date_deadline=fields.Date.today(),
-                                    )
-                            except Exception:
-                                pass
-                    if cand.plan_include_self and not cand.self_evaluation_submitted:
-                        try:
-                            cand.action_send_self_assessment_notification()
-                        except Exception:
-                            pass
-                    if cand.plan_include_spmc and not cand.spmc_evaluation_submitted:
-                        spmc_users = cand.spmc_assessor_ids or (cand.spmc_assigned_user_id and self.env['res.users'].sudo().browse([cand.spmc_assigned_user_id.id]))
-                        for spmc_usr in spmc_users:
-                            try:
-                                act_summary = f"SPMC Evaluation: {emp.name}"
-                                existing_act = self.env['mail.activity'].sudo().search([
-                                    ('res_model', '=', 'succession.candidate'),
-                                    ('res_id', '=', cand.id),
-                                    ('user_id', '=', spmc_usr.id),
-                                    ('summary', '=', act_summary),
-                                ], limit=1)
-                                if not existing_act:
-                                    cand.activity_schedule(
-                                        'mail.mail_activity_data_todo',
-                                        user_id=spmc_usr.id,
-                                        summary=act_summary,
-                                        note=f"Assessment criteria synchronized for {emp.name} targeting {pos_title}. Please rate and submit the SPMC Committee Competency Evaluation.",
-                                        date_deadline=fields.Date.today(),
-                                    )
-                            except Exception:
-                                pass
+                self._dispatch_candidate_eval_notifications(cand, pos_title)
             self.write({
                 'plan_last_synced_date': now,
                 'plan_last_synced_by_id': user_id,
@@ -3507,6 +3540,93 @@ class SuccessionCriticalPosition(models.Model):
             else _('Assessment & Exam Plan finalized and locked (100%%). Ready for candidate nomination.'),
         )
 
+    def _dispatch_candidate_eval_notifications(self, cand, pos_title):
+        """Send Inbox, Discuss Chat, and To-Do alerts to assigned evaluators upon Assessment Plan sync."""
+        emp = cand.employee_id
+        if not cand.has_competency_assessment or not emp:
+            return
+        Activity = self.env['mail.activity'].sudo()
+        today = fields.Date.today()
+
+        if cand.plan_include_manager and not cand.manager_evaluation_submitted:
+            mgr_user = (emp.parent_id and emp.parent_id.user_id) or (cand.parent_id and cand.parent_id.user_id)
+            if mgr_user and mgr_user.active and not mgr_user.share:
+                act_summary = f"Evaluate Competencies: {emp.name}"
+                existing_act = Activity.search([
+                    ('res_model', '=', 'succession.candidate'),
+                    ('res_id', '=', cand.id),
+                    ('user_id', '=', mgr_user.id),
+                    ('summary', '=', act_summary),
+                ], limit=1)
+                if not existing_act:
+                    cand._send_succession_notification(
+                        mgr_user,
+                        summary=act_summary,
+                        body_text=_(
+                            'Assessment criteria synchronized for %(emp)s targeting %(pos)s. '
+                            'Please rate and submit the Manager Competency Evaluation.'
+                        ) % {'emp': emp.name, 'pos': pos_title},
+                        button_label=_('Open Candidate'),
+                        date_deadline=today,
+                        schedule_todo=True,
+                        send_discuss=True,
+                        send_inbox=True,
+                    )
+
+        if cand.plan_include_spmc and not cand.spmc_evaluation_submitted:
+            spmc_users = cand.spmc_assessor_ids or (
+                cand.spmc_assigned_user_id and self.env['res.users'].sudo().browse([cand.spmc_assigned_user_id.id])
+            )
+            if spmc_users:
+                act_summary = f"SPMC Evaluation: {emp.name}"
+                existing_uids = set(Activity.search([
+                    ('res_model', '=', 'succession.candidate'),
+                    ('res_id', '=', cand.id),
+                    ('user_id', 'in', spmc_users.ids),
+                    ('summary', '=', act_summary),
+                ]).mapped('user_id.id'))
+                pending_spmc = spmc_users.filtered(lambda u: u.active and not u.share and u.id not in existing_uids)
+                if pending_spmc:
+                    cand._send_succession_notification(
+                        pending_spmc,
+                        summary=act_summary,
+                        body_text=_(
+                            'Assessment criteria synchronized for %(emp)s targeting %(pos)s. '
+                            'Please rate and submit the SPMC Committee Competency Evaluation.'
+                        ) % {'emp': emp.name, 'pos': pos_title},
+                        button_label=_('Open Candidate'),
+                        date_deadline=today,
+                        schedule_todo=True,
+                        send_discuss=True,
+                        send_inbox=True,
+                    )
+
+    def action_open_reopen_reassessment_wizard(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Reopen and Configure Reassessment'),
+            'res_model': 'succession.reopen.reassessment.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'default_position_id': self.id},
+        }
+
+    def action_configure_reassessment(self):
+        self.ensure_one()
+        candidates = self.env['succession.candidate'].search([
+            ('critical_position_id', '=', self.id),
+            ('state', 'in', ('assessed', 'approved', 'rejected', 'waitlisted')),
+        ], order='id desc')
+        if not candidates:
+            raise UserError(_(
+                'No eligible candidates (Assessed, Approved, Rejected, or Waitlisted) '
+                'were found for reassessment under this Assessment & Exam Plan.'
+            ))
+        action = candidates[0].action_reopen_assessment()
+        action.setdefault('context', {})['default_candidate_ids'] = [(6, 0, candidates.ids)]
+        return action
+
     def action_unlock_assessment_plan(self):
         """Unlock assessment plan for PPDD revision."""
         self.ensure_one()
@@ -3523,6 +3643,15 @@ class SuccessionCriticalPosition(models.Model):
         })
         self._log_governance('criteria_synced', msg)
         self.message_post(body=_("🔓 <b>Assessment & Exam Plan Reopened:</b> Plan reopened for revision.") + (" " + msg if assessed_cands else ""))
+        ppdd_mgrs = self._get_group_users('bunna_succession_management.group_succession_ppdd_manager') - self.env.user
+        if ppdd_mgrs:
+            self._notify_position_users(
+                ppdd_mgrs,
+                summary=_('Assessment Plan Reopened: %s') % self.display_name,
+                body=msg,
+                schedule_todo=False,
+                send_discuss=True,
+            )
 
         return self._plan_action_notification(
             _('Assessment Plan Reopened'),
@@ -3789,60 +3918,8 @@ class SuccessionCriticalPosition(models.Model):
             pos_title = self.job_id.name if self.job_id else self.display_name
             emp = cand.employee_id
 
-            # Only dispatch competency evaluation activities if competency assessment is in plan
-            if cand.has_competency_assessment:
-                # 1. Line Manager evaluation activity
-                if cand.plan_include_manager and not cand.manager_evaluation_submitted:
-                    mgr_user = (emp.parent_id and emp.parent_id.user_id) or (cand.parent_id and cand.parent_id.user_id)
-                    if mgr_user:
-                        try:
-                            act_summary = f"Evaluate Competencies: {emp.name}"
-                            existing_act = self.env['mail.activity'].sudo().search([
-                                ('res_model', '=', 'succession.candidate'),
-                                ('res_id', '=', cand.id),
-                                ('user_id', '=', mgr_user.id),
-                                ('summary', '=', act_summary),
-                            ], limit=1)
-                            if not existing_act:
-                                cand.activity_schedule(
-                                    'mail.mail_activity_data_todo',
-                                    user_id=mgr_user.id,
-                                    summary=act_summary,
-                                    note=f"Assessment criteria synchronized for {emp.name} targeting {pos_title}. Please rate and submit the Manager Competency Evaluation.",
-                                    date_deadline=fields.Date.today(),
-                                )
-                        except Exception:
-                            pass
-
-                # 2. Candidate self-assessment activity & email
-                if cand.plan_include_self and not cand.self_evaluation_submitted:
-                    try:
-                        cand.action_send_self_assessment_notification()
-                    except Exception:
-                        pass
-
-                # 3. SPMC evaluation activity for all assigned SPMC assessors
-                if cand.plan_include_spmc and not cand.spmc_evaluation_submitted:
-                    spmc_users = cand.spmc_assessor_ids or (cand.spmc_assigned_user_id and self.env['res.users'].sudo().browse([cand.spmc_assigned_user_id.id]))
-                    for spmc_usr in spmc_users:
-                        try:
-                            act_summary = f"SPMC Evaluation: {emp.name}"
-                            existing_act = self.env['mail.activity'].sudo().search([
-                                ('res_model', '=', 'succession.candidate'),
-                                ('res_id', '=', cand.id),
-                                ('user_id', '=', spmc_usr.id),
-                                ('summary', '=', act_summary),
-                            ], limit=1)
-                            if not existing_act:
-                                cand.activity_schedule(
-                                    'mail.mail_activity_data_todo',
-                                    user_id=spmc_usr.id,
-                                    summary=act_summary,
-                                    note=f"Assessment criteria synchronized for {emp.name} targeting {pos_title}. Please rate and submit the SPMC Committee Competency Evaluation.",
-                                    date_deadline=fields.Date.today(),
-                                )
-                        except Exception:
-                            pass
+            # Dispatch competency evaluation notifications & activities if competency assessment is in plan
+            self._dispatch_candidate_eval_notifications(cand, pos_title)
 
             names.append(cand.employee_id.name)
             applied_count += 1
@@ -3916,6 +3993,14 @@ class SuccessionCriticalPosition(models.Model):
         records = super().create(vals_list)
         for rec in records:
             rec._ensure_assessment_lines()
+            ppdd_managers = rec._get_group_users('bunna_succession_management.group_succession_ppdd_manager')
+            rec._notify_position_users(
+                ppdd_managers,
+                summary=_('New Critical Position Created: %s') % rec.display_name,
+                body=_(
+                    'A new Critical Position "%(pos)s" has been created in Draft by %(user)s.'
+                ) % {'pos': rec.display_name, 'user': self.env.user.name},
+            )
         return records
 
     def action_delete_position(self):
@@ -3936,7 +4021,7 @@ class SuccessionCriticalPosition(models.Model):
 
     def unlink(self):
         is_admin = self.env.is_admin() or self.env.user.has_group('base.group_system') or self.env.user.has_group('bunna_succession_management.group_succession_admin')
-        is_ppdd = self.env.user.has_group('bunna_succession_management.group_succession_ppdd') or self.env.user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+        is_ppdd = self.env.user.has_group('bunna_succession_management.group_succession_ppdd') or self.env.user.has_group('bunna_succession_management.group_succession_ppdd_manager') or self.env.user.has_group('bunna_succession_management.group_succession_spmc')
 
         to_hard_delete = self.env['succession.critical.position']
         to_archive = self.env['succession.critical.position']
@@ -4057,7 +4142,8 @@ class SuccessionCriticalPositionAssessmentLine(models.Model):
         for rec in self:
             is_na = bool(rec.not_applicable or not rec.enabled)
             if is_na:
-                if not (rec.justification and rec.justification.strip()):
+                cfg = self.env['succession.assessment.config'].sudo().get_config()
+                if cfg.waiver_reason_required and not (rec.justification and rec.justification.strip()):
                     raise ValidationError(_(
                         "Justification Required: Component '%(comp)s' is marked as Not Applicable (N/A) in this Assessment Plan. "
                         "Please provide a written justification / exemption reason explaining why this component is not applicable."

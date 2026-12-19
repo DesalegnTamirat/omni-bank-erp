@@ -24,7 +24,7 @@ class ResPartner(models.Model):
     account_number = fields.Char(string="Bank Account Number", index=True)
     cif_number = fields.Char(string="CIF Number", index=True)
     fayda_number = fields.Char(string="Fayda / National ID", index=True)
-    account_type = fields.Char(string="Account Type / Product", default="Savings Account")
+    account_type = fields.Char(string="Account Type / Product")
     account_status = fields.Selection(
         selection=[
             ("active", "Active"),
@@ -33,7 +33,6 @@ class ResPartner(models.Model):
             ("closed", "Closed"),
         ],
         string="Account Status",
-        default="active",
     )
     customer_segment = fields.Selection(
         selection=[
@@ -45,7 +44,6 @@ class ResPartner(models.Model):
             ("staff", "Bunna Bank Staff"),
         ],
         string="Customer Segment",
-        default="retail",
     )
     preferred_language = fields.Selection(
         selection=[
@@ -56,7 +54,6 @@ class ResPartner(models.Model):
             ("somali", "Somali"),
         ],
         string="Preferred Language",
-        default="amharic",
     )
     branch_id = fields.Many2one(
         comodel_name="operating.unit",

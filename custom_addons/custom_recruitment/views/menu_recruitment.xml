@@ -323,12 +323,7 @@
                   groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"
                   sequence="2"/>
 
-        <menuitem id="menu_transfer_history_tracking"
-                  name="Transfer History"
-                  parent="menu_employee_transfer"
-                  action="hr_employee_custom.action_hr_employee_transfer_history"
-                  groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"
-                  sequence="3"/>
+        <delete model="ir.ui.menu" id="custom_recruitment.menu_transfer_history_tracking"/>
 
         <!-- ============================================ -->
         <!-- CONFIGURATION MENUS - Manager & Administrator only -->
@@ -512,6 +507,37 @@
                   action="action_recruitment_offer_letter"
                   groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"
                   sequence="10"/>
+
+        <!-- ============================================ -->
+        <!-- HR & RECRUITMENT ANALYTICS / POMD REPORTING  -->
+        <!-- ============================================ -->
+        <menuitem id="menu_recruitment_efficiency_dashboard"
+                  name="Recruitment Efficiency (Time-to-Fill)"
+                  parent="hr_recruitment.report_hr_recruitment"
+                  action="action_recruitment_efficiency_dashboard"
+                  groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,hr.group_hr_user,hr.group_hr_manager"
+                  sequence="10"/>
+
+        <menuitem id="menu_hr_transfer_tracking_report"
+                  name="Employee Transfer Tracking"
+                  parent="hr_recruitment.report_hr_recruitment"
+                  action="action_hr_transfer_tracking_report"
+                  groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,hr.group_hr_user,hr.group_hr_manager"
+                  sequence="20"/>
+
+        <menuitem id="menu_hr_promotion_tracking_report"
+                  name="Employee Promotion Tracking"
+                  parent="hr_recruitment.report_hr_recruitment"
+                  action="action_hr_promotion_tracking_report"
+                  groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,hr.group_hr_user,hr.group_hr_manager"
+                  sequence="30"/>
+
+        <menuitem id="menu_pomd_standardized_export_wizard"
+                  name="POMD Standardized Excel Export"
+                  parent="hr_recruitment.report_hr_recruitment"
+                  action="action_pomd_standardized_export_wizard"
+                  groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,hr.group_hr_user,hr.group_hr_manager"
+                  sequence="40"/>
 
     </data>
 </odoo>

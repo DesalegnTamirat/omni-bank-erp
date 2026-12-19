@@ -36,6 +36,7 @@ export class CareerPathVisualizer extends Component {
             isPromoBranchesExpanded: false,
             isLateralBranchesExpanded: false,
             expandedSubBranchKeys: {},
+            expandedTreeNodeKeys: {},
             isLat1TopCollapsed: false,
             isLat1BotCollapsed: false,
             isLat2TopCollapsed: false,
@@ -81,7 +82,7 @@ export class CareerPathVisualizer extends Component {
                 this.state.error = data.error;
             } else {
                 this.state.graphData = data;
-                if (data.selected_career_path_id) {
+                if (data.selected_career_path_id && (this.state.isAllCareerMap || context.active_career_path_id)) {
                     this.state.selectedCareerPathId = data.selected_career_path_id;
                 }
                 if (data.current_job_id && this.state.isAllCareerMap) {
@@ -109,6 +110,8 @@ export class CareerPathVisualizer extends Component {
         this.state.searchQuery = '';
         this.state.selectedStartJobId = null;
         this.state.expandedStepNumbers = {};
+        this.state.expandedSubBranchKeys = {};
+        this.state.expandedTreeNodeKeys = {};
         this.state._treeEntered = false;
         await this.loadGraphData(null, pathId);
     }
@@ -508,20 +511,33 @@ export class CareerPathVisualizer extends Component {
         };
     }
 
+    getBranchItemWeight(item) {
+        if (!item) return 1;
+        const children = item.children || [];
+        if (children.length === 0) {
+            if (item.has_sub_branches) {
+                return Math.max(1, this.displayedSubBranches(item).length);
+            }
+            return 1;
+        }
+        if (children.length === 1) {
+            return this.getBranchItemWeight(children[0]);
+        }
+        const visibleChildren = this.displayedSubBranches(item);
+        const childSum = visibleChildren.reduce((sum, ch) => sum + this.getBranchItemWeight(ch), 0);
+        return Math.max(1, childSum);
+    }
+
     computeWeightedBracketLayout(items) {
         if (!items || !items.length) return null;
-        if (items.length === 1 && (!items[0].sub_branches || items[0].sub_branches.length <= 1)) {
+        if (items.length === 1 && (!items[0].children || items[0].children.length <= 1) && (!items[0].sub_branches || items[0].sub_branches.length <= 1)) {
             return { arm_positions: [50], arm_min_y: 50, arm_max_y: 50 };
         }
-        const weights = items.map(it => {
-            if (it.has_sub_branches) {
-                const visibleSub = this.displayedSubBranches(it);
-                return Math.max(1, visibleSub.length);
-            }
-            if (it.weight !== undefined) return it.weight;
-            return Math.max(1, (it.sub_branches ? it.sub_branches.length : 1));
-        });
+        const weights = items.map(it => this.getBranchItemWeight(it));
         const totalW = weights.reduce((a, b) => a + b, 0);
+        if (!totalW) {
+            return { arm_positions: [50], arm_min_y: 50, arm_max_y: 50 };
+        }
         let cum = 0;
         const positions = [];
         for (const w of weights) {
@@ -536,27 +552,32 @@ export class CareerPathVisualizer extends Component {
         };
     }
 
+    getSubBranchKey(item) {
+        return item?.key || (item?.primary_role ? String(item.primary_role.id) : 'sub');
+    }
+
     displayedSubBranches(item) {
-        if (!item || !item.sub_branches) return [];
-        const key = item.primary_role ? item.primary_role.id : 'sub';
-        if (this.state.expandedSubBranchKeys[key] || item.sub_branches.length <= 3) {
-            return item.sub_branches;
+        if (!item) return [];
+        const list = (item.children && item.children.length) ? item.children : (item.sub_branches || []);
+        const key = this.getSubBranchKey(item);
+        if (this.state.expandedSubBranchKeys[key] || list.length <= 3) {
+            return list;
         }
-        return item.sub_branches.slice(0, 3);
+        return list.slice(0, 3);
     }
 
     hiddenSubBranchesCount(item) {
-        if (!item || !item.sub_branches) return 0;
-        return Math.max(0, item.sub_branches.length - 3);
+        if (!item) return 0;
+        const list = (item.children && item.children.length) ? item.children : (item.sub_branches || []);
+        return Math.max(0, list.length - 3);
     }
 
     isSubBranchesExpanded(item) {
-        const key = item.primary_role ? item.primary_role.id : 'sub';
-        return Boolean(this.state.expandedSubBranchKeys[key]);
+        return Boolean(this.state.expandedSubBranchKeys[this.getSubBranchKey(item)]);
     }
 
     toggleSubBranches(item) {
-        const key = item.primary_role ? item.primary_role.id : 'sub';
+        const key = this.getSubBranchKey(item);
         const current = this.state.expandedSubBranchKeys;
         this.state.expandedSubBranchKeys = {
             ...current,
@@ -566,7 +587,7 @@ export class CareerPathVisualizer extends Component {
 
     subBranchLayout(item) {
         const branches = this.displayedSubBranches(item);
-        return this.computeBracketLayout(branches.length);
+        return this.computeWeightedBracketLayout(branches);
     }
 
     get displayedPromoBranches() {
@@ -595,6 +616,10 @@ export class CareerPathVisualizer extends Component {
     get promoBracketLayout() {
         const bp = this.branchingPromotion;
         if (!bp) return null;
+        if (bp.branch_items && bp.branch_items.length) {
+            const items = this.displayedPromoBranches;
+            return this.computeWeightedBracketLayout(items);
+        }
         if (bp.has_primary_pivot) {
             if (this.state.isPromoTopCollapsed) {
                 return { arm_positions: [50], arm_min_y: 50, arm_max_y: 50 };
@@ -604,10 +629,6 @@ export class CareerPathVisualizer extends Component {
                 arm_min_y: bp.arm_min_y,
                 arm_max_y: bp.arm_max_y,
             };
-        }
-        if (bp.branch_items && bp.branch_items.length) {
-            const items = this.displayedPromoBranches;
-            return this.computeWeightedBracketLayout(items);
         }
         const count = this.displayedPromoBranches.length;
         return this.computeBracketLayout(count);
@@ -698,11 +719,12 @@ export class CareerPathVisualizer extends Component {
             return {
                 name: jobName,
                 initials: this.state.graphData?.current_job_initials || 'CP',
-                job: subTitle || 'Defined Position',
+                job: jobName,
+                subTitle: subTitle,
                 jobInitials: this.state.graphData?.current_job_initials || 'CP',
                 department: dept,
                 grade: grade,
-                tenure: 'Organizational View',
+                tenure: subTitle || 'Position Architecture',
                 pms: this.state.graphData?.current_pms || 75.0,
                 trackName: this.state.graphData?.track_name || 'Career Architecture',
                 employeeCount: this.state.graphData?.root_node?.employee_count || 0,

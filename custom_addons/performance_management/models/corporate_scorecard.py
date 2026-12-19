@@ -638,15 +638,18 @@ class CorporateScorecardLine(models.Model):
         'performance.measure',
         string='Performance Measure',
         required=True,
+        ondelete='restrict',
         domain="[('objective_id.parent_objective_id', '=', False)]",
     )
     objective_id = fields.Many2one(
-        related='measure_id.objective_id',
+        'performance.objective',
+        compute='_compute_measure_snapshot',
         store=True, readonly=True,
         string='Strategic Objective',
     )
     perspective_id = fields.Many2one(
-        related='measure_id.objective_id.perspective_id',
+        'performance.perspective',
+        compute='_compute_measure_snapshot',
         store=True, readonly=True,
         string='Perspective',
     )
@@ -656,11 +659,32 @@ class CorporateScorecardLine(models.Model):
         readonly=True,
     )
     weight = fields.Float(
-        related='measure_id.weight', store=True, readonly=True, digits=(16, 2), string='Weight (%)',
+        compute='_compute_measure_snapshot',
+        store=True, readonly=True, digits=(16, 2), string='Weight (%)',
     )
-    target_type = fields.Selection(
-        related='measure_id.target_type', store=True, readonly=True,
-    )
+    target_type = fields.Selection([
+        ('number', 'Number'),
+        ('percent', 'Percent'),
+        ('expense', 'Expense'),
+        ('hours', 'Hours'),
+        ('days', 'Days'),
+        ('text', 'Text'),
+    ], compute='_compute_measure_snapshot', store=True, readonly=True, string='Target Type')
+
+    @api.depends('measure_id')
+    def _compute_measure_snapshot(self):
+        for line in self:
+            m = line.measure_id.sudo()
+            if m:
+                line.objective_id = m.objective_id.id if m.objective_id else False
+                line.perspective_id = m.objective_id.perspective_id.id if m.objective_id and m.objective_id.perspective_id else False
+                line.weight = m.weight or 0.0
+                line.target_type = m.target_type or 'number'
+            else:
+                line.objective_id = False
+                line.perspective_id = False
+                line.weight = 0.0
+                line.target_type = False
 
     baseline = fields.Float(string='Baseline')
     q1_target = fields.Float(string='Q1 Target')
@@ -675,19 +699,20 @@ class CorporateScorecardLine(models.Model):
             'baseline', 'q1_target', 'h1_target', 'q3_target', 'h2_target',
             'annual_target', 'target_description', 'sequence'
         }
-        for rec in self:
-            sc = rec.scorecard_id
-            if sc:
-                if sc.is_current_employee and not (sc.is_planning_role or sc.is_admin_role or self.env.is_admin()):
-                    raise UserError('Employees are not permitted to edit scorecard lines.')
-                if sc.state != 'draft':
-                    raise UserError('Scorecard lines and targets can only be edited when the Scorecard is in Draft state.')
-                disallowed = set(vals.keys()) - allowed_target_fields
-                if disallowed and not (sc.is_admin_role or self.env.is_admin()):
-                    raise UserError(
-                        f"Editing measurement definitions or weights is not allowed on scorecard lines. "
-                        f"Only targets may be adjusted during draft."
-                    )
+        if not self.env.su:
+            for rec in self:
+                sc = rec.scorecard_id
+                if sc:
+                    if sc.is_current_employee and not (sc.is_planning_role or sc.is_admin_role or self.env.is_admin()):
+                        raise UserError('Employees are not permitted to edit scorecard lines.')
+                    if sc.state != 'draft':
+                        raise UserError('Scorecard lines and targets can only be edited when the Scorecard is in Draft state.')
+                    disallowed = set(vals.keys()) - allowed_target_fields
+                    if disallowed and not (sc.is_admin_role or self.env.is_admin()):
+                        raise UserError(
+                            f"Editing measurement definitions or weights is not allowed on scorecard lines. "
+                            f"Only targets may be adjusted during draft."
+                        )
         return super().write(vals)
 
     def unlink(self):

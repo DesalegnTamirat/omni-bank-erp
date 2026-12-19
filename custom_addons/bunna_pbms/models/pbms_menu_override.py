@@ -60,7 +60,7 @@ class IrUiMenuPbmsOverride(models.Model):
                     or user.has_group("bunna_pbms.group_pbms_district_reviewer")
                     or user.has_group("bunna_pbms.group_pbms_ho_reviewer")
                     or user.has_group("bunna_pbms.group_pbms_ceo")
-                    or user.has_group("bunna_pbms.group_pbms_respective_chief")
+                    or user.has_group("bunna_pbms.group_pbms_respective_chief") or user.has_group("bunna_pbms.group_pbms_deputy_chief")
                     or user.has_group("bunna_pbms.group_pbms_people_solutions")
                     or user.has_group("bunna_pbms.group_pbms_cpco")
                     or user.has_group("bunna_pbms.group_pbms_people_operations")

@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="action_report_consolidated_audit" model="ir.actions.report">
+        <field name="name">Consolidated Audit Report (PDF)</field>
+        <field name="model">audit.report.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">audit_trail.report_consolidated_audit_document</field>
+        <field name="report_file">audit_trail.report_consolidated_audit_document</field>
+        <field name="print_report_name">'Bunna_Consolidated_Audit_Report'</field>
+    </record>
+
+    <template id="report_consolidated_audit_document">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="wizard">
+                <t t-set="rdata" t-value="wizard._get_report_data()"/>
+                <t t-call="web.basic_layout">
+                    <div class="page" style="font-family:'Segoe UI',Arial,sans-serif;color:#3B2F2F;font-size:11px;">
+
+                        <!-- Bunna Bank Header -->
+                        <div style="background:#3B2F2F;color:#FDFBF7;padding:14px 18px;border-radius:6px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
+                            <table style="width:100%;border-collapse:collapse;">
+                                <tr>
+                                    <td style="width:70px;vertical-align:middle;">
+                                        <img t-if="rdata.get('logo_data_uri')"
+                                             t-att-src="rdata['logo_data_uri']"
+                                             style="height:48px;width:auto;background:#FDFBF7;padding:4px;border-radius:6px;"/>
+                                    </td>
+                                    <td style="vertical-align:middle;padding-left:10px;">
+                                        <div style="font-size:16px;font-weight:700;letter-spacing:0.6px;color:#FDFBF7;">
+                                            BUNNA BANK S.C.
+                                        </div>
+                                        <div style="font-size:12px;color:#D4B996;margin-top:2px;">
+                                            Consolidated Audit Trail Report (Current &amp; Archived History)
+                                        </div>
+                                    </td>
+                                    <td style="text-align:right;vertical-align:middle;font-size:10px;color:#D4B996;">
+                                        <div><strong>Generated:</strong> <t t-esc="rdata['generated_at']"/></div>
+                                        <div><strong>By:</strong> <t t-esc="rdata['generated_by']"/></div>
+                                        <div><strong>Total Records:</strong> <t t-esc="rdata['total_count']"/></div>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        <!-- Metadata Bar -->
+                        <div style="background:#FDFBF7;border:1px solid #D4B996;border-left:4px solid #A07855;padding:8px 12px;border-radius:4px;margin-bottom:14px;font-size:10px;">
+                            <strong>Scope &amp; Filters:</strong>
+                            <span style="margin-left:6px;"><t t-esc="rdata['filters_summary']"/></span>
+                        </div>
+
+                        <!-- Executive Summary -->
+                        <h4 style="color:#3B2F2F;border-bottom:2px solid #A07855;padding-bottom:4px;margin-bottom:8px;font-size:13px;">
+                            Executive Summary
+                        </h4>
+
+                        <table style="width:100%;border-collapse:collapse;margin-bottom:14px;">
+                            <tr>
+                                <td style="width:48%;vertical-align:top;padding-right:8px;">
+                                    <div style="font-weight:700;color:#A07855;margin-bottom:4px;">Totals by Event Type</div>
+                                    <table class="table table-sm table-bordered" style="width:100%;border-color:#D4B996;font-size:10px;">
+                                        <thead>
+                                            <tr style="background:#3B2F2F;color:#FDFBF7;">
+                                                <th style="padding:5px;">Event Type</th>
+                                                <th style="padding:5px;text-align:right;">Count</th>
+                                                <th style="padding:5px;text-align:right;">%</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-foreach="rdata['by_event_type']" t-as="ev">
+                                                <td style="padding:4px;"><t t-esc="ev['label']"/></td>
+                                                <td style="padding:4px;text-align:right;"><t t-esc="ev['count']"/></td>
+                                                <td style="padding:4px;text-align:right;"><t t-esc="ev['pct']"/>%</td>
+                                            </tr>
+                                            <tr t-if="not rdata['by_event_type']">
+                                                <td colspan="3" style="text-align:center;padding:6px;color:#777;">No matching events</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </td>
+                                <td style="width:52%;vertical-align:top;padding-left:8px;">
+                                    <div style="font-weight:700;color:#A07855;margin-bottom:4px;">Totals by Employee</div>
+                                    <table class="table table-sm table-bordered" style="width:100%;border-color:#D4B996;font-size:10px;">
+                                        <thead>
+                                            <tr style="background:#3B2F2F;color:#FDFBF7;">
+                                                <th style="padding:5px;">Employee</th>
+                                                <th style="padding:5px;">Department</th>
+                                                <th style="padding:5px;text-align:right;">Count</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-foreach="rdata['by_employee'][:15]" t-as="emp">
+                                                <td style="padding:4px;"><t t-esc="emp['employee_name']"/></td>
+                                                <td style="padding:4px;"><t t-esc="emp['department_name']"/></td>
+                                                <td style="padding:4px;text-align:right;"><t t-esc="emp['count']"/></td>
+                                            </tr>
+                                            <tr t-if="not rdata['by_employee']">
+                                                <td colspan="3" style="text-align:center;padding:6px;color:#777;">No employee data</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <!-- Detailed Log Rows -->
+                        <h4 style="color:#3B2F2F;border-bottom:2px solid #A07855;padding-bottom:4px;margin-bottom:8px;font-size:13px;">
+                            Detailed Audit Log Entries
+                            <span style="font-weight:normal;font-size:10px;color:#6c5c5c;">
+                                (Showing <t t-esc="rdata['detail_count']"/> of <t t-esc="rdata['total_count']"/> records)
+                            </span>
+                        </h4>
+                        <table class="table table-sm table-bordered" style="width:100%;border-color:#D4B996;font-size:9px;">
+                            <thead>
+                                <tr style="background:#3B2F2F;color:#FDFBF7;">
+                                    <th style="padding:4px;">Date &amp; Time</th>
+                                    <th style="padding:4px;">Source</th>
+                                    <th style="padding:4px;">Event Type</th>
+                                    <th style="padding:4px;">Employee / User</th>
+                                    <th style="padding:4px;">Model / Record</th>
+                                    <th style="padding:4px;">Operation</th>
+                                    <th style="padding:4px;">Field</th>
+                                    <th style="padding:4px;">Change Detail (Old &#8594; New)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="rdata['detail_rows']" t-as="row"
+                                    t-att-style="'background:#FDFBF7;' if row_index % 2 == 1 else 'background:#FFFFFF;'">
+                                    <td style="padding:4px;white-space:nowrap;"><t t-esc="row['log_date']"/></td>
+                                    <td style="padding:4px;"><t t-esc="row['source']"/></td>
+                                    <td style="padding:4px;"><t t-esc="row['event_type_label']"/></td>
+                                    <td style="padding:4px;">
+                                        <div><strong t-esc="row['employee_name']"/></div>
+                                        <div style="color:#6c5c5c;"><t t-esc="row['user_name']"/></div>
+                                    </td>
+                                    <td style="padding:4px;">
+                                        <div><t t-esc="row['model']"/></div>
+                                        <div style="color:#6c5c5c;">#<t t-esc="row['res_id']"/> <t t-esc="row['res_name']"/></div>
+                                    </td>
+                                    <td style="padding:4px;"><t t-esc="row['operation_label']"/></td>
+                                    <td style="padding:4px;"><t t-esc="row['field_description']"/></td>
+                                    <td style="padding:4px;">
+                                        <t t-if="row['old_value']"><span style="color:#791F1F;" t-esc="row['old_value']"/> &#8594; </t>
+                                        <span style="color:#3B2F2F;" t-esc="row['new_value']"/>
+                                    </td>
+                                </tr>
+                                <tr t-if="not rdata['detail_rows']">
+                                    <td colspan="8" style="text-align:center;padding:10px;color:#777;">
+                                        No audit log entries match the selected filters.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+
+</odoo>

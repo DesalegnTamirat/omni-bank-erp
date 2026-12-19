@@ -199,10 +199,15 @@
                             >
                                 <t t-foreach="closed_stages" t-as="stage">
                                     <form
-                                        method="GET"
+                                        method="POST"
                                         t-attf-action="/ticket/close"
                                         class="col-12 d-flex pb-1"
                                     >
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            t-att-value="request.csrf_token()"
+                                        />
                                         <input
                                             type="hidden"
                                             name="ticket_id"
@@ -899,8 +904,27 @@
                     // Handle file selection change
                     fileInput.addEventListener('change', updateFileList);
 
+                    function createSvgIcon(pathD, color) {
+                        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                        svg.setAttribute('fill', 'none');
+                        svg.setAttribute('viewBox', '0 0 24 24');
+                        svg.setAttribute('stroke', 'currentColor');
+                        svg.setAttribute('width', '16');
+                        svg.setAttribute('height', '16');
+                        if (color) {
+                            svg.style.color = color;
+                        }
+                        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                        path.setAttribute('stroke-linecap', 'round');
+                        path.setAttribute('stroke-linejoin', 'round');
+                        path.setAttribute('stroke-width', '2');
+                        path.setAttribute('d', pathD);
+                        svg.appendChild(path);
+                        return svg;
+                    }
+
                     function updateFileList() {
-                        fileList.innerHTML = '';
+                        fileList.replaceChildren();
                         const files = fileInput.files;
                         if (files.length === 0) return;
 
@@ -910,19 +934,34 @@
 
                             const item = document.createElement('div');
                             item.className = 'ea-file-item';
-                            item.innerHTML = `
-                                <div class="ea-file-name">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" width="16" height="16" style="color: #64748b;">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                    </svg>
-                                    <span>\${file.name} <span style="color: #94a3b8; font-weight: 400; font-size: 12px;">(\${sizeStr})</span></span>
-                                </div>
-                                <button type="button" class="ea-file-remove" data-index="\${index}">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" width="16" height="16">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                                    </svg>
-                                </button>
-                            `;
+
+                            const nameWrap = document.createElement('div');
+                            nameWrap.className = 'ea-file-name';
+                            nameWrap.appendChild(
+                                createSvgIcon(
+                                    'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
+                                    '#64748b'
+                                )
+                            );
+
+                            const labelSpan = document.createElement('span');
+                            labelSpan.textContent = `${file.name} `;
+                            const sizeSpan = document.createElement('span');
+                            sizeSpan.style.color = '#94a3b8';
+                            sizeSpan.style.fontWeight = '400';
+                            sizeSpan.style.fontSize = '12px';
+                            sizeSpan.textContent = `(${sizeStr})`;
+                            labelSpan.appendChild(sizeSpan);
+                            nameWrap.appendChild(labelSpan);
+
+                            const removeBtn = document.createElement('button');
+                            removeBtn.type = 'button';
+                            removeBtn.className = 'ea-file-remove';
+                            removeBtn.setAttribute('data-index', String(index));
+                            removeBtn.appendChild(createSvgIcon('M6 18L18 6M6 6l12 12'));
+
+                            item.appendChild(nameWrap);
+                            item.appendChild(removeBtn);
                             fileList.appendChild(item);
                         });
 
@@ -955,6 +994,119 @@
                     });
                 });
             </script>
+        </t>
+    </template>
+
+    <!-- ── Public Customer Satisfaction (1-5 Star) Rating & Feedback Page ─── -->
+    <template id="public_rating_form" name="Bunna Helpdesk Public Rating Survey">
+        <t t-call="web.frontend_layout">
+            <div class="container py-5" style="max-width: 680px;">
+                <div class="card shadow-sm border-0 rounded-3 overflow-hidden">
+                    <div class="card-header text-white py-3 px-4" style="background: linear-gradient(135deg, #541718 0%, #3a0d0e 60%, #1d2b32 100%); border-bottom: 3px solid #c17540;">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <h4 class="mb-0 fw-bold text-white">Bunna Bank S.C.</h4>
+                                <small style="color: #f3d7c5;">Customer Satisfaction Survey</small>
+                            </div>
+                            <span class="badge rounded-pill" style="background-color: #c17540; font-size: 12px;" t-out="ticket.number or 'Ticket'" />
+                        </div>
+                    </div>
+                    <div class="card-body p-4">
+                        <p class="mb-2">
+                            Hello <strong t-out="ticket.partner_id.name or ticket.partner_name or 'Valued Customer'" />,
+                        </p>
+                        <p class="text-muted mb-4">
+                            Please rate your support experience for ticket
+                            <strong t-out="ticket.number or ''" />
+                            <t t-if="ticket.name"> — "<span t-out="ticket.name" />"</t>
+                            and share any feedback or comments below.
+                        </p>
+
+                        <form t-attf-action="/rate/#{token}/submit_feedback" method="post">
+                            <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()" />
+                            <div class="mb-4">
+                                <label class="form-label fw-bold d-block mb-2" style="color: #541718;">
+                                    Your Rating (1 to 5 Stars)
+                                </label>
+                                <div class="d-flex flex-wrap gap-2 justify-content-between">
+                                    <t t-foreach="rate_options" t-as="opt">
+                                        <div class="flex-fill text-center">
+                                            <input
+                                                type="radio"
+                                                class="btn-check"
+                                                name="rate"
+                                                t-attf-id="bunna_rate_#{opt['value']}"
+                                                t-att-value="opt['value']"
+                                                t-att-checked="rate == opt['value']"
+                                                required="required"
+                                            />
+                                            <label
+                                                class="btn btn-outline-warning w-100 py-2 px-1"
+                                                t-attf-for="bunna_rate_#{opt['value']}"
+                                                style="border-radius: 8px;"
+                                            >
+                                                <div style="font-size: 18px;" t-out="opt['stars']" />
+                                                <div class="small fw-semibold text-dark" t-out="opt['label']" />
+                                            </label>
+                                        </div>
+                                    </t>
+                                </div>
+                            </div>
+
+                            <div class="mb-4">
+                                <label for="bunna_feedback_input" class="form-label fw-bold" style="color: #541718;">
+                                    Your Feedback / Comments
+                                </label>
+                                <textarea
+                                    id="bunna_feedback_input"
+                                    name="feedback"
+                                    rows="4"
+                                    class="form-control"
+                                    placeholder="Tell us what went well or how we can improve..."
+                                ><t t-out="existing_feedback or ''" /></textarea>
+                            </div>
+
+                            <div class="d-grid">
+                                <button
+                                    type="submit"
+                                    class="btn btn-lg text-white fw-bold"
+                                    style="background-color: #541718; border: 2px solid #c17540;"
+                                >
+                                    Submit Rating &amp; Feedback
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="public_rating_thank_you" name="Bunna Helpdesk Rating Confirmation">
+        <t t-call="web.frontend_layout">
+            <div class="container py-5" style="max-width: 620px;">
+                <div class="card shadow-sm border-0 rounded-3 overflow-hidden text-center">
+                    <div class="card-header text-white py-3 px-4" style="background: linear-gradient(135deg, #541718 0%, #3a0d0e 60%, #1d2b32 100%); border-bottom: 3px solid #198754;">
+                        <h4 class="mb-0 fw-bold text-white">Thank You for Your Feedback!</h4>
+                    </div>
+                    <div class="card-body p-4">
+                        <div style="font-size: 36px;" class="mb-2">⭐</div>
+                        <p class="mb-2">
+                            Your rating for ticket <strong t-out="ticket.number or ''" /> has been recorded.
+                        </p>
+                        <p class="fw-bold mb-3" style="color: #541718; font-size: 18px;">
+                            Score: <span t-out="int(round(rating.rating or 5))" /> / 5
+                        </p>
+                        <div t-if="rating.feedback" class="alert alert-light border text-start mb-4">
+                            <small class="text-muted d-block fw-bold mb-1">Your Comment:</small>
+                            <span t-out="rating.feedback" />
+                        </div>
+                        <a t-att-href="web_base_url" class="btn text-white fw-semibold" style="background-color: #541718;">
+                            <i class="fa fa-arrow-left me-1" title="Home"/> Back to Homepage
+                        </a>
+                    </div>
+                </div>
+            </div>
         </t>
     </template>
 </odoo>

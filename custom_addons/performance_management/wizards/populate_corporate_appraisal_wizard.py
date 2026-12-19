@@ -1,7 +1,16 @@
 # -*- coding: utf-8 -*-
 from odoo import fields, models
 from odoo.exceptions import UserError
-from ..models.t2_appraisal import detect_period_type, get_target_for_period
+from ..models.t2_appraisal import detect_period_type, get_line_max_score, get_target_for_period
+from .scorecard_history_helper import (
+    ACCEPTED_APPRAISAL_STATES,
+    ACCEPTED_SCORECARD_STATES,
+    check_populate_role,
+    get_eligibility_rules,
+    get_h1_context_for_fiscal_year,
+    get_h1_status_map,
+    is_employee_eligible_for_period,
+)
 
 
 class PopulateCorporateAppraisalWizard(models.TransientModel):
@@ -17,6 +26,7 @@ class PopulateCorporateAppraisalWizard(models.TransientModel):
 
     def action_populate(self):
         self.ensure_one()
+        check_populate_role(self.env, 'tier1')
 
         fyl = self.fiscal_year_id.line_ids.filtered(
             lambda l: l.appraisal_period == self.appraisal_period_id
@@ -32,16 +42,11 @@ class PopulateCorporateAppraisalWizard(models.TransientModel):
         ], limit=1)
 
         if not scorecard:
-            scorecard = self.env['corporate.scorecard'].search([
-                ('fiscal_year_id', '=', self.fiscal_year_id.id),
-            ], limit=1)
-
-        if not scorecard:
             raise UserError(
                 'No Corporate Scorecard found for the selected Fiscal Year and Appraisal Period.'
             )
 
-        if scorecard.state not in ('accepted', 'confirmed', 'appraisal_started'):
+        if scorecard.state not in ('accepted', 'confirmed', 'appraisal_started', 'completed'):
             raise UserError(
                 'Only accepted Corporate Scorecards can be populated into Appraisal. '
                 'The current status of this scorecard is "%s".' % dict(
@@ -49,7 +54,35 @@ class PopulateCorporateAppraisalWizard(models.TransientModel):
                 ).get(scorecard.state, scorecard.state)
             )
 
-        existing = self.env['corporate.appraisal'].search([
+        rules = get_eligibility_rules(self.env)
+        period_type = detect_period_type(
+            period_rec=self.appraisal_period_id or scorecard.appraisal_period_id,
+            start_date=fyl.date_start,
+            end_date=fyl.date_end,
+            fiscal_year=self.fiscal_year_id,
+        )
+        if period_type == 'H2' and rules['require_h1_accepted_for_h2']:
+            h1_periods, h1_start, h1_end = get_h1_context_for_fiscal_year(self.fiscal_year_id)
+            h1_sc_status_map = get_h1_status_map(
+                self.env, 'corporate.scorecard', self.fiscal_year_id, h1_periods, ACCEPTED_SCORECARD_STATES
+            )
+            h1_app_status_map = get_h1_status_map(
+                self.env, 'corporate.appraisal', self.fiscal_year_id, h1_periods, ACCEPTED_APPRAISAL_STATES
+            )
+            eid = scorecard.employee_id.id
+            if eid in h1_sc_status_map or eid in h1_app_status_map:
+                if not (h1_sc_status_map.get(eid) and h1_app_status_map.get(eid)):
+                    raise UserError(
+                        f"Executive '{scorecard.employee_id.name}' must have both an accepted H1 Corporate Scorecard "
+                        f"and an accepted H1 Corporate Appraisal before an H2 Corporate Appraisal can be generated."
+                    )
+            elif h1_start and h1_end and is_employee_eligible_for_period(self.env, scorecard.employee_id, h1_start, h1_end, rules=rules):
+                raise UserError(
+                    f"Executive '{scorecard.employee_id.name}' was eligible in H1 and must have an accepted H1 Corporate Scorecard "
+                    f"and H1 Corporate Appraisal before an H2 Corporate Appraisal can be generated."
+                )
+
+        existing = self.env['corporate.appraisal'].sudo().search([
             ('fiscal_year_id', '=', self.fiscal_year_id.id),
             ('appraisal_period_id', '=', self.appraisal_period_id.id),
         ], limit=1)
@@ -65,9 +98,9 @@ class PopulateCorporateAppraisalWizard(models.TransientModel):
             existing.unlink()
 
         # Update scorecard state to appraisal_started so it won't be deleted on subsequent scorecard populate runs
-        scorecard.write({'state': 'appraisal_started'})
+        scorecard.sudo().write({'state': 'appraisal_started'})
 
-        appraisal = self.env['corporate.appraisal'].create({
+        appraisal = self.env['corporate.appraisal'].sudo().create({
             'name': 'Corporate Appraisal %s %s' % (self.fiscal_year_id.name, self.appraisal_period_id.name),
             'scorecard_id': scorecard.id,
             'fiscal_year_id': self.fiscal_year_id.id,
@@ -77,7 +110,7 @@ class PopulateCorporateAppraisalWizard(models.TransientModel):
             'operating_unit_id': self.env['performance.objective'].search(
                 [('employee_id', '=', scorecard.employee_id.id)], limit=1
             ).employee_operating_unit_id.id or False,
-            'job_id': scorecard.employee_id.job_id.id if scorecard.employee_id.job_id else False,
+            'job_id': scorecard.employee_id.sudo().job_id.id if scorecard.employee_id.sudo().job_id else False,
             'start_date': fyl.date_start,
             'end_date': fyl.date_end,
             'appraisal_date': fields.Date.context_today(self),
@@ -105,13 +138,13 @@ class PopulateCorporateAppraisalWizard(models.TransientModel):
                 'planned_weight': sc_line.weight,
                 'target': target_val,
                 'appraisal_criteria': sc_line.target_description or '',
-                'maximum_score': sc_line.weight,
+                'maximum_score': get_line_max_score(sc_line.weight, measure=sc_line.measure_id),
                 'appraised': 'yes',
                 'uploaded_value': 0.0,
             })
 
         if lines_vals:
-            self.env['corporate.appraisal.line'].create(lines_vals)
+            self.env['corporate.appraisal.line'].sudo().create(lines_vals)
 
         return {
             'type': 'ir.actions.act_window',

@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_auto_role_notification_config_form" model="ir.ui.view">
+        <field name="name">hr.auto.role.notification.config.form</field>
+        <field name="model">hr.auto.role.notification.config</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" class="o_role_coffee_form">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <div class="alert alert-info mb-3" role="alert">
+                        Configure Odoo Discuss chat notifications for role grants and revocations.
+                        Each option below explains what happens when it is <strong>Enabled</strong> vs <strong>Disabled</strong>.
+                    </div>
+
+                    <!-- Master Switch & Affected Employee -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-lg-6">
+                            <div class="border rounded-3 p-3 h-100 bg-view">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label for="notifications_enabled" class="fw-bold mb-0"/>
+                                    <field name="notifications_enabled" widget="boolean_toggle"/>
+                                </div>
+                                <div class="text-muted small">
+                                    <strong>Enabled:</strong> Sends Odoo Discuss chat notifications for enabled triggers below.<br/>
+                                    <strong>Disabled:</strong> Mutes all Role Management chat notifications globally (audit logs are still recorded).
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-6" invisible="not notifications_enabled">
+                            <div class="border rounded-3 p-3 h-100 bg-view">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label for="notify_affected_employee" class="fw-bold mb-0"/>
+                                    <field name="notify_affected_employee" widget="boolean_toggle"/>
+                                </div>
+                                <div class="text-muted small">
+                                    <strong>Enabled:</strong> Directly messages the employee whose access was updated using the friendly template below.<br/>
+                                    <strong>Disabled:</strong> Only configured monitoring employees (watchers) receive alerts; affected employees are not messaged.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Watcher Alert Triggers & Recipients -->
+                    <div invisible="not notifications_enabled">
+                        <h5 class="fw-bold mb-2">Watcher Alert Triggers</h5>
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-lg-3">
+                                <div class="border rounded-3 p-3 h-100 bg-view">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label for="notify_on_rule" class="fw-bold mb-0"/>
+                                        <field name="notify_on_rule" widget="boolean_toggle"/>
+                                    </div>
+                                    <div class="text-muted small">
+                                        <strong>Enabled:</strong> Sends a single rule summary (rule name, total employees/roles granted &amp; revoked) to monitoring employees on live syncs (skipped on Dry Run).<br/>
+                                        <strong>Disabled:</strong> No watcher summary is sent when automated rules run.
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-lg-3">
+                                <div class="border rounded-3 p-3 h-100 bg-view">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label for="notify_on_manual" class="fw-bold mb-0"/>
+                                        <field name="notify_on_manual" widget="boolean_toggle"/>
+                                    </div>
+                                    <div class="text-muted small">
+                                        <strong>Enabled:</strong> Alerts monitoring employees whenever roles are granted or revoked via <em>Assign Employee Roles</em> in this module.<br/>
+                                        <strong>Disabled:</strong> Manual wizard changes are logged only, with no watcher chat alert.
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-lg-3">
+                                <div class="border rounded-3 p-3 h-100 bg-view">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label for="notify_on_temporary" class="fw-bold mb-0"/>
+                                        <field name="notify_on_temporary" widget="boolean_toggle"/>
+                                    </div>
+                                    <div class="text-muted small">
+                                        <strong>Enabled:</strong> Alerts monitoring employees when temporary roles are granted, expiring soon, auto-expired, or revoked early.<br/>
+                                        <strong>Disabled:</strong> Temporary role transitions are logged without watcher chat alerts.
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-lg-3">
+                                <div class="border rounded-3 p-3 h-100 bg-view">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label for="notify_on_external" class="fw-bold mb-0"/>
+                                        <field name="notify_on_external" widget="boolean_toggle"/>
+                                    </div>
+                                    <div class="text-muted small">
+                                        <strong>Enabled:</strong> Alerts monitoring employees when roles are changed outside Role Management (e.g., via <em>Settings → Users</em> or <em>Groups</em>) for security follow-up.<br/>
+                                        <strong>Disabled:</strong> External/Settings role changes are recorded in Role Activity Logs without sending watcher chat alerts.
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-lg-3">
+                                <div class="border rounded-3 p-3 h-100 bg-view">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label for="notify_on_user_status" class="fw-bold mb-0"/>
+                                        <field name="notify_on_user_status" widget="boolean_toggle"/>
+                                    </div>
+                                    <div class="text-muted small">
+                                        <strong>Enabled:</strong> Sends custom Activate / Deactivate alerts when employee user logins are enabled or disabled.<br/>
+                                        <strong>Disabled:</strong> User account enable/disable actions are logged without chat notifications.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="border rounded-3 p-3 mb-3 bg-view" invisible="not notify_on_user_status">
+                            <div class="fw-bold mb-2">User Enable / Disable Recipients</div>
+                            <div class="row g-3 align-items-start">
+                                <div class="col-12 col-lg-6">
+                                    <label for="user_status_employee_ids" class="fw-semibold mb-1"/>
+                                    <div class="text-muted small mb-2">
+                                        Specific admins or users who should be notified on chat whenever an account is activated or deactivated.
+                                    </div>
+                                    <field name="user_status_employee_ids" nolabel="1"
+                                           widget="many2many_tags" options="{'no_create': True}"
+                                           placeholder="Select specific admins or users to notify on enable/disable..."/>
+                                </div>
+                                <div class="col-12 col-lg-3">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label for="user_status_notify_watchers" class="fw-semibold mb-0"/>
+                                        <field name="user_status_notify_watchers" widget="boolean_toggle"/>
+                                    </div>
+                                    <div class="text-muted small">
+                                        Also notify all Monitoring Admins / Watchers listed below.
+                                    </div>
+                                </div>
+                                <div class="col-12 col-lg-3">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label for="user_status_notify_affected" class="fw-semibold mb-0"/>
+                                        <field name="user_status_notify_affected" widget="boolean_toggle"/>
+                                    </div>
+                                    <div class="text-muted small">
+                                        Also message the affected employee when their account is re-enabled.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="border rounded-3 p-3 mb-3 bg-view">
+                            <div class="row g-3 align-items-center">
+                                <div class="col-12 col-lg-8">
+                                    <label for="watcher_employee_ids" class="fw-bold mb-1"/>
+                                    <div class="text-muted small mb-2">
+                                        Add the admin or monitoring employees who should receive Discuss chat notifications for the enabled watcher triggers above. Remove an employee from this list to stop notifying them.
+                                    </div>
+                                    <field name="watcher_employee_ids" nolabel="1"
+                                           widget="many2many_tags" options="{'no_create': True}"
+                                           placeholder="Select admin / monitoring employees to receive chat alerts..."/>
+                                </div>
+                                <div class="col-12 col-lg-4">
+                                    <label for="temp_reminder_hours" class="fw-bold mb-1"/>
+                                    <div class="text-muted small mb-2">
+                                        Send an upcoming expiry reminder this many hours before a temporary role expires (0 = disabled).
+                                    </div>
+                                    <field name="temp_reminder_hours"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- All Message Templates -->
+                        <notebook>
+                            <page string="Employee Message" name="tpl_employee"
+                                  invisible="not notify_affected_employee">
+                                <div class="text-muted small mb-3">
+                                    Friendly message sent directly to the employee whose access changed.
+                                    Placeholders: <code>{employee}</code>, <code>{updated_by}</code>, <code>{granted_roles}</code>, <code>{revoked_roles}</code>.
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-12 col-lg-7">
+                                        <group>
+                                            <field name="employee_msg_title" placeholder="e.g. Access Update Notification"/>
+                                            <field name="employee_msg_body" rows="3"/>
+                                            <field name="employee_msg_footer" rows="2"/>
+                                            <field name="employee_msg_show_actor" widget="boolean_toggle"/>
+                                        </group>
+                                        <div class="text-muted small ps-1">
+                                            <strong>Show Who Updated Access — Enabled:</strong> Includes the administrator's name; <strong>Disabled:</strong> Keeps the message simple without admin/technical details.
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-lg-5">
+                                        <div class="border rounded-3 p-3 bg-light h-100">
+                                            <div class="fw-bold small text-uppercase text-muted mb-2">
+                                                <i class="fa fa-eye me-1"/>Live Preview
+                                            </div>
+                                            <field name="employee_msg_preview" nolabel="1" readonly="1"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </page>
+
+                            <page string="Admin — Rule Summary" name="tpl_rule"
+                                  invisible="not notify_on_rule">
+                                <div class="text-muted small mb-3">
+                                    Summary message sent to monitoring employees/admins when an automated rule applies changes.
+                                    Placeholders: <code>{rule}</code>, <code>{trigger}</code>, <code>{updated_by}</code>, <code>{granted_count}</code>, <code>{granted_users}</code>, <code>{revoked_count}</code>, <code>{revoked_users}</code>.
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-12 col-lg-7">
+                                        <group>
+                                            <field name="rule_msg_title" placeholder="e.g. Role Rule Execution Summary"/>
+                                            <field name="rule_msg_body" rows="4"/>
+                                            <field name="rule_msg_footer" rows="2"/>
+                                        </group>
+                                    </div>
+                                    <div class="col-12 col-lg-5">
+                                        <div class="border rounded-3 p-3 bg-light h-100">
+                                            <div class="fw-bold small text-uppercase text-muted mb-2">
+                                                <i class="fa fa-eye me-1"/>Live Preview
+                                            </div>
+                                            <field name="rule_msg_preview" nolabel="1" readonly="1"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </page>
+
+                            <page string="Admin — Manual &amp; Settings Alerts" name="tpl_admin_alert"
+                                  invisible="not notify_on_manual and not notify_on_external">
+                                <div class="text-muted small mb-3">
+                                    Alert message sent to monitoring employees/admins when access is changed manually or via Settings.
+                                    Placeholders: <code>{channel}</code>, <code>{employee}</code>, <code>{login}</code>, <code>{updated_by}</code>, <code>{granted_roles}</code>, <code>{revoked_roles}</code>, <code>{details}</code>.
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-12 col-lg-7">
+                                        <group>
+                                            <field name="admin_alert_title" placeholder="e.g. Access Change Alert — {channel}"/>
+                                            <field name="admin_alert_body" rows="3"/>
+                                            <field name="admin_alert_footer" rows="2"/>
+                                            <field name="admin_alert_show_details" widget="boolean_toggle"/>
+                                        </group>
+                                        <div class="text-muted small ps-1">
+                                            <strong>Include Reason / Details — Enabled:</strong> Appends the audit note or origin details; <strong>Disabled:</strong> Shows only the summary and changed roles.
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-lg-5">
+                                        <div class="border rounded-3 p-3 bg-light h-100">
+                                            <div class="fw-bold small text-uppercase text-muted mb-2">
+                                                <i class="fa fa-eye me-1"/>Live Preview
+                                            </div>
+                                            <field name="admin_alert_preview" nolabel="1" readonly="1"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </page>
+
+                            <page string="User Enable / Disable Messages" name="tpl_user_status"
+                                  invisible="not notify_on_user_status">
+                                <div class="text-muted small mb-3">
+                                    Configure the messages sent when a user account is activated (enabled) or deactivated (disabled).
+                                    Placeholders: <code>{employee}</code>, <code>{login}</code>, <code>{updated_by}</code>, <code>{status}</code>, <code>{details}</code>.
+                                </div>
+                                <div class="row g-3 mb-4">
+                                    <div class="col-12 col-lg-7">
+                                        <h6 class="fw-bold text-success mb-2"><i class="fa fa-check-circle me-1"/>Activation (User Enabled)</h6>
+                                        <group>
+                                            <field name="user_enable_msg_title" placeholder="e.g. User Account Activated — {employee}"/>
+                                            <field name="user_enable_msg_body" rows="3"/>
+                                            <field name="user_enable_msg_footer" rows="2"/>
+                                        </group>
+                                    </div>
+                                    <div class="col-12 col-lg-5">
+                                        <div class="border rounded-3 p-3 bg-light h-100">
+                                            <div class="fw-bold small text-uppercase text-muted mb-2">
+                                                <i class="fa fa-eye me-1"/>Activate Preview
+                                            </div>
+                                            <field name="user_enable_msg_preview" nolabel="1" readonly="1"/>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row g-3 pt-3 border-top">
+                                    <div class="col-12 col-lg-7">
+                                        <h6 class="fw-bold text-danger mb-2"><i class="fa fa-ban me-1"/>Deactivation (User Disabled)</h6>
+                                        <group>
+                                            <field name="user_disable_msg_title" placeholder="e.g. User Account Deactivated — {employee}"/>
+                                            <field name="user_disable_msg_body" rows="3"/>
+                                            <field name="user_disable_msg_footer" rows="2"/>
+                                        </group>
+                                    </div>
+                                    <div class="col-12 col-lg-5">
+                                        <div class="border rounded-3 p-3 bg-light h-100">
+                                            <div class="fw-bold small text-uppercase text-muted mb-2">
+                                                <i class="fa fa-eye me-1"/>Deactivate Preview
+                                            </div>
+                                            <field name="user_disable_msg_preview" nolabel="1" readonly="1"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </page>
+                        </notebook>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_auto_role_notification_config" model="ir.actions.server">
+        <field name="name">Role Notification Configuration</field>
+        <field name="model_id" ref="model_hr_auto_role_notification_config"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open_config()</field>
+    </record>
+</odoo>

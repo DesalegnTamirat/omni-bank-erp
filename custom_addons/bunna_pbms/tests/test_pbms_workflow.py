@@ -490,7 +490,8 @@ class TestPbmsWorkflow(TransactionCase):
             "job_id": job.id,
         })
         # Mock job_grade on job or employee
-        job.write({"grade_id": grade.id}) if hasattr(job, "grade_id") else None
+        if hasattr(job, "grade_id"):
+            job.write({"grade_id": grade.id})
         line._onchange_job_id_populate_grade()
 
         # Test new position saves title in line record
@@ -1252,7 +1253,7 @@ class TestPbmsWorkflow(TransactionCase):
         wp_line.with_user(asmare_user).write({"m01": 1.0})
         self.assertEqual(wp_line.m01, 1.0)
 
-        # Asmare approves and escalates Workforce -> People Solutions Directorate
+        # Asmare approves and escalates Workforce -> Head Office Functional Reviewer (HO verification)
         wp_plan.with_user(asmare_user).action_chief_approve_escalate()
         self.assertEqual(wp_plan.state, "people_solutions_review")
 
@@ -1947,7 +1948,7 @@ class TestPbmsWorkflow(TransactionCase):
         self.assertIn(user_wube, fa_plan._get_stage_reviewers("chief_review"))
 
         # 6. Wube approves all 3 plans:
-        # - Workforce -> escalates to People Solutions
+        # - Workforce -> escalates to People Solutions Directorate
         wp_plan.with_user(user_wube).action_chief_approve_escalate()
         self.assertEqual(wp_plan.state, "people_solutions_review")
 

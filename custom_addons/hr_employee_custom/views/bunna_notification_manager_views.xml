@@ -10,6 +10,9 @@
                     <button name="action_clear_my_backlog" string="Clear My Unread Notifications" type="object" class="btn-primary" icon="fa-check-circle"/>
                     <button name="action_clear_user_backlog_dialog" string="Clear Employee Backlog" type="object" class="btn-secondary" groups="hr.group_hr_user,base.group_system" icon="fa-user-times"/>
                     <button name="action_clear_all_failures" string="Clear Delivery Failures" type="object" class="btn-outline-danger" groups="base.group_system" icon="fa-exclamation-triangle" confirm="Are you sure you want to dismiss all delivery failure alerts bank-wide?"/>
+                    <button name="action_open_mail_message_history" string="Mail Message History" type="object" class="btn-secondary" icon="fa-archive" groups="hr.group_hr_user,hr.group_hr_manager,base.group_system"/>
+                    <button name="action_open_archive_logs" string="Archive Logs" type="object" class="btn-secondary" icon="fa-history" groups="hr.group_hr_user,hr.group_hr_manager,base.group_system"/>
+                    <button name="action_run_mail_archiving_now" string="Run Archiving Now" type="object" class="btn-secondary" icon="fa-play" groups="hr.group_hr_manager,base.group_system" confirm="Run scheduled mail message and notification archiving now?"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -59,6 +62,27 @@
                         <group>
                             <field name="auto_filter_group_broadcasts" widget="boolean_toggle"/>
                             <field name="active" widget="boolean_toggle"/>
+                        </group>
+                    </group>
+
+                    <group string="Scheduled Mail &amp; Notification Archiving Policy">
+                        <group>
+                            <field name="archiving_enabled" widget="boolean_toggle"/>
+                            <field name="archive_retention_days"/>
+                            <field name="archive_interval_number"/>
+                            <field name="archive_interval_type"/>
+                            <field name="archive_only_read_notifications" widget="boolean_toggle"/>
+                            <field name="archive_exclude_discuss_channels" widget="boolean_toggle"/>
+                            <field name="archive_protect_pending_emails" widget="boolean_toggle"/>
+                            <field name="archive_protect_pinned" widget="boolean_toggle"/>
+                        </group>
+                        <group>
+                            <field name="archive_batch_size"/>
+                            <field name="archive_max_batches_per_run"/>
+                            <field name="archived_messages_total" readonly="1"/>
+                            <field name="archived_notifications_total" readonly="1"/>
+                            <field name="last_archive_date" readonly="1"/>
+                            <field name="last_archive_status" readonly="1"/>
                         </group>
                     </group>
 

@@ -4,6 +4,7 @@ import odoo
 from odoo.modules.registry import Registry
 from odoo import api, SUPERUSER_ID
 from odoo.osv import expression
+from odoo.tools.safe_eval import safe_eval
 
 odoo.tools.config.parse_config(['-c', 'd:/projects/odoo19/config/odoo.conf'])
 registry = Registry('odoo_dev')
@@ -37,7 +38,7 @@ with registry.cursor() as cr:
             print(f"\nRule: '{r.name}' (id={r.id}, global={is_global})")
             print(f"  Domain: {r.domain_force}")
             try:
-                dom = expression.normalize_domain(eval(r.domain_force, {
+                dom = expression.normalize_domain(safe_eval(r.domain_force or '[]', {
                     'user': user,
                     'company_ids': [user.company_id.id],
                 }))

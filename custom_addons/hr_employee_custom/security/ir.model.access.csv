@@ -15,8 +15,6 @@ access_hr_job_history,hr.job.history,model_hr_job_history,hr.group_hr_user,1,1,1
 access_hr_job_history_manager,hr.job.history,model_hr_job_history,hr.group_hr_manager,1,1,1,1
 access_hr_employee_contract_history_user,hr.employee.contract.history.user,model_hr_employee_contract_history,hr.group_hr_user,1,1,1,0
 access_hr_employee_contract_history_system,hr.employee.contract.history.system,model_hr_employee_contract_history,base.group_system,1,1,1,1
-access_hr_employee_transfer_history_user,hr.employee.transfer.history.user,model_hr_employee_transfer_history,hr.group_hr_user,1,1,1,0
-access_hr_employee_transfer_history_system,hr.employee.transfer.history.system,model_hr_employee_transfer_history,base.group_system,1,1,1,1
 access_hr_training_history,hr.training.history,model_hr_training_history,hr.group_hr_user,1,1,1,0
 access_hr_training_history_manager,hr.training.history,model_hr_training_history,hr.group_hr_manager,1,1,1,1
 access_hr_reinstated_history,hr.reinstated.history,model_hr_reinstated_history,hr.group_hr_user,1,1,1,0
@@ -87,7 +85,7 @@ coach_access_employee,access.hr.employee.coach,hr.model_hr_employee,hr_employee_
 officer_access_supplementary_multi_role,access.supplementary.multi.role,model_supplementary_multi_role,hr.group_hr_user,1,1,1,0
 officer_access_hr_employee_family,access.hr_employee_family,model_hr_employee_family,hr.group_hr_user,1,1,1,0
 Officer_access_hr_employee_education,access.hr.employee.education,model_hr_employee_education,hr.group_hr_user,1,1,1,0
-get_res_users,get.res.users,base.model_res_users,,1,1,1,1
+get_res_users,get.res.users,base.model_res_users,base.group_erp_manager,1,1,1,1
 get_res_partner,get.res.partner,model_res_partner,hr.group_hr_manager,1,1,1,1
 access_vacancy_workunit,access.vacancy.workunit,model_vacancy_workunit,hr.group_hr_manager,1,1,1,1
 access_job_form,access.job.form,model_job_form,hr.group_hr_manager,1,1,1,1
@@ -151,6 +149,7 @@ access_hr_new_department_info_job_manager,hr_new_department_info_job.manager,mod
 access_hr_payroll_structure_user,hr.payroll.structure.user,model_hr_payroll_structure,hr.group_hr_user,1,1,1,0
 access_hr_payroll_structure_manager,hr.payroll.structure.manager,model_hr_payroll_structure,hr.group_hr_manager,1,1,1,1
 access_operating_unit_job_position,operating.unit.job.position,model_operating_unit_job_position,base.group_user,1,1,1,1
+access_operating_unit_division_user,operating.unit.division.user,model_operating_unit_division,base.group_user,1,0,0,0
 access_employee_grade_increment,employee.grade.increment,model_employee_grade_increment,base.group_user,1,1,1,1
 access_hr_leave_allocation_accruement_user,hr.leave.allocation.accruement.user,model_hr_leave_allocation_accruement,hr.group_hr_user,1,1,1,0
 access_hr_leave_allocation_accruement_manager,hr.leave.allocation.accruement.manager,model_hr_leave_allocation_accruement,hr.group_hr_manager,1,1,1,1
@@ -217,7 +216,6 @@ access_hr_salary_breakup_base_user,hr_salary_breakup base user,model_hr_salary_b
 access_non_monetary_benefits_base_user,non_monetary_benefits base user,model_non_monetary_benefits,base.group_user,1,0,0,0
 access_pension_multi_record_base_user,pension.multi.record base user,model_pension_multi_record,base.group_user,1,0,0,0
 access_hr_employee_contract_history_base_user,hr.employee.contract.history base user,model_hr_employee_contract_history,base.group_user,1,0,0,0
-access_hr_employee_transfer_history_base_user,hr.employee.transfer.history base user,model_hr_employee_transfer_history,base.group_user,1,0,0,0
 access_hr_training_history_base_user,hr.training.history base user,model_hr_training_history,base.group_user,1,0,0,0
 access_hr_reinstated_history_base_user,hr.reinstated.history base user,model_hr_reinstated_history,base.group_user,1,0,0,0
 access_contract_history_base_user,contract.history base user,model_contract_history,base.group_user,1,0,0,0
@@ -292,8 +290,16 @@ access_hr_job_history_system,hr.job.history.system,model_hr_job_history,base.gro
 access_hr_training_history_system,hr.training.history.system,model_hr_training_history,base.group_system,1,1,1,1
 access_hr_reinstated_history_system,hr.reinstated.history.system,model_hr_reinstated_history,base.group_system,1,1,1,1
 access_hr_job_history_emp_user,hr.job.history.emp_user,model_hr_job_history,hr_employee_custom.group_hr_employee_user,1,0,0,0
-access_hr_employee_transfer_history_emp_user,hr.employee.transfer.history.emp_user,model_hr_employee_transfer_history,hr_employee_custom.group_hr_employee_user,1,0,0,0
-access_hr_employee_transfer_history_manager,hr.employee.transfer.history.manager,model_hr_employee_transfer_history,hr.group_hr_manager,1,1,1,1
+access_hr_wage_history_base_user,hr.wage.history.base_user,model_hr_wage_history,base.group_user,1,0,0,0
+access_hr_wage_history_emp_user,hr.wage.history.emp_user,model_hr_wage_history,hr_employee_custom.group_hr_employee_user,1,0,0,0
+access_hr_wage_history_hr_user,hr.wage.history.hr_user,model_hr_wage_history,hr.group_hr_user,1,1,1,0
+access_hr_wage_history_hr_manager,hr.wage.history.hr_manager,model_hr_wage_history,hr.group_hr_manager,1,1,1,0
+access_hr_wage_history_contract_manager,hr.wage.history.contract_manager,model_hr_wage_history,hr_employee_custom.group_hr_contract_manager,1,1,1,0
+access_hr_wage_history_system,hr.wage.history.system,model_hr_wage_history,base.group_system,1,1,1,0
+access_hr_wage_change_wizard_hr_user,hr.wage.change.wizard.hr_user,model_hr_wage_change_wizard,hr.group_hr_user,1,1,1,1
+access_hr_wage_change_wizard_hr_manager,hr.wage.change.wizard.hr_manager,model_hr_wage_change_wizard,hr.group_hr_manager,1,1,1,1
+access_hr_wage_change_wizard_contract_manager,hr.wage.change.wizard.contract_manager,model_hr_wage_change_wizard,hr_employee_custom.group_hr_contract_manager,1,1,1,1
+access_hr_wage_change_wizard_system,hr.wage.change.wizard.system,model_hr_wage_change_wizard,base.group_system,1,1,1,1
 access_bunna_notification_manager_user,bunna.notification.manager.user,model_bunna_notification_manager,base.group_user,1,0,0,0
 access_bunna_notification_manager_hr,bunna.notification.manager.hr,model_bunna_notification_manager,hr.group_hr_user,1,1,1,0
 access_bunna_notification_manager_admin,bunna.notification.manager.admin,model_bunna_notification_manager,base.group_system,1,1,1,1
@@ -312,6 +318,8 @@ access_hr_career_discussion_action_mgr,hr.career.discussion.action.mgr,model_hr_
 access_hr_career_discussion_action_admin,hr.career.discussion.action.admin,model_hr_career_discussion_action,hr_employee_custom.group_career_path_admin,1,1,1,1
 access_hr_career_discussion_user,hr.career.discussion.user,model_hr_career_discussion,base.group_user,1,0,0,0
 access_hr_career_discussion_action_user,hr.career.discussion.action.user,model_hr_career_discussion_action,base.group_user,1,0,0,0
+access_hr_career_discussion_clarification_wizard,hr.career.discussion.clarification.wizard,model_hr_career_discussion_clarification_wizard,base.group_user,1,1,1,1
+
 access_hr_experience_letter_config_user,hr.experience.letter.config user,model_hr_experience_letter_config,base.group_user,1,0,0,0
 access_hr_experience_letter_config_officer,hr.experience.letter.config officer,model_hr_experience_letter_config,hr.group_hr_user,1,0,0,0
 access_hr_experience_letter_config_manager,hr.experience.letter.config manager,model_hr_experience_letter_config,hr.group_hr_manager,1,1,1,0
@@ -319,3 +327,25 @@ access_hr_experience_letter_config_system,hr.experience.letter.config system,mod
 access_hr_experience_letter_print_log_officer,hr.experience.letter.print.log officer,model_hr_experience_letter_print_log,hr.group_hr_user,1,0,0,0
 access_hr_experience_letter_print_log_manager,hr.experience.letter.print.log manager,model_hr_experience_letter_print_log,hr.group_hr_manager,1,0,0,0
 access_hr_experience_letter_print_log_system,hr.experience.letter.print.log system,model_hr_experience_letter_print_log,base.group_system,1,0,0,0
+
+access_mail_message_history_hr_user,mail.message.history.hr_user,model_mail_message_history,hr.group_hr_user,1,0,0,0
+access_mail_message_history_hr_manager,mail.message.history.hr_manager,model_mail_message_history,hr.group_hr_manager,1,0,0,0
+access_mail_message_history_system,mail.message.history.system,model_mail_message_history,base.group_system,1,0,0,0
+access_mail_notification_history_hr_user,mail.notification.history.hr_user,model_mail_notification_history,hr.group_hr_user,1,0,0,0
+access_mail_notification_history_hr_manager,mail.notification.history.hr_manager,model_mail_notification_history,hr.group_hr_manager,1,0,0,0
+access_mail_notification_history_system,mail.notification.history.system,model_mail_notification_history,base.group_system,1,0,0,0
+access_mail_archive_execution_log_hr_user,mail.archive.execution.log.hr_user,model_mail_archive_execution_log,hr.group_hr_user,1,0,0,0
+access_mail_archive_execution_log_hr_manager,mail.archive.execution.log.hr_manager,model_mail_archive_execution_log,hr.group_hr_manager,1,0,0,0
+access_mail_archive_execution_log_system,mail.archive.execution.log.system,model_mail_archive_execution_log,base.group_system,1,0,0,0
+access_hr_supplementary_payout_line_user,hr.supplementary.payout.line user,model_hr_supplementary_payout_line,base.group_user,1,0,0,0
+access_hr_supplementary_payout_line_officer,hr.supplementary.payout.line officer,model_hr_supplementary_payout_line,hr.group_hr_user,1,1,1,1
+access_hr_supplementary_payout_line_coach,hr.supplementary.payout.line coach,model_hr_supplementary_payout_line,hr_employee_custom.group_hr_coach,1,1,1,0
+access_hr_supplementary_payout_line_manager,hr.supplementary.payout.line manager,model_hr_supplementary_payout_line,hr.group_hr_manager,1,1,1,1
+access_acting_sequence_rule_user,acting.sequence.rule user,model_acting_sequence_rule,base.group_user,1,0,0,0
+access_acting_sequence_rule_hr_user,acting.sequence.rule hr_user,model_acting_sequence_rule,hr.group_hr_user,1,0,0,0
+access_acting_sequence_rule_hr_manager,acting.sequence.rule hr_manager,model_acting_sequence_rule,hr.group_hr_manager,1,1,1,1
+access_acting_sequence_rule_system,acting.sequence.rule system,model_acting_sequence_rule,base.group_system,1,1,1,1
+access_hr_acting_policy_user,hr.acting.policy user,model_hr_acting_policy,base.group_user,1,0,0,0
+access_hr_acting_policy_hr_user,hr.acting.policy hr_user,model_hr_acting_policy,hr.group_hr_user,1,0,0,0
+access_hr_acting_policy_hr_manager,hr.acting.policy hr_manager,model_hr_acting_policy,hr.group_hr_manager,1,1,1,0
+access_hr_acting_policy_system,hr.acting.policy system,model_hr_acting_policy,base.group_system,1,1,1,0

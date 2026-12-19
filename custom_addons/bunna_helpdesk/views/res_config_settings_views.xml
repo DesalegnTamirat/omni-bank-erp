@@ -11,8 +11,11 @@
                         <setting string="Acceptance SMS Template" help="SMS text sent to customer when 'Acceptance SMS' button is clicked. Placeholders: {partner_name}, {first_name}, {number}, {name}, {team_name}, {bank_hotline}">
                             <field name="bunna_sms_acceptance_template" class="w-100" />
                         </setting>
-                        <setting string="Done SMS Template" help="SMS text sent to customer when 'Done SMS' button is clicked. Placeholders: {partner_name}, {first_name}, {number}, {name}, {team_name}, {bank_hotline}">
+                        <setting string="Done SMS Template" help="SMS text sent to customer when ticket is resolved/done. Placeholders: {partner_name}, {first_name}, {number}, {name}, {team_name}, {survey_url}, {bank_hotline}">
                             <field name="bunna_sms_done_template" class="w-100" />
+                        </setting>
+                        <setting string="Rating Survey SMS Template" help="SMS text sent when sending customer satisfaction rating link. Placeholders: {partner_name}, {first_name}, {number}, {name}, {team_name}, {survey_url}, {bank_hotline}">
+                            <field name="bunna_sms_rating_template" class="w-100" />
                         </setting>
                     </block>
 
@@ -22,7 +25,7 @@
                             <div class="content-group">
                                 <div class="mt8">
                                     <label for="bunna_sms_endpoint" string="Gateway URL" class="col-lg-4 o_light_label" />
-                                    <field name="bunna_sms_endpoint" placeholder="http://sms-gateway-host:port/send" class="oe_inline" />
+                                    <field name="bunna_sms_endpoint" placeholder="https://sms-gateway-host:port/send" class="oe_inline" />
                                 </div>
                                 <div class="mt8">
                                     <label for="bunna_sms_country_code" string="Default Country Code" class="col-lg-4 o_light_label" />
@@ -34,11 +37,11 @@
 
                     
                     <block title="Bunna Notification Email Gateway (REST API)" name="bunna_email_gateway_block">
-                        <setting string="Email Gateway URL" help="HTTP(S) endpoint URL for sending formatted customer emails (e.g. http://sms-gateway-host:8080/api/email/send). If left empty, uses the SMS gateway endpoint base with JWT token authentication.">
+                        <setting string="Email Gateway URL" help="HTTPS endpoint URL for sending formatted customer emails (e.g. https://sms-gateway-host:8080/api/email/send). If left empty, uses the SMS gateway endpoint base with JWT token authentication.">
                             <div class="content-group">
                                 <div class="mt8">
                                     <label for="bunna_email_endpoint" string="Gateway URL" class="col-lg-4 o_light_label" />
-                                    <field name="bunna_email_endpoint" placeholder="http://sms-gateway-host:8080/api/email/send" class="oe_inline" />
+                                    <field name="bunna_email_endpoint" placeholder="https://sms-gateway-host:8080/api/email/send" class="oe_inline" />
                                 </div>
                             </div>
                         </setting>
@@ -77,6 +80,10 @@
                                 <div class="mt8">
                                     <label for="telegram_bot_token" string="Bot API Token" class="col-lg-4 o_light_label" />
                                     <field name="telegram_bot_token" password="True" placeholder="e.g. 123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ" class="oe_inline" />
+                                </div>
+                                <div class="mt8">
+                                    <label for="telegram_webhook_secret" string="Webhook Secret Token" class="col-lg-4 o_light_label" />
+                                    <field name="telegram_webhook_secret" password="True" placeholder="Secret for X-Telegram-Bot-Api-Secret-Token" class="oe_inline" />
                                 </div>
                                 <div class="mt8">
                                     <label for="telegram_team_id" string="Default Team" class="col-lg-4 o_light_label" />
@@ -119,8 +126,8 @@
                                     <field name="chatbot_ticket_active" string="Enable public endpoint for Tidio &amp; external chatbots" />
                                 </div>
                                 <div class="mt8" invisible="not chatbot_ticket_active">
-                                    <label for="chatbot_api_key" string="API Key (Optional)" class="col-lg-4 o_light_label" />
-                                    <field name="chatbot_api_key" password="True" placeholder="Leave empty for open webhook" class="oe_inline" />
+                                    <label for="chatbot_api_key" string="API Key" class="col-lg-4 o_light_label" />
+                                    <field name="chatbot_api_key" password="True" placeholder="Required secret sent in X-Chatbot-Key header" class="oe_inline" />
                                 </div>
                                 <div class="text-muted mt8 small" invisible="not chatbot_ticket_active">
                                     <div><i class="fa fa-info-circle text-info" title="Info" /> <strong>Tidio Webhook URL:</strong> <code>https://your-domain/helpdesk/tidio/webhook</code></div>
@@ -146,7 +153,11 @@
                                 </div>
                                 <div class="mt8">
                                     <label for="whatsapp_verify_token" string="Webhook Verify Token" class="col-lg-4 o_light_label" />
-                                    <field name="whatsapp_verify_token" class="oe_inline" />
+                                    <field name="whatsapp_verify_token" password="True" class="oe_inline" />
+                                </div>
+                                <div class="mt8">
+                                    <label for="whatsapp_app_secret" string="Meta App Secret" class="col-lg-4 o_light_label" />
+                                    <field name="whatsapp_app_secret" password="True" placeholder="Required for X-Hub-Signature-256 verification" class="oe_inline" />
                                 </div>
                                 <div class="mt8">
                                     <label for="whatsapp_team_id" string="Default Team" class="col-lg-4 o_light_label" />
@@ -179,7 +190,11 @@
                                 </div>
                                 <div class="mt8">
                                     <label for="facebook_verify_token" string="Webhook Verify Token" class="col-lg-4 o_light_label" />
-                                    <field name="facebook_verify_token" class="oe_inline" />
+                                    <field name="facebook_verify_token" password="True" class="oe_inline" />
+                                </div>
+                                <div class="mt8">
+                                    <label for="facebook_app_secret" string="Meta App Secret" class="col-lg-4 o_light_label" />
+                                    <field name="facebook_app_secret" password="True" placeholder="Required for X-Hub-Signature-256 verification" class="oe_inline" />
                                 </div>
                                 <div class="mt8">
                                     <label for="facebook_team_id" string="Default Team" class="col-lg-4 o_light_label" />

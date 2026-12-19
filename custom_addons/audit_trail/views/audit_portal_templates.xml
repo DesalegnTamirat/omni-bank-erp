@@ -1,0 +1,875 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Feature 5: Blocking Privacy Policy Gate Modal/Page -->
+    <template id="privacy_policy_gate_page" name="Bunna Bank Privacy Policy Gate">
+        <t t-call="web.layout">
+            <t t-set="title" t-value="policy_title"/>
+            <style>
+                @keyframes bbSpin {
+                    to { transform: rotate(360deg); }
+                }
+                .bb-loading-overlay {
+                    position: fixed;
+                    inset: 0;
+                    z-index: 99999;
+                    background: rgba(42, 32, 32, 0.72);
+                    backdrop-filter: blur(3px);
+                    display: none;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 20px;
+                }
+                .bb-loading-overlay.is-active {
+                    display: flex;
+                }
+                .bb-loading-card {
+                    background: #FDFBF7;
+                    border: 1px solid #D4B996;
+                    border-top: 4px solid #A07855;
+                    border-radius: 14px;
+                    padding: 26px 34px;
+                    text-align: center;
+                    color: #3B2F2F;
+                    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+                    max-width: 340px;
+                    width: 100%;
+                }
+                .bb-loading-spinner {
+                    width: 44px;
+                    height: 44px;
+                    margin: 0 auto 14px;
+                    border: 4px solid #E8DCCB;
+                    border-top-color: #3B2F2F;
+                    border-right-color: #A07855;
+                    border-radius: 50%;
+                    animation: bbSpin 0.8s linear infinite;
+                }
+                .bb-privacy-backdrop {
+                    min-height: 100vh;
+                    background: linear-gradient(135deg, #3B2F2F 0%, #5A4235 55%, #A07855 100%);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 24px;
+                    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+                }
+                .bb-privacy-card {
+                    display: flex;
+                    flex-direction: column;
+                    width: fit-content;
+                    min-width: min(680px, 100%);
+                    max-width: min(1140px, 94vw);
+                    max-height: calc(100vh - 48px);
+                    background: #FDFBF7;
+                    border-radius: 16px;
+                    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+                    overflow: hidden;
+                    border: 1px solid #D4B996;
+                }
+                .bb-privacy-header,
+                .bb-privacy-strip,
+                .bb-privacy-footer {
+                    flex: 0 0 auto;
+                }
+                .bb-privacy-body {
+                    flex: 1 1 auto;
+                    min-height: 120px;
+                    padding: 26px 30px;
+                    overflow-y: auto;
+                    overflow-x: auto;
+                    color: #3B2F2F;
+                    font-size: 14.5px;
+                    line-height: 1.7;
+                    background: #FFFFFF;
+                }
+                .bb-privacy-body img,
+                .bb-privacy-body table {
+                    max-width: 100%;
+                    height: auto;
+                }
+                .bb-accept-label {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    font-size: 13px;
+                    color: #3B2F2F;
+                    cursor: pointer;
+                    margin: 0;
+                    transition: opacity 0.2s ease;
+                }
+                .bb-accept-label.is-locked {
+                    opacity: 0.55;
+                    cursor: not-allowed;
+                }
+                .bb-accept-btn {
+                    background: #3B2F2F;
+                    color: #FDFBF7;
+                    border: none;
+                    padding: 11px 26px;
+                    border-radius: 8px;
+                    font-weight: 700;
+                    font-size: 14px;
+                    box-shadow: 0 4px 12px rgba(59, 47, 47, 0.28);
+                    transition: opacity 0.2s ease;
+                }
+                .bb-accept-btn:disabled {
+                    opacity: 0.5;
+                    cursor: not-allowed;
+                    box-shadow: none;
+                }
+                .bb-scroll-hint {
+                    font-size: 12px;
+                    color: #8A5A2B;
+                    font-weight: 600;
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
+                }
+                @media (max-width: 720px) {
+                    .bb-privacy-backdrop {
+                        padding: 12px;
+                    }
+                    .bb-privacy-card {
+                        width: 100%;
+                        min-width: 100%;
+                        max-width: 100%;
+                        max-height: calc(100vh - 24px);
+                    }
+                    .bb-privacy-body {
+                        padding: 18px 20px;
+                    }
+                }
+            </style>
+            <div id="bb_privacy_loading_overlay" class="bb-loading-overlay" role="status" aria-live="polite">
+                <div class="bb-loading-card">
+                    <div class="bb-loading-spinner"/>
+                    <div id="bb_privacy_loading_title" style="font-size:15px;font-weight:700;color:#3B2F2F;">
+                        Processing your response...
+                    </div>
+                    <div style="font-size:12.5px;color:#6E5B50;margin-top:4px;">
+                        Please wait while we record your decision.
+                    </div>
+                </div>
+            </div>
+            <div class="bb-privacy-backdrop">
+                <div class="bb-privacy-card">
+
+                    <!-- Coffee Banner Header -->
+                    <div class="bb-privacy-header" style="background:#3B2F2F;color:#FDFBF7;padding:22px 28px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:4px solid #A07855;">
+                        <div style="display:flex;align-items:center;gap:14px;">
+                            <img t-att-src="logo_src or '/audit_trail/static/src/img/bunna_logo.png'"
+                                 alt="Bunna Bank"
+                                 style="height:46px;width:46px;object-fit:contain;background:#FDFBF7;border-radius:10px;padding:4px;"/>
+                            <div>
+                                <div style="font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:#D4B996;font-weight:600;">
+                                    Bunna Bank S.C. · Compliance &amp; Security Gate
+                                </div>
+                                <h2 style="margin:2px 0 0;font-size:20px;font-weight:700;color:#FDFBF7;" t-esc="policy_title"/>
+                            </div>
+                        </div>
+                        <span style="background:#A07855;color:#FDFBF7;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;white-space:nowrap;">
+                            Version <t t-esc="policy_version"/>
+                        </span>
+                    </div>
+
+                    <!-- User Greeting Strip -->
+                    <div class="bb-privacy-strip" style="background:#F3ECE2;padding:10px 28px;border-bottom:1px solid #D4B996;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px;color:#3B2F2F;">
+                        <span>Signed in as: <strong t-esc="user.name"/> (<span t-esc="user.login"/>)</span>
+                        <span style="color:#7A5C43;font-weight:600;">Action Required Before Proceeding</span>
+                    </div>
+
+                    <!-- Scrollable Policy Body (Sizable to Content) -->
+                    <div id="bb_privacy_policy_body" class="bb-privacy-body">
+                        <t t-out="policy_content"/>
+                        <div id="bb_privacy_end_sentinel" style="height:1px;width:100%;" aria-hidden="true"/>
+                    </div>
+
+                    <!-- Action Footer -->
+                    <div class="bb-privacy-footer" style="background:#FDFBF7;padding:18px 28px;border-top:1px solid #D4B996;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+                        <form action="/audit/privacy_policy/decline" method="post" class="bb-gate-form" data-loading-text="Declining policy and signing out..." style="margin:0;">
+                            <input type="hidden" name="csrf_token" t-att-value="csrf_token"/>
+                            <button type="submit"
+                                    class="btn"
+                                    style="background:#FFFFFF;color:#8B2626;border:1px solid #D4A5A5;padding:10px 20px;border-radius:8px;font-weight:600;font-size:14px;">
+                                <i class="fa fa-sign-out me-1"/> Decline &amp; Logout
+                            </button>
+                        </form>
+
+                        <form action="/audit/privacy_policy/accept" method="post" class="bb-gate-form" id="bb_privacy_accept_form" data-loading-text="Recording your acceptance..." style="margin:0;display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:flex-end;">
+                            <input type="hidden" name="csrf_token" t-att-value="csrf_token"/>
+                            <span id="bb_privacy_scroll_hint" class="bb-scroll-hint">
+                                <i class="fa fa-arrow-down"/> Scroll to the end of the policy to enable acceptance
+                            </span>
+                            <label id="bb_privacy_accept_label" class="bb-accept-label is-locked">
+                                <input id="bb_privacy_accept_input"
+                                       type="radio"
+                                       name="privacy_accept"
+                                       value="accept"
+                                       required="required"
+                                       disabled="disabled"
+                                       style="width:16px;height:16px;accent-color:#3B2F2F;"/>
+                                <span>I have read and accept this policy</span>
+                            </label>
+                            <button id="bb_privacy_accept_btn"
+                                    type="submit"
+                                    class="btn bb-accept-btn"
+                                    disabled="disabled">
+                                <i class="fa fa-check-circle me-1"/> Accept &amp; Continue
+                            </button>
+                        </form>
+                    </div>
+
+                </div>
+            </div>
+            <script>
+                (function () {
+                    var overlay = document.getElementById('bb_privacy_loading_overlay');
+                    var titleEl = document.getElementById('bb_privacy_loading_title');
+                    var bodyEl = document.getElementById('bb_privacy_policy_body');
+                    var sentinelEl = document.getElementById('bb_privacy_end_sentinel');
+                    var acceptInput = document.getElementById('bb_privacy_accept_input');
+                    var acceptLabel = document.getElementById('bb_privacy_accept_label');
+                    var acceptBtn = document.getElementById('bb_privacy_accept_btn');
+                    var scrollHint = document.getElementById('bb_privacy_scroll_hint');
+                    var acceptForm = document.getElementById('bb_privacy_accept_form');
+                    var hasReachedEnd = false;
+
+                    function syncAcceptButton() {
+                        if (!acceptBtn || !acceptInput) return;
+                        acceptBtn.disabled = !(hasReachedEnd &amp;&amp; acceptInput.checked);
+                    }
+
+                    function unlockAccept() {
+                        if (hasReachedEnd) return;
+                        hasReachedEnd = true;
+                        if (acceptInput) {
+                            acceptInput.disabled = false;
+                        }
+                        if (acceptLabel) {
+                            acceptLabel.classList.remove('is-locked');
+                        }
+                        if (scrollHint) {
+                            scrollHint.style.display = 'none';
+                        }
+                        syncAcceptButton();
+                    }
+
+                    function checkScrollReachedEnd() {
+                        if (!bodyEl || hasReachedEnd) return;
+                        if (bodyEl.scrollHeight &lt;= bodyEl.clientHeight + 4) {
+                            unlockAccept();
+                            return;
+                        }
+                        if (bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 8) {
+                            unlockAccept();
+                        }
+                    }
+
+                    if (bodyEl) {
+                        bodyEl.addEventListener('scroll', checkScrollReachedEnd, { passive: true });
+                        window.addEventListener('resize', checkScrollReachedEnd, { passive: true });
+                        if ('IntersectionObserver' in window &amp;&amp; sentinelEl) {
+                            var observer = new IntersectionObserver(function (entries) {
+                                entries.forEach(function (entry) {
+                                    if (entry.isIntersecting) {
+                                        unlockAccept();
+                                        observer.disconnect();
+                                    }
+                                });
+                            }, { root: bodyEl, threshold: 0.1 });
+                            observer.observe(sentinelEl);
+                        }
+                        requestAnimationFrame(checkScrollReachedEnd);
+                    } else {
+                        unlockAccept();
+                    }
+
+                    if (acceptInput) {
+                        acceptInput.addEventListener('change', syncAcceptButton);
+                    }
+
+                    if (acceptForm) {
+                        acceptForm.addEventListener('submit', function (ev) {
+                            if (!hasReachedEnd || !acceptInput || !acceptInput.checked) {
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                            }
+                        });
+                    }
+
+                    document.querySelectorAll('form.bb-gate-form').forEach(function (form) {
+                        form.addEventListener('submit', function (ev) {
+                            if (ev.defaultPrevented) {
+                                return;
+                            }
+                            if (typeof form.checkValidity === 'function' &amp;&amp; !form.checkValidity()) {
+                                return;
+                            }
+                            if (titleEl &amp;&amp; form.dataset.loadingText) {
+                                titleEl.textContent = form.dataset.loadingText;
+                            }
+                            if (overlay) {
+                                overlay.classList.add('is-active');
+                            }
+                        });
+                    });
+                    window.addEventListener('pageshow', function (ev) {
+                        if (ev.persisted &amp;&amp; overlay) {
+                            overlay.classList.remove('is-active');
+                        }
+                    });
+                })();
+            </script>
+        </t>
+    </template>
+
+    <!-- Feature 6: Employee Profile Data Validation Page/Modal -->
+    <template id="profile_confirmation_page" name="Bunna Bank Employee Profile Confirmation">
+        <t t-call="web.layout">
+            <t t-set="title" t-value="confirmation_title or 'My Profile Data Confirmation'"/>
+            <style>
+                @keyframes bbProfSpin {
+                    to { transform: rotate(360deg); }
+                }
+                .bb-loading-overlay {
+                    position: fixed;
+                    inset: 0;
+                    z-index: 99999;
+                    background: rgba(42, 32, 32, 0.72);
+                    backdrop-filter: blur(3px);
+                    display: none;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 20px;
+                }
+                .bb-loading-overlay.is-active {
+                    display: flex;
+                }
+                .bb-loading-card {
+                    background: #FDFBF7;
+                    border: 1px solid #D4B996;
+                    border-top: 4px solid #A07855;
+                    border-radius: 14px;
+                    padding: 26px 34px;
+                    text-align: center;
+                    color: #3B2F2F;
+                    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+                    max-width: 340px;
+                    width: 100%;
+                }
+                .bb-loading-spinner {
+                    width: 44px;
+                    height: 44px;
+                    margin: 0 auto 14px;
+                    border: 4px solid #E8DCCB;
+                    border-top-color: #3B2F2F;
+                    border-right-color: #A07855;
+                    border-radius: 50%;
+                    animation: bbProfSpin 0.8s linear infinite;
+                }
+                .bb-m2m-tags-wrapper {
+                    position: relative;
+                    margin-bottom: 14px;
+                }
+                .bb-m2m-tags-box {
+                    min-height: 42px;
+                    border: 1px solid #D4B996;
+                    border-radius: 8px;
+                    padding: 6px 34px 6px 8px;
+                    background: #FDFBF7;
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    gap: 6px;
+                    cursor: pointer;
+                    position: relative;
+                }
+                .bb-m2m-tags-box:focus-within {
+                    border-color: #A07855;
+                    box-shadow: 0 0 0 2px rgba(160, 120, 85, 0.18);
+                }
+                .bb-m2m-pill {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    background: #3B2F2F;
+                    color: #FDFBF7;
+                    border-radius: 16px;
+                    padding: 3px 10px;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+                .bb-m2m-pill-remove {
+                    background: none;
+                    border: none;
+                    color: #D4B996;
+                    font-size: 14px;
+                    line-height: 1;
+                    padding: 0;
+                    cursor: pointer;
+                }
+                .bb-m2m-pill-remove:hover {
+                    color: #FFFFFF;
+                }
+                .bb-m2m-search {
+                    border: none;
+                    outline: none;
+                    background: transparent;
+                    font-size: 13px;
+                    color: #3B2F2F;
+                    flex: 1;
+                    min-width: 160px;
+                    padding: 2px 4px;
+                }
+                .bb-m2m-caret {
+                    position: absolute;
+                    right: 12px;
+                    top: 50%;
+                    transform: translateY(-50%);
+                    color: #7A6658;
+                    pointer-events: none;
+                }
+                .bb-m2m-dropdown {
+                    display: none;
+                    position: absolute;
+                    left: 0;
+                    right: 0;
+                    top: calc(100% + 4px);
+                    background: #FFFFFF;
+                    border: 1px solid #D4B996;
+                    border-radius: 8px;
+                    box-shadow: 0 12px 28px rgba(59, 47, 47, 0.18);
+                    max-height: 230px;
+                    overflow-y: auto;
+                    z-index: 1050;
+                    padding: 4px 0;
+                }
+                .bb-m2m-dropdown.is-open {
+                    display: block;
+                }
+                .bb-m2m-option {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 10px;
+                    padding: 8px 12px;
+                    font-size: 13px;
+                    color: #3B2F2F;
+                    cursor: pointer;
+                    margin: 0;
+                }
+                .bb-m2m-option:hover {
+                    background: #F4ECE1;
+                }
+                .bb-m2m-option-left {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    font-weight: 600;
+                }
+                .bb-m2m-option-val {
+                    font-size: 12px;
+                    color: #7A6658;
+                    max-width: 45%;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+            </style>
+            <div id="bb_profile_loading_overlay" class="bb-loading-overlay" role="status" aria-live="polite">
+                <div class="bb-loading-card">
+                    <div class="bb-loading-spinner"/>
+                    <div id="bb_profile_loading_title" style="font-size:15px;font-weight:700;color:#3B2F2F;">
+                        Submitting your confirmation...
+                    </div>
+                    <div style="font-size:12.5px;color:#6E5B50;margin-top:4px;">
+                        Please wait while we update your profile validation status.
+                    </div>
+                </div>
+            </div>
+            <div style="min-height:100vh;background:#F6EFE6;padding:28px 16px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#3B2F2F;">
+                <div style="max-width:920px;margin:0 auto;background:#FDFBF7;border-radius:16px;box-shadow:0 16px 45px rgba(59,47,47,0.14);border:1px solid #D4B996;overflow:hidden;">
+
+                    <!-- Header -->
+                    <div style="background:#3B2F2F;color:#FDFBF7;padding:22px 28px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;border-bottom:4px solid #A07855;">
+                        <div style="display:flex;align-items:center;gap:14px;">
+                            <img t-att-src="logo_src or '/audit_trail/static/src/img/bunna_logo.png'"
+                                 alt="Bunna Bank"
+                                 style="height:46px;width:46px;object-fit:contain;background:#FDFBF7;border-radius:10px;padding:4px;"/>
+                            <div>
+                                <div style="font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:#D4B996;font-weight:600;">
+                                    Bunna Bank S.C. · HR &amp; Audit Data Verification
+                                </div>
+                                <h2 style="margin:2px 0 0;font-size:20px;font-weight:700;color:#FDFBF7;" t-esc="confirmation_title or 'Employee Profile Data Validation'"/>
+                            </div>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                            <span t-if="confirmation.status == 'confirmed'"
+                                  style="background:#EAF3DE;color:#27500A;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;">
+                                <i class="fa fa-check-circle me-1"/> Already Confirmed
+                            </span>
+                            <span t-elif="is_second_visit"
+                                  style="background:#EAF3DE;color:#27500A;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;">
+                                <i class="fa fa-refresh me-1"/> Updated Profile Review
+                            </span>
+                            <span style="background:#A07855;color:#FDFBF7;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;">
+                                Cycle #<t t-esc="confirmation.cycle_number"/>
+                            </span>
+                            <a t-if="confirmation.status != 'pending' or not validation_enabled"
+                               href="/odoo"
+                               class="btn btn-sm"
+                               style="background:#FDFBF7;color:#3B2F2F;font-weight:600;border-radius:8px;padding:6px 14px;text-decoration:none;">
+                                <i class="fa fa-arrow-left me-1"/> Back to Workspace
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Alerts -->
+                    <div t-if="error_message" style="background:#FCEBEB;color:#791F1F;padding:12px 28px;border-bottom:1px solid #F1C4C4;font-weight:600;">
+                        <i class="fa fa-exclamation-triangle me-2"/>
+                        <t t-esc="error_message"/>
+                    </div>
+
+                    <div t-if="confirmation.status == 'confirmed'" style="background:#EAF3DE;color:#27500A;padding:14px 28px;border-bottom:1px solid #C5DFB0;font-weight:600;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                        <div>
+                            <i class="fa fa-check-circle me-2"/>
+                            <strong>Already Confirmed:</strong> Your profile data for Cycle #<t t-esc="confirmation.cycle_number"/> was confirmed on
+                            <strong><t t-esc="confirmed_date_display or confirmation.confirmed_date"/></strong>.
+                        </div>
+                        <span style="background:#27500A;color:#FFFFFF;padding:4px 12px;border-radius:16px;font-size:12px;font-weight:700;">
+                            Confirmed
+                        </span>
+                    </div>
+                    <div t-elif="confirmation.status == 'discrepancy'" style="background:#FFF3CD;color:#856404;padding:12px 28px;border-bottom:1px solid #F3DC97;font-weight:600;">
+                        <i class="fa fa-flag me-2"/>
+                        Discrepancy reported for Cycle #<t t-esc="confirmation.cycle_number"/>. HR &amp; Audit have been notified.
+                    </div>
+
+                    <!-- Profile Details Grid -->
+                    <div style="padding:24px 28px;">
+                        <p t-if="confirmation.status == 'confirmed'" style="margin:0 0 18px;font-size:14px;color:#5A4A42;">
+                            Below is your confirmed HR &amp; Payroll profile information for Validation Cycle #<t t-esc="confirmation.cycle_number"/>.
+                        </p>
+                        <div t-elif="confirmation_intro" style="margin:0 0 18px;font-size:14px;color:#3B2F2F;background:#FFFFFF;border:1px solid #E8DCCB;border-left:4px solid #A07855;border-radius:8px;padding:12px 16px;">
+                            <t t-out="confirmation_intro"/>
+                        </div>
+                        <p t-else="" style="margin:0 0 18px;font-size:14px;color:#5A4A42;">
+                            Please carefully review your current HR &amp; Payroll profile values below.
+                            Confirm if everything is accurate, or report any discrepancy so HR can correct it.
+                        </p>
+
+                        <div t-if="dynamic_fields" style="background:#FFFFFF;border:1px solid #D4B996;border-radius:12px;padding:18px;">
+                            <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;color:#A07855;font-weight:700;margin-bottom:12px;">
+                                Profile Information for Verification
+                            </div>
+                            <div class="row g-2">
+                                <div class="col-md-6" t-foreach="dynamic_fields" t-as="df">
+                                    <div style="padding:9px 12px;border-radius:8px;background:#FDFBF7;border:1px solid #EFE4D4;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                                        <span style="font-size:12.5px;color:#7A6658;font-weight:600;" t-esc="df['label']"/>
+                                        <span style="font-size:13.5px;color:#3B2F2F;font-weight:700;text-align:right;" t-esc="df['value']"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div t-else="" class="row g-3">
+                            <div class="col-md-6">
+                                <div style="background:#FFFFFF;border:1px solid #D4B996;border-radius:12px;padding:18px;height:100%;">
+                                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;color:#A07855;font-weight:700;margin-bottom:12px;">
+                                        Identity &amp; Assignment
+                                    </div>
+                                    <table style="width:100%;font-size:13.5px;border-collapse:collapse;">
+                                        <tr>
+                                            <td style="padding:7px 0;color:#7A6658;width:44%;">Full Name</td>
+                                            <td style="padding:7px 0;font-weight:700;color:#3B2F2F;" t-esc="profile['employee_name']"/>
+                                        </tr>
+                                        <tr style="border-top:1px solid #F3ECE2;">
+                                            <td style="padding:7px 0;color:#7A6658;">Employee ID</td>
+                                            <td style="padding:7px 0;font-weight:600;" t-esc="profile['employee_code']"/>
+                                        </tr>
+                                        <tr style="border-top:1px solid #F3ECE2;">
+                                            <td style="padding:7px 0;color:#7A6658;">Job Position</td>
+                                            <td style="padding:7px 0;font-weight:700;color:#3B2F2F;" t-esc="profile['job_position']"/>
+                                        </tr>
+                                        <tr style="border-top:1px solid #F3ECE2;">
+                                            <td style="padding:7px 0;color:#7A6658;">Operating Unit</td>
+                                            <td style="padding:7px 0;font-weight:600;" t-esc="profile['operating_unit']"/>
+                                        </tr>
+                                        <tr style="border-top:1px solid #F3ECE2;">
+                                            <td style="padding:7px 0;color:#7A6658;">Department</td>
+                                            <td style="padding:7px 0;font-weight:600;" t-esc="profile['department']"/>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <div style="background:#FFFFFF;border:1px solid #D4B996;border-radius:12px;padding:18px;height:100%;">
+                                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;color:#A07855;font-weight:700;margin-bottom:12px;">
+                                        Compensation &amp; Contact
+                                    </div>
+                                    <table style="width:100%;font-size:13.5px;border-collapse:collapse;">
+                                        <tr>
+                                            <td style="padding:7px 0;color:#7A6658;width:44%;">Grade / Level</td>
+                                            <td style="padding:7px 0;font-weight:600;" t-esc="profile['grade_level']"/>
+                                        </tr>
+                                        <tr style="border-top:1px solid #F3ECE2;">
+                                            <td style="padding:7px 0;color:#7A6658;">Basic Salary / Wage</td>
+                                            <td style="padding:7px 0;font-weight:700;color:#3B2F2F;" t-esc="profile['salary']"/>
+                                        </tr>
+                                        <tr style="border-top:1px solid #F3ECE2;">
+                                            <td style="padding:7px 0;color:#7A6658;">Direct Manager</td>
+                                            <td style="padding:7px 0;font-weight:600;" t-esc="profile['manager']"/>
+                                        </tr>
+                                        <tr style="border-top:1px solid #F3ECE2;">
+                                            <td style="padding:7px 0;color:#7A6658;">Work Email</td>
+                                            <td style="padding:7px 0;font-weight:600;" t-esc="profile['work_email']"/>
+                                        </tr>
+                                        <tr style="border-top:1px solid #F3ECE2;">
+                                            <td style="padding:7px 0;color:#7A6658;">Work Phone</td>
+                                            <td style="padding:7px 0;font-weight:600;" t-esc="profile['work_phone']"/>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Decision Actions (Hidden when Already Confirmed) -->
+                        <div t-if="confirmation.status == 'confirmed'"
+                             style="margin-top:22px;background:#F3F8EE;border:1px solid #C5DFB0;border-left:5px solid #27500A;border-radius:12px;padding:18px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+                            <div>
+                                <div style="font-size:15px;font-weight:700;color:#27500A;">
+                                    <i class="fa fa-check-circle me-2"/> Already Confirmed
+                                </div>
+                                <div style="font-size:13.5px;color:#3B2F2F;margin-top:4px;">
+                                    Date Confirmed:
+                                    <strong><t t-esc="confirmed_date_display or confirmation.confirmed_date"/></strong>
+                                    (Validation Cycle #<t t-esc="confirmation.cycle_number"/>). No further action is needed.
+                                </div>
+                            </div>
+                            <span style="background:#D9EAD3;color:#27500A;padding:8px 18px;border-radius:8px;font-weight:700;font-size:13px;border:1px solid #B6D7A8;">
+                                <i class="fa fa-lock me-1"/> Confirmed
+                            </span>
+                        </div>
+
+                        <t t-else="">
+                            <div style="margin-top:22px;display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;justify-content:space-between;">
+                                <form action="/audit/profile_confirmation/submit" method="post" class="bb-profile-form" data-loading-text="Confirming your profile data..." style="margin:0;">
+                                    <input type="hidden" name="csrf_token" t-att-value="csrf_token"/>
+                                    <input type="hidden" name="decision" value="confirm"/>
+                                    <button type="submit"
+                                            class="btn"
+                                            style="background:#3B2F2F;color:#FDFBF7;padding:12px 26px;border-radius:10px;font-weight:700;font-size:14px;border:none;box-shadow:0 4px 12px rgba(59,47,47,0.25);">
+                                        <i class="fa fa-check-circle me-2"/> Confirm Data is Correct
+                                    </button>
+                                </form>
+
+                                <button type="button"
+                                        class="btn"
+                                        onclick="var el=document.getElementById('discrepancy_box'); el.style.display=(el.style.display==='none'?'block':'none');"
+                                        style="background:#FFFFFF;color:#8B2626;border:1px solid #D4A5A5;padding:12px 22px;border-radius:10px;font-weight:600;font-size:14px;">
+                                    <i class="fa fa-exclamation-circle me-2"/> Mark Incorrect &amp; Submit Discrepancy Notes
+                                </button>
+                            </div>
+
+                            <!-- Discrepancy Notes Box -->
+                            <div id="discrepancy_box"
+                                 t-att-style="'margin-top:18px;background:#FFFFFF;border:1px solid #E5B4B4;border-left:4px solid #8B2626;border-radius:10px;padding:18px;' + ('' if error_message or confirmation.status == 'discrepancy' else 'display:none;')">
+                                <form action="/audit/profile_confirmation/submit" method="post" class="bb-profile-form" data-loading-text="Submitting discrepancy report...">
+                                    <input type="hidden" name="csrf_token" t-att-value="csrf_token"/>
+                                    <input type="hidden" name="decision" value="discrepancy"/>
+                                    <div t-if="dynamic_fields" style="margin-bottom:14px;">
+                                        <label for="bb_m2m_search_input" style="font-weight:700;color:#791F1F;display:block;margin-bottom:6px;">
+                                            Select Incorrect Profile Field(s) <span style="color:#8B2626;">*</span>
+                                        </label>
+                                        <div id="bb_discrepancy_fields_widget" class="bb-m2m-tags-wrapper">
+                                            <div id="bb_m2m_tags_box" class="bb-m2m-tags-box" tabindex="0">
+                                                <div id="bb_m2m_pills_container" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;"/>
+                                                <input type="text"
+                                                       id="bb_m2m_search_input"
+                                                       class="bb-m2m-search"
+                                                       placeholder="Select one or more fields with incorrect info..."
+                                                       autocomplete="off"/>
+                                                <i class="fa fa-chevron-down bb-m2m-caret"/>
+                                            </div>
+                                            <div id="bb_m2m_dropdown" class="bb-m2m-dropdown">
+                                                <t t-foreach="dynamic_fields" t-as="df">
+                                                    <label class="bb-m2m-option" t-att-data-search-text="df['label'].lower()">
+                                                        <span class="bb-m2m-option-left">
+                                                            <input t-if="df.get('field_id')"
+                                                                   type="checkbox"
+                                                                   class="bb-m2m-checkbox"
+                                                                   name="discrepancy_field_ids"
+                                                                   t-att-value="df['field_id']"
+                                                                   t-att-data-label="df['label']"
+                                                                   t-att-checked="'checked' if df['field_id'] in (selected_field_ids or []) else None"
+                                                                   style="width:15px;height:15px;accent-color:#8B2626;"/>
+                                                            <input t-else=""
+                                                                   type="checkbox"
+                                                                   class="bb-m2m-checkbox"
+                                                                   name="discrepancy_field_names"
+                                                                   t-att-value="df['name']"
+                                                                   t-att-data-label="df['label']"
+                                                                   t-att-checked="'checked' if (df['name'] in (selected_field_labels or []) or df['label'] in (selected_field_labels or [])) else None"
+                                                                   style="width:15px;height:15px;accent-color:#8B2626;"/>
+                                                            <span t-esc="df['label']"/>
+                                                        </span>
+                                                        <span class="bb-m2m-option-val" t-esc="df['value']"/>
+                                                    </label>
+                                                </t>
+                                            </div>
+                                        </div>
+                                        <small style="color:#7A6658;font-size:12px;">
+                                            Required: choose at least one field that needs correction and explain the expected values below.
+                                        </small>
+                                        <div id="bb_discrepancy_fields_error"
+                                             style="display:none;margin-top:6px;padding:7px 10px;border-radius:6px;background:#FCEBEB;color:#791F1F;border:1px solid #F1C4C4;font-size:12.5px;font-weight:600;">
+                                            <i class="fa fa-exclamation-circle me-1"/> Please select at least one incorrect profile field before submitting.
+                                        </div>
+                                    </div>
+                                    <label for="discrepancy_notes" style="font-weight:700;color:#791F1F;display:block;margin-bottom:8px;">
+                                        Describe the Incorrect Profile Information <span style="color:#8B2626;">*</span>
+                                    </label>
+                                    <textarea id="discrepancy_notes"
+                                              name="discrepancy_notes"
+                                              rows="3"
+                                              required="required"
+                                              placeholder="Example: My Operating Unit or Basic Salary is outdated..."
+                                              style="width:100%;border:1px solid #D4B996;border-radius:8px;padding:10px;font-size:13.5px;margin-bottom:12px;"><t t-esc="submitted_notes if submitted_notes is not None else (confirmation.discrepancy_notes or '')"/></textarea>
+                                    <button type="submit"
+                                            class="btn"
+                                            style="background:#8B2626;color:#FFFFFF;padding:10px 22px;border-radius:8px;font-weight:700;border:none;">
+                                        <i class="fa fa-paper-plane me-2"/> Submit Discrepancy Report
+                                    </button>
+                                </form>
+                            </div>
+                        </t>
+
+                    </div>
+                </div>
+            </div>
+            <script>
+                (function () {
+                    var overlay = document.getElementById('bb_profile_loading_overlay');
+                    var titleEl = document.getElementById('bb_profile_loading_title');
+                    var fieldsErrorEl = document.getElementById('bb_discrepancy_fields_error');
+                    var widget = document.getElementById('bb_discrepancy_fields_widget');
+
+                    function hasSelectedField() {
+                        if (!widget) return true;
+                        var cbs = widget.querySelectorAll('.bb-m2m-checkbox');
+                        if (!cbs.length) return true;
+                        return Array.from(cbs).some(function (cb) { return cb.checked; });
+                    }
+
+                    document.querySelectorAll('form.bb-profile-form').forEach(function (form) {
+                        form.addEventListener('submit', function (ev) {
+                            var decisionInput = form.querySelector('input[name="decision"]');
+                            var isDiscrepancy = decisionInput &amp;&amp; decisionInput.value === 'discrepancy';
+                            if (isDiscrepancy &amp;&amp; !hasSelectedField()) {
+                                ev.preventDefault();
+                                if (fieldsErrorEl) {
+                                    fieldsErrorEl.style.display = 'block';
+                                }
+                                var tagsBox = document.getElementById('bb_m2m_tags_box');
+                                var dd = document.getElementById('bb_m2m_dropdown');
+                                if (tagsBox) {
+                                    tagsBox.style.borderColor = '#8B2626';
+                                    tagsBox.focus();
+                                }
+                                if (dd) {
+                                    dd.classList.add('is-open');
+                                }
+                                return;
+                            }
+                            if (typeof form.checkValidity === 'function' &amp;&amp; !form.checkValidity()) {
+                                return;
+                            }
+                            if (titleEl &amp;&amp; form.dataset.loadingText) {
+                                titleEl.textContent = form.dataset.loadingText;
+                            }
+                            if (overlay) {
+                                overlay.classList.add('is-active');
+                            }
+                        });
+                    });
+                    window.addEventListener('pageshow', function (ev) {
+                        if (ev.persisted &amp;&amp; overlay) {
+                            overlay.classList.remove('is-active');
+                        }
+                    });
+
+                    if (widget) {
+                        var box = document.getElementById('bb_m2m_tags_box');
+                        var pillsContainer = document.getElementById('bb_m2m_pills_container');
+                        var searchInput = document.getElementById('bb_m2m_search_input');
+                        var dropdown = document.getElementById('bb_m2m_dropdown');
+                        var checkboxes = Array.from(widget.querySelectorAll('.bb-m2m-checkbox'));
+                        var options = Array.from(widget.querySelectorAll('.bb-m2m-option'));
+
+                        function renderPills() {
+                            pillsContainer.innerHTML = '';
+                            var count = 0;
+                            checkboxes.forEach(function (cb) {
+                                if (!cb.checked) return;
+                                count += 1;
+                                var pill = document.createElement('span');
+                                pill.className = 'bb-m2m-pill';
+                                var text = document.createElement('span');
+                                text.textContent = cb.dataset.label || cb.value;
+                                var removeBtn = document.createElement('button');
+                                removeBtn.type = 'button';
+                                removeBtn.className = 'bb-m2m-pill-remove';
+                                removeBtn.innerHTML = '&amp;times;';
+                                removeBtn.title = 'Remove';
+                                removeBtn.addEventListener('click', function (ev) {
+                                    ev.stopPropagation();
+                                    cb.checked = false;
+                                    renderPills();
+                                });
+                                pill.appendChild(text);
+                                pill.appendChild(removeBtn);
+                                pillsContainer.appendChild(pill);
+                            });
+                            if (count > 0) {
+                                if (fieldsErrorEl) fieldsErrorEl.style.display = 'none';
+                                box.style.borderColor = '#D4B996';
+                            }
+                            searchInput.placeholder = count ? 'Add another field...' : 'Select one or more fields with incorrect info...';
+                        }
+
+                        box.addEventListener('click', function () {
+                            dropdown.classList.add('is-open');
+                            searchInput.focus();
+                        });
+
+                        searchInput.addEventListener('focus', function () {
+                            dropdown.classList.add('is-open');
+                        });
+
+                        searchInput.addEventListener('input', function () {
+                            var q = (searchInput.value || '').trim().toLowerCase();
+                            options.forEach(function (opt) {
+                                var txt = opt.dataset.searchText || '';
+                                opt.style.display = (!q || txt.indexOf(q) !== -1) ? 'flex' : 'none';
+                            });
+                        });
+
+                        checkboxes.forEach(function (cb) {
+                            cb.addEventListener('change', renderPills);
+                        });
+
+                        document.addEventListener('click', function (ev) {
+                            if (!widget.contains(ev.target)) {
+                                dropdown.classList.remove('is-open');
+                            }
+                        });
+
+                        renderPills();
+                    }
+                })();
+            </script>
+        </t>
+    </template>
+
+</odoo>

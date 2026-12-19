@@ -1,33 +1,99 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <data noupdate="1">
-        <!-- ==================== 1. ASSIGNEE RULES ==================== -->
-        <!-- Task: Assignee can view and edit their own assigned tasks, tasks they created or own, or tasks where they are team member -->
+    <data noupdate="0">
+        <!-- ==================== 1. TASK MANAGER (DEFAULT USER) RULES ==================== -->
+        <!-- Task: Task Manager can view & edit their own tasks only (no project-wide access) -->
         <record id="rule_pm_task_assignee" model="ir.rule">
-            <field name="name">Assignee: Own Tasks Only</field>
+            <field name="name">Task Manager: Own Tasks Only (Read/Write)</field>
             <field name="model_id" ref="model_pm_task"/>
             <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
-            <field name="domain_force">['|', '|', '|', ('user_ids', 'in', [user.id]), ('owner_id', '=', user.id), ('create_uid', '=', user.id), ('project_id.member_ids', 'in', [user.id])]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', ('user_ids', 'in', [user.id]), ('owner_id', '=', user.id), ('create_uid', '=', user.id)]</field>
         </record>
 
-        <!-- Progress Log: Assignee can manage own progress logs only -->
+        <!-- Task: Task Manager can create Non-Project Tasks only -->
+        <record id="rule_pm_task_user_create_non_project" model="ir.rule">
+            <field name="name">Task Manager: Create Non-Project Tasks Only</field>
+            <field name="model_id" ref="model_pm_task"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="0"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[('project_id', '=', False)]</field>
+        </record>
+
+        <!-- Task: Task Manager can unlink/archive own Non-Project Tasks only -->
+        <record id="rule_pm_task_user_unlink_non_project" model="ir.rule">
+            <field name="name">Task Manager: Unlink Own Non-Project Tasks Only</field>
+            <field name="model_id" ref="model_pm_task"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="0"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="1"/>
+            <field name="domain_force">[('project_id', '=', False), '|', ('owner_id', '=', user.id), ('create_uid', '=', user.id)]</field>
+        </record>
+
+        <!-- Subtask: Task Manager accesses subtasks of their own tasks (unlink on non-project only) -->
+        <record id="rule_pm_subtask_user" model="ir.rule">
+            <field name="name">Task Manager: Own Subtasks Only</field>
+            <field name="model_id" ref="model_pm_task_subtask"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', ('task_id.user_ids', 'in', [user.id]), ('task_id.owner_id', '=', user.id), ('task_id.create_uid', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_subtask_user_unlink_non_project" model="ir.rule">
+            <field name="name">Task Manager: Unlink Own Non-Project Subtasks Only</field>
+            <field name="model_id" ref="model_pm_task_subtask"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="0"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="1"/>
+            <field name="domain_force">[('task_id.project_id', '=', False), '|', ('task_id.owner_id', '=', user.id), ('task_id.create_uid', '=', user.id)]</field>
+        </record>
+
+        <!-- Progress Log: Task Manager can manage own progress logs (unlink on non-project only) -->
         <record id="rule_pm_progress_log_assignee" model="ir.rule">
-            <field name="name">Assignee: Own Progress Logs Only</field>
+            <field name="name">Task Manager: Own Progress Logs Only</field>
             <field name="model_id" ref="model_pm_task_progress_log"/>
             <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
             <field name="domain_force">[('user_id', '=', user.id)]</field>
         </record>
 
-        <!-- Project: Assignee can view projects they are assigned to -->
+        <record id="rule_pm_progress_log_user_unlink_non_project" model="ir.rule">
+            <field name="name">Task Manager: Unlink Own Non-Project Progress Logs Only</field>
+            <field name="model_id" ref="model_pm_task_progress_log"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="0"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="1"/>
+            <field name="domain_force">[('task_id.project_id', '=', False), ('user_id', '=', user.id)]</field>
+        </record>
+
+        <!-- Project: Task Manager can view projects where they are involved or have assigned tasks -->
         <record id="rule_pm_project_assignee_read" model="ir.rule">
-            <field name="name">Assignee: View Assigned Projects</field>
+            <field name="name">Task Manager: View Involved Projects</field>
             <field name="model_id" ref="model_pm_project"/>
             <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
             <field name="perm_unlink" eval="0"/>
-            <field name="domain_force">['|', '|', ('member_ids', 'in', [user.id]), ('manager_id', '=', user.id), ('coordinator_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', '|', '|', ('member_ids', 'in', [user.id]), ('manager_id', '=', user.id), ('coordinator_id', '=', user.id), ('task_ids.user_ids', 'in', [user.id]), ('task_ids.owner_id', '=', user.id)]</field>
         </record>
 
         <!-- ==================== 2. PROJECT MANAGER RULES ==================== -->
@@ -39,12 +105,20 @@
             <field name="domain_force">['|', '|', '|', ('manager_id', '=', user.id), ('coordinator_id', '=', user.id), ('member_ids', 'in', [user.id]), ('create_uid', '=', user.id)]</field>
         </record>
 
-        <!-- Tasks: Project Manager accesses tasks in their own projects or tasks they own/create -->
+        <!-- Tasks: Project Manager manages ALL tasks in their own projects or tasks they own/create -->
         <record id="rule_pm_task_pm_own" model="ir.rule">
             <field name="name">Project Manager: Own Project Tasks</field>
             <field name="model_id" ref="model_pm_task"/>
             <field name="groups" eval="[(4, ref('project_management.group_pm_project_manager'))]"/>
-            <field name="domain_force">['|', '|', '|', '|', ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('user_ids', 'in', [user.id]), ('owner_id', '=', user.id), ('create_uid', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', '|', '|', '|', ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.member_ids', 'in', [user.id]), ('user_ids', 'in', [user.id]), ('owner_id', '=', user.id), ('create_uid', '=', user.id)]</field>
+        </record>
+
+        <!-- Subtasks: Project Manager manages all subtasks in their own projects -->
+        <record id="rule_pm_subtask_pm_own" model="ir.rule">
+            <field name="name">Project Manager: Own Project Subtasks</field>
+            <field name="model_id" ref="model_pm_task_subtask"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_project_manager'))]"/>
+            <field name="domain_force">['|', '|', '|', '|', ('task_id.project_id.manager_id', '=', user.id), ('task_id.project_id.coordinator_id', '=', user.id), ('task_id.project_id.member_ids', 'in', [user.id]), ('task_id.owner_id', '=', user.id), ('task_id.create_uid', '=', user.id)]</field>
         </record>
 
         <!-- Deliverables: Project Manager manages deliverables for their projects -->
@@ -74,6 +148,13 @@
         <record id="rule_pm_task_program_manager_all" model="ir.rule">
             <field name="name">Program Manager: All Tasks</field>
             <field name="model_id" ref="model_pm_task"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_manager'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <record id="rule_pm_subtask_manager_all" model="ir.rule">
+            <field name="name">Program Manager: All Subtasks</field>
+            <field name="model_id" ref="model_pm_task_subtask"/>
             <field name="groups" eval="[(4, ref('project_management.group_pm_manager'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
         </record>
@@ -121,6 +202,17 @@
             <field name="perm_unlink" eval="0"/>
             <field name="domain_force">[(1, '=', 1)]</field>
         </record>
+
+        <record id="rule_pm_subtask_audit_all" model="ir.rule">
+            <field name="name">Audit: Read All Subtasks</field>
+            <field name="model_id" ref="model_pm_task_subtask"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_audit'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
             <!-- Progress Update: Project Manager accesses updates for own projects -->
         <record id="rule_pm_progress_update_pm_own" model="ir.rule">
             <field name="name">Project Manager: Own Project Progress Updates</field>
@@ -141,6 +233,34 @@
         <record id="rule_pm_progress_update_audit_all" model="ir.rule">
             <field name="name">Audit: Read All Progress Updates</field>
             <field name="model_id" ref="model_pm_project_progress_update"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_audit'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Initiative Progress Update: Project Manager accesses updates for own initiatives/projects -->
+        <record id="rule_pm_init_progress_update_pm_own" model="ir.rule">
+            <field name="name">Project Manager: Own Initiative Progress Updates</field>
+            <field name="model_id" ref="model_pm_initiative_progress_update"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_project_manager'))]"/>
+            <field name="domain_force">['|', '|', ('initiative_id.owner_id', '=', user.id), ('initiative_id.project_ids.manager_id', '=', user.id), ('create_uid', '=', user.id)]</field>
+        </record>
+
+        <!-- Initiative Progress Update: Program Manager accesses all initiative progress updates -->
+        <record id="rule_pm_init_progress_update_program_manager_all" model="ir.rule">
+            <field name="name">Program Manager: All Initiative Progress Updates</field>
+            <field name="model_id" ref="model_pm_initiative_progress_update"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_manager'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Initiative Progress Update: Audit Read-Only All -->
+        <record id="rule_pm_init_progress_update_audit_all" model="ir.rule">
+            <field name="name">Audit: Read All Initiative Progress Updates</field>
+            <field name="model_id" ref="model_pm_initiative_progress_update"/>
             <field name="groups" eval="[(4, ref('project_management.group_pm_audit'))]"/>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
@@ -198,6 +318,238 @@
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
             <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- ==================== 5. ENHANCED OPTION A: PROJECT MEMBER (TASK MANAGER) SCOPED RULES ==================== -->
+        <!-- Milestones & Deliverables: Project Member Read-Only on involved projects (+ Audit Read-All) -->
+        <record id="rule_pm_milestone_user_read" model="ir.rule">
+            <field name="name">Task Manager: Read Involved Project Milestones</field>
+            <field name="model_id" ref="model_pm_milestone"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', '|', '|', ('project_id.member_ids', 'in', [user.id]), ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.task_ids.user_ids', 'in', [user.id]), ('project_id.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_milestone_audit_all" model="ir.rule">
+            <field name="name">Audit: Read All Milestones</field>
+            <field name="model_id" ref="model_pm_milestone"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_audit'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <record id="rule_pm_deliverable_user_read" model="ir.rule">
+            <field name="name">Task Manager: Read Involved Project Deliverables</field>
+            <field name="model_id" ref="model_pm_deliverable"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', '|', '|', ('project_id.member_ids', 'in', [user.id]), ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.task_ids.user_ids', 'in', [user.id]), ('project_id.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_deliverable_audit_all" model="ir.rule">
+            <field name="name">Audit: Read All Deliverables</field>
+            <field name="model_id" ref="model_pm_deliverable"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_audit'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Initiatives: Project Member Read-Only on initiatives linked to involved projects -->
+        <record id="rule_pm_initiative_user_read" model="ir.rule">
+            <field name="name">Task Manager: Read Involved Initiatives</field>
+            <field name="model_id" ref="model_pm_initiative"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', '|', '|', ('project_ids.member_ids', 'in', [user.id]), ('project_ids.manager_id', '=', user.id), ('project_ids.coordinator_id', '=', user.id), ('project_ids.task_ids.user_ids', 'in', [user.id]), ('project_ids.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_initiative_pm_all" model="ir.rule">
+            <field name="name">Project Manager &amp; Audit: Read All Initiatives</field>
+            <field name="model_id" ref="model_pm_initiative"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_project_manager')), (4, ref('project_management.group_pm_audit'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <record id="rule_pm_initiative_manager_all" model="ir.rule">
+            <field name="name">Admin: All Initiatives</field>
+            <field name="model_id" ref="model_pm_initiative"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_manager'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Documents: Project Member Read-Only on involved projects -->
+        <record id="rule_pm_document_user_read" model="ir.rule">
+            <field name="name">Task Manager: Read Involved Project Documents</field>
+            <field name="model_id" ref="model_pm_project_document"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', '|', '|', ('project_id.member_ids', 'in', [user.id]), ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.task_ids.user_ids', 'in', [user.id]), ('project_id.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <!-- Test Cases & Test Executions: Project Member Tester (R/W/C, no Unlink) on involved projects -->
+        <record id="rule_pm_test_case_user_involved" model="ir.rule">
+            <field name="name">Task Manager: Involved Project Test Cases</field>
+            <field name="model_id" ref="model_pm_test_case"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', '|', '|', ('project_id.member_ids', 'in', [user.id]), ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.task_ids.user_ids', 'in', [user.id]), ('project_id.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_test_execution_user_involved" model="ir.rule">
+            <field name="name">Task Manager: Involved Project Test Executions</field>
+            <field name="model_id" ref="model_pm_test_execution"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', '|', '|', ('project_id.member_ids', 'in', [user.id]), ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.task_ids.user_ids', 'in', [user.id]), ('project_id.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_test_execution_pm_own" model="ir.rule">
+            <field name="name">Project Manager: Own Project Test Executions</field>
+            <field name="model_id" ref="model_pm_test_execution"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_project_manager'))]"/>
+            <field name="domain_force">['|', '|', ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('create_uid', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_test_execution_manager_all" model="ir.rule">
+            <field name="name">Admin: All Test Executions</field>
+            <field name="model_id" ref="model_pm_test_execution"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_manager'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <record id="rule_pm_test_execution_audit_all" model="ir.rule">
+            <field name="name">Initiative Lead: Read All Test Executions</field>
+            <field name="model_id" ref="model_pm_test_execution"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_audit'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Progress Reports: Project Member Read-Only on Submitted/Reviewed reports for involved projects -->
+        <record id="rule_pm_progress_update_user_submitted" model="ir.rule">
+            <field name="name">Task Manager: Read Submitted Project Progress Updates</field>
+            <field name="model_id" ref="model_pm_project_progress_update"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[('state', 'in', ('submitted', 'reviewed')), '|', '|', '|', '|', ('project_id.member_ids', 'in', [user.id]), ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.task_ids.user_ids', 'in', [user.id]), ('project_id.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_init_progress_update_user_submitted" model="ir.rule">
+            <field name="name">Task Manager: Read Submitted Initiative Progress Updates</field>
+            <field name="model_id" ref="model_pm_initiative_progress_update"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[('state', 'in', ('submitted', 'reviewed')), '|', '|', '|', '|', ('initiative_id.project_ids.member_ids', 'in', [user.id]), ('initiative_id.project_ids.manager_id', '=', user.id), ('initiative_id.project_ids.coordinator_id', '=', user.id), ('initiative_id.project_ids.task_ids.user_ids', 'in', [user.id]), ('initiative_id.project_ids.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <!-- Risks & Dependencies: Project Member Read-Only on involved projects -->
+        <record id="rule_pm_risk_user_read" model="ir.rule">
+            <field name="name">Task Manager: Read Involved Project Risks</field>
+            <field name="model_id" ref="model_pm_project_risk"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', '|', '|', ('project_id.member_ids', 'in', [user.id]), ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.task_ids.user_ids', 'in', [user.id]), ('project_id.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_risk_pm_own" model="ir.rule">
+            <field name="name">Project Manager: Own Project Risks</field>
+            <field name="model_id" ref="model_pm_project_risk"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_project_manager'))]"/>
+            <field name="domain_force">['|', '|', '|', ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.member_ids', 'in', [user.id]), ('create_uid', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_risk_audit_all" model="ir.rule">
+            <field name="name">Audit: Read All Risks</field>
+            <field name="model_id" ref="model_pm_project_risk"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_audit'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <record id="rule_pm_risk_manager_all" model="ir.rule">
+            <field name="name">Admin: All Risks</field>
+            <field name="model_id" ref="model_pm_project_risk"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_manager'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <record id="rule_pm_dependency_user_read" model="ir.rule">
+            <field name="name">Task Manager: Read Involved Project Dependencies</field>
+            <field name="model_id" ref="model_pm_project_dependency"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">['|', '|', '|', '|', ('project_id.member_ids', 'in', [user.id]), ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.task_ids.user_ids', 'in', [user.id]), ('project_id.task_ids.owner_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_dependency_pm_own" model="ir.rule">
+            <field name="name">Project Manager: Own Project Dependencies</field>
+            <field name="model_id" ref="model_pm_project_dependency"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_project_manager'))]"/>
+            <field name="domain_force">['|', '|', '|', ('project_id.manager_id', '=', user.id), ('project_id.coordinator_id', '=', user.id), ('project_id.member_ids', 'in', [user.id]), ('create_uid', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_pm_dependency_audit_all" model="ir.rule">
+            <field name="name">Audit: Read All Dependencies</field>
+            <field name="model_id" ref="model_pm_project_dependency"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_audit'))]"/>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <record id="rule_pm_dependency_manager_all" model="ir.rule">
+            <field name="name">Admin: All Dependencies</field>
+            <field name="model_id" ref="model_pm_project_dependency"/>
+            <field name="groups" eval="[(4, ref('project_management.group_pm_manager'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
         </record>
     </data>

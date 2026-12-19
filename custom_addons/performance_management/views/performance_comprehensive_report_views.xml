@@ -24,6 +24,7 @@
                         <group string="Scope &amp; Filters">
                             <field name="tier" widget="radio"/>
                             <field name="operating_unit_id" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="eligibility_filter" widget="radio"/>
                         </group>
                     </group>
                     <field name="excel_file" invisible="1"/>
@@ -107,7 +108,11 @@
                 <field name="performance_rating" widget="badge"
                        decoration-success="performance_rating == 'Outstanding' or performance_rating == 'Excellent'"
                        decoration-warning="performance_rating == 'Satisfactory'"
-                       decoration-danger="performance_rating == 'Unsatisfactory'"/>
+                       decoration-danger="performance_rating == 'Unsatisfactory' or performance_rating == 'Ineligible'"/>
+                <field name="eligibility_status" widget="badge"
+                       decoration-success="eligibility_status == 'eligible'"
+                       decoration-danger="eligibility_status == 'ineligible'"/>
+                <field name="eligibility_remark" optional="show"/>
             </list>
         </field>
     </record>
@@ -151,11 +156,15 @@
                 <separator/>
                 <filter string="High Performers (&gt;= 80%)" name="high_performers" domain="[('annual_score', '&gt;=', 80.0)]"/>
                 <filter string="Evaluated Records" name="evaluated" domain="[('annual_score', '&gt;', 0.0)]"/>
+                <separator/>
+                <filter string="Eligible" name="eligible_only" domain="[('eligibility_status', '=', 'eligible')]"/>
+                <filter string="Ineligible" name="ineligible_only" domain="[('eligibility_status', '=', 'ineligible')]"/>
 
                 <group name="group_by">
                     <filter string="Tier" name="group_tier" context="{'group_by': 'tier'}"/>
                     <filter string="Operating Unit" name="group_operating_unit" context="{'group_by': 'operating_unit_name'}"/>
                     <filter string="Performance Rating" name="group_rating" context="{'group_by': 'performance_rating'}"/>
+                    <filter string="Eligibility Status" name="group_eligibility" context="{'group_by': 'eligibility_status'}"/>
                     <filter string="H1 Status" name="group_h1_status" context="{'group_by': 'appraisal_status_h1'}"/>
                     <filter string="H2 Status" name="group_h2_status" context="{'group_by': 'appraisal_status_h2'}"/>
                 </group>
@@ -206,7 +215,8 @@
                                     </h2>
                                     <div style="font-size: 11px; opacity: 0.85; margin-top: 3px;">
                                         Fiscal Year: <strong><t t-esc="doc.fiscal_year_id.name"/></strong> | 
-                                        Tier: <strong><t t-esc="dict(doc._fields['tier'].selection).get(doc.tier, 'All')"/></strong>
+                                        Tier: <strong><t t-esc="dict(doc._fields['tier'].selection).get(doc.tier, 'All')"/></strong> |
+                                        Eligibility: <strong><t t-esc="dict(doc._fields['eligibility_filter'].selection).get(doc.eligibility_filter, 'Eligible Only')"/></strong>
                                     </div>
                                 </div>
                                 <div style="text-align: right; font-size: 10px; opacity: 0.85;">
@@ -234,6 +244,8 @@
                                     <th style="padding: 5px; width: 6%; background-color: #541718;">Avg H2</th>
                                     <th style="padding: 5px; width: 6%; background-color: #c17540;">Annual Score</th>
                                     <th style="padding: 5px; width: 6%; background-color: #c17540;">Rating</th>
+                                    <th style="padding: 5px; width: 6%;">Eligibility</th>
+                                    <th style="padding: 5px; width: 12%;">Remark</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -261,6 +273,12 @@
                                         </td>
                                         <td style="font-weight: 600;">
                                             <t t-esc="line.performance_rating"/>
+                                        </td>
+                                        <td>
+                                            <t t-esc="'Ineligible' if line.eligibility_status == 'ineligible' else 'Eligible'"/>
+                                        </td>
+                                        <td style="text-align: left; font-size: 8.5px;">
+                                            <t t-esc="line.eligibility_remark or ''"/>
                                         </td>
                                     </tr>
                                 </t>

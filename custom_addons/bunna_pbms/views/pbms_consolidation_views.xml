@@ -7,7 +7,7 @@
         <field name="arch" type="xml">
             <list create="false" edit="false" delete="false">
                 <field name="org_unit_id"/>
-                <field name="district_id"/>
+                <field name="parent_unit_id" string="Parent Workunit"/>
                 <field name="org_unit_type"/>
                 <field name="source_model"/>
                 <field name="account_name"/>
@@ -135,7 +135,7 @@
         <field name="model">pbms.consolidation.line</field>
         <field name="arch" type="xml">
             <graph type="bar" stacked="1">
-                <field name="district_id"/>
+                <field name="parent_unit_id" string="Parent Workunit"/>
                 <field name="annual_total" type="measure"/>
                 <field name="quarter1_total" type="measure"/>
                 <field name="quarter2_total" type="measure"/>
@@ -152,7 +152,7 @@
         <field name="arch" type="xml">
             <search>
                 <field name="org_unit_id"/>
-                <field name="district_id"/>
+                <field name="parent_unit_id" string="Parent Workunit"/>
                 <field name="cycle_id"/>
                 <field name="source_model"/>
                 <field name="account_name"/>
@@ -162,7 +162,7 @@
                 <filter string="Draft / Returned" name="filter_draft" domain="[('state', 'in', ('draft', 'returned'))]"/>
                 <separator/>
                 <filter string="Work Unit" name="group_org_unit" context="{'group_by': 'org_unit_id'}"/>
-                <filter string="District" name="group_district" context="{'group_by': 'district_id'}"/>
+                <filter string="Parent Workunit" name="group_district" context="{'group_by': 'parent_unit_id'}"/>
                 <filter string="Unit Type" name="group_unit_type" context="{'group_by': 'org_unit_type'}"/>
                 <filter string="Planning Category" name="group_source_model" context="{'group_by': 'source_model'}"/>
                 <filter string="State" name="group_state" context="{'group_by': 'state'}"/>

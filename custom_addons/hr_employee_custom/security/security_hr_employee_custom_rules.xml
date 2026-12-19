@@ -435,6 +435,31 @@
         </record>
 
         <!-- ===============================================================
+             10B. WAGE HISTORY (Immutable Historical Audit Trail)
+        ================================================================ -->
+        <record id="rule_hr_wage_history_user_own" model="ir.rule">
+            <field name="name">Wage History: User - Own Salary History Only</field>
+            <field name="model_id" ref="model_hr_wage_history"/>
+            <field name="groups" eval="[(4, ref('hr_employee_custom.group_hr_employee_user')), (4, ref('base.group_user'))]"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="rule_hr_wage_history_hr_all" model="ir.rule">
+            <field name="name">Wage History: Authorized HR - Bank-wide (Preserve History, No Delete)</field>
+            <field name="model_id" ref="model_hr_wage_history"/>
+            <field name="groups" eval="[(4, ref('hr.group_hr_user')), (4, ref('hr.group_hr_manager')), (4, ref('hr_employee_custom.group_hr_contract_manager'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <!-- ===============================================================
              11. DEPARTMENT HISTORY
         ================================================================ -->
         <record id="rule_department_history_user" model="ir.rule">
@@ -506,43 +531,6 @@
         <record id="rule_hr_employee_contract_history_admin_all" model="ir.rule">
             <field name="name">Contract History: Administrator - Bank-wide (Full Access)</field>
             <field name="model_id" ref="model_hr_employee_contract_history"/>
-            <field name="groups" eval="[(4, ref('hr.group_hr_manager'))]"/>
-            <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="perm_read" eval="1"/>
-            <field name="perm_write" eval="1"/>
-            <field name="perm_create" eval="1"/>
-            <field name="perm_unlink" eval="1"/>
-        </record>
-
-        <!-- ===============================================================
-             13. TRANSFER HISTORY
-        ================================================================ -->
-        <record id="rule_hr_employee_transfer_history_user" model="ir.rule">
-            <field name="name">Transfer History: User - Personal Only</field>
-            <field name="model_id" ref="model_hr_employee_transfer_history"/>
-            <field name="groups"
-                   eval="[(4, ref('hr_employee_custom.group_hr_employee_user')), (4, ref('base.group_user'))]"/>
-            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
-            <field name="perm_read" eval="1"/>
-            <field name="perm_write" eval="0"/>
-            <field name="perm_create" eval="0"/>
-            <field name="perm_unlink" eval="0"/>
-        </record>
-
-        <record id="rule_hr_employee_transfer_history_officer_all" model="ir.rule">
-            <field name="name">Transfer History: Officer - Bank-wide (No Delete)</field>
-            <field name="model_id" ref="model_hr_employee_transfer_history"/>
-            <field name="groups" eval="[(4, ref('hr.group_hr_user'))]"/>
-            <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="perm_read" eval="1"/>
-            <field name="perm_write" eval="1"/>
-            <field name="perm_create" eval="1"/>
-            <field name="perm_unlink" eval="0"/>
-        </record>
-
-        <record id="rule_hr_employee_transfer_history_admin_all" model="ir.rule">
-            <field name="name">Transfer History: Administrator - Bank-wide (Full Access)</field>
-            <field name="model_id" ref="model_hr_employee_transfer_history"/>
             <field name="groups" eval="[(4, ref('hr.group_hr_manager'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="perm_read" eval="1"/>
@@ -769,6 +757,42 @@
             <field name="model_id" ref="hr_employee_custom.model_hr_career_discussion"/>
             <field name="groups" eval="[(4, ref('hr_employee_custom.group_career_path_admin'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- ===============================================================
+             15. MAIL MESSAGE & NOTIFICATION ARCHIVE HISTORY (READ-ONLY)
+        ================================================================ -->
+        <record id="rule_mail_message_history_authorized_read" model="ir.rule">
+            <field name="name">Mail Message History: Authorized HR &amp; Admin Read-Only</field>
+            <field name="model_id" ref="hr_employee_custom.model_mail_message_history"/>
+            <field name="groups" eval="[(4, ref('hr.group_hr_user')), (4, ref('hr.group_hr_manager')), (4, ref('base.group_system'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="rule_mail_notification_history_authorized_read" model="ir.rule">
+            <field name="name">Mail Notification History: Authorized HR &amp; Admin Read-Only</field>
+            <field name="model_id" ref="hr_employee_custom.model_mail_notification_history"/>
+            <field name="groups" eval="[(4, ref('hr.group_hr_user')), (4, ref('hr.group_hr_manager')), (4, ref('base.group_system'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="rule_mail_archive_execution_log_authorized_read" model="ir.rule">
+            <field name="name">Mail Archive Execution Log: Authorized HR &amp; Admin Read-Only</field>
+            <field name="model_id" ref="hr_employee_custom.model_mail_archive_execution_log"/>
+            <field name="groups" eval="[(4, ref('hr.group_hr_user')), (4, ref('hr.group_hr_manager')), (4, ref('base.group_system'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
         </record>
     </data>
 </odoo>

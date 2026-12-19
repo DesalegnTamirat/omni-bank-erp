@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from markupsafe import Markup, escape
 from odoo import fields, models, api, _
 from odoo.exceptions import ValidationError
 
@@ -75,33 +76,34 @@ class HrCareerIdpExtensionWizard(models.TransientModel):
         })
 
         days_added = (self.proposed_completion_date - (idp.target_completion_date or fields.Date.today())).days
-        idp.message_post(
-            body=_(
-                "<b>Completion Date Extension Requested by Employee:</b><br/>"
-                "• <b>Current Target Date:</b> %s<br/>"
-                "• <b>Proposed New Date:</b> %s (+%d days)<br/>"
-                "• <b>Justification:</b> %s<br/>"
-                "<i>Awaiting Immediate Manager review and endorsement before forwarding to PPDD for final approval.</i>"
-            ) % (idp.target_completion_date, self.proposed_completion_date, days_added, self.reason)
-        )
-
         idp_sudo = idp.sudo()
         emp = idp_sudo.employee_id
-        mgr = idp_sudo.manager_id or (emp and emp.parent_id)
-        if mgr and mgr.user_id:
-            try:
-                idp_sudo.activity_schedule(
-                    'mail.mail_activity_data_todo',
-                    summary=_('IDP Date Extension Requested: %s') % idp.name,
-                    note=_(
-                        '%s has requested to extend their IDP completion date to %s (+%d days).\n'
-                        'Justification: %s\n'
-                        'Please review and endorse or decline the request.'
-                    ) % (emp.name if emp else '', self.proposed_completion_date, days_added, self.reason),
-                    user_id=mgr.user_id.id,
-                )
-            except Exception:
-                pass
+        emp_name = (emp.name if emp else False) or _('Employee')
+        mgr_users = idp._get_idp_approver_users(exclude_actor=True)
+        greeting = (idp_sudo.manager_id.name if idp_sudo.manager_id else False) or (
+            mgr_users[:1].name if mgr_users else _('Approver')
+        )
+        idp._notify_idp_event(
+            title=_('IDP Extension Requested'),
+            notify_users=mgr_users,
+            greeting_name=None,
+            intro=Markup(
+                _('A completion date extension request has been submitted on Individual Development Plan (<b>%s</b>) '
+                  'for proposed date <b>%s</b>. Please open it below to approve or decline.')
+            ) % (escape(idp.name or ''), escape(str(self.proposed_completion_date))),
+            highlight_label=_('Reason:'),
+            highlight_text=self.reason,
+            highlight_tone='info',
+            toast_title=_('IDP Extension Requested'),
+            toast_message=_('A completion date extension request has been submitted on IDP (%s).') % idp.name,
+            toast_type='info',
+        )
+        idp._schedule_career_activity(
+            mgr_users,
+            summary=_('IDP Extension Request: %s') % idp.name,
+            note=_('Completion date extension requested on IDP %s to %s (+%d days). Reason: %s') % (
+                idp.name, self.proposed_completion_date, days_added, self.reason),
+        )
 
         return {
             'type': 'ir.actions.client',
@@ -150,6 +152,7 @@ class HrCareerIdpExtensionRejectWizard(models.TransientModel):
 
         is_ppdd = (idp.state == 'extension_ppdd_review')
         role_label = _("PPDD") if is_ppdd else _("Line Manager")
+        declined_proposed_date = idp.proposed_completion_date
 
         idp.sudo().with_context(force_write=True).write({
             'state': 'active',
@@ -161,50 +164,41 @@ class HrCareerIdpExtensionRejectWizard(models.TransientModel):
             'extension_ppdd_comments': False,
         })
 
-        idp.message_post(
-            body=_(
-                "<b>IDP Completion Date Extension Declined by %s (%s):</b><br/>"
-                "• <b>Reason:</b> %s<br/>"
-                "The Development Plan continues Active with its original completion date (%s)."
-            ) % (self.env.user.name, role_label, self.rejection_reason, idp.target_completion_date)
-        )
-
-        try:
-            idp.activity_feedback(['mail.mail_activity_data_todo'])
-        except Exception:
-            pass
-
+        idp._complete_career_activities(all_users=True)
         idp_sudo = idp.sudo()
         emp = idp_sudo.employee_id
-        if emp and emp.user_id:
-            try:
-                idp_sudo.activity_schedule(
-                    'mail.mail_activity_data_todo',
-                    summary=_('IDP Extension Request Declined: %s') % idp.name,
-                    note=_(
-                        '%s has reviewed and declined your completion date extension request.\n'
-                        'Feedback: %s\n'
-                        'Your target completion date remains %s.'
-                    ) % (role_label, self.rejection_reason, idp.target_completion_date),
-                    user_id=emp.user_id.id,
-                )
-            except Exception:
-                pass
-
-        mgr = idp_sudo.manager_id
-        if is_ppdd and mgr and mgr.user_id:
-            try:
-                idp_sudo.activity_schedule(
-                    'mail.mail_activity_data_todo',
-                    summary=_('IDP Extension Declined by PPDD: %s') % idp.name,
-                    note=_(
-                        'PPDD has declined the date extension request for %s.\n'
-                        'Feedback: %s'
-                    ) % (emp.name if emp else '', self.rejection_reason),
-                    user_id=mgr.user_id.id,
-                )
-            except Exception:
-                pass
+        emp_user = idp._get_career_employee_user()
+        emp_name = (emp.name if emp else False) or _('Employee')
+        mgr_users = idp._get_career_manager_users().filtered(lambda u: u != self.env.user) if is_ppdd else self.env['res.users']
+        recipients = emp_user | mgr_users
+        idp._notify_idp_event(
+            title=_('IDP Extension Declined'),
+            notify_users=recipients,
+            greeting_name=None,
+            intro=Markup(
+                _('Your completion date extension request on Individual Development Plan (<b>%s</b>) has been declined; '
+                  'the existing target date remains active.')
+            ) % escape(idp.name or ''),
+            highlight_label=_('Feedback:'),
+            highlight_text=self.rejection_reason,
+            highlight_tone='danger',
+            toast_title=_('IDP Extension Declined'),
+            toast_message=_('Your completion date extension request on IDP (%s) has been declined.') % idp.name,
+            toast_type='warning',
+        )
+        idp._schedule_career_activity(
+            emp_user,
+            summary=_('IDP Extension Declined: %s') % idp.name,
+            note=_('Extension request on IDP %s was declined. Feedback: %s') % (
+                idp.name, self.rejection_reason),
+        )
+        if is_ppdd and mgr_users:
+            idp._schedule_career_activity(
+                mgr_users,
+                summary=_('IDP Extension Declined by PPDD: %s') % idp.name,
+                note=_('PPDD declined the date extension request for %s.\nFeedback: %s') % (
+                    emp_name, self.rejection_reason),
+            )
 
         return {
             'type': 'ir.actions.client',

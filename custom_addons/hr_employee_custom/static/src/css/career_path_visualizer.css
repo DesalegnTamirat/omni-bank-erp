@@ -2230,8 +2230,9 @@
 
 .cpv-branch-scroll-area {
     overflow-x: auto;
-    overflow-y: visible;
-    padding-bottom: 8px;
+    overflow-y: hidden;
+    width: 100%;
+    padding-bottom: 10px;
     scrollbar-width: thin;
     scrollbar-color: #cbd5e1 transparent;
 }
@@ -2299,9 +2300,9 @@
 .cpv-branch-root-anchor {
     display: flex;
     align-items: center;
-    padding-right: 20px;
+    padding-right: 16px;
     border-right: 1.5px solid #e2e8f0;
-    margin-right: 20px;
+    margin-right: 16px;
     align-self: center;
     flex-shrink: 0;
 }
@@ -2338,14 +2339,14 @@
     color: #94a3b8;
     font-size: 14px;
     font-weight: 700;
-    margin-left: 12px;
+    margin-left: 10px;
 }
 
 /* Labels */
 .cpv-branch-label {
     font-size: 11px;
     font-weight: 700;
-    width: 96px;
+    width: 88px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -2464,11 +2465,13 @@
 .cpv-sub-branch-toggle-row {
     display: flex;
     align-items: center;
-    padding-top: 4px;
+    padding-top: 6px;
+    padding-left: 32px;
 }
 
 /* SVG Brackets */
 .cpv-bracket-svg-wrap {
+    position: relative;
     width: 40px;
     flex-shrink: 0;
     align-self: stretch;
@@ -2531,12 +2534,53 @@
 }
 
 .cpv-sub-bracket-wrap {
+    position: relative;
     width: 32px;
     min-width: 32px;
     align-self: stretch;
     display: flex;
     align-items: center;
     justify-content: center;
+}
+
+.cpv-arm-arrow {
+    position: absolute;
+    right: 0;
+    width: 0;
+    height: 0;
+    transform: translateY(-50%);
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    pointer-events: none;
+}
+
+.cpv-arrow-promo {
+    border-left: 6px solid #701a2b;
+}
+
+.cpv-arrow-lat {
+    border-left: 6px solid #0284c7;
+}
+
+.cpv-next-level-btn {
+    border: 1px dashed rgba(112, 26, 43, 0.45);
+    background: #fff7f8;
+    color: #701a2b;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 8px;
+    line-height: 1.4;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+}
+
+.cpv-next-level-btn:hover,
+.cpv-next-level-btn.is-open {
+    background: #701a2b;
+    color: #ffffff;
+    border-style: solid;
 }
 
 .cpv-sub-bracket-svg {
@@ -2555,6 +2599,7 @@
 .cpv-sub-chain-row {
     display: flex;
     align-items: center;
+    flex-wrap: nowrap;
     gap: 8px;
     white-space: nowrap;
 }

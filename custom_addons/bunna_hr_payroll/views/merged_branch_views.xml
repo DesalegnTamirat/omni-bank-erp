@@ -95,5 +95,5 @@
               parent="menu_hr_payroll_configuration"
               action="action_merged_branch"
               sequence="26"
-              groups="bunna_hr_payroll.group_hr_payroll_manager"/>
+              groups="bunna_hr_payroll.group_hr_payroll_user"/>
 </odoo>

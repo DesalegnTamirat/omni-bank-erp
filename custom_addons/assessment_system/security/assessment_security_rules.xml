@@ -271,11 +271,11 @@
         <!-- RESULT PUBLICATIONS ISOLATION (FR-EXM-071)           -->
         <!-- ==================================================== -->
 
-        <!-- Employee / Candidate / Portal Applicant: Can ONLY see their own published result line -->
+        <!-- Employee / Candidate / Portal Applicant: See own published result line, or all lines in same vacancy when HR enables share_peer_results -->
         <record id="rule_assessment_result_publication_line_user_own" model="ir.rule">
-            <field name="name">Assessment Result Publication Line: Employee/Applicant - Own Results Only</field>
+            <field name="name">Assessment Result Publication Line: Employee/Applicant - Own or Shared Same-Vacancy Results</field>
             <field name="model_id" ref="model_assessment_result_publication_line"/>
-            <field name="domain_force">['&amp;', ('publication_id.state', '=', 'published'), '|', '|', '|', '|', '|', ('user_id', '=', user.id), ('employee_id.user_id', '=', user.id), ('applicant_id.partner_id.user_ids', 'in', [user.id]), ('candidate_email', '=ilike', user.login), ('candidate_code', 'in', [user.employee_id.identification_id or '___none___', user.employee_id.barcode or '___none___', user.login or '___none___', user.name or '___none___']), ('candidate_name_private', '=ilike', user.name)]</field>
+            <field name="domain_force">['&amp;', ('publication_id.state', '=', 'published'), '|', '|', '|', '|', '|', '|', ('user_id', '=', user.id), ('employee_id.user_id', '=', user.id), ('applicant_id.partner_id.user_ids', 'in', [user.id]), ('candidate_email', '=ilike', user.login), ('candidate_code', 'in', [user.employee_id.identification_id or '___none___', user.employee_id.barcode or '___none___', user.login or '___none___', user.name or '___none___']), ('candidate_name_private', '=ilike', user.name), '&amp;', ('publication_id.share_peer_results', '=', True), '|', '|', '|', '|', '|', ('publication_id.line_ids.user_id', '=', user.id), ('publication_id.line_ids.employee_id.user_id', '=', user.id), ('publication_id.line_ids.applicant_id.partner_id.user_ids', 'in', [user.id]), ('publication_id.line_ids.candidate_email', '=ilike', user.login), ('publication_id.line_ids.candidate_code', 'in', [user.employee_id.identification_id or '___none___', user.employee_id.barcode or '___none___', user.login or '___none___', user.name or '___none___']), ('publication_id.line_ids.candidate_name_private', '=ilike', user.name)]</field>
             <field name="groups" eval="[(4, ref('base.group_user')), (4, ref('base.group_portal'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_performance_eligibility_config_list" model="ir.ui.view">
+        <field name="name">performance.eligibility.config.list</field>
+        <field name="model">performance.eligibility.config</field>
+        <field name="arch" type="xml">
+            <list string="Scorecard Eligibility Rules">
+                <field name="name"/>
+                <field name="enforce_min_service"/>
+                <field name="min_service_months"/>
+                <field name="exclude_probation"/>
+                <field name="probation_cutoff"/>
+                <field name="require_h1_accepted_for_h2"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_performance_eligibility_config_form" model="ir.ui.view">
+        <field name="name">performance.eligibility.config.form</field>
+        <field name="model">performance.eligibility.config</field>
+        <field name="arch" type="xml">
+            <form string="Scorecard Eligibility Configuration">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Eligibility Policy"/>
+                        <h1>
+                            <field name="name"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Minimum Service Duration">
+                            <field name="enforce_min_service"/>
+                            <field name="min_service_months" invisible="not enforce_min_service"/>
+                            <field name="require_h1_accepted_for_h2"/>
+                        </group>
+                        <group string="Probation Period Check">
+                            <field name="exclude_probation"/>
+                            <field name="probation_cutoff" invisible="not exclude_probation"/>
+                            <field name="fallback_probation_months" invisible="not exclude_probation"/>
+                            <field name="active" widget="boolean_toggle"/>
+                        </group>
+                    </group>
+                    <group string="Policy Notes">
+                        <field name="notes" nolabel="1" placeholder="Document eligibility policy rules or exceptions..."/>
+                    </group>
+                    <div class="alert alert-info mt-3" role="alert">
+                        <i class="fa fa-info-circle me-2" title="Eligibility Calculation Details"/>
+                        <strong>How Eligibility Is Evaluated Across All Tiers:</strong>
+                        <ul class="mb-0 mt-1">
+                            <li><strong>Minimum Service (Months):</strong> Employees must have completed the configured months from their hire date by the period end (and equivalent 30-day months in their dominant position for Tier 2 &amp; Tier 3).</li>
+                            <li><strong>Probation Check:</strong> Excludes employees whose HR Probation End Date (or fallback probation months from hire date) extends beyond the selected cutoff date.</li>
+                            <li><strong>H2 Prerequisite:</strong> Requires an accepted H1 Scorecard/Appraisal before generating H2 for employees who were eligible in H1.</li>
+                        </ul>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_performance_eligibility_config" model="ir.actions.act_window">
+        <field name="name">Scorecard Eligibility Rules</field>
+        <field name="res_model">performance.eligibility.config</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Configure Scorecard Eligibility Rules
+            </p>
+            <p>
+                Define minimum service duration (in months), probation completion checks, and H1 acceptance prerequisites applied across all scorecard tiers.
+            </p>
+        </field>
+    </record>
+
+    <menuitem id="menu_performance_eligibility_config"
+              name="Scorecard Eligibility"
+              parent="menu_scorecard_config"
+              action="action_performance_eligibility_config"
+              groups="performance_management.group_performance_admin"
+              sequence="75"/>
+</odoo>

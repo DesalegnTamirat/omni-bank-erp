@@ -101,7 +101,7 @@ def get_cbs_credentials(env):
                     fresh_cr.rollback()
                     _logger.warning("Could not query cbs_integration table: %s", exc)
     except Exception as exc:
-        _logger.warning("Could not open isolated cursor for CBS credentials: %s", exc)
+        _logger.warning("Could not open isolated database cursor (%s)", type(exc).__name__)
 
     # 3. Fallback to system parameters (configured by Administrator in Settings)
     try:
@@ -166,7 +166,7 @@ def get_cbs_access_token(env, username, password, base_url, force_refresh=False)
     except Exception as exc:
         _TOKEN_FAIL_CACHE["key"] = fail_key
         _TOKEN_FAIL_CACHE["until"] = now + 15
-        _logger.error("Error during CBS authentication login: %s", str(exc))
+        _logger.error("Error during CBS authentication login (%s)", type(exc).__name__)
 
     return None
 
@@ -289,12 +289,13 @@ def parse_cbs_response_customer(raw_data, query_identifier=None, id_type="accoun
     sol_id = get_val(["SOL_ID", "sol_id", "solId"], "")
 
     # 10. Account Type / Product
-    account_type = get_val(["ACCOUNT_TYPE", "account_type", "accountType", "schmType", "schmCode"], "Saving Account")
+    raw_acct_type = get_val(["ACCOUNT_TYPE", "account_type", "accountType", "schmType", "schmCode"])
+    account_type = str(raw_acct_type).strip() if raw_acct_type else False
 
     # 11. Account Status
     # Standard Finacle status codes:
     # A = Active / Open, I = Inactive / Frozen, D = Dormant, F = Frozen, C = Closed, T = Total Freeze
-    raw_status = str(get_val(["ACCOUNT_STATUS", "account_status", "accountStatus", "status"], "A")).strip().upper()
+    raw_status = str(get_val(["ACCOUNT_STATUS", "account_status", "accountStatus", "status"]) or "").strip().upper()
     if raw_status in ("A", "ACTIVE", "OPEN", "O"):
         account_status = "active"
     elif raw_status in ("D", "DORMANT"):
@@ -304,11 +305,13 @@ def parse_cbs_response_customer(raw_data, query_identifier=None, id_type="accoun
     elif raw_status in ("C", "CLOSED"):
         account_status = "closed"
     else:
-        account_status = "active"
+        account_status = False
 
     # 12. Customer Segment
-    raw_segment = str(get_val(["CUSTOMER_SEGMENT", "customer_segment", "customerSegment", "segment"], "Retail")).strip().lower()
-    if "sme" in raw_segment or "commercial" in raw_segment:
+    raw_segment = str(get_val(["CUSTOMER_SEGMENT", "customer_segment", "customerSegment", "segment"]) or "").strip().lower()
+    if not raw_segment:
+        customer_segment = False
+    elif "sme" in raw_segment or "commercial" in raw_segment:
         customer_segment = "sme"
     elif "corp" in raw_segment:
         customer_segment = "corporate"
@@ -318,13 +321,17 @@ def parse_cbs_response_customer(raw_data, query_identifier=None, id_type="accoun
         customer_segment = "youth"
     elif "staff" in raw_segment or "employee" in raw_segment:
         customer_segment = "staff"
-    else:
+    elif "retail" in raw_segment or "indiv" in raw_segment:
         customer_segment = "retail"
+    else:
+        customer_segment = False
 
     # 13. Preferred Language
     # AMH = Amharic, ENG = English, ORO/ORM = Afan Oromo, TIG = Tigrigna, SOM = Somali
-    raw_lang = str(get_val(["PREFERRED_LANGUAGE", "preferred_language", "preferredLanguage", "language"], "AMH")).strip().upper()
-    if "ENG" in raw_lang:
+    raw_lang = str(get_val(["PREFERRED_LANGUAGE", "preferred_language", "preferredLanguage", "language"]) or "").strip().upper()
+    if not raw_lang:
+        preferred_language = False
+    elif "ENG" in raw_lang:
         preferred_language = "english"
     elif "ORO" in raw_lang or "ORM" in raw_lang or "AFAN" in raw_lang:
         preferred_language = "afan_oromo"
@@ -332,8 +339,10 @@ def parse_cbs_response_customer(raw_data, query_identifier=None, id_type="accoun
         preferred_language = "tigrigna"
     elif "SOM" in raw_lang:
         preferred_language = "somali"
-    else:
+    elif "AMH" in raw_lang:
         preferred_language = "amharic"
+    else:
+        preferred_language = False
 
     # 14. Account Ownership
     account_ownership = str(get_val(["ACCOUNT_OWNERSHIP", "account_ownership", "accountOwnership", "ownership", "ownershipType"], "")).strip() or False
@@ -357,7 +366,8 @@ def parse_cbs_response_customer(raw_data, query_identifier=None, id_type="accoun
             acct_opn_date = raw_str[:10]
 
     # 17. Customer Type Description
-    customer_type = str(get_val(["CUSTOMER_SEGMENT", "customer_segment", "customerType", "custType", "CUSTOMER_TYPE"], "Retail")).strip()
+    raw_cust_type = get_val(["CUSTOMER_SEGMENT", "customer_segment", "customerType", "custType", "CUSTOMER_TYPE"])
+    customer_type = str(raw_cust_type).strip() if raw_cust_type else False
 
     return {
         "name": str(name).strip() if name else False,
@@ -371,7 +381,7 @@ def parse_cbs_response_customer(raw_data, query_identifier=None, id_type="accoun
         "branch_name": str(branch_name).strip() if branch_name else False,
         "sol_id": str(sol_id).strip() if sol_id else False,
         "customer_type": customer_type,
-        "account_type": str(account_type).strip() if account_type else "Saving Account",
+        "account_type": account_type,
         "account_status": account_status,
         "customer_segment": customer_segment,
         "preferred_language": preferred_language,
@@ -418,7 +428,7 @@ def query_cbs_api(env, identifier, id_type="account"):
     if not endpoint:
         return False, None, _("Core Banking System (CBS) endpoint is not configured. Please configure CBS in Settings.")
 
-    # Determine base host URL (e.g. http://10.1.11.242:7001)
+    # Determine base host URL (e.g. https://cbs-gateway-host:7001)
     base_url = endpoint
     for suffix in ("/api/cbs/customer-details", "/customer", "/api"):
         if base_url.endswith(suffix):

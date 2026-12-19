@@ -17,11 +17,10 @@ class DisciplineRevocationWizard(models.TransientModel):
     def action_confirm_revocation(self):
         """to: Revoke case with mandatory justification preserving original record."""
         self.ensure_one()
-        # Revocation Authority Check
-        if not self.env.user.has_group('discipline_management.group_discipline_admin'):
-            raise UserError(_('Revocation Authority Violation: Only authorized HR Administrators or Senior Management can revoke disciplinary cases.'))
-
         case = self.case_id
+        # Revocation Authority Check
+        if not case._can_user_revoke_case():
+            raise UserError(_('Revocation Authority Violation: Only CPCO, POMD / Committee Secretary, or HR Administrators can revoke disciplinary cases.'))
         if case.is_exonerated_case or case.punishment_type == 'exonerate' or case.appeal_outcome_type == 'exonerated':
             raise UserError(_('Invalid Action: Case "%s" has already been fully exonerated on appeal. An exonerated case has no active penalties and cannot be revoked.') % case.name)
         if not self.revocation_reason:
@@ -30,7 +29,7 @@ class DisciplineRevocationWizard(models.TransientModel):
         today = fields.Date.context_today(self)
 
         # Mark case as revoked without deleting
-        case.write({
+        case.sudo().with_context(force_write=True).write({
             'state': 'revoked',
             'is_revoked': True,
             'revocation_reason': self.revocation_reason,
@@ -61,12 +60,42 @@ class DisciplineRevocationWizard(models.TransientModel):
                 if versions:
                     versions.write({'active': True})
 
-        # Cancel any active/pending payroll penalties associated with this case
-        case.sudo().payroll_penalty_ids.write({'state': 'cancelled'})
+        # Cancel unpaid payroll penalties; for already-deducted penalties, issue a normal next-month refund
+        PayrollPenalty = self.env['discipline.payroll.penalty'].sudo()
+        all_pens = case.sudo().payroll_penalty_ids
+        unpaid_pens = all_pens.filtered(lambda p: p.transaction_type == 'deduction' and p.state in ('pending', 'transferred'))
+        if unpaid_pens:
+            unpaid_pens.write({'state': 'cancelled'})
+
+        deducted_pens = all_pens.filtered(lambda p: p.transaction_type == 'deduction' and p.state == 'deducted')
+        existing_refunds = all_pens.filtered(lambda p: p.transaction_type == 'refund' and p.state != 'cancelled')
+        refund_created = False
+        if deducted_pens and not existing_refunds:
+            total_refund = sum(deducted_pens.mapped('calculated_amount'))
+            if total_refund > 0:
+                next_month_str = str((today.month % 12) + 1)
+                PayrollPenalty.create({
+                    'case_id': case.id,
+                    'employee_id': case.employee_id.id,
+                    'transaction_type': 'refund',
+                    'penalty_type': 'reimbursement',
+                    'refund_amount': total_refund,
+                    'payroll_month': next_month_str,
+                    'effective_date': today,
+                    'state': 'pending',
+                    'is_appeal_held': False,
+                    'notes': _('Full reimbursement for revoked Case %s (originally deducted prior to revocation).') % case.name,
+                })
+                refund_created = True
+
+        if refund_created or existing_refunds:
+            case.with_context(force_write=True).write({'deduction_status': 'refund_scheduled'})
+        elif unpaid_pens:
+            case.with_context(force_write=True).write({'deduction_status': 'cancelled'})
 
         # Post immutable audit log in chatter
         case.message_post(
-            body=_('CASE REVOKED by HR Administrator %s on %s.\nJustification: %s\nApproval Details: %s') % (
+            body=_('CASE REVOKED by %s on %s.\nJustification: %s\nApproval Details: %s') % (
                 self.env.user.name, today, self.revocation_reason, self.approval_notes
             )
         )

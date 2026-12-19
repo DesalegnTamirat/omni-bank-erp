@@ -9,6 +9,10 @@ from odoo.http import request
 from odoo.tools import file_open
 
 PAGE = 'resl/static/agreement/index.html'
+PDF_CONFIG = 'resl.pdf.config'
+_CONTENT_TYPE = 'Content-Type'
+_CACHE_CONTROL = 'Cache-Control'
+_NO_STORE = 'no-store'
 
 
 class ReslAgreementController(http.Controller):
@@ -27,19 +31,19 @@ class ReslAgreementController(http.Controller):
         payload = json.dumps(cfg, ensure_ascii=False).replace('</', '<\\/')
         html = html.replace('/*CONFIG*/null', payload, 1)
         return request.make_response(html, headers=[
-            ('Content-Type', 'text/html; charset=utf-8'),
-            ('Cache-Control', 'no-store'),
+            (_CONTENT_TYPE, 'text/html; charset=utf-8'),
+            (_CACHE_CONTROL, _NO_STORE),
         ])
 
     @http.route('/resl/agreement/new', type='http', auth='user')
-    def agreement_page_new(self, amt='0', term='1', agreed='', **kw):
+    def agreement_page_new(self, amt='0', agreed='', **kw):
         """Part A of a request that does not exist yet (opened from the New
         form). Read-only: nothing is created or saved here."""
         try:
-            amount, months = float(amt), int(float(term))
+            amount = float(amt)
         except ValueError:
-            amount, months = 0.0, 1
-        cfg = request.env['resl.loan']._agr_config_new(amount, months, agreed=(agreed == '1'))
+            amount = 0.0
+        cfg = request.env['resl.loan']._agr_config_new(amount, agreed=(agreed == '1'))
         return self._render_page(cfg)
 
     @http.route('/resl/agreement/<int:loan_id>', type='http', auth='user')
@@ -86,7 +90,7 @@ class ReslAgreementController(http.Controller):
     @http.route('/resl/agreement/page_img/<int:config_id>/<int:page_num>', type='http', auth='user')
     def agreement_page_image(self, config_id, page_num, **kw):
         import base64
-        config = request.env['resl.pdf.config'].sudo().browse(config_id).exists()
+        config = request.env[PDF_CONFIG].sudo().browse(config_id).exists()
         if not config:
             raise NotFound()
         fld = f'page_{page_num}_image'
@@ -96,8 +100,8 @@ class ReslAgreementController(http.Controller):
         return request.make_response(
             base64.b64decode(data),
             headers=[
-                ('Content-Type', 'image/png'),
-                ('Cache-Control', 'no-store'),
+                (_CONTENT_TYPE, 'image/png'),
+                (_CACHE_CONTROL, _NO_STORE),
             ]
         )
 
@@ -105,11 +109,11 @@ class ReslAgreementController(http.Controller):
     def agreement_config_pdf(self, config_id=None, **kw):
         import base64
         if config_id:
-            config = request.env['resl.pdf.config'].sudo().browse(config_id).exists()
+            config = request.env[PDF_CONFIG].sudo().browse(config_id).exists()
         else:
-            config = request.env['resl.pdf.config'].sudo().search([('is_active', '=', True)], limit=1)
+            config = request.env[PDF_CONFIG].sudo().search([('is_active', '=', True)], limit=1)
             if not config:
-                config = request.env['resl.pdf.config'].sudo().search([], limit=1)
+                config = request.env[PDF_CONFIG].sudo().search([], limit=1)
         if not config or not config.agreement_pdf:
             raise NotFound()
         data = base64.b64decode(config.agreement_pdf)
@@ -117,8 +121,8 @@ class ReslAgreementController(http.Controller):
         return request.make_response(
             data,
             headers=[
-                ('Content-Type', 'application/pdf'),
+                (_CONTENT_TYPE, 'application/pdf'),
                 ('Content-Disposition', f'inline; filename="{filename}"'),
-                ('Cache-Control', 'no-store'),
+                (_CACHE_CONTROL, _NO_STORE),
             ]
         )

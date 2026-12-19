@@ -103,4 +103,127 @@
               groups="performance_management.group_performance_planning,performance_management.group_performance_hr,performance_management.group_performance_admin"
               sequence="25"/>
 
+    <!-- Tier 2 Score Allocation Views -->
+    <record id="view_performance_t2_score_allocation_list" model="ir.ui.view">
+        <field name="name">performance.t2.score.allocation.list</field>
+        <field name="model">performance.t2.score.allocation</field>
+        <field name="arch" type="xml">
+            <list string="Tier 2 Score Allocation Configuration" editable="bottom">
+                <field name="eligible_target_job_ids" column_invisible="1"/>
+                <field name="eligible_source_job_ids" column_invisible="1"/>
+                <field name="target_job_id" string="Target Position" domain="[('id', 'in', eligible_target_job_ids)]" options="{'no_create': True}"/>
+                <field name="target_operating_unit_id" string="Target Operating Unit" options="{'no_create': True}"/>
+                <field name="source_tier" string="Source Tier"/>
+                <field name="source_job_id" string="Source Position" domain="[('id', 'in', eligible_source_job_ids)]" options="{'no_create': True}"/>
+                <field name="source_operating_unit_id" string="Source Operating Unit" options="{'no_create': True}"/>
+                <field name="source_weight" string="Source Share (%)"/>
+                <field name="own_weight" string="Own Share (%)"/>
+                <field name="active" widget="boolean_toggle"/>
+                <field name="description" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_performance_t2_score_allocation_form" model="ir.ui.view">
+        <field name="name">performance.t2.score.allocation.form</field>
+        <field name="model">performance.t2.score.allocation</field>
+        <field name="arch" type="xml">
+            <form string="Tier 2 Score Allocation Configuration">
+                <sheet>
+                    <field name="active" invisible="1"/>
+                    <field name="eligible_target_job_ids" invisible="1"/>
+                    <field name="eligible_source_job_ids" invisible="1"/>
+                    <div class="oe_title">
+                        <label for="name" string="Allocation Rule"/>
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Target (Receives Score)">
+                            <field name="target_job_id" domain="[('id', 'in', eligible_target_job_ids)]" options="{'no_create': True}"/>
+                            <field name="target_operating_unit_id" options="{'no_create': True}"/>
+                        </group>
+                        <group string="Source (Provides Score)">
+                            <field name="source_tier"/>
+                            <field name="source_job_id" domain="[('id', 'in', eligible_source_job_ids)]" options="{'no_create': True}"/>
+                            <field name="source_operating_unit_id" options="{'no_create': True}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Score Weight Distribution">
+                            <label for="source_weight" string="Source Share"/>
+                            <div class="o_row">
+                                <field name="source_weight"/>
+                                <span>%</span>
+                            </div>
+                            <label for="own_weight" string="Own Tier 2 Share"/>
+                            <div class="o_row">
+                                <field name="own_weight"/>
+                                <span>%</span>
+                            </div>
+                        </group>
+                        <group string="Settings">
+                            <field name="active" widget="boolean_toggle"/>
+                        </group>
+                    </group>
+                    <group string="Configuration Notes">
+                        <field name="description" nolabel="1" placeholder="Add optional notes or policy reference for this Tier 2 allocation rule..."/>
+                    </group>
+                    <div class="alert alert-info mt-3" role="alert">
+                        <i class="fa fa-info-circle me-2"/>
+                        <strong>Tier 2 Average Score Formula:</strong><br/>
+                        <code>Average Score = (Source Share % × Source Score) + (Own Tier 2 Share % × Tier 2 Own KPI Score)</code>
+                        <div class="small text-muted mt-1">
+                            Matches by exact Target Position + Operating Unit first, then Target Operating Unit, then Target Job Position. Tier 3 employees still inherit this Tier 2's own KPI score as their Work Unit Score.
+                        </div>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_performance_t2_score_allocation_search" model="ir.ui.view">
+        <field name="name">performance.t2.score.allocation.search</field>
+        <field name="model">performance.t2.score.allocation</field>
+        <field name="arch" type="xml">
+            <search string="Tier 2 Score Allocation Configurations">
+                <field name="name"/>
+                <field name="target_job_id"/>
+                <field name="target_operating_unit_id"/>
+                <field name="source_job_id"/>
+                <field name="source_operating_unit_id"/>
+                <filter string="Active" name="active" domain="[('active', '=', True)]"/>
+                <filter string="Archived" name="inactive" domain="[('active', '=', False)]"/>
+                <group name="group_by">
+                    <filter string="Target Position" name="group_target_job" context="{'group_by': 'target_job_id'}"/>
+                    <filter string="Target Operating Unit" name="group_target_ou" context="{'group_by': 'target_operating_unit_id'}"/>
+                    <filter string="Source Position" name="group_source_job" context="{'group_by': 'source_job_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_performance_t2_score_allocation" model="ir.actions.act_window">
+        <field name="name">Tier 2 Score Allocation</field>
+        <field name="res_model">performance.t2.score.allocation</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_performance_t2_score_allocation_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create your first Tier 2 Score Allocation Rule!
+            </p>
+            <p>
+                Define which Tier 2 Job Position or Operating Unit takes a percentage share from another Position / Operating Unit (or Corporate Tier 1) appraisal.
+            </p>
+        </field>
+    </record>
+
+    <menuitem id="menu_config_t2_score_allocation"
+              name="Tier 2 Score Allocation"
+              parent="menu_appraisal_config"
+              action="action_performance_t2_score_allocation"
+              groups="performance_management.group_performance_planning,performance_management.group_performance_hr,performance_management.group_performance_admin"
+              sequence="26"/>
+
 </odoo>

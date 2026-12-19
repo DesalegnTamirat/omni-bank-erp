@@ -2,6 +2,9 @@
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError
 
+HR_EMPLOYEE_MODEL = 'hr.employee'
+
+
 class ResCompany(models.Model):
     _inherit = 'res.company'
 
@@ -16,7 +19,7 @@ class ResCompany(models.Model):
     })
 
     signatory_employee_id = fields.Many2one(
-        'hr.employee',
+        HR_EMPLOYEE_MODEL,
         string="Authorized HR Manager",
         default=lambda self: self._default_signatory_employee_id(),
         ondelete='set null'
@@ -68,18 +71,18 @@ class ResCompany(models.Model):
         if hr_group and hr_group.user_ids:
             active_hr_user = hr_group.user_ids.filtered(lambda u: u.active)[:1]
             if active_hr_user:
-                emp = self.env['hr.employee'].sudo().search([('user_id', '=', active_hr_user.id)], limit=1)
+                emp = self.env[HR_EMPLOYEE_MODEL].sudo().search([('user_id', '=', active_hr_user.id)], limit=1)
                 if emp:
                     return emp.id
         # Fallback to current logged-in employee if no resignation manager is found
-        emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.uid)], limit=1)
+        emp = self.env[HR_EMPLOYEE_MODEL].sudo().search([('user_id', '=', self.env.uid)], limit=1)
         return emp.id if emp else False
 
     @api.model
     def _default_signatory_job_id(self):
         emp_id = self._default_signatory_employee_id()
         if emp_id:
-            emp = self.env['hr.employee'].sudo().browse(emp_id)
+            emp = self.env[HR_EMPLOYEE_MODEL].sudo().browse(emp_id)
             job = getattr(emp, 'job_position', False) or getattr(emp, 'job_id', False)
             if job:
                 return job.id

@@ -67,7 +67,7 @@ class HrLeaveInheritCustom(models.Model):
         defaults['is_computed'] = ctx.get('default_is_computed', True)
         defaults['custom_saved'] = ctx.get('default_custom_saved', False)
         defaults['is_edit_mode'] = ctx.get('default_is_edit_mode', False)
-        defaults['leave_request_status'] = ctx.get('default_leave_request_status', 'fetch')
+        defaults['leave_request_status'] = ctx.get('default_leave_request_status', 'draft')
 
         defaults['date_from'] = False
         defaults['date_to'] = False
@@ -183,7 +183,7 @@ class HrLeaveInheritCustom(models.Model):
             'delegated_employee_id': del_emp_id,
             'computed_leave': 0.0,
             'fetch_status': 'fetched',
-            'leave_request_status': 'fetch',
+            'leave_request_status': 'draft',
         }
 
     holiday_status_id = fields.Many2one('hr.leave.type', string='Leave Reason', default=False)
@@ -273,6 +273,13 @@ class HrLeaveInheritCustom(models.Model):
 
     leave_start_date = fields.Date(string='Start Date')
     leave_end_date = fields.Date(string='End Date')
+    is_transferred_scheduled = fields.Boolean(
+        string='Transferred Scheduled Balance',
+        default=False,
+        copy=False,
+        help="Marks an approved Schedule Leave balance migrated from a previous system. "
+             "Populates the Scheduled Balance pool without deducting from post-cutover Accrued Balance.",
+    )
     custom_saved = fields.Boolean(string='Is Saved', default=False)
     leave_reference = fields.Char(
         string='Reference No.',
@@ -433,10 +440,11 @@ class HrLeaveInheritCustom(models.Model):
                     return u.sudo().employee_id
         return False
 
-    def _send_discuss_chat_notification(self, recipient_partner, subject, html_content):
+    def _send_discuss_chat_notification(self, recipient_partner, subject, html_content, notif_type='info', summary_text=None):
         """Send a direct 1-on-1 discuss chat message to the recipient partner,
-        pin the channel in their Discuss list, AND create an Inbox notification
-        so the message appears in Discuss → Inbox when the user logs in.
+        pin the channel in their Discuss list, create an Inbox notification,
+        and push a real-time bus event so the Discuss chat window opens
+        immediately like Live Chat (both live and upon login).
         """
         if not recipient_partner:
             return False
@@ -485,6 +493,21 @@ class HrLeaveInheritCustom(models.Model):
                                 'res_partner_id': recipient_partner.id,
                             })
 
+                # ── 4. Push real-time Live Chat popup event via bus.bus ──────
+                try:
+                    self.env['bus.bus']._sendone(
+                        recipient_partner,
+                        'hr_leave_custom/open_chat',
+                        {
+                            'channel_id': channel.id,
+                            'title': subject,
+                            'message': summary_text or subject,
+                            'notif_type': notif_type,
+                        },
+                    )
+                except Exception as bus_err:
+                    _logger.warning("Could not push live chat bus event: %s", bus_err)
+
                 _logger.info(
                     "Sent discuss chat+inbox notification to partner %s (#%s) for leave %s (#%s)",
                     recipient_partner.name, recipient_partner.id, self.leave_reference, self.id
@@ -493,6 +516,43 @@ class HrLeaveInheritCustom(models.Model):
         except Exception as e:
             _logger.warning("Failed to send discuss chat notification to %s: %s", recipient_partner.name, e)
         return False
+
+    @api.model
+    def get_unread_leave_chat_channels(self):
+        """Return unread DM discuss.channel IDs containing leave notifications
+        for the current user so the frontend opens them immediately on login."""
+        partner = self.env.user.partner_id
+        if not partner:
+            return []
+        try:
+            members = self.env['discuss.channel.member'].sudo().search([
+                ('partner_id', '=', partner.id),
+                ('channel_id.channel_type', '=', 'chat'),
+            ], order='last_interest_dt desc, id desc', limit=20)
+            unread_channels = []
+            for m in members:
+                if (m.message_unread_counter or 0) > 0:
+                    last_msg = self.env['mail.message'].sudo().search([
+                        ('model', '=', 'discuss.channel'),
+                        ('res_id', '=', m.channel_id.id),
+                        ('message_type', '=', 'comment'),
+                    ], order='id desc', limit=1)
+                    if last_msg and (
+                        'Leave Request' in (last_msg.subject or '')
+                        or 'Leave Request' in (last_msg.body or '')
+                        or 'LR-' in (last_msg.subject or '')
+                        or 'LR-' in (last_msg.body or '')
+                    ):
+                        unread_channels.append({
+                            'channel_id': m.channel_id.id,
+                            'title': last_msg.subject or _('Leave Notification'),
+                        })
+                        if len(unread_channels) >= 3:
+                            break
+            return unread_channels
+        except Exception as e:
+            _logger.warning("Could not fetch unread leave chat channels: %s", e)
+            return []
 
     @api.depends('employee_id', 'employee_id.gender')
     def _compute_employee_gender(self):
@@ -504,13 +564,11 @@ class HrLeaveInheritCustom(models.Model):
         is_admin = (
             self.env.is_superuser() or
             user.has_group('base.group_system') or
-            user.has_group('base.group_erp_manager') or
             user.has_group('hr_holidays.group_hr_holidays_manager')
         )
         is_hr = (
             user.has_group('hr_holidays.group_hr_holidays_user') or
-            user.has_group('hr_leave_request_custom.group_hr_leave_suspense_hr') or
-            user.has_group('hr.group_hr_manager')
+            user.has_group('hr_leave_request_custom.group_hr_leave_suspense_hr')
         )
         emp = (user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)).sudo() if user else False
         is_active_delegate = False
@@ -820,7 +878,7 @@ class HrLeaveInheritCustom(models.Model):
                 record.show_approve_btn = False
                 record.show_refuse_btn = False
                 record.show_cancel_btn = False
-            elif status in ('draft', 'fetch'):
+            elif status == 'draft':
                 if editing:
                     record.fields_readonly = False
                     record.show_save_btn = True
@@ -966,6 +1024,8 @@ class HrLeaveInheritCustom(models.Model):
         if self.env.context.get('discard_mode'):
             return
         for record in self:
+            if record.is_transferred_scheduled:
+                continue
             days = record.number_of_days
             if not days:
                 continue
@@ -979,12 +1039,11 @@ class HrLeaveInheritCustom(models.Model):
 
     leave_request_status = fields.Selection([
         ('draft', 'Draft'),
-        ('fetch', 'Fetch'),
         ('notify', 'Notify'),
         ('approved', 'Approved'),
         ('refused', 'Refused'),
         ('cancel', 'Cancelled'),
-    ], default='fetch', string='Leave Status', readonly=True)
+    ], default='draft', string='Leave Status', readonly=True)
 
     def _sync_datetime_fields(self):
         if not self.leave_start_date:
@@ -1830,6 +1889,8 @@ class HrLeaveInheritCustom(models.Model):
         ]).ids
 
         for record in self:
+            if record.is_transferred_scheduled:
+                continue
             if not record.leave_start_date or not record.employee_id:
                 continue
 
@@ -1844,6 +1905,7 @@ class HrLeaveInheritCustom(models.Model):
                 ('employee_id', '=', record.employee_id.id),
                 ('state', 'in', ['confirm', 'validate', 'validate1']),
                 ('custom_saved', '=', True),
+                ('is_transferred_scheduled', '=', False),
                 ('leave_start_date', '<=', record_end),
                 ('leave_end_date', '>=', record.leave_start_date),
                 ('id', '!=', record.id or 0),
@@ -2107,8 +2169,8 @@ class HrLeaveInheritCustom(models.Model):
                     record.sudo().with_context(leave_skip_state_check=True).write({'leave_request_status': 'approved'})
                 elif new_state == 'refuse' and record.leave_request_status not in ('refused',):
                     record.sudo().with_context(leave_skip_state_check=True).write({'leave_request_status': 'refused'})
-                elif new_state == 'confirm' and record.leave_request_status == 'fetch':
-                    record.sudo().with_context(leave_skip_state_check=True).write({'leave_request_status': 'draft', 'custom_saved': True})
+                elif new_state == 'confirm' and record.leave_request_status == 'draft' and not record.custom_saved:
+                    record.sudo().with_context(leave_skip_state_check=True).write({'custom_saved': True})
 
         return res
 
@@ -2135,6 +2197,10 @@ class HrLeaveInheritCustom(models.Model):
         Idempotent - never overwrites an existing reference."""
         Sequence = self.env['ir.sequence'].sudo()
         for record in self:
+            if record.is_transferred_scheduled:
+                if not record.leave_reference or record.leave_reference == 'New':
+                    record.leave_reference = f"TR-{record.id:06d}"
+                continue
             if record.custom_saved and (not record.leave_reference or record.leave_reference == 'New'):
                 ref = Sequence.next_by_code('hr.leave.reference')
                 if ref:
@@ -2147,7 +2213,7 @@ class HrLeaveInheritCustom(models.Model):
             try:
                 for field_name, value in self._get_employee_fetch_values(record.employee_id).items():
                     record[field_name] = value
-                record.leave_request_status = 'fetch'
+                record.leave_request_status = 'draft'
             except Exception as e:
                 _logger.error(f"Error fetching employee data: {str(e)}")
                 raise UserError(_("Error fetching employee data: %s") % str(e))
@@ -2388,6 +2454,16 @@ class HrLeaveInheritCustom(models.Model):
                     message_type='comment',
                     subtype_xmlid='mail.mt_comment',
                 )
+                if record.chief_id and record.chief_id.user_id and record.chief_id.user_id.partner_id:
+                    record._send_discuss_chat_notification(
+                        record.chief_id.user_id.partner_id,
+                        _("[%s] Forwarded to Chief for Approval: %s") % (ref_no, record.employee_id.name),
+                        notify_body,
+                        notif_type='warning',
+                        summary_text=_("%s requested Leave Without Pay (%s days) — Chief approval needed.") % (
+                            record.employee_id.name, record.number_of_days
+                        ),
+                    )
             except Exception as e:
                 _logger.warning(f"Could not post chief chatter: {e}")
 
@@ -2450,6 +2526,16 @@ class HrLeaveInheritCustom(models.Model):
                     message_type='comment',
                     subtype_xmlid='mail.mt_comment',
                 )
+                if manager_user and manager_user.partner_id:
+                    record._send_discuss_chat_notification(
+                        manager_user.partner_id,
+                        _("[%s] Chief Approved - Ready for Manager Approval: %s") % (ref_no, record.employee_id.name),
+                        chief_body,
+                        notif_type='warning',
+                        summary_text=_("Chief approved %s's Leave Without Pay (%s). Ready for Manager approval.") % (
+                            record.employee_id.name, ref_no
+                        ),
+                    )
             except Exception as e:
                 _logger.warning(f"Could not post chief approve chatter: {e}")
     def _get_approver_info(self):
@@ -2986,7 +3072,7 @@ class HrLeaveInheritCustom(models.Model):
         # In discard_mode or for draft/fetch custom leaves, bypass the standard past date / state restrictions
         if self.env.context.get('discard_mode'):
             return
-        if all(rec.leave_request_status in ('draft', 'fetch') for rec in self):
+        if all(rec.leave_request_status == 'draft' for rec in self):
             return
         return super()._unlink_if_correct_states()
 
@@ -3663,7 +3749,10 @@ class HrLeaveInheritCustom(models.Model):
         current_rec_id = self.id if (hasattr(self, 'id') and self.id and isinstance(self.id, int)) else False
 
         # 1. Total Scheduled Leave Days Booked (Validated / Approved Only)
-        total_scheduled_booked = 0.0
+        # Split into regular post-cutover scheduled leaves (which reserve from gross_accrual)
+        # and transferred scheduled balances from previous system (already net of previous accrued).
+        total_regular_scheduled_booked = 0.0
+        total_transferred_scheduled_booked = 0.0
         if scheduled_type_ids:
             sched_domain = [
                 ('employee_id', '=', employee.id),
@@ -3677,7 +3766,13 @@ class HrLeaveInheritCustom(models.Model):
                 sched_domain.append(('leave_start_date', '<=', as_of_date))
 
             sched_leaves = self.env['hr.leave'].sudo().search(sched_domain)
-            total_scheduled_booked = sum(lv.number_of_days for lv in sched_leaves)
+            for lv in sched_leaves:
+                if getattr(lv, 'is_transferred_scheduled', False):
+                    total_transferred_scheduled_booked += lv.number_of_days
+                else:
+                    total_regular_scheduled_booked += lv.number_of_days
+
+        total_scheduled_booked = total_regular_scheduled_booked + total_transferred_scheduled_booked
 
         # 2. Chronological Waterfall Deduction by Actual Leaves (Validated / Approved Only)
         actual_domain = [
@@ -3707,7 +3802,7 @@ class HrLeaveInheritCustom(models.Model):
                 total_direct_accrual_deductions += from_accrual
 
         # 3. Derive Net Balances
-        net_accrued = max(0.0, gross_accrual - total_scheduled_booked - total_direct_accrual_deductions)
+        net_accrued = max(0.0, gross_accrual - total_regular_scheduled_booked - total_direct_accrual_deductions)
         net_scheduled = max(0.0, remaining_scheduled)
 
         return {
@@ -3742,6 +3837,10 @@ class HrLeaveInheritCustom(models.Model):
                 'cap_percentage': 0.0,
                 'accrual_status': 'active',
                 'accrual_status_label': 'Actively Accruing',
+                'cap_stopped_days': 0,
+                'cap_stopped_since': False,
+                'days_to_resume': 0.0,
+                'cap_years': 2,
                 'employee_category': '',
                 'employee_id': emp_id,
                 'employee_name': emp_name,
@@ -3759,6 +3858,7 @@ class HrLeaveInheritCustom(models.Model):
                 'team_pending_count': 0,
                 'team_on_leave_today_count': 0,
                 'team_members_count': 0,
+                'delegated_subordinate_ids': [],
                 # Admin / Bank-wide metrics
                 'company_pending_count': 0,
                 'company_on_leave_today_count': 0,
@@ -3827,6 +3927,25 @@ class HrLeaveInheritCustom(models.Model):
                 accrual_status = 'active'
                 accrual_status_label = 'Actively Accruing'
 
+            # Track how many days the carryover cap has stopped accrual (resets to 0 on resume)
+            cap_stopped_days = 0
+            cap_stopped_since = False
+            days_to_resume = 0.0
+            if accrual_status == 'capped':
+                if hasattr(employee, 'cap_stopped_since'):
+                    if not employee.cap_stopped_since:
+                        employee.sudo().write({'cap_stopped_since': today})
+                    cap_stopped_since = employee.cap_stopped_since
+                    cap_stopped_days = max(1, (today - cap_stopped_since).days + 1)
+                else:
+                    cap_stopped_days = 1
+                days_to_resume = round(max(0.5, (total_earned - max_cap) + 0.5), 2)
+            else:
+                if hasattr(employee, 'cap_stopped_since') and employee.cap_stopped_since:
+                    employee.sudo().write({'cap_stopped_since': False})
+                cap_stopped_days = 0
+                cap_stopped_since = False
+
             # 1. Personal Request Counts — based on leave_request_status for accuracy
             emp_domain = [('employee_id', '=', employee.id), ('custom_saved', '=', True)]
             my_draft_count = self.sudo().search_count(emp_domain + [('leave_request_status', '=', 'draft')])
@@ -3834,13 +3953,22 @@ class HrLeaveInheritCustom(models.Model):
             my_approved_count = self.sudo().search_count(emp_domain + [('leave_request_status', '=', 'approved')])
             my_refused_count = self.sudo().search_count(emp_domain + [('leave_request_status', '=', 'refused')])
 
-            # 2. Manager Team Metrics (Direct / Indirect Reports)
+            # 2. Manager / Delegated Approver Team Metrics
             team_pending_count = 0
             team_on_leave_today_count = 0
             team_members_count = 0
-            if is_manager:
-                # Include both direct subordinates (parent_id) and coachees (coach_id)
+            delegated_sub_ids = []
+            if hasattr(employee, '_get_delegated_subordinate_ids'):
+                try:
+                    delegated_sub_ids = employee._get_delegated_subordinate_ids() or []
+                except Exception:
+                    delegated_sub_ids = []
+
+            if is_manager or delegated_sub_ids:
+                # Include direct reports (parent_id), coachees (coach_id), and delegated subordinates
                 team_domain = ['|', ('parent_id', '=', employee.id), ('coach_id', '=', employee.id)]
+                if delegated_sub_ids:
+                    team_domain = ['|', ('id', 'in', delegated_sub_ids)] + team_domain
                 subordinate_ids = self.env['hr.employee'].sudo().search(team_domain).ids
                 team_members_count = len(subordinate_ids)
                 if subordinate_ids:
@@ -3890,6 +4018,10 @@ class HrLeaveInheritCustom(models.Model):
                 'cap_percentage': cap_percentage,
                 'accrual_status': accrual_status,
                 'accrual_status_label': accrual_status_label,
+                'cap_stopped_days': cap_stopped_days,
+                'cap_stopped_since': str(cap_stopped_since) if cap_stopped_since else False,
+                'days_to_resume': days_to_resume,
+                'cap_years': cap_years,
                 'employee_category': category or ('Managerial' if is_managerial else 'Non Managerial'),
                 'employee_id': employee.id,
                 'employee_name': employee.name,
@@ -3907,6 +4039,7 @@ class HrLeaveInheritCustom(models.Model):
                 'team_pending_count': team_pending_count,
                 'team_on_leave_today_count': team_on_leave_today_count,
                 'team_members_count': team_members_count,
+                'delegated_subordinate_ids': delegated_sub_ids,
                 # Admin / Bank-wide metrics
                 'company_pending_count': company_pending_count,
                 'company_on_leave_today_count': company_on_leave_today_count,

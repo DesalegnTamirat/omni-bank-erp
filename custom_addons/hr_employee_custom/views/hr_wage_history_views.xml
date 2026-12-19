@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+
+        <!-- Search View for hr.wage.history -->
+        <record id="view_hr_wage_history_search" model="ir.ui.view">
+            <field name="name">hr.wage.history.search</field>
+            <field name="model">hr.wage.history</field>
+            <field name="arch" type="xml">
+                <search string="Search Wage History">
+                    <field name="employee_id" filter_domain="['|', ('employee_id', '=', self), ('employee_id.name', 'ilike', self)]"/>
+                    <field name="department_id"/>
+                    <field name="operating_unit_id"/>
+                    <field name="source_type"/>
+                    <field name="reason"/>
+                    <separator/>
+                    <filter name="current_salary" string="Current Salary" domain="[('is_current', '=', True)]"/>
+                    <filter name="manual_changes" string="Manual Salary Changes" domain="[('source_type', '=', 'manual_wizard')]"/>
+                    <filter name="promotions" string="Promotions" domain="[('source_type', '=', 'promotion')]"/>
+                    <group>
+                        <filter name="group_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                        <filter name="group_source" string="Change Source" context="{'group_by': 'source_type'}"/>
+                        <filter name="group_start_date" string="Start Date" context="{'group_by': 'start_date:month'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+        <!-- List View for hr.wage.history -->
+        <record id="view_hr_wage_history_list" model="ir.ui.view">
+            <field name="name">hr.wage.history.list</field>
+            <field name="model">hr.wage.history</field>
+            <field name="arch" type="xml">
+                <list string="Wage History" create="0" edit="0" delete="0" default_order="start_date desc, id desc">
+                    <field name="currency_id" column_invisible="1"/>
+                    <field name="attachment_filename" column_invisible="1"/>
+                    <field name="employee_id"/>
+                    <field name="department_id" optional="show"/>
+                    <field name="operating_unit_id" optional="show"/>
+                    <field name="start_date"/>
+                    <field name="end_date"/>
+                    <field name="old_wage"/>
+                    <field name="new_wage"/>
+                    <field name="wage_difference" optional="show"/>
+                    <field name="source_type" widget="badge"
+                           decoration-info="source_type == 'manual_wizard'"
+                           decoration-success="source_type == 'promotion'"/>
+                    <field name="attachment" widget="binary" filename="attachment_filename" optional="show"/>
+                    <field name="create_uid" string="Created By" optional="show"/>
+                    <field name="create_date" string="Creation Date" optional="show"/>
+                    <field name="is_current" widget="boolean_toggle" readonly="1"/>
+                </list>
+            </field>
+        </record>
+
+        <!-- Form View for hr.wage.history -->
+        <record id="view_hr_wage_history_form" model="ir.ui.view">
+            <field name="name">hr.wage.history.form</field>
+            <field name="model">hr.wage.history</field>
+            <field name="arch" type="xml">
+                <form string="Wage History" create="0" edit="0" delete="0">
+                    <sheet>
+                        <field name="currency_id" invisible="1"/>
+                        <field name="attachment_filename" invisible="1"/>
+                        <group>
+                            <group string="Employee &amp; Salary Period">
+                                <field name="employee_id" readonly="1"/>
+                                <field name="department_id" readonly="1"/>
+                                <field name="operating_unit_id" readonly="1"/>
+                                <field name="start_date" readonly="1"/>
+                                <field name="end_date" readonly="1"/>
+                                <field name="is_current" readonly="1"/>
+                            </group>
+                            <group string="Wage Change Details">
+                                <field name="old_wage" readonly="1"/>
+                                <field name="new_wage" readonly="1"/>
+                                <field name="wage_difference" readonly="1"/>
+                                <field name="source_type" widget="badge" readonly="1"/>
+                                <field name="reason" readonly="1"/>
+                            </group>
+                        </group>
+                        <group string="Supporting Document &amp; Audit">
+                            <group>
+                                <field name="attachment" widget="binary" filename="attachment_filename" readonly="1"/>
+                            </group>
+                            <group>
+                                <field name="submitted_by_id" readonly="1"/>
+                                <field name="create_uid" string="Created By" readonly="1"/>
+                                <field name="create_date" string="Creation Date" readonly="1"/>
+                            </group>
+                        </group>
+                    </sheet>
+                    <chatter/>
+                </form>
+            </field>
+        </record>
+
+        <!-- Action for hr.wage.history -->
+        <record id="action_hr_wage_history" model="ir.actions.act_window">
+            <field name="name">Wage History</field>
+            <field name="res_model">hr.wage.history</field>
+            <field name="view_mode">list,form</field>
+            <field name="search_view_id" ref="view_hr_wage_history_search"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    No wage history records found.
+                </p>
+                <p>
+                    Salary changes submitted via the Salary Change Wizard or HR workflows are automatically recorded here.
+                </p>
+            </field>
+        </record>
+
+    </data>
+</odoo>

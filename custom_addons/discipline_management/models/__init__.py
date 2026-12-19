@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from . import discipline_mail_sudo_mixin
 from . import discipline_email_service
 from . import discipline_severity_level
 from . import discipline_offense

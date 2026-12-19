@@ -39,7 +39,7 @@
                     <filter string="District Disbursement" name="filter_level_district" domain="[('disbursement_level','=','district')]"/>
                     <filter string="Head Office Disbursement" name="filter_level_ho" domain="[('disbursement_level','=','head_office')]"/>
                     <separator/>
-                    <filter string="Deleted" name="filter_deleted" domain="[('del_flag','=',True)]"/>
+                        <filter string="Archived" name="filter_archived" domain="[('active','=',False)]"/>
                     <group>
                         <filter string="Status" name="group_status" context="{'group_by':'status'}"/>
                         <filter string="Approver Role" name="group_approver_role" context="{'group_by':'designated_approver_role'}"/>
@@ -151,7 +151,7 @@
             <field name="name">Loans Needing Replacement</field>
             <field name="res_model">resl.loan</field>
             <field name="view_mode">list,kanban,form</field>
-            <field name="domain">['|', ('needs_guarantor_replacement','=',True), ('guarantor_resigning','=',True)]</field>
+            <field name="domain">[('needs_guarantor_replacement','=',True)]</field>
             <field name="search_view_id" ref="view_resl_loan_search"/>
         </record>
 
@@ -186,7 +186,11 @@
             <field name="name">My Reviews</field>
             <field name="res_model">resl.loan</field>
             <field name="view_mode">kanban,list,form</field>
-            <field name="domain">[('status','=','manager_review')]</field>
+            <field name="domain">['|',
+                '&amp;', ('status','=','manager_review'), ('is_my_review','=',True),
+                '&amp;', '&amp;', ('status','=','approved'), ('core_banking_status','!=','disbursed'),
+                ('is_my_disbursement','=',True)]</field>
+            <field name="search_view_id" ref="view_resl_loan_search"/>
         </record>
 
         <!-- ── Kanban ──────────────────────────────────────────────────────── -->
@@ -195,7 +199,7 @@
             <field name="name">resl.loan.kanban</field>
             <field name="model">resl.loan</field>
             <field name="arch" type="xml">
-                <kanban default_group_by="status" quick_create="false">
+                <kanban default_group_by="status" quick_create="false" delete="false">
                     <field name="status"/>
                     <field name="employee_id"/>
                     <field name="name"/>
@@ -265,7 +269,7 @@
             <field name="name">resl.loan.list</field>
             <field name="model">resl.loan</field>
             <field name="arch" type="xml">
-                <list
+                <list delete="false"
                     decoration-success="status=='approved'"
                     decoration-danger="status=='rejected' or needs_guarantor_replacement"
                     decoration-warning="status in ('guarantor_pending','manager_review')">
@@ -305,7 +309,7 @@
             <field name="name">resl.loan.form</field>
             <field name="model">resl.loan</field>
             <field name="arch" type="xml">
-                <form string="Staff Loan">
+                <form string="Staff Loan" delete="false">
                     <sheet>
                         <!-- Eye-catching corner ribbon mirroring the status bar,
                              so the outcome is obvious even before reading the
@@ -415,7 +419,7 @@
                                 icon="fa-exchange"
                                 groups="base.group_user"
                                 context="{'default_manual_request': True}"
-                                invisible="not has_replaceable_guarantor or not employee_active or not is_eligible or not is_employee_user or status not in ('draft','guarantor_pending','manager_review')"/>
+                                invisible="not has_replaceable_guarantor or not employee_active or not is_eligible or not is_employee_user"/>
 
                             <!-- Always-available replacement: HO Approver, HR Approver, the
                                  Branch Manager / District Director of the loan's work unit
@@ -426,7 +430,7 @@
                                 icon="fa-exchange"
                                 class="btn-secondary"
                                 context="{'default_is_hr_action': True}"
-                                invisible="not has_replaceable_guarantor or not can_ho_replace or (is_employee_user and employee_active and is_eligible and status in ('draft','guarantor_pending','manager_review')) or (is_employee_user and status not in ('draft','guarantor_pending','manager_review'))"/>
+                                invisible="not has_replaceable_guarantor or not can_ho_replace or (is_employee_user and employee_active and is_eligible)"/>
 
                             <!-- Approve -->
                             <field name="can_approve" invisible="1"/>
@@ -789,8 +793,7 @@
                             <div class="o_resl_card_title">📝 Replacement Reason</div>
                             <group>
                                 <field name="replacement_reason" nolabel="1"
-                                    required="not is_hr_action and not second_step"
-                                    placeholder="Please provide the reason for the replacement..."/>
+                                    placeholder="Reason for the replacement (optional)..."/>
                             </group>
                         </div>
 

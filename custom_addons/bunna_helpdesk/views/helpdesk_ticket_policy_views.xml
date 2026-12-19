@@ -48,7 +48,7 @@
                     </div>
                     <group string="Default Responsible Operating Unit">
                         <group>
-                            <field name="default_team_id" string="Responsible Operating Unit" options="{'no_create': True}" />
+                            <field name="default_team_id" string="Responsible Operating Unit" context="{'hierarchical_order': True, 'hierarchical_display': True}" options="{'no_create': True}" />
                             <field name="default_operating_unit_id" string="Default Operating Unit" options="{'no_create': True}" />
                             <field name="default_operating_unit_parent_id" string="Parent Operating Unit" readonly="1" invisible="not default_operating_unit_parent_id" />
                         </group>

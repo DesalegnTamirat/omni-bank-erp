@@ -118,8 +118,8 @@ class ReslDashboard(models.Model):
                 LEFT JOIN operating_unit p1 ON p1.id = ou.parent_unit
                 LEFT JOIN operating_unit p2 ON p2.id = p1.parent_unit
                 WHERE l.custom_saved IS TRUE
-                  AND l.del_flag IS NOT TRUE
-                  AND l.status != 'draft'
+                AND l.archive_flag IS NOT TRUE
+                AND l.status != 'draft'
             )""" % self._table)
 
     # ── data for the dashboard screen ──────────────────────────────────────

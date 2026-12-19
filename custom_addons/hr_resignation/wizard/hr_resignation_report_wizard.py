@@ -124,7 +124,7 @@ class HrResignationReportWizard(models.TransientModel):
             raise UserError(_("Date From cannot be later than Date To."))
 
         # Build Domain
-        domain = []
+        domain = [('deleted_date', '=', False)]
         if self.date_from and self.date_to:
             if self.date_filter_field == 'release_date':
                 domain.extend([
@@ -156,7 +156,7 @@ class HrResignationReportWizard(models.TransientModel):
         if self.state and self.state != 'all':
             domain.append(('state', '=', self.state))
 
-        records = self.env['hr.resignation'].sudo().search(domain, order='release_date asc, application_date asc, id asc')
+        records = self.env['hr.resignation'].search(domain, order='release_date asc, application_date asc, id asc')
 
         if not records:
             raise UserError(_("No resignation records found matching the specified filters."))
@@ -204,20 +204,26 @@ class HrResignationReportWizard(models.TransientModel):
         currency_fmt_alt = _make_extra_fmt('_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)', 'right', '#FDFCF7')
 
         headers = [
-            'No.',
-            'Name of Employee',
+            'S.N',
             'ID NO',
+            'Name of Employee',
+            'Category',
+            'Gender',
+            'Place of Assignment',
             'Job Title',
+            'work unit',
             'Job Grade',
-            'Employment Date',
+            'Employement Date',
             'Prior Notice',
+            'Managerial Position start date',
             'Date of Request',
             'Date of Separation',
             'Current Salary',
             'Resignation Type',
             'Reason for Resignation',
+            'Severance Payment',
         ]
-        col_widths = [6, 30, 12, 36, 12, 16, 13, 16, 16, 16, 22, 26]
+        col_widths = [6, 12, 30, 12, 10, 28, 36, 24, 12, 16, 13, 22, 16, 16, 16, 22, 26, 18]
         num_cols = len(headers)
         last_col_idx = num_cols - 1
 
@@ -268,10 +274,11 @@ class HrResignationReportWizard(models.TransientModel):
 
             worksheet.set_row(row_idx, 20)
 
-            emp = rec.employee_id
+            emp = rec.employee_id.sudo() if rec.employee_id else False
+            ver = rec.current_version_id.sudo() if rec.current_version_id else False
             emp_name = emp.name if emp else ''
-            emp_id_no = emp.barcode or emp.identification_id or emp.employee_identification or ''
-            job_title = rec.job_id.name or (emp and emp.job_title) or (rec.current_version_id and rec.current_version_id.job_title) or ''
+            emp_id_no = (emp.barcode or emp.identification_id or emp.employee_identification or '') if emp else ''
+            job_title = (rec.job_id and rec.job_id.name) or (emp and emp.job_title) or (ver and ver.job_title) or ''
 
             # Job Grade (Roman numerals like XII, IX, VII)
             job_grade = ''
@@ -280,9 +287,9 @@ class HrResignationReportWizard(models.TransientModel):
                     job_grade = emp.grade_id.grade_code
                 elif emp.job_grade and hasattr(emp.job_grade, 'grade_code') and emp.job_grade.grade_code:
                     job_grade = emp.job_grade.grade_code
-            if not job_grade and rec.current_version_id and rec.current_version_id.job_grade:
-                if hasattr(rec.current_version_id.job_grade, 'grade_code'):
-                    job_grade = rec.current_version_id.job_grade.grade_code or ''
+            if not job_grade and ver and ver.job_grade:
+                if hasattr(ver.job_grade, 'grade_code'):
+                    job_grade = ver.job_grade.grade_code or ''
 
             # Employment Date
             emp_date = rec.joined_date or (emp and (emp.service_hire_date or emp.service_start_date)) or False
@@ -297,24 +304,53 @@ class HrResignationReportWizard(models.TransientModel):
             sep_date = rec.release_date or rec.expected_last_day or False
 
             # Salary
-            salary = rec.basic_salary or (rec.current_version_id and rec.current_version_id.wage) or (emp and emp.contract_id and emp.contract_id.wage) or 0.0
+            salary = rec.basic_salary or (ver and ver.wage) or (emp and emp.contract_id and emp.contract_id.wage) or 0.0
 
             # Type & Reason
             res_type = rec.resignation_type_id.name if rec.resignation_type_id else 'Resignation'
             reason = rec.reason or (rec.exit_interview_id and rec.exit_interview_id.primary_reason_id and rec.exit_interview_id.primary_reason_id.name) or ''
 
+            raw_cat = (
+                (rec.job_id and getattr(rec.job_id, 'employee_category', False))
+                or (emp and getattr(emp, 'job_position', False) and getattr(emp.job_position, 'employee_category', False))
+                or (emp and emp.job_id and getattr(emp.job_id, 'employee_category', False))
+                or (emp and getattr(emp, 'employee_category', False))
+                or ''
+            )
+            category = (getattr(raw_cat, 'name', False) or getattr(raw_cat, 'category_name', False) or raw_cat or '') if raw_cat else ''
+            gender = (emp.gender.capitalize() if emp and emp.gender else '')
+            place_of_assignment = (rec.department_id and rec.department_id.name) or (emp and emp.department_id and emp.department_id.name) or ''
+            work_unit = (emp and emp.work_location_id and emp.work_location_id.name) or place_of_assignment
+            mgr_start_date = False
+            if emp and getattr(emp, 'job_history_ids', False):
+                mgr_histories = emp.job_history_ids.sudo().filtered(
+                    lambda h: h.job_id and str(getattr(h.job_id, 'employee_category', '') or '').strip().lower() == 'managerial'
+                    and getattr(h, 'job_history_start_date', False)
+                ).sorted(lambda h: h.job_history_start_date)
+                if mgr_histories:
+                    mgr_start_date = mgr_histories[0].job_history_start_date
+            if not mgr_start_date and str(category or '').strip().lower() == 'managerial':
+                mgr_start_date = (ver and (getattr(ver, 'date_start', False) or getattr(ver, 'contract_date_start', False))) or emp_date
+            severance_pay = rec.settlement_id.net_severance_amount if getattr(rec, 'settlement_id', False) else 0.0
+
             worksheet.write(row_idx, 0, idx, c_center)
-            worksheet.write(row_idx, 1, emp_name, c_left)
-            worksheet.write(row_idx, 2, emp_id_no, c_center)
-            worksheet.write(row_idx, 3, job_title, c_left)
-            worksheet.write(row_idx, 4, job_grade, c_center)
-            _write_date_cell(row_idx, 5, emp_date, c_date, c_center)
-            worksheet.write(row_idx, 6, prior_notice, c_center)
-            _write_date_cell(row_idx, 7, req_date, c_date, c_center)
-            _write_date_cell(row_idx, 8, sep_date, c_date, c_center)
-            worksheet.write(row_idx, 9, salary, c_curr)
-            worksheet.write(row_idx, 10, res_type, c_left)
-            worksheet.write(row_idx, 11, reason, c_left)
+            worksheet.write(row_idx, 1, emp_id_no, c_center)
+            worksheet.write(row_idx, 2, emp_name, c_left)
+            worksheet.write(row_idx, 3, category, c_center)
+            worksheet.write(row_idx, 4, gender, c_center)
+            worksheet.write(row_idx, 5, place_of_assignment, c_left)
+            worksheet.write(row_idx, 6, job_title, c_left)
+            worksheet.write(row_idx, 7, work_unit, c_left)
+            worksheet.write(row_idx, 8, job_grade, c_center)
+            _write_date_cell(row_idx, 9, emp_date, c_date, c_center)
+            worksheet.write(row_idx, 10, prior_notice, c_center)
+            _write_date_cell(row_idx, 11, mgr_start_date, c_date, c_center)
+            _write_date_cell(row_idx, 12, req_date, c_date, c_center)
+            _write_date_cell(row_idx, 13, sep_date, c_date, c_center)
+            worksheet.write(row_idx, 14, salary, c_curr)
+            worksheet.write(row_idx, 15, res_type, c_left)
+            worksheet.write(row_idx, 16, reason, c_left)
+            worksheet.write(row_idx, 17, severance_pay, c_curr)
 
         for col_idx, w in enumerate(col_widths):
             worksheet.set_column(col_idx, col_idx, w)

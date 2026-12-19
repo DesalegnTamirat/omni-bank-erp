@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_settlement_audit_confirm_wizard_form" model="ir.ui.view">
+        <field name="name">hr.settlement.audit.confirm.wizard.form</field>
+        <field name="model">hr.settlement.audit.confirm.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Confirm Audit &amp; Send for Payment">
+                <sheet>
+                    <div class="alert alert-info mb-3" role="alert">
+                        <strong>Audit Confirmation:</strong> Confirming will send this settlement to the HR Manager for payment.
+                        If CBS posting is not applicable or must be handled manually, check <strong>Recommend Manual Payment</strong> and state the reason.
+                    </div>
+                    <group>
+                        <field name="settlement_id" readonly="1"/>
+                        <field name="recommend_manual_payment"/>
+                        <field name="manual_payment_reason"
+                               invisible="not recommend_manual_payment"
+                               required="recommend_manual_payment"
+                               placeholder="Explain why this settlement should be paid manually..."/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_confirm"
+                            string="Confirm &amp; Send for Payment"
+                            type="object"
+                            class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

@@ -25,6 +25,7 @@ class OperatingUnit(models.Model):
     def create(self, vals_list):
         records = super().create(vals_list)
         records._sync_performance_objectives()
+        records._sync_manager_access_groups()
         return records
 
     def write(self, vals):
@@ -32,7 +33,14 @@ class OperatingUnit(models.Model):
         res = super().write(vals)
         if 'manager_id' in vals:
             self._sync_performance_objectives(old_managers=old_managers)
+        if 'manager_id' in vals or 'active' in vals:
+            self._sync_manager_access_groups()
         return res
+
+    def _sync_manager_access_groups(self):
+        user_ids = self.filtered('active').mapped('manager_id.user_id').ids
+        if user_ids:
+            self.env['res.users'].sudo()._sync_operating_unit_manager_groups(user_ids=user_ids)
 
     def _sync_performance_objectives(self, old_managers=None):
         Objective = self.env['performance.objective'].sudo()
@@ -71,3 +79,23 @@ class OperatingUnit(models.Model):
                     obj.id
                 ))
             self.env.invalidate_all()
+
+
+class HrEmployee(models.Model):
+    _inherit = 'hr.employee'
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        employees = super().create(vals_list)
+        user_ids = employees.mapped('user_id').ids
+        if user_ids:
+            self.env['res.users'].sudo()._sync_operating_unit_manager_groups(user_ids=user_ids)
+        return employees
+
+    def write(self, vals):
+        res = super().write(vals)
+        if 'user_id' in vals:
+            user_ids = self.mapped('user_id').ids
+            if user_ids:
+                self.env['res.users'].sudo()._sync_operating_unit_manager_groups(user_ids=user_ids)
+        return res

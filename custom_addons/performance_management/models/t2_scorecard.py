@@ -13,7 +13,15 @@ class T2Scorecard(models.Model):
     _order = "employee_id"
 
     employee_id = fields.Many2one("hr.employee", string="Employee", default=lambda self: self.env.user.employee_id)
-    manager_id = fields.Many2one("hr.employee", string="Manager", readonly=True)
+    manager_id = fields.Many2one("hr.employee", string="Manager")
+    manager_job_id = fields.Many2one(
+        'hr.job',
+        string='Manager Job Position',
+        related='manager_id.job_id',
+        compute_sudo=True,
+        store=True,
+        readonly=True,
+    )
 
     planning_name = fields.Char(
         string='Planning Name',
@@ -335,6 +343,7 @@ class T2Scorecard(models.Model):
         string='Is Admin Role',
     )
 
+    @api.depends_context('uid')
     def _compute_current_user_roles(self):
         user = self.env.user
         is_planning = user.has_group('performance_management.group_performance_planning') or user.has_group('base.group_system')
@@ -366,7 +375,8 @@ class T2Scorecard(models.Model):
             planning_parent_user = planning_parent.user_id.id if planning_parent else False
             planning_parent_id = planning_parent.id if planning_parent else False
 
-            parent_ou_mgr = rec.operating_unit_id.parent_unit.manager_id if rec.operating_unit_id and rec.operating_unit_id.parent_unit else False
+            ou_sudo = rec.sudo().operating_unit_id
+            parent_ou_mgr = ou_sudo.parent_unit.manager_id if ou_sudo and ou_sudo.parent_unit else False
             parent_ou_mgr_user = parent_ou_mgr.user_id.id if parent_ou_mgr else False
             parent_ou_mgr_id = parent_ou_mgr.id if parent_ou_mgr else False
 
@@ -653,18 +663,27 @@ class T2Scorecard(models.Model):
             rec.message_post(body='Tier 2 Scorecard has been reset to draft.')
 
     def write(self, vals):
+        user = self.env.user
+        is_planning_or_admin = (
+            user.has_group('performance_management.group_performance_planning')
+            or user.has_group('performance_management.group_performance_admin')
+            or self.env.is_admin()
+        )
         for rec in self:
             if rec.state == 'rejected' and vals.get('state') in ('notified', 'draft'):
                 reply = vals.get('manager_rejection_reply') or rec.manager_rejection_reply
                 if not reply or not str(reply).strip():
                     raise UserError("You must provide a reply/response to the employee's rejection reason before re-notifying or resetting to draft.")
-            if rec.is_current_employee and not (rec.is_current_manager or rec.is_planning_role or rec.is_admin_role or self.env.is_admin()):
+            if not self.env.su and ({'employee_id', 'manager_id'} & set(vals.keys())):
+                if not is_planning_or_admin:
+                    raise UserError('Only the Planning role or Administrator can change the Employee or Manager on a Tier 2 Scorecard.')
+            if rec.is_current_employee and not (rec.is_current_manager or is_planning_or_admin):
                 allowed_fields = {'state', 'accepted_by', 'rejection_reason', 'manager_rejection_reply'}
                 if not set(vals.keys()).issubset(allowed_fields):
                     raise UserError('Employees are not permitted to edit scorecards.')
             if rec.state in ('accepted', 'auto_accepted', 'appraisal_started'):
                 allowed_fields = {'state', 'accepted_by', 'rejection_reason', 'manager_rejection_reply'}
-                if rec.is_planning_role or rec.is_admin_role or self.env.is_admin():
+                if is_planning_or_admin:
                     allowed_fields |= {'employee_id', 'manager_id', 'job_id', 'operating_unit_id', 'fiscal_year_id', 'appraisal_period_id'}
                 if not set(vals.keys()).issubset(allowed_fields):
                     raise UserError(
@@ -674,7 +693,11 @@ class T2Scorecard(models.Model):
         res = super().write(vals)
         if 'employee_id' in vals:
             for rec in self:
-                rec.employee_image_128 = rec.employee_id.image_128
+                emp_sudo = rec.sudo().employee_id
+                extra_vals = {'employee_image_128': emp_sudo.image_128 if emp_sudo else False}
+                if 'job_id' not in vals and emp_sudo and emp_sudo.job_id:
+                    extra_vals['job_id'] = emp_sudo.job_id.id
+                super(T2Scorecard, rec.sudo()).write(extra_vals)
         return res
 
     def unlink(self):
@@ -848,15 +871,20 @@ class T2ScorecardLine(models.Model):
         'performance.measure',
         string='Performance Measure',
         required=True,
-        ondelete='cascade',
+        ondelete='restrict',
         domain="['|', '|', ('objective_id.employee_id', '=', scorecard_employee_id), ('objective_id.employee_operating_unit_id.work_unit_type', 'in', ('branch', 'sub_branch', 'service_center')), ('objective_id.employee_operating_unit_id.work_unit_type', 'in', ('district_office', 'area_office'))]",
     )
     objective_id = fields.Many2one(
-        related='measure_id.objective_id', store=True, readonly=True,
+        'performance.objective',
+        compute='_compute_measure_snapshot',
+        store=True, readonly=True,
         string='Strategic Objective',
     )
     perspective_id = fields.Many2one(
-        related='measure_id.objective_id.perspective_id', store=True, readonly=True,
+        'performance.perspective',
+        compute='_compute_measure_snapshot',
+        store=True, readonly=True,
+        string='Perspective',
     )
     perspective_name = fields.Char(
         related='perspective_id.name',
@@ -864,11 +892,32 @@ class T2ScorecardLine(models.Model):
         readonly=True,
     )
     weight = fields.Float(
-        related='measure_id.weight', store=True, readonly=True, digits=(16, 2), string='Weight (%)',
+        compute='_compute_measure_snapshot',
+        store=True, readonly=True, digits=(16, 2), string='Weight (%)',
     )
-    target_type = fields.Selection(
-        related='measure_id.target_type', store=True, readonly=True,
-    )
+    target_type = fields.Selection([
+        ('number', 'Number'),
+        ('percent', 'Percent'),
+        ('expense', 'Expense'),
+        ('hours', 'Hours'),
+        ('days', 'Days'),
+        ('text', 'Text'),
+    ], compute='_compute_measure_snapshot', store=True, readonly=True, string='Target Type')
+
+    @api.depends('measure_id')
+    def _compute_measure_snapshot(self):
+        for line in self:
+            m = line.measure_id.sudo()
+            if m:
+                line.objective_id = m.objective_id.id if m.objective_id else False
+                line.perspective_id = m.objective_id.perspective_id.id if m.objective_id and m.objective_id.perspective_id else False
+                line.weight = m.weight or 0.0
+                line.target_type = m.target_type or 'number'
+            else:
+                line.objective_id = False
+                line.perspective_id = False
+                line.weight = 0.0
+                line.target_type = False
 
     baseline = fields.Float(string='Baseline')
     q1_target = fields.Float(string='Q1 Target')
@@ -883,19 +932,20 @@ class T2ScorecardLine(models.Model):
             'baseline', 'q1_target', 'h1_target', 'q3_target', 'h2_target',
             'annual_target', 'target_description', 'sequence'
         }
-        for rec in self:
-            sc = rec.scorecard_id
-            if sc:
-                if sc.is_current_employee and not (sc.is_current_manager or sc.is_planning_role or sc.is_admin_role or self.env.is_admin()):
-                    raise UserError('Employees are not permitted to edit scorecard lines.')
-                if sc.state != 'draft':
-                    raise UserError('Scorecard lines and targets can only be edited when the Scorecard is in Draft state.')
-                disallowed = set(vals.keys()) - allowed_target_fields
-                if disallowed and not (sc.is_admin_role or self.env.is_admin()):
-                    raise UserError(
-                        f"Editing measurement definitions or weights is not allowed on scorecard lines. "
-                        f"Only targets may be adjusted during draft."
-                    )
+        if not self.env.su:
+            for rec in self:
+                sc = rec.scorecard_id
+                if sc:
+                    if sc.is_current_employee and not (sc.is_current_manager or sc.is_planning_role or sc.is_admin_role or self.env.is_admin()):
+                        raise UserError('Employees are not permitted to edit scorecard lines.')
+                    if sc.state != 'draft':
+                        raise UserError('Scorecard lines and targets can only be edited when the Scorecard is in Draft state.')
+                    disallowed = set(vals.keys()) - allowed_target_fields
+                    if disallowed and not (sc.is_admin_role or self.env.is_admin()):
+                        raise UserError(
+                            f"Editing measurement definitions or weights is not allowed on scorecard lines. "
+                            f"Only targets may be adjusted during draft."
+                        )
         return super().write(vals)
 
     def unlink(self):

@@ -49,8 +49,9 @@
                         </group>
                         <group name="Dates" string="Assignment Duration">
                             <field name="start_date" readonly="state != 'draft'" required="1"/>
-                            <field name="payment_date_start" readonly="1" force_save="1"/>
+                            <field name="duration" readonly="state in ('approved', 'revoked')"/>
                             <field name="end_date" readonly="state == 'approved'"/>
+                            <field name="payment_date_start" readonly="1" force_save="1"/>
                             <field name="revoked_date" invisible="state != 'revoked'"/>
                             <field name="revoked_by_user_id" invisible="state != 'revoked'"/>
                         </group>
@@ -63,22 +64,73 @@
                             <field name="is_step_increment_applicable" invisible="1"/>
                             <group>
                                 <group string="Salary Basis">
-                                    <field name="acting_basic" string="Replaced Employee Basic Salary" readonly="1"/>
-                                    <field name="existing_basic" string="Suggested Employee Basic Salary" readonly="1"/>
-                                    <field name="basic_difference" string="Basic Salary Difference" readonly="1" invisible="is_step_increment_applicable"/>
-                                    <field name="step_increment_value" string="One Step Increment (Current Grade)" readonly="1" invisible="not is_step_increment_applicable"/>
+                                    <field name="allowance_calculation_scenario" readonly="1"/>
+                                    <field name="assumed_grade_id" readonly="1"/>
+                                    <field name="existing_basic" string="Employee Current Salary" readonly="1"/>
+                                    <field name="assumed_grade_base_salary" string="Assumed Position Grade Base Salary" readonly="1"/>
+                                    <field name="next_increment_salary" string="Current Grade Next Increment Salary" readonly="1" invisible="not is_step_increment_applicable"/>
+                                    <field name="applicable_salary_amount" string="Applicable Salary for Calculation" readonly="1"/>
+                                    <field name="basic_difference" string="Salary Difference (Scenario 1)" readonly="1" invisible="is_step_increment_applicable"/>
+                                    <field name="step_increment_value" string="Salary Difference (Next Step - Current)" readonly="1" invisible="not is_step_increment_applicable"/>
                                     <field name="acting_basic_per_month" string="Monthly Allowance Basis" readonly="1"/>
+                                </group>
+                                <group string="Applicable Allowance Policy Rates">
+                                    <field name="first_month" string="Month 1 Rate" widget="percentage" readonly="state in ('approved', 'revoked')"/>
+                                    <field name="second_month" string="Month 2 Rate" widget="percentage" readonly="state in ('approved', 'revoked')"/>
+                                    <field name="third_month" string="Month 3 Rate" widget="percentage" readonly="state in ('approved', 'revoked')"/>
+                                    <field name="more_than_four" string="Month 4+ Rate" widget="percentage" readonly="state in ('approved', 'revoked')"/>
                                 </group>
                             </group>
                             <field name="supplementary_payouts" readonly="1">
-                                <list string="Monthly Payouts">
-                                    <field name="hr_period_name" string="Period"/>
-                                    <field name="start_date"/>
-                                    <field name="end_date"/>
-                                    <field name="effective_days"/>
-                                    <field name="factor" widget="percentage"/>
-                                    <field name="payout_value" string="Payout Amount (ETB)"/>
+                                <list string="Payroll Period Payouts">
+                                    <field name="hr_period_name" string="Payroll Period"/>
+                                    <field name="payment_date" string="Payment Date"/>
+                                    <field name="start_date" string="Effective Start"/>
+                                    <field name="end_date" string="Effective End"/>
+                                    <field name="monthly_allowance_basis" string="Monthly Base"/>
+                                    <field name="effective_days" string="Eligible Days"/>
+                                    <field name="rate_summary" string="Rate Breakdown"/>
+                                    <field name="payout_value" string="Payable Amount (ETB)"/>
                                 </list>
+                                <form string="Acting Allowance Payroll Period Audit">
+                                    <sheet>
+                                        <group>
+                                            <group>
+                                                <field name="employee_id" readonly="1"/>
+                                                <field name="acting_reference" readonly="1"/>
+                                                <field name="hr_period_name" readonly="1"/>
+                                                <field name="payment_date" readonly="1"/>
+                                                <field name="period_start_date" readonly="1"/>
+                                                <field name="period_end_date" readonly="1"/>
+                                            </group>
+                                            <group>
+                                                <field name="start_date" readonly="1"/>
+                                                <field name="end_date" readonly="1"/>
+                                                <field name="monthly_allowance_basis" readonly="1"/>
+                                                <field name="daily_allowance" readonly="1"/>
+                                                <field name="effective_days" readonly="1"/>
+                                                <field name="rate_summary" readonly="1"/>
+                                                <field name="payout_value" readonly="1"/>
+                                            </group>
+                                        </group>
+                                        <notebook>
+                                            <page string="Rate Segment Breakdown">
+                                                <field name="line_ids" readonly="1">
+                                                    <list string="Segment Audit">
+                                                        <field name="acting_month_index" string="Acting Month #"/>
+                                                        <field name="segment_start_date"/>
+                                                        <field name="segment_end_date"/>
+                                                        <field name="eligible_days"/>
+                                                        <field name="allowance_rate" widget="percentage"/>
+                                                        <field name="monthly_base"/>
+                                                        <field name="daily_rate"/>
+                                                        <field name="segment_amount"/>
+                                                    </list>
+                                                </field>
+                                            </page>
+                                        </notebook>
+                                    </sheet>
+                                </form>
                             </field>
                         </page>
                     </notebook> 
@@ -98,6 +150,7 @@
                 <field name="is_managerial" string="Managerial"/>
                 <field name="acting_reason"/>
                 <field name="start_date"/>
+                <field name="duration" optional="show"/>
                 <field name="payment_date_start"/>
                 <field name="end_date"/>
                 <field name="state" widget="badge" decoration-info="state == 'submitted'" decoration-warning="state == 'under_review'" decoration-success="state == 'approved'" decoration-danger="state == 'revoked'"/>

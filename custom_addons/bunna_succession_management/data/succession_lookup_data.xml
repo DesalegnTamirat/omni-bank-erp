@@ -204,32 +204,6 @@
             <field name="sequence">34</field>
             <field name="description">Classroom, virtual instructor-led, and workshop-based technical banking and interpersonal skill acquisition.</field>
         </record>
-
-        <!-- Career Discussion Outcomes -->
-        <record id="discussion_outcome_on_track" model="succession.career.discussion.outcome">
-            <field name="name">On Track for Progression</field>
-            <field name="code">on_track</field>
-            <field name="sequence">10</field>
-            <field name="description">Employee meets development expectations and is progressing well along their career path.</field>
-        </record>
-        <record id="discussion_outcome_needs_dev" model="succession.career.discussion.outcome">
-            <field name="name">Needs Further Development</field>
-            <field name="code">needs_development</field>
-            <field name="sequence">20</field>
-            <field name="description">Specific competency or operational gaps identified; targeted developmental support required.</field>
-        </record>
-        <record id="discussion_outcome_ready_promo" model="succession.career.discussion.outcome">
-            <field name="name">Ready for Promotion / Succession</field>
-            <field name="code">ready_for_promotion</field>
-            <field name="sequence">30</field>
-            <field name="description">Employee demonstrates readiness for immediate advancement or formal successor nomination.</field>
-        </record>
-        <record id="discussion_outcome_change_dir" model="succession.career.discussion.outcome">
-            <field name="name">Career Direction Change Recommended</field>
-            <field name="code">change_of_direction</field>
-            <field name="sequence">40</field>
-            <field name="description">Re-alignment to an alternate functional track or specialized individual contributor path advised.</field>
-        </record>
     </data>
 </odoo>
 

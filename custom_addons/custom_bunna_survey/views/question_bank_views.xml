@@ -35,8 +35,24 @@
                         </group>
                     </group>
                     <notebook>
-                        <page string="Choices" name="choices"
-                              invisible="question_type not in ('simple_choice', 'multiple_choice', 'dropdown', 'likert')">
+                        <page string="Matrix Rows" name="matrix_rows" invisible="question_type != 'matrix'">
+                            <group>
+                                <field name="matrix_subtype"/>
+                            </group>
+                            <div class="alert alert-info" role="alert">
+                                Add one row per statement to rate (e.g. "The system is easy to use").
+                                The <strong>Choices / Matrix Columns</strong> tab holds the rating labels;
+                                if left empty a 1-5 Likert scale is used.
+                            </div>
+                            <field name="row_ids">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="value"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Choices / Matrix Columns" name="choices"
+                              invisible="question_type not in ('simple_choice', 'multiple_choice', 'dropdown', 'likert', 'matrix')">
                             <field name="answer_ids">
                                 <list editable="bottom">
                                     <field name="sequence" widget="handle"/>

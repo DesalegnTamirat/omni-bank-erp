@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 import base64
+import csv
 import io
 import logging
 
 from odoo import api, fields, models, _
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
+
+from ..models.pbms_workflow_mixin import _validate_pbms_attachment_filename
 
 _logger = logging.getLogger(__name__)
 
@@ -56,7 +59,7 @@ class PbmsExcelImportWizard(models.TransientModel):
         default="replace",
         required=True,
     )
-    file_data = fields.Binary(string="Excel File (.xlsx)")
+    file_data = fields.Binary(string="Excel / CSV File (.xlsx, .csv)")
     file_name = fields.Char(string="File Name")
 
     @api.model
@@ -256,16 +259,52 @@ class PbmsExcelImportWizard(models.TransientModel):
             "target": "self",
         }
 
-    def action_import(self):
-        """Parse Excel file and import lines into the target plan."""
+    def _read_import_rows(self):
+        """Return all rows of the uploaded .xlsx or .csv file as a list of tuples."""
         self.ensure_one()
+        if not self.file_data:
+            raise UserError(_("Please attach an .xlsx or .csv file to import."))
+        raw = base64.b64decode(self.file_data)
+        if self.file_name:
+            _validate_pbms_attachment_filename(self.file_name)
+        file_name = (self.file_name or "").lower()
+        if self.file_name and not file_name.endswith((".csv", ".xlsx", ".xlsm")):
+            raise ValidationError(_(
+                "Invalid file format for '%(filename)s'. Only Excel (.xlsx) and CSV (.csv) files are allowed for import.",
+                filename=self.file_name,
+            ))
+        is_csv = file_name.endswith(".csv")
+        if not is_csv and not file_name.endswith((".xlsx", ".xlsm")):
+            is_csv = raw[:4] != b"PK\x03\x04"
+        if is_csv:
+            text = None
+            for encoding in ("utf-8-sig", "utf-8", "latin-1"):
+                try:
+                    text = raw.decode(encoding)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if text is None:
+                raise UserError(_("The CSV file could not be read. Save it as UTF-8 CSV and try again."))
+            lines = text.splitlines()
+            first_line = lines[0] if lines else ""
+            delimiter = ","
+            if ";" in first_line and first_line.count(";") > first_line.count(","):
+                delimiter = ";"
+            elif "\t" in first_line and first_line.count("\t") > first_line.count(","):
+                delimiter = "\t"
+            reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+            return [tuple(row) for row in reader]
         if load_workbook is None:
             raise UserError(_("The 'openpyxl' Python library is required. Ask your administrator to install it."))
-        if not self.file_data:
-            raise UserError(_("Please attach an .xlsx file to import."))
-
-        wb = load_workbook(io.BytesIO(base64.b64decode(self.file_data)), data_only=True)
+        wb = load_workbook(io.BytesIO(raw), data_only=True)
         ws = wb.active
+        return [tuple(row) for row in ws.iter_rows(values_only=True)]
+
+    def action_import(self):
+        """Parse Excel or CSV file and import lines into the target plan."""
+        self.ensure_one()
+        rows = self._read_import_rows()
 
         plan = self._get_target_plan()
         if not plan.cycle_id or plan.cycle_id.state != "open":
@@ -280,8 +319,42 @@ class PbmsExcelImportWizard(models.TransientModel):
             if old_lines:
                 old_lines.with_context(bypass_plan_lock=True).unlink()
 
+        meta_headers = {
+            "sol id", "work unit name", "work units name",
+            "parent workunit", "parent work unit", "parent unit",
+            "districts name", "district name", "districts", "district",
+            "broad category",
+        }
+        known_item_headers = {
+            "product name", "deposit type", "customer type", "fx source name", "fx source",
+            "channel name", "digital channel", "expense account name", "description",
+            "position type", "type of position", "asset category", "fixed asset category*",
+            "portfolio item name", "portfolio item", "initiative name", "flow type", "product code",
+        }
+        start_row = 2
+        skip_col_indices = set()
+        for probe_idx, probe_row in enumerate(rows[:10], start=1):
+            if not probe_row:
+                continue
+            norm_cells = [str(c or "").strip().lower() for c in probe_row]
+            if any(h in meta_headers or h in known_item_headers for h in norm_cells if h):
+                start_row = probe_idx + 1
+                skip_col_indices = {
+                    idx for idx, h in enumerate(norm_cells)
+                    if h in meta_headers
+                }
+                break
+
         created, errors = 0, []
-        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        for row_idx, raw_row in enumerate(rows[start_row - 1:], start=start_row):
+            if not raw_row or not any(raw_row):
+                continue
+            first_raw = str(raw_row[0] or "").strip().upper()
+            if first_raw == "TOTAL":
+                continue
+            row = tuple(
+                val for ci, val in enumerate(raw_row) if ci not in skip_col_indices
+            ) if skip_col_indices else raw_row
             if not row or not any(row):
                 continue
             try:

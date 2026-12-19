@@ -43,7 +43,7 @@
                             <field name="providing_team_id" options="{'no_create': True}" placeholder="Select Service Provider..." string="Service Provider" />
                             <field name="operating_unit_id" options="{'no_create': True}" placeholder="Select Sub Service Provider..." string="Sub Service Provider" />
                             <field name="eligible_sub_service_provider_coach_ids" invisible="1" />
-                            <field name="sub_service_provider_coach_id" context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id or providing_team_id}" options="{'no_create': True, 'no_open': True}" placeholder="Select Coach Sub-Service Provider..." string="Sub-Service Provider (Coach)" />
+                            <field name="sub_service_provider_coach_id" domain="[('id', 'in', eligible_sub_service_provider_coach_ids)]" context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id or providing_team_id}" options="{'no_create': True, 'no_open': True}" placeholder="Select Sub-Service Provider..." string="Sub-Service Provider" />
                         </group>
                     </group>
                     <group string="Service Delivery Time (SDT) Target">

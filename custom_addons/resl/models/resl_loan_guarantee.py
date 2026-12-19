@@ -4,6 +4,12 @@ import logging
 
 _logger = logging.getLogger(__name__)
 
+_LOAN = 'resl.loan'
+_EMPLOYEE = 'hr.employee'
+_GUARANTEE = 'resl.loan.guarantee'
+_VALIDATIONS = 'resl.validations'
+_CLIENT_ACTION = 'ir.actions.client'
+
 
 GUARANTEE_STATES = [
     ('draft', 'Draft'),
@@ -18,25 +24,25 @@ LIVE_STATES = ('draft', 'pending', 'accepted')
 
 
 class ReslLoanGuarantee(models.Model):
-    _name = "resl.loan.guarantee"
+    _name = _GUARANTEE
     _description = "Loan Guarantee"
     _inherit = ["mail.thread", "mail.activity.mixin", "resl.soft.delete.mixin"]
 
     loan_id = fields.Many2one(
-        'resl.loan', string="Loan", required=True,
+        _LOAN, string="Loan", required=True,
         ondelete='cascade', index=True, tracking=True,
     )
     guarantor_id = fields.Many2one(
-        'hr.employee', string="Guarantor", required=True, tracking=True,
+        _EMPLOYEE, string="Guarantor", required=True, tracking=True,
     )
     loan_employee_id = fields.Many2one(
-        'hr.employee', string='Loan Borrower',
+        _EMPLOYEE, string='Loan Borrower',
         related='loan_id.employee_id', store=False, readonly=True,
     )
     state = fields.Selection(GUARANTEE_STATES, string="Status", default="draft", tracking=True)
 
     replaced_by_id = fields.Many2one(
-        'resl.loan.guarantee', string="Replaced By", readonly=True
+        _GUARANTEE, string="Replaced By", readonly=True
     )
     replaced_at = fields.Datetime(string="Replaced At", readonly=True)
 
@@ -47,13 +53,13 @@ class ReslLoanGuarantee(models.Model):
     # replacement lines (when the first replacement's salary does not cover the
     # borrower, a second one is needed - same rule as Find Guarantor).
     replaces_id = fields.Many2one(
-        'resl.loan.guarantee', string="Replacing", readonly=True, copy=False,
+        _GUARANTEE, string="Replacing", readonly=True, copy=False,
         ondelete='set null', index=True,
         help="The guarantor line this line is meant to replace. That line stays on "
              "the request until this one is accepted.",
     )
     replacement_line_ids = fields.One2many(
-        'resl.loan.guarantee', 'replaces_id', string="Replacement Lines", readonly=True,
+        _GUARANTEE, 'replaces_id', string="Replacement Lines", readonly=True,
     )
     is_superseded = fields.Boolean(
         string="Being Replaced", compute='_compute_is_superseded',
@@ -61,7 +67,7 @@ class ReslLoanGuarantee(models.Model):
              "but has not accepted yet.",
     )
     replacement_guarantor_id = fields.Many2one(
-        'hr.employee', string='Replacement Guarantor',
+        _EMPLOYEE, string='Replacement Guarantor',
         compute='_compute_replacement_info', store=False,
     )
     replacement_state = fields.Selection(
@@ -79,7 +85,7 @@ class ReslLoanGuarantee(models.Model):
 
     def init(self):
         """One live guarantee line per (loan, guarantor). Soft-deleted lines
-        (del_flag) are ignored, so the same guarantor can be added again after
+        (archive_flag) are ignored, so the same guarantor can be added again after
         a line was deleted. Replaces the old plain unique constraint."""
         super().init()
         self.env.cr.execute(
@@ -87,7 +93,7 @@ class ReslLoanGuarantee(models.Model):
         )
         self.env.cr.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS resl_loan_guarantee_uniq_live_loan_guarantor "
-            "ON resl_loan_guarantee (loan_id, guarantor_id) WHERE del_flag IS NOT TRUE"
+            "ON resl_loan_guarantee (loan_id, guarantor_id) WHERE archive_flag IS NOT TRUE"
         )
 
     # Odoo 17+/19: name_get() is removed from the ORM entirely; display names
@@ -128,12 +134,17 @@ class ReslLoanGuarantee(models.Model):
             rec.replacement_guarantor_id = pick.guarantor_id if pick else False
             rec.replacement_state = pick.state if pick else False
 
+    @api.model
+    def _current_employee_id(self):
+        try:
+            employee = self.env.user.employee_id
+            return employee.id if employee else False
+        except Exception:
+            return False
+
     @api.depends('guarantor_id', 'state')
     def _compute_can_act_as_guarantor(self):
-        try:
-            current_emp_id = self.env.user.employee_id.id if self.env.user.employee_id else False
-        except Exception:
-            current_emp_id = False
+        current_emp_id = self._current_employee_id()
         for rec in self:
             rec.can_act_as_guarantor = bool(
                 rec.guarantor_id
@@ -145,49 +156,13 @@ class ReslLoanGuarantee(models.Model):
 
     @api.constrains('guarantor_id')
     def _check_guarantor_limit(self):
-        for rec in self:
-            if self.env.context.get('resl_allow_replacement_create'):
-                continue
-            if rec.guarantor_id:
-                Guarantee = self.env['resl.loan.guarantee']
-                domain = [
-                    ('guarantor_id', '=', rec.guarantor_id.id),
-                    ('state', '=', 'accepted'),
-                    ('loan_id.status', '=', 'approved'),
-                ]
-                if rec.loan_id and rec.loan_id.id:
-                    domain.append(('loan_id', '!=', rec.loan_id.id))
-                guarantees = Guarantee.search(domain)
-                unique_borrowers = set(guarantees.mapped('loan_id.employee_id.id'))
-                try:
-                    current_borrower = (
-                        rec.loan_id.employee_id.id
-                        if rec.loan_id and rec.loan_id.employee_id
-                        else None
-                    )
-                except Exception:
-                    current_borrower = None
-                if current_borrower and current_borrower in unique_borrowers:
-                    unique_borrowers.remove(current_borrower)
-                if len(unique_borrowers) >= 2:
-                    pass  # validation disabled for migration
+        """Validation DISABLED for migration.
 
-            if rec.loan_id:
-                active_for_loan = rec.loan_id.guarantor_line_ids.filtered(
-                    lambda l: l.state not in ('replaced', 'separated')
-                )
-                count = len(active_for_loan.filtered(lambda l: l.id != rec.id)) if rec.id else len(active_for_loan)
-                if count >= 2:
-                    pass  # validation disabled for migration
-
-                if rec.guarantor_id and rec.loan_id:
-                    dup = self.search([
-                        ('loan_id', '=', rec.loan_id.id),
-                        ('guarantor_id', '=', rec.guarantor_id.id),
-                        ('id', '!=', rec.id),
-                    ], limit=1)
-                    if dup:
-                        pass  # validation disabled for migration
+        The guarantor-limit (max borrowers per guarantor), the max-lines-per-
+        loan and the duplicate-line checks are not enforced here any more;
+        guarantor rules are applied by resl.validations when a guarantor is
+        selected (see _rule_guarantee_limit / ensure_can_add_guarantor).
+        """
 
     @api.constrains('guarantor_id', 'loan_id')
     def _check_guarantor_is_permanent(self):
@@ -205,23 +180,33 @@ class ReslLoanGuarantee(models.Model):
         they are selected as a guarantor — it cannot be bypassed by going
         through a different flow than the one that was last checked.
         """
-        Validations = self.env['resl.validations']
+        if self.env.context.get('resl_guarantor_import'):
+            return  # Configuration > Import Guarantors: existing (legacy) guarantees
+        validations = self.env[_VALIDATIONS]
         for rec in self:
             if rec.guarantor_id:
-                Validations.ensure_guarantor_is_permanent(rec.guarantor_id, rec.loan_id)
+                validations.ensure_guarantor_is_permanent(rec.guarantor_id, rec.loan_id)
+
+    def _schedule_submit_activity(self, loan):
+        """All guarantors accepted: remind the borrower to submit."""
+        try:
+            borrower_emp = loan.sudo().employee_id
+            if borrower_emp and borrower_emp.user_id:
+                loan.sudo().activity_schedule(
+                    'mail.mail_activity_data_todo',
+                    user_id=borrower_emp.user_id.id,
+                    note=_("All guarantors accepted for loan %s. Please submit to manager.") % loan.name,
+                )
+        except Exception:
+            _logger.exception("Failed to schedule borrower activity after all guarantors accepted")
 
     def action_accept(self):
         for g in self:
-            if not g.can_act_as_guarantor:
-                pass  # validation disabled for migration
-            if g.state != 'pending':
-                pass  # validation disabled for migration
-            try:
-                g.loan_id._ensure_guarantor_is_eligible(
-                    g.guarantor_id, exclude_loan_id=g.loan_id.id, strict=True
-                )
-            except Exception:
-                raise
+            # Validation disabled for migration: the line no longer has to be
+            # 'pending' / the current user the guarantor to accept it.
+            g.loan_id._ensure_guarantor_is_eligible(
+                g.guarantor_id, exclude_loan_id=g.loan_id.id, strict=True
+            )
 
             g.sudo().write({'state': 'accepted'})
 
@@ -244,25 +229,54 @@ class ReslLoanGuarantee(models.Model):
                 roles=('requester',))
 
             if loan.all_guarantors_accepted and loan.status == 'guarantor_pending':
-                try:
-                    borrower_emp = loan.sudo().employee_id
-                    if borrower_emp and borrower_emp.user_id:
-                        loan.sudo().activity_schedule(
-                            'mail.mail_activity_data_todo',
-                            user_id=borrower_emp.user_id.id,
-                            note=_("All guarantors accepted for loan %s. Please submit to manager.") % loan.name,
-                        )
-                except Exception:
-                    _logger.exception("Failed to schedule borrower activity after all guarantors accepted")
+                self._schedule_submit_activity(loan)
         # Stay on the request: reload the loan form the guarantor is looking
         # at (new status, Agreement button / banner) instead of opening the
         # "My Pending Guarantees" list, which is empty once the line is answered.
-        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
+        return {'type': _CLIENT_ACTION, 'tag': 'soft_reload'}
+
+    def _rejection_message(self, loan, replaced_line):
+        self.ensure_one()
+        if replaced_line and replaced_line.state in LIVE_STATES:
+            # The replacement was refused: the guarantor it was meant
+            # to replace simply stays on the request.
+            return _(
+                "%(guarantor)s rejected the replacement nomination on request %(loan)s. "
+                "%(old)s remains the guarantor. Use 'Replace Guarantor' to nominate "
+                "someone else."
+            ) % {'guarantor': self.guarantor_id.name, 'loan': loan.name,
+                 'old': replaced_line.guarantor_id.name}
+        return _(
+            "Guarantor %(guarantor)s rejected your request %(loan)s. "
+            "Please use 'Find Guarantor' to choose another guarantor."
+        ) % {'guarantor': self.guarantor_id.name, 'loan': loan.name}
+
+    def _notify_requestor_of_rejection(self, replaced_line):
+        """A to-do on the requestor's loan plus a notification, so they know
+        to pick (Find Guarantor) another guarantor."""
+        self.ensure_one()
+        loan = self.loan_id.sudo()
+        borrower_user = loan.employee_id.user_id
+        if not borrower_user:
+            return
+        msg = self._rejection_message(loan, replaced_line)
+        loan.activity_schedule(
+            'mail.mail_activity_data_todo',
+            user_id=borrower_user.id,
+            summary=_("Guarantor rejected"),
+            note=msg,
+        )
+        if borrower_user.partner_id:
+            loan.message_notify(
+                partner_ids=[borrower_user.partner_id.id],
+                subject=_("Guarantor rejected your request %s") % loan.name,
+                body=msg,
+            )
 
     def action_reject(self):
         for g in self:
-            if g.state != 'pending':
-                pass  # validation disabled for migration
+            # Validation disabled for migration: the line no longer has to be
+            # 'pending' to be rejected.
             g.sudo().write({'state': 'rejected'})
             # The request stays "Waiting Guarantees" (it is NOT sent back to draft):
             # as an in-progress request it keeps Find Guarantor / Replace available
@@ -274,44 +288,14 @@ class ReslLoanGuarantee(models.Model):
                 )
             except Exception:
                 _logger.exception('Failed to post rejection message on loan')
-            # Tell the requestor: a to-do on their loan plus a notification, so
-            # they know to pick (Find Guarantor) another guarantor.
             try:
-                loan = g.loan_id.sudo()
-                borrower_user = loan.employee_id.user_id
-                if borrower_user:
-                    if replaced_line and replaced_line.state in LIVE_STATES:
-                        # The replacement was refused: the guarantor it was meant
-                        # to replace simply stays on the request.
-                        msg = _(
-                            "%(guarantor)s rejected the replacement nomination on request %(loan)s. "
-                            "%(old)s remains the guarantor. Use 'Replace Guarantor' to nominate "
-                            "someone else."
-                        ) % {'guarantor': g.guarantor_id.name, 'loan': loan.name,
-                             'old': replaced_line.guarantor_id.name}
-                    else:
-                        msg = _(
-                            "Guarantor %(guarantor)s rejected your request %(loan)s. "
-                            "Please use 'Find Guarantor' to choose another guarantor."
-                        ) % {'guarantor': g.guarantor_id.name, 'loan': loan.name}
-                    loan.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        user_id=borrower_user.id,
-                        summary=_("Guarantor rejected"),
-                        note=msg,
-                    )
-                    if borrower_user.partner_id:
-                        loan.message_notify(
-                            partner_ids=[borrower_user.partner_id.id],
-                            subject=_("Guarantor rejected your request %s") % loan.name,
-                            body=msg,
-                        )
+                g._notify_requestor_of_rejection(replaced_line)
             except Exception:
                 _logger.exception('Failed to notify the requestor about the guarantor rejection')
         # Stay on the request: reload the loan form the guarantor is looking
         # at (new status, Agreement button / banner) instead of opening the
         # "My Pending Guarantees" list, which is empty once the line is answered.
-        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
+        return {'type': _CLIENT_ACTION, 'tag': 'soft_reload'}
 
     def unlink(self):
         for rec in self:
@@ -336,63 +320,130 @@ class ReslLoanGuarantee(models.Model):
                 pass  # validation disabled for migration
         if self.env.context.get('resl_hard_delete'):
             return super().unlink()
-        # Soft delete: flag the line (del_flag) instead of removing it.
+        # Soft delete: flag the line (archive_flag) instead of removing it.
         return self._soft_delete()
+
+    @api.model
+    def _ensure_guarantors_permanent(self, vals_list):
+        """FR-RESL-007 hard gate. This runs OUTSIDE the try/except in create()
+        on purpose: that block deliberately swallows non-validation errors so a
+        defensive failure can't block the flow, which is fine for the
+        secondary checks but must never be able to let a non-permanent
+        guarantor slip through. Any ValidationError raised here propagates."""
+        if self.env.context.get('resl_guarantor_import'):
+            return  # Configuration > Import Guarantors: existing (legacy) guarantees
+        validations = self.env[_VALIDATIONS]
+        for vals in vals_list:
+            if vals.get('guarantor_id'):
+                loan = self.env[_LOAN].browse(vals['loan_id']) if vals.get('loan_id') else self.env[_LOAN]
+                validations.ensure_guarantor_is_permanent(
+                    self.env[_EMPLOYEE].browse(vals['guarantor_id']), loan
+                )
+
+    @api.model
+    def _force_draft_for_borrower(self, loan, vals):
+        """A borrower adding a line to their own draft request: line is draft."""
+        current_emp_id = self._current_employee_id()
+        if (loan and current_emp_id
+                and loan.employee_id.id == current_emp_id
+                and getattr(loan, 'status', 'draft') == 'draft'):
+            vals['state'] = 'draft'
+
+    @api.model
+    def _check_can_add_guarantor(self, loan, vals, batch_counts):
+        """A request normally has ONE guarantor. A second one is allowed only
+        when the first guarantor's salary does not cover the borrower on its
+        own (their COMBINED salaries must then cover it - see resl.validations
+        rule 5c). Never more than two. A rejected / replaced / separated line
+        no longer counts, so the borrower can nominate someone else."""
+        if not vals.get('guarantor_id') or self.env.context.get('resl_allow_replacement_create'):
+            return
+        self.env[_VALIDATIONS].ensure_can_add_guarantor(
+            loan, pending_count=batch_counts.get(loan.id, 0)
+        )
+        batch_counts[loan.id] = batch_counts.get(loan.id, 0) + 1
+
+    @api.model
+    def _check_new_line(self, vals, batch_counts):
+        """Secondary checks for one line being created."""
+        if self.env.context.get('resl_guarantor_import'):
+            return
+        loan_id = vals.get('loan_id')
+        if not loan_id:
+            return
+        loan = self.env[_LOAN].browse(loan_id)
+        self._force_draft_for_borrower(loan, vals)
+        self._check_can_add_guarantor(loan, vals, batch_counts)
+        # Permanent-staff status was already enforced (hard gate). Here run the
+        # rest of the eligibility pipeline (active contract, service,
+        # retirement, disciplinary, guarantee limit, etc.).
+        if vals.get('guarantor_id') and loan:
+            g_emp = self.env[_EMPLOYEE].browse(vals['guarantor_id'])
+            loan._ensure_guarantor_is_eligible(g_emp, exclude_loan_id=loan.id, strict=False)
+
+    @api.model
+    def _in_replacement_chain(self, line):
+        """True when the line replaced another one, was replaced, or has
+        replacement lines of its own (archived ones included)."""
+        line = line.sudo().with_context(active_test=False)
+        return bool(line.replacement_line_ids or line.replaced_by_id or line.replaces_id)
+
+    @api.model
+    def _archive_stale_lines(self, loan_id, guarantor_id):
+        """Free the (loan, guarantor) slot: archive the live rejected /
+        replaced / separated line(s) of this guarantor. Rows and chatter stay."""
+        stale = self.sudo().search([
+            ('loan_id', '=', loan_id),
+            ('guarantor_id', '=', guarantor_id),
+            ('state', 'in', ('rejected', 'replaced', 'separated')),
+        ])
+        stale.write({'active': False})
+
+    @api.model
+    def _revive_reusable_lines(self, vals_list):
+        """(loan, guarantor) must be unique among live lines (see init()). When
+        the guarantor already has an old line on this loan that is no longer
+        in play (rejected / replaced / separated / soft-deleted), REVIVE that
+        line instead of inserting a duplicate - this is what lets the
+        borrower re-select a guarantor who was rejected earlier.
+
+        A line that belongs to a replacement chain is NEVER revived: it still
+        carries its old replacement lines, so the revived line looked like it
+        was "being replaced" again (no Accept / Reject buttons, the guarantor
+        it was meant to replace stayed on the request). Such a guarantor gets
+        a brand-new line (and a new replacement log entry); the old line is
+        archived and keeps its history.
+        Returns (revived lines, vals still to create)."""
+        revived = self.browse()
+        new_vals = []
+        replacing = self.env.context.get('resl_allow_replacement_create')
+        for vals in vals_list:
+            old_line = self._find_reusable_line(vals.get('loan_id'), vals.get('guarantor_id'))
+            if old_line and (replacing or self._in_replacement_chain(old_line)):
+                self._archive_stale_lines(vals.get('loan_id'), vals.get('guarantor_id'))
+                old_line = self.browse()
+            if not old_line:
+                new_vals.append(vals)
+                continue
+            old_line.sudo().write({
+                'state': vals.get('state') or 'draft',
+                'active': True,
+                'replaced_by_id': False,
+                'replaced_at': False,
+            })
+            revived |= old_line
+        return revived, new_vals
 
     @api.model_create_multi
     def create(self, vals_list):
-        # FR-RESL-007 hard gate. This runs OUTSIDE the try/except below on
-        # purpose: that block deliberately swallows non-validation errors so a
-        # defensive failure can't block the flow, which is fine for the
-        # secondary checks but must never be able to let a non-permanent
-        # guarantor slip through. Any ValidationError raised here propagates.
-        Validations = self.env['resl.validations']
-        for vals in vals_list:
-            if vals.get('guarantor_id'):
-                loan = self.env['resl.loan'].browse(vals['loan_id']) if vals.get('loan_id') else self.env['resl.loan']
-                Validations.ensure_guarantor_is_permanent(
-                    self.env['hr.employee'].browse(vals['guarantor_id']), loan
-                )
+        self._ensure_guarantors_permanent(vals_list)
 
         # Guarantors added per loan inside this same create() batch, so two
         # lines for one request can't slip in together.
         batch_counts = {}
         for vals in vals_list:
             try:
-                loan_id = vals.get('loan_id')
-                if loan_id:
-                    loan = self.env['resl.loan'].browse(loan_id)
-                    try:
-                        current_emp_id = self.env.user.employee_id.id if self.env.user.employee_id else False
-                    except Exception:
-                        current_emp_id = False
-                    if (loan and loan.employee_id and loan.employee_id.id
-                            and current_emp_id
-                            and loan.employee_id.id == current_emp_id
-                            and getattr(loan, 'status', 'draft') == 'draft'):
-                        vals['state'] = 'draft'
-
-                    provided_guarantor = vals.get('guarantor_id')
-                    if provided_guarantor and not self.env.context.get('resl_allow_replacement_create'):
-                        # A request normally has ONE guarantor. A second one is
-                        # allowed only when the first guarantor's salary does not
-                        # cover the borrower on its own (their COMBINED salaries
-                        # must then cover it - see resl.validations rule 5c).
-                        # Never more than two. A rejected / replaced / separated
-                        # line no longer counts, so the borrower can nominate
-                        # someone else.
-                        Validations.ensure_can_add_guarantor(
-                            loan, pending_count=batch_counts.get(loan.id, 0)
-                        )
-                        batch_counts[loan.id] = batch_counts.get(loan.id, 0) + 1
-
-                    # Permanent-staff status was already enforced above (hard
-                    # gate). Here run the rest of the eligibility pipeline
-                    # (active contract, service, retirement, disciplinary,
-                    # guarantee limit, etc.).
-                    if vals.get('guarantor_id') and loan:
-                        g_emp = self.env['hr.employee'].browse(vals['guarantor_id'])
-                        loan._ensure_guarantor_is_eligible(g_emp, exclude_loan_id=loan.id, strict=False)
+                self._check_new_line(vals, batch_counts)
             except ValidationError:
                 raise
             except Exception:
@@ -402,25 +453,7 @@ class ReslLoanGuarantee(models.Model):
                     "unrelated/defensive failure doesn't block the flow."
                 )
 
-        # (loan, guarantor) must be unique among live lines (see init()). When
-        # the guarantor already has an old line on this loan that is no longer
-        # in play (rejected / replaced / separated / soft-deleted), REVIVE that
-        # line instead of inserting a duplicate - this is what lets the
-        # borrower re-select a guarantor who was replaced earlier.
-        revived = self.browse()
-        new_vals = []
-        for vals in vals_list:
-            old_line = self._find_reusable_line(vals.get('loan_id'), vals.get('guarantor_id'))
-            if old_line:
-                old_line.sudo().write({
-                    'state': vals.get('state') or 'draft',
-                    'active': True,
-                    'replaced_by_id': False,
-                    'replaced_at': False,
-                })
-                revived |= old_line
-            else:
-                new_vals.append(vals)
+        revived, new_vals = self._revive_reusable_lines(vals_list)
         created = super().create(new_vals) if new_vals else self.browse()
         return revived | created
 

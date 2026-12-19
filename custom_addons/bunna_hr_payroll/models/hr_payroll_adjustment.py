@@ -9,8 +9,13 @@ from odoo.exceptions import ValidationError, UserError
 _logger = logging.getLogger(__name__)
 
 # Protected types that are strictly synchronized via API and locked from manual modification
-PROTECTED_CODES = {'OD', 'ASBEZA', 'CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY'}
-PROTECTED_NAMES = {'OD', 'ASBEZA', 'CASH INDEMNITY', 'CASH INDEMNITY ALLOWANCE', 'CASH INDEMNITY BANK'}
+PROTECTED_CODES = {'OD', 'ASBEZA', 'CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY', 'PENALTY', 'PENALTY_REFUND', 'ACTING', 'DISTURB'}
+PROTECTED_NAMES = {
+    'OD', 'ASBEZA', 'CASH INDEMNITY', 'CASH INDEMNITY ALLOWANCE', 'CASH INDEMNITY BANK',
+    'PENALTY', 'DISCIPLINARY PENALTY', 'PENALTY REFUND', 'DISCIPLINARY PENALTY REFUND',
+    'APPEAL PENALTY REIMBURSEMENT', 'ACTING', 'ACTING ALLOWANCE',
+    'DISTURB', 'DISTURBANCE', 'DISTURBANCE ALLOWANCE',
+}
 
 
 def is_protected_adjustment(name=None, code=None, rule_code=None):
@@ -706,6 +711,433 @@ class HrPayrollAdjustment(models.Model):
             }
         }
 
+    def action_fetch_discipline_penalties(self, *args, **kwargs):
+        """Fetch pending disciplinary penalties and appeal refunds from discipline_management."""
+        Penalty = self.env['discipline.payroll.penalty'].sudo()
+        pending = Penalty.search([
+            ('state', '=', 'pending'),
+            ('calculated_amount', '>', 0),
+        ])
+        if not pending:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Disciplinary Penalties'),
+                    'message': _('No pending disciplinary penalties or refunds found to fetch.'),
+                    'sticky': False,
+                    'type': 'info',
+                }
+            }
+
+        Period = self.env['hr.payroll.period']
+        open_periods = Period.search([('state', '=', 'open')], order='date_from asc')
+        fallback_period = open_periods[:1] or Period.search([], order='date_from desc', limit=1)
+        if not fallback_period:
+            raise UserError(_("No Payroll Period found. Please create or open a Payroll Period first."))
+
+        rule_ded = self.env.ref('bunna_hr_payroll.rule_bunna_penalty', raise_if_not_found=False)
+        rule_ref = self.env.ref('bunna_hr_payroll.rule_bunna_penalty_refund', raise_if_not_found=False)
+        if not rule_ded or not rule_ref:
+            raise UserError(_("Disciplinary Penalty salary rules (PENALTY / PENALTY_REFUND) are missing."))
+
+        def resolve_period(pen):
+            if pen.payroll_month and open_periods:
+                try:
+                    m_int = int(pen.payroll_month)
+                    matched = open_periods.filtered(lambda p: p.date_from and p.date_from.month == m_int)
+                    if matched:
+                        return matched[0]
+                except Exception:
+                    pass
+            if pen.effective_date:
+                matched = Period.search([
+                    ('date_from', '<=', pen.effective_date),
+                    ('date_to', '>=', pen.effective_date),
+                    ('state', '=', 'open'),
+                ], limit=1)
+                if matched:
+                    return matched
+            return fallback_period
+
+        grouped = {}
+        for pen in pending:
+            if not pen.employee_id:
+                continue
+            period = resolve_period(pen)
+            tx_type = 'refund' if pen.transaction_type == 'refund' else 'deduction'
+            grouped.setdefault((period, tx_type), self.env['discipline.payroll.penalty'].sudo())
+            grouped[(period, tx_type)] |= pen
+
+        ded_count = 0
+        ref_count = 0
+        Adj = self.env['hr.payroll.adjustment'].sudo().with_context(from_api=True)
+        Line = self.env['hr.payroll.adjustment.line'].sudo().with_context(from_api=True)
+
+        for (period, tx_type), pens in grouped.items():
+            is_refund = (tx_type == 'refund')
+            rule = rule_ref if is_refund else rule_ded
+            code = 'PENALTY_REFUND' if is_refund else 'PENALTY'
+            batch_name = (
+                f"Disciplinary Penalty Refund - {period.name}"
+                if is_refund else
+                f"Disciplinary Penalty - {period.name}"
+            )
+            batch = Adj.search([
+                ('payroll_period_id', '=', period.id),
+                ('code', '=', code),
+                ('is_api_synced', '=', True),
+            ], limit=1)
+            if not batch:
+                batch = Adj.create({
+                    'name': batch_name,
+                    'payroll_period_id': period.id,
+                    'salary_rule_id': rule.id,
+                    'code': code,
+                    'is_api_synced': True,
+                    'active': True,
+                })
+            elif not batch.active:
+                batch.write({'active': True})
+
+            by_emp = {}
+            for p in pens:
+                by_emp.setdefault(p.employee_id, self.env['discipline.payroll.penalty'].sudo())
+                by_emp[p.employee_id] |= p
+
+            for emp, emp_pens in by_emp.items():
+                raw_acc = (
+                    getattr(emp, 'bank_account_number', False)
+                    or getattr(emp, 'account_number', False)
+                    or getattr(emp, 'bank_account', False)
+                    or ''
+                )
+                clean_acc = re.sub(r'\D', '', str(raw_acc or ''))
+                if len(clean_acc) != 13:
+                    clean_acc = '0000000000000'
+
+                existing_line = self.env['hr.payroll.adjustment.line'].with_context(active_test=False).sudo().search([
+                    ('adjustment_id', '=', batch.id),
+                    ('employee_id', '=', emp.id),
+                ], limit=1)
+
+                refs = ", ".join(p.name for p in emp_pens if p.name)
+                if existing_line:
+                    merged_pens = (existing_line.discipline_penalty_ids | emp_pens).filtered(
+                        lambda p: p.state in ('pending', 'transferred') and p.calculated_amount > 0
+                    )
+                    total_amt = round(sum(merged_pens.mapped('calculated_amount')), 2)
+                    existing_line.with_context(from_api=True).write({
+                        'discipline_penalty_ids': [(6, 0, merged_pens.ids)],
+                        'amount': total_amt,
+                        'active': bool(total_amt > 0),
+                        'comments': refs,
+                    })
+                else:
+                    total_amt = round(sum(emp_pens.mapped('calculated_amount')), 2)
+                    Line.create({
+                        'adjustment_id': batch.id,
+                        'employee_id': emp.id,
+                        'bank_account': clean_acc,
+                        'adjustment_type': 'fixed',
+                        'amount': total_amt,
+                        'comments': refs,
+                        'active': True,
+                        'discipline_penalty_ids': [(6, 0, emp_pens.ids)],
+                    })
+
+                held_pens = emp_pens.filtered('is_appeal_held')
+                if held_pens:
+                    held_pens.write({'is_appeal_held': False})
+                emp_pens.action_transmit_to_payroll()
+                if is_refund:
+                    ref_count += len(emp_pens)
+                else:
+                    ded_count += len(emp_pens)
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Disciplinary Penalties Synchronized'),
+                'message': _(
+                    "Synced %d deduction(s) and %d refund(s) into Payroll Adjustments."
+                ) % (ded_count, ref_count),
+                'sticky': False,
+                'type': 'success',
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
+    def action_fetch_acting_allowances(self, *args, **kwargs):
+        """Fetch eligible Acting Allowance payouts from hr_employee_custom (supplementary.role / hr.supplementary.payout)."""
+        if 'hr.supplementary.payout' not in self.env:
+            raise UserError(_("Supplementary Role / Acting Payout model is not available."))
+
+        Payout = self.env['hr.supplementary.payout'].sudo()
+        payouts = Payout.search([
+            ('status', '=', True),
+            ('payout_value', '>', 0),
+            ('supplementary_id3.state', 'in', ('approved', 'revoked')),
+        ])
+        if not payouts:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Acting Allowance'),
+                    'message': _('No eligible Acting Allowance payouts found.'),
+                    'sticky': False,
+                    'type': 'info',
+                }
+            }
+
+        Period = self.env['hr.payroll.period']
+        open_periods = Period.search([('state', '=', 'open')], order='date_from asc')
+        fallback_period = open_periods[:1] or Period.search([], order='date_from desc', limit=1)
+        if not fallback_period:
+            raise UserError(_("No Payroll Period found. Please create or open a Payroll Period first."))
+
+        rule_acting = self.env.ref('bunna_hr_payroll.rule_bunna_acting', raise_if_not_found=False)
+        if not rule_acting:
+            raise UserError(_("Acting Allowance salary rule (ACTING) is missing."))
+
+        def resolve_period(payout):
+            if payout.hr_period_id:
+                p = Period.browse(payout.hr_period_id).exists()
+                if p:
+                    return p
+            ref_date = payout.payment_date or payout.period_start_date or payout.start_date
+            if ref_date:
+                matched = Period.search([
+                    ('date_from', '<=', ref_date),
+                    ('date_to', '>=', ref_date),
+                    ('state', '=', 'open'),
+                ], limit=1) or Period.search([
+                    ('date_from', '<=', ref_date),
+                    ('date_to', '>=', ref_date),
+                ], limit=1)
+                if matched:
+                    return matched
+            return fallback_period
+
+        grouped = {}
+        for payout in payouts:
+            sup = payout.supplementary_id3
+            emp = payout.employee_id or (sup.employee_name or sup.acting_employee if sup else False)
+            if not emp or not sup:
+                continue
+            if sup.state == 'revoked' and sup.revoked_date:
+                if payout.start_date and payout.start_date > sup.revoked_date:
+                    continue
+            period = resolve_period(payout)
+            if not period:
+                continue
+            grouped.setdefault(period, {})
+            grouped[period].setdefault(emp, Payout)
+            grouped[period][emp] |= payout
+
+        if not grouped:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Acting Allowance'),
+                    'message': _('No eligible Acting Allowance payouts matched any payroll period.'),
+                    'sticky': False,
+                    'type': 'info',
+                }
+            }
+
+        Adj = self.env['hr.payroll.adjustment'].sudo().with_context(from_api=True)
+        Line = self.env['hr.payroll.adjustment.line'].sudo().with_context(from_api=True)
+        synced_count = 0
+
+        for period, emp_map in grouped.items():
+            batch = Adj.search([
+                ('payroll_period_id', '=', period.id),
+                ('code', '=', 'ACTING'),
+                ('is_api_synced', '=', True),
+            ], limit=1)
+            if not batch:
+                batch = Adj.create({
+                    'name': f"Acting Allowance - {period.name}",
+                    'payroll_period_id': period.id,
+                    'salary_rule_id': rule_acting.id,
+                    'code': 'ACTING',
+                    'is_api_synced': True,
+                    'active': True,
+                })
+            elif not batch.active:
+                batch.write({'active': True})
+
+            for emp, emp_payouts in emp_map.items():
+                raw_acc = (
+                    getattr(emp, 'bank_account_number', False)
+                    or getattr(emp, 'account_number', False)
+                    or getattr(emp, 'bank_account', False)
+                    or ''
+                )
+                clean_acc = re.sub(r'\D', '', str(raw_acc or ''))
+                if len(clean_acc) != 13:
+                    clean_acc = '0000000000000'
+
+                total_amt = round(sum(emp_payouts.mapped('payout_value')), 2)
+                refs = ", ".join(filter(None, emp_payouts.mapped('acting_reference')))
+
+                existing_line = self.env['hr.payroll.adjustment.line'].with_context(active_test=False).sudo().search([
+                    ('adjustment_id', '=', batch.id),
+                    ('employee_id', '=', emp.id),
+                ], limit=1)
+                if existing_line:
+                    existing_line.with_context(from_api=True).write({
+                        'amount': total_amt,
+                        'active': bool(total_amt > 0),
+                        'comments': refs,
+                    })
+                else:
+                    Line.create({
+                        'adjustment_id': batch.id,
+                        'employee_id': emp.id,
+                        'bank_account': clean_acc,
+                        'adjustment_type': 'fixed',
+                        'amount': total_amt,
+                        'comments': refs,
+                        'active': bool(total_amt > 0),
+                    })
+                synced_count += 1
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Acting Allowance Synchronized'),
+                'message': _("Synced Acting Allowance for %d employee(s) into Payroll Adjustments.") % synced_count,
+                'sticky': False,
+                'type': 'success',
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
+    def action_fetch_disturbance_allowances(self, *args, **kwargs):
+        """Fetch one-time Disturbance Allowance from hr.job.history for bank-initiated transfers within open payroll periods."""
+        if 'hr.job.history' not in self.env:
+            raise UserError(_("Job History model (hr.job.history) is not available."))
+
+        Period = self.env['hr.payroll.period']
+        open_periods = Period.search([('state', '=', 'open')], order='date_from asc')
+        target_periods = open_periods or Period.search([], order='date_from desc', limit=1)
+        if not target_periods:
+            raise UserError(_("No Payroll Period found. Please create or open a Payroll Period first."))
+
+        rule_disturb = self.env.ref('bunna_hr_payroll.rule_bunna_disturb', raise_if_not_found=False)
+        if not rule_disturb:
+            raise UserError(_("Disturbance Allowance salary rule (DISTURB) is missing."))
+
+        JobHist = self.env['hr.job.history'].sudo()
+        Adj = self.env['hr.payroll.adjustment'].sudo().with_context(from_api=True)
+        Line = self.env['hr.payroll.adjustment.line'].sudo().with_context(from_api=True)
+        synced_count = 0
+
+        for period in target_periods:
+            histories = JobHist.search([
+                ('transfer_initiation_type', '=', 'bank_initiated'),
+                ('job_history_start_date', '>=', period.date_from),
+                ('job_history_start_date', '<=', period.date_to),
+            ])
+            emp_map = {}
+            for h in histories:
+                if not h.employee_id:
+                    continue
+                amt = float(getattr(h, 'disturbance_payment', 0.0) or 0.0)
+                if amt <= 0.0:
+                    continue
+                emp_map.setdefault(h.employee_id, {'amt': 0.0, 'refs': []})
+                emp_map[h.employee_id]['amt'] += amt
+                emp_map[h.employee_id]['refs'].append(
+                    f"Transfer {h.job_history_start_date}"
+                )
+
+            if not emp_map:
+                continue
+
+            batch = Adj.search([
+                ('payroll_period_id', '=', period.id),
+                ('code', '=', 'DISTURB'),
+                ('is_api_synced', '=', True),
+            ], limit=1)
+            if not batch:
+                batch = Adj.create({
+                    'name': f"Disturbance Allowance - {period.name}",
+                    'payroll_period_id': period.id,
+                    'salary_rule_id': rule_disturb.id,
+                    'code': 'DISTURB',
+                    'is_api_synced': True,
+                    'active': True,
+                })
+            elif not batch.active:
+                batch.write({'active': True})
+
+            for emp, info in emp_map.items():
+                raw_acc = (
+                    getattr(emp, 'bank_account_number', False)
+                    or getattr(emp, 'account_number', False)
+                    or getattr(emp, 'bank_account', False)
+                    or ''
+                )
+                clean_acc = re.sub(r'\D', '', str(raw_acc or ''))
+                if len(clean_acc) != 13:
+                    clean_acc = '0000000000000'
+
+                total_amt = round(info['amt'], 2)
+                refs = ", ".join(info['refs'])
+
+                existing_line = self.env['hr.payroll.adjustment.line'].with_context(active_test=False).sudo().search([
+                    ('adjustment_id', '=', batch.id),
+                    ('employee_id', '=', emp.id),
+                ], limit=1)
+                if existing_line:
+                    existing_line.with_context(from_api=True).write({
+                        'amount': total_amt,
+                        'active': bool(total_amt > 0),
+                        'comments': refs,
+                    })
+                else:
+                    Line.create({
+                        'adjustment_id': batch.id,
+                        'employee_id': emp.id,
+                        'bank_account': clean_acc,
+                        'adjustment_type': 'fixed',
+                        'amount': total_amt,
+                        'comments': refs,
+                        'active': bool(total_amt > 0),
+                    })
+                synced_count += 1
+
+        if not synced_count:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Disturbance Allowance'),
+                    'message': _('No bank-initiated transfers with Disturbance Allowance found in the open payroll period(s).'),
+                    'sticky': False,
+                    'type': 'info',
+                }
+            }
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Disturbance Allowance Synchronized'),
+                'message': _("Synced Disturbance Allowance for %d employee(s) into Payroll Adjustments.") % synced_count,
+                'sticky': False,
+                'type': 'success',
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
     def action_open_fetch_cash_indemnity_wizard(self, *args, **kwargs):
         """Open the popup wizard to fetch Cash Indemnity from CBS with fromDate, toDate, workingDays."""
         return {
@@ -850,6 +1282,33 @@ class HrPayrollAdjustmentLine(models.Model):
         store=True,
         readonly=True
     )
+    discipline_penalty_ids = fields.Many2many(
+        'discipline.payroll.penalty',
+        'hr_adj_line_discipline_penalty_rel',
+        'adj_line_id',
+        'penalty_id',
+        string='Disciplinary Penalties',
+        copy=False,
+    )
+
+    @api.model
+    def _sync_from_discipline_penalties(self, penalties):
+        """Recompute or deactivate adjustment lines linked to updated/cancelled discipline penalties."""
+        if not penalties:
+            return
+        lines = self.with_context(active_test=False).sudo().search([
+            ('discipline_penalty_ids', 'in', penalties.ids),
+        ])
+        for line in lines:
+            active_pens = line.discipline_penalty_ids.filtered(
+                lambda p: p.state in ('pending', 'transferred') and p.calculated_amount > 0
+            )
+            new_amt = round(sum(active_pens.mapped('calculated_amount')), 2)
+            line.with_context(from_api=True).write({
+                'amount': new_amt,
+                'active': bool(new_amt > 0),
+                'comments': ", ".join(active_pens.mapped('name')),
+            })
 
     @api.onchange('employee_id')
     def _onchange_employee_id(self):
@@ -975,3 +1434,51 @@ class HrPayrollAdjustmentLine(models.Model):
         res = super().unlink()
         self._sync_to_contracts_for_employees(employees)
         return res
+
+
+class DisciplinePayrollPenaltyPayrollSync(models.Model):
+    _inherit = 'discipline.payroll.penalty'
+
+    def write(self, vals):
+        res = super().write(vals)
+        sync_fields = {'state', 'penalty_percentage', 'suspension_days', 'managerial_days', 'refund_amount'}
+        if sync_fields.intersection(vals.keys()):
+            self.env['hr.payroll.adjustment.line']._sync_from_discipline_penalties(self)
+        return res
+
+
+class DisciplineAppealPayrollSync(models.Model):
+    _inherit = 'discipline.appeal'
+
+    def _execute_held_payroll_refund(self):
+        self.ensure_one()
+        case_sudo = self.case_id.sudo()
+        if not case_sudo:
+            return False
+        PenaltyModel = self.env['discipline.payroll.penalty'].sudo()
+        all_penalties = PenaltyModel.search([('case_id', '=', case_sudo.id)])
+        deduction_recs = all_penalties.filtered(lambda p: p.transaction_type == 'deduction' and p.state != 'cancelled')
+        is_zero_penalty = (
+            (self.decision_outcome == 'overturned')
+            or (self.revised_punishment_type == 'exonerate')
+            or ((self.revised_penalty_percentage or 0.0) <= 0.0 and (self.revised_fine_days or 0.0) <= 0.0)
+        )
+
+        # Pre-deduction penalties (not yet confirmed in a payslip): update or cancel instead of refunding
+        unprocessed = deduction_recs.filtered(lambda p: p.state in ('pending', 'transferred'))
+        if unprocessed:
+            if is_zero_penalty:
+                unprocessed.action_cancel()
+                case_sudo.write({'deduction_status': 'cancelled'})
+            else:
+                if (self.revised_penalty_percentage or 0.0) > 0.0:
+                    unprocessed.write({'penalty_percentage': float(self.revised_penalty_percentage)})
+                elif (self.revised_fine_days or 0.0) > 0.0:
+                    for pen in unprocessed:
+                        field_name = 'suspension_days' if pen.penalty_type == 'suspension_without_pay' else 'managerial_days'
+                        pen.write({field_name: int(round(self.revised_fine_days))})
+
+        # Only create post-deduction refund if an actual payslip deduction occurred
+        if not deduction_recs.filtered(lambda p: p.state == 'deducted'):
+            return False
+        return super()._execute_held_payroll_refund()

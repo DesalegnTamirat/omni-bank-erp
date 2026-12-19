@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import re
 import os
-import xml.sax.saxutils as saxutils
+import html
 
 EXTRACTED_NON_MGR = '/mnt/extra-addons/discipline_management/scripts/non_managerial_extracted.txt'
 MGR_DOCX = '/mnt/extra-addons/discipline_management/scripts/Managerial discipline document.docx'
@@ -10,7 +10,7 @@ OUTPUT_XML = '/mnt/extra-addons/discipline_management/data/bunna_regulation_seed
 def escape_xml(s):
     if not s:
         return ''
-    return saxutils.escape(s).replace('"', '&quot;').replace("'", '&apos;')
+    return html.escape(s, quote=False).replace('"', '&quot;').replace("'", '&apos;')
 
 def clean_str(t):
     if not t:

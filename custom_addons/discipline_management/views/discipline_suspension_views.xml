@@ -9,7 +9,7 @@
                 <list decoration-danger="working_days_count > 25" decoration-warning="state == 'pending_approval'" decoration-info="state == 'draft'" decoration-success="state == 'completed'">
                     <field name="name"/>
                     <field name="case_id"/>
-                    <field name="employee_id"/>
+                    <field name="employee_name" string="Employee"/>
                     <field name="department_id"/>
                     <field name="suspending_authority"/>
                     <field name="suspension_type"/>
@@ -17,11 +17,7 @@
                     <field name="end_date"/>
                     <field name="working_days_count" string="Working Days Duration" optional="show"/>
                     <field name="days_remaining" string="Remaining Working Days" optional="show"/>
-                    <field name="backpay_status" widget="badge"
-                           decoration-warning="backpay_status == 'pending_payroll'"
-                           decoration-success="backpay_status == 'settled'"
-                           decoration-muted="backpay_status == 'not_applicable'"
-                           optional="show"/>
+                    <field name="backpay_status" column_invisible="1"/>
                     <field name="state" widget="badge" 
                            decoration-info="state == 'draft'"
                            decoration-warning="state in ('pending_approval', 'referred_bod')"
@@ -118,7 +114,7 @@
                         <group>
                             <group string="Suspension Governance &amp; Employee Profile">
                                 <field name="case_id" readonly="1"/>
-                                <field name="employee_id"/>
+                                <field name="employee_name" string="Employee"/>
                                 <field name="department_id"/>
                                 <field name="job_id"/>
                                 <field name="initiating_unit_name" readonly="1"/>
@@ -167,18 +163,18 @@
                                 </group>
                             </page>
 
-                            <!-- Tab 4: Reinstatement & Payroll Resolution -->
-                            <page string="Reinstatement &amp; Payroll Resolution" name="reinstatement_resolution" 
+                            <!-- Tab 4: Reinstatement & Closure Notes -->
+                            <page string="Reinstatement &amp; Closure Notes" name="reinstatement_resolution" 
                                   invisible="state not in ('completed', 'revoked', 'converted_dismissal')">
-                                <group string="Reinstatement &amp; Post-Case Payroll Settlement">
+                                <group string="Reinstatement &amp; Return-to-Duty Notes">
                                     <group>
                                         <field name="reinstatement_date" readonly="1"/>
-                                        <field name="backpay_status" readonly="not can_user_approve_suspension"/>
-                                        <field name="backpay_days_count" readonly="1" invisible="backpay_status == 'not_applicable'"/>
+                                        <field name="backpay_status" invisible="1"/>
+                                        <field name="backpay_days_count" invisible="1"/>
                                     </group>
                                     <group>
-                                        <field name="reinstatement_notes" 
-                                               placeholder="Notes regarding reinstatement terms, return to duty instructions, or payroll backpay adjustment reference..."/>
+                                        <field name="reinstatement_notes" readonly="not can_user_approve_suspension"
+                                               placeholder="Notes regarding reinstatement terms or return to duty instructions..."/>
                                     </group>
                                 </group>
                             </page>

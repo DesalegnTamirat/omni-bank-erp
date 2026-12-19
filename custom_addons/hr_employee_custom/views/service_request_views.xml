@@ -135,6 +135,7 @@
                         <group string="Vacant Position &amp; Date">
                             <field name="acting_vacant_position_id" domain="[('active', '=', True)]" options="{'no_create': True, 'no_create_edit': True}" required="letter_name == 'Acting Request'" readonly="status != 'draft'"/>
                             <field name="expecting_date" string="Application Date" readonly="status != 'draft'"/>
+                            <field name="acting_duration" string="Duration (Days)" readonly="status in ('in_progress', 'completed', 'rejected')"/>
                             <field name="acting_end_date" string="End Date" required="letter_name == 'Acting Request'" readonly="status in ('in_progress', 'completed', 'rejected')"/>
                         </group>
                         <group string="Request Details &amp; Supporting Document">

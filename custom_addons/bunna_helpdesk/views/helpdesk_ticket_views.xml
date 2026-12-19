@@ -62,6 +62,8 @@
                 <field name="service_family_id" />
                 <field name="service_id" />
                 <field name="service_sub_category_id" />
+                <field name="operating_unit_id" string="Service Provider" />
+                <field name="sub_service_provider_coach_id" string="Sub-Service Provider" />
                 <field name="case_type_id" />
                 <field name="case_type" />
                 <field name="operation_id" string="Operation / Case" />
@@ -281,12 +283,6 @@
                         context="{'group_by':'service_sub_category_id'}"
                     />
                     <filter
-                        string="Service Provider"
-                        name="group_operating_unit"
-                        domain="[]"
-                        context="{'group_by':'operating_unit_id'}"
-                    />
-                    <filter
                         string="Parent Service Provider"
                         name="group_parent_operating_unit"
                         domain="[]"
@@ -376,6 +372,7 @@
                     <field name="is_resolved" invisible="1" />
                     <field name="is_creator_viewing" invisible="1" />
                     <field name="can_act_on_rejected" invisible="1" />
+                    <field name="can_accept_ticket" invisible="1" />
                     <field name="is_escalated" invisible="1" />
                     <field name="escalation_level" invisible="1" />
                     <field name="is_under_review" invisible="1" />
@@ -417,9 +414,9 @@
                         type="object"
                         class="btn-outline-info"
                         icon="fa-star"
-                        invisible="not id or not closed"
+                        invisible="not id or not is_resolved"
                         groups="bunna_helpdesk.group_helpdesk_user_own,bunna_helpdesk.group_helpdesk_user,base.group_user"
-                        help="Send or re-send customer satisfaction rating survey email."
+                        help="Send or re-send customer satisfaction rating survey for resolved tickets."
                     />
                     <field
                         name="stage_id"
@@ -688,15 +685,16 @@
                                 string="Parent Service Provider"
                                 readonly="1"
                                 force_save="1"
-                                invisible="not id or not operating_unit_id"
+                                invisible="1"
                             />
                             <field name="eligible_sub_service_provider_coach_ids" invisible="1" />
                             <field
                                 name="sub_service_provider_coach_id"
                                 string="Sub-Service Provider"
+                                domain="[('id', 'in', eligible_sub_service_provider_coach_ids)]"
                                 context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id}"
                                 options="{'no_create': True, 'no_open': True}"
-                                placeholder="Select Coach Sub-Service Provider..."
+                                placeholder="Select Sub-Service Provider..."
                             />
 
                             <!-- ── 2. Service Catalogue (Under Operating Units) ──────── -->
@@ -752,7 +750,7 @@
                                 groups="base.group_multi_company"
                             />
                             <field name="create_date" readonly="1" />
-                            <field name="category_id" />
+                            <field name="category_id" required="1" placeholder="Select Category..." />
                             <field
                                 name="tag_ids"
                                 widget="many2many_tags"
@@ -825,7 +823,7 @@
                     </group>
                     <notebook class="o_helpdesk_ticket_notebook">
                         <page string="Customer Inquiries" name="description">
-                            <field name="description" placeholder="Customer inquiry and issue description..." required="1" class="o_customer_inquiry_field" />
+                            <field name="description" placeholder="Customer inquiry and issue description..." class="o_customer_inquiry_field" />
                         </page>
                         <page string="Contact Center Assistant / Notes" name="inquiry_helper">
                             <group>
@@ -886,11 +884,20 @@
                             name="rating"
                             invisible="rating_count == 0"
                         >
-                            <field name="rating_ids">
+                            <field name="rating_ids" domain="[('consumed', '=', True)]">
                                 <list create="false" delete="false">
-                                    <field name="create_date" string="Date" />
+                                    <field name="rated_on" string="Rated On" />
                                     <field name="partner_id" string="Customer" />
-                                    <field name="rating" string="Rating" />
+                                    <field name="rated_partner_id" string="Agent" />
+                                    <field name="rating" string="Score (/5)" />
+                                    <field
+                                        name="rating_text"
+                                        string="Satisfaction"
+                                        widget="badge"
+                                        decoration-success="rating_text == 'top'"
+                                        decoration-warning="rating_text == 'ok'"
+                                        decoration-danger="rating_text == 'ko'"
+                                    />
                                     <field name="feedback" string="Feedback" />
                                 </list>
                             </field>
@@ -899,7 +906,7 @@
                             <field name="escalation_history_ids" readonly="1">
                                 <list default_order="escalation_datetime desc">
                                     <field name="escalation_journey" string="Journey" widget="badge" decoration-info="escalation_journey == 'primary_journey'" decoration-warning="escalation_journey == 'other_work_journey'" />
-                                    <field name="escalation_level" string="Level" widget="badge" decoration-info="escalation_level &lt; 3" decoration-warning="escalation_level in (3, 4)" decoration-danger="escalation_level &gt;= 5" />
+                                    <field name="escalation_level" string="Level" decoration-info="escalation_level &lt; 3" decoration-warning="escalation_level in (3, 4)" decoration-danger="escalation_level &gt;= 5" />
                                     <field name="previous_escalation_level" string="Prev Level" optional="hide" />
                                     <field name="level_name" string="Escalation Stage" />
                                     <field name="escalation_type" string="Type" optional="hide" />
@@ -969,34 +976,34 @@
                 <field name="priority" widget="priority" optional="show" />
                 <field name="number" string="Ticket Number" decoration-bf="1" />
                 <field name="customer_name" string="Customer Name" optional="show" decoration-bf="1" />
-                <field name="customer_status" string="Customer Status" optional="show" />
-                <field name="customer_type" string="Customer Types" optional="show" />
+                <field name="customer_status" string="Customer Status" optional="hide" />
+                <field name="customer_type" string="Customer Types" optional="hide" />
                 <field name="account_number" string="Account Number" optional="show" />
-                <field name="cif_number" string="CIF Number" optional="show" />
-                <field name="fayda_number" string="Fayda / National ID" optional="show" />
+                <field name="cif_number" string="CIF Number" optional="hide" />
+                <field name="fayda_number" string="Fayda / National ID" optional="hide" />
                 <field name="partner_phone" string="Phone / Mobile" optional="show" />
-                <field name="partner_phone_secondary" string="Caller Phone Number" optional="show" />
+                <field name="partner_phone_secondary" string="Caller Phone Number" optional="hide" />
                 <field name="partner_id" string="Customer Contact" optional="show" widget="many2one_avatar" />
-                <field name="partner_email" string="Customer Email" optional="show" />
+                <field name="partner_email" string="Customer Email" optional="hide" />
                 <field name="operating_unit_id" string="Service Provider" optional="show" />
                 <field name="parent_operating_unit_id" string="Parent Service Provider" optional="hide" />
                 <field name="sub_service_provider_coach_id" string="Sub-Service Provider" context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id}" optional="show" />
                 <field name="service_id" string="Service" optional="show" />
                 <field name="service_sub_category_id" string="Sub Service" optional="show" />
                 <field name="channel_type" string="Communication Channel" optional="show" />
-                <field name="contact_center_agent_id" string="Contact Center Agent" optional="show" widget="many2one_avatar" />
-                <field name="category_id" string="Category" optional="show" />
+                <field name="contact_center_agent_id" string="Contact Center Agent" optional="hide" widget="many2one_avatar" />
+                <field name="category_id" string="Category" optional="hide" />
                 <field name="tag_ids" string="Tags" widget="many2many_tags" options="{'color_field': 'color'}" optional="hide" />
-                <field name="preferred_language" string="Communication Language" optional="show" />
-                <field name="customer_rating" string="Customer Rating" optional="show" widget="badge" />
+                <field name="preferred_language" string="Communication Language" optional="hide" />
+                <field name="customer_rating" string="Customer Rating" optional="hide" widget="badge" />
                 <field name="user_id" string="Assigned User" optional="show" widget="many2one_avatar_user" />
-                <field name="create_uid" string="Created By" optional="show" widget="many2one_avatar_user" />
+                <field name="create_uid" string="Created By" optional="hide" widget="many2one_avatar_user" />
                 <field name="create_date" string="Created on" optional="show" />
-                <field name="write_date" string="Last Update" optional="show" />
-                <field name="customer_request_details" string="Customer Inquires" optional="show" />
-                <field name="agent_action_taken" string="Agent Response" optional="show" />
-                <field name="resolution" string="Case Resolution" optional="show" />
-                <field name="closure_reason" string="Rejection / Cancellation Reason" optional="show" />
+                <field name="write_date" string="Last Update" optional="hide" />
+                <field name="customer_request_details" string="Customer Inquires" optional="hide" />
+                <field name="agent_action_taken" string="Agent Response" optional="hide" />
+                <field name="resolution" string="Case Resolution" optional="hide" />
+                <field name="closure_reason" string="Rejection / Cancellation Reason" optional="hide" />
                 <field name="rejection_reason" string="Rejection Reason" optional="hide" />
                 <field name="cancel_reason" string="Cancellation Reason" optional="hide" />
                 <field
@@ -1027,20 +1034,19 @@
                     decoration-warning="ola_status == 'in_progress'"
                     decoration-success="ola_status == 'reached'"
                 />
-                <field name="ola_deadline" string="OLA Deadline" optional="show" widget="remaining_days" />
+                <field name="ola_deadline" string="OLA Deadline" optional="hide" widget="remaining_days" />
                 <field name="is_escalated" string="Escalated" optional="show" widget="boolean" />
-                <field name="escalation_level" string="Escalation Level" optional="show" widget="badge" decoration-warning="escalation_level &gt; 0" decoration-danger="is_ceo_escalated" />
-                <field name="cbs_lookup_status" string="CBS Verification Status" optional="show" />
-                <field name="account_type" string="Account Type" optional="show" />
-                <field name="account_status" string="Account Status" optional="show" />
-                <field name="account_branch_name" string="Branch Name" optional="show" />
-                <field name="customer_district" string="District Name" optional="show" />
-                <field name="customer_type_name" string="CBS Customer Segment" optional="show" />
-                <field name="customer_age" string="Age" optional="show" />
+                <field name="escalation_level" string="Escalation Level" optional="show" decoration-warning="escalation_level &gt; 0" decoration-danger="is_ceo_escalated" />
+                <field name="cbs_lookup_status" string="CBS Verification Status" optional="hide" />
+                <field name="account_type" string="Account Type" optional="hide" />
+                <field name="account_status" string="Account Status" optional="hide" />
+                <field name="account_branch_name" string="Branch Name" optional="hide" />
+                <field name="customer_district" string="District Name" optional="hide" />
+                <field name="customer_type_name" string="CBS Customer Segment" optional="hide" />
+                <field name="customer_age" string="Age" optional="hide" />
                 <field name="name" string="Subject" optional="show" />
                 <field name="unattended" column_invisible="1" />
                 <field name="closed" column_invisible="1" />
-                <field name="user_is_on_leave" column_invisible="1" />
                 <field name="is_ceo_escalated" column_invisible="1" />
             </list>
         </field>
@@ -1136,8 +1142,8 @@
         <field name="model">helpdesk.ticket</field>
         <field name="arch" type="xml">
             <pivot string="Pivot Analysis" disable_linking="True">
+                <field name="sub_service_provider_coach_id" type="row" string="Sub-Service Provider" />
                 <field name="operating_unit_id" type="row" string="Service Provider" />
-                <field name="parent_operating_unit_id" type="row" string="Parent Service Provider" />
                 <field name="stage_id" type="col" />
                 <field name="priority" type="col" />
             </pivot>
@@ -1150,8 +1156,8 @@
         <field name="model">helpdesk.ticket</field>
         <field name="arch" type="xml">
             <graph string="Tickets Analysis" type="bar">
+                <field name="sub_service_provider_coach_id" type="row" string="Sub-Service Provider" />
                 <field name="operating_unit_id" type="row" string="Service Provider" />
-                <field name="parent_operating_unit_id" type="row" string="Parent Service Provider" />
                 <field name="stage_id" type="col" />
             </graph>
         </field>
@@ -1183,6 +1189,14 @@
         <field name="binding_view_types">list</field>
         <field name="state">code</field>
         <field name="code">action = records[0].action_open_merge_wizard()</field>
+    </record>
+    <record id="action_helpdesk_ticket_batch_close" model="ir.actions.server">
+        <field name="name">Close Tickets</field>
+        <field name="model_id" ref="model_helpdesk_ticket" />
+        <field name="binding_model_id" ref="bunna_helpdesk.model_helpdesk_ticket" />
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">action = records.action_close_tickets()</field>
     </record>
     <record id="action_helpdesk_ticket_export_excel" model="ir.actions.server">
         <field name="name">Export to Excel (Bunna Branded)</field>

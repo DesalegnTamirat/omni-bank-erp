@@ -12,6 +12,11 @@ export const STATUS_COLORS = {
     'off_track': 23,
     'on_hold': 21,
     'done': 24,
+    'on_budget': 20,
+    'out_of_budget': 23,
+    'in_scope': 20,
+    'out_of_scope': 23,
+    'progressing': 25,
 };
 
 export const STATUS_COLOR_PREFIX = "o_status_bubble mx-0 o_color_bubble_";

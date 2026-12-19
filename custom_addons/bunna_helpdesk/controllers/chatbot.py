@@ -35,12 +35,14 @@ class HelpdeskChatbotController(http.Controller):
         if params.get_param("bunna_helpdesk.chatbot_ticket_active") not in (True, "True", "true", "1", 1):
             return self._json({"success": False, "error": "Chatbot endpoint is disabled"}, status=403)
 
-        expected_key = params.get_param("bunna_helpdesk.chatbot_api_key")
-        if expected_key:
-            received = request.httprequest.headers.get("X-Chatbot-Key", "")
-            if not hmac.compare_digest(str(received), str(expected_key)):
-                _logger.warning("Chatbot ticket request rejected: bad API key")
-                return self._json({"success": False, "error": "Unauthorized"}, status=401)
+        expected_key = (params.get_param("bunna_helpdesk.chatbot_api_key") or "").strip()
+        if not expected_key:
+            _logger.warning("Chatbot ticket request rejected: chatbot API key is not configured")
+            return self._json({"success": False, "error": "Chatbot API key is not configured"}, status=403)
+        received = request.httprequest.headers.get("X-Chatbot-Key", "")
+        if not hmac.compare_digest(str(received), str(expected_key)):
+            _logger.warning("Chatbot ticket request rejected: bad API key")
+            return self._json({"success": False, "error": "Unauthorized"}, status=401)
 
         try:
             raw = request.httprequest.data

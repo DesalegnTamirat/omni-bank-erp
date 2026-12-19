@@ -274,7 +274,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
         # Check Ticket state
         self.assertTrue(ticket.is_escalated)
         self.assertEqual(ticket.user_id, self.user_backend)
-        self.assertEqual(ticket.escalation_level, 2)
+        self.assertEqual(ticket.escalation_level, 1)
 
         # Check Audit History
         history = self.env["helpdesk.ticket.escalation.history"].search([("ticket_id", "=", ticket.id)], limit=1)
@@ -306,7 +306,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
 
         self.assertTrue(ticket.is_escalated)
         self.assertEqual(ticket.user_id, self.user_manager)
-        self.assertEqual(ticket.escalation_level, 3)
+        self.assertEqual(ticket.escalation_level, 1)
 
         history = self.env["helpdesk.ticket.escalation.history"].search([("ticket_id", "=", ticket.id)], limit=1)
         self.assertEqual(history.previous_user_id, self.user_backend)
@@ -417,7 +417,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
         })
         wiz1.action_escalate()
         self.assertEqual(ticket.user_id, self.user_backend)
-        self.assertEqual(ticket.escalation_level, 2)
+        self.assertEqual(ticket.escalation_level, 1)
 
         # Step 2: Back line -> Team Leader
         wiz2 = self.env["helpdesk.ticket.escalate.wizard"].with_context(active_id=ticket.id).sudo().create({
@@ -429,7 +429,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
         })
         wiz2.action_escalate()
         self.assertEqual(ticket.user_id, self.user_manager)
-        self.assertEqual(ticket.escalation_level, 3)
+        self.assertEqual(ticket.escalation_level, 2)
 
         # Step 3: Team Leader -> Directorate
         wiz3 = self.env["helpdesk.ticket.escalate.wizard"].with_context(active_id=ticket.id).sudo().create({
@@ -441,7 +441,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
         })
         wiz3.action_escalate()
         self.assertEqual(ticket.user_id, self.user_director)
-        self.assertEqual(ticket.escalation_level, 4)
+        self.assertEqual(ticket.escalation_level, 3)
 
         # Step 4: Directorate -> Deputy Chief
         wiz4 = self.env["helpdesk.ticket.escalate.wizard"].with_context(active_id=ticket.id).sudo().create({
@@ -453,7 +453,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
         })
         wiz4.action_escalate()
         self.assertEqual(ticket.user_id, self.user_deputy_cto)
-        self.assertEqual(ticket.escalation_level, 5)
+        self.assertEqual(ticket.escalation_level, 4)
 
         # Step 5: Deputy Chief -> Chief
         wiz5 = self.env["helpdesk.ticket.escalate.wizard"].with_context(active_id=ticket.id).sudo().create({
@@ -465,7 +465,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
         })
         wiz5.action_escalate()
         self.assertEqual(ticket.user_id, self.user_cido)
-        self.assertEqual(ticket.escalation_level, 6)
+        self.assertEqual(ticket.escalation_level, 5)
 
         # Step 6: Chief -> CEO
         wiz6 = self.env["helpdesk.ticket.escalate.wizard"].with_context(active_id=ticket.id).sudo().create({
@@ -477,7 +477,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
         })
         wiz6.action_escalate()
         self.assertEqual(ticket.user_id, self.user_ceo)
-        self.assertEqual(ticket.escalation_level, 7)
+        self.assertEqual(ticket.escalation_level, 6)
         self.assertTrue(ticket.is_ceo_escalated)
 
     def test_09_journey_map_direct_bypass_to_deputy_chief(self):
@@ -500,7 +500,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
         })
         wiz.action_escalate()
         self.assertEqual(ticket.user_id, self.user_deputy_cto)
-        self.assertEqual(ticket.escalation_level, 5)
+        self.assertEqual(ticket.escalation_level, 1)
 
     def test_10_journey_map_cross_workunit_track(self):
         """Test cross-workunit transfer ('Other Work') and escalation within target unit."""
@@ -540,7 +540,7 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
 
         self.assertEqual(ticket.operating_unit_id, ou_cards)
         self.assertEqual(ticket.user_id, user_card_officer)
-        self.assertEqual(ticket.escalation_level, 2)
+        self.assertEqual(ticket.escalation_level, 1)
 
     def test_11_role_based_creation_and_hierarchical_escalation(self):
         """Verify Front line / Specialist can create tickets and escalate to Back line, and upwards through each tier."""
@@ -604,6 +604,6 @@ class TestOperatingUnitHierarchicalEscalation(common.TransactionCase):
         wiz_fl.target_user_id = self.user_backend.id
         wiz_fl.action_escalate()
         self.assertEqual(ticket_fl.user_id, self.user_backend)
-        self.assertEqual(ticket_fl.escalation_level, 2)
+        self.assertEqual(ticket_fl.escalation_level, 1)
 
 

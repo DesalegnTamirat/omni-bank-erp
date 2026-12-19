@@ -115,7 +115,8 @@ def get_bunna_logo_data_uri():
 
 
 class BaseLetterUtils(models.AbstractModel):
-    _inherit = 'base'
+    _name = 'hr.letter.utils.mixin'
+    _description = 'HR Letter Utils Mixin'
 
     @api.model
     def get_experience_letter_logo_data_uri(self):
@@ -213,7 +214,8 @@ def get_bunna_logo_data_uri():
 
 
 class IrActionsReportBarlow(models.Model):
-    _inherit = 'ir.actions.report'
+    _name = 'ir.actions.report'
+    _inherit = ['ir.actions.report', 'hr.letter.utils.mixin']
 
     @api.model
     def get_barlow_font_faces(self):
@@ -225,7 +227,8 @@ class IrActionsReportBarlow(models.Model):
 
 
 class HrEmployeeBarlow(models.Model):
-    _inherit = 'hr.employee'
+    _name = 'hr.employee'
+    _inherit = ['hr.employee', 'hr.letter.utils.mixin']
 
     @api.model
     def get_barlow_font_faces(self):
@@ -237,7 +240,8 @@ class HrEmployeeBarlow(models.Model):
 
 
 class HrApplicantBarlow(models.Model):
-    _inherit = 'hr.applicant'
+    _name = 'hr.applicant'
+    _inherit = ['hr.applicant', 'hr.letter.utils.mixin']
 
     @api.model
     def get_barlow_font_faces(self):
@@ -249,7 +253,8 @@ class HrApplicantBarlow(models.Model):
 
 
 class TransferFormBarlow(models.Model):
-    _inherit = 'transfer.form'
+    _name = 'transfer.form'
+    _inherit = ['transfer.form', 'hr.letter.utils.mixin']
 
     @api.model
     def get_barlow_font_faces(self):
@@ -261,7 +266,8 @@ class TransferFormBarlow(models.Model):
 
 
 class HrVersionBarlow(models.Model):
-    _inherit = 'hr.version'
+    _name = 'hr.version'
+    _inherit = ['hr.version', 'hr.letter.utils.mixin']
 
     @api.model
     def get_barlow_font_faces(self):
@@ -273,11 +279,26 @@ class HrVersionBarlow(models.Model):
 
 
 class SupplementaryRoleBarlow(models.Model):
-    _inherit = 'supplementary.role'
+    _name = 'supplementary.role'
+    _inherit = ['supplementary.role', 'hr.letter.utils.mixin']
 
     @api.model
     def get_barlow_font_faces(self):
         return get_barlow_font_faces_css()
+
+    @api.model
+    def get_experience_letter_logo_data_uri(self):
+        return get_bunna_logo_data_uri()
+
+
+class EmployeeServiceRequestLetterUtils(models.Model):
+    _name = 'employee.service.request'
+    _inherit = ['employee.service.request', 'hr.letter.utils.mixin']
+
+
+class HrJobHistoryLetterUtils(models.Model):
+    _name = 'hr.job.history'
+    _inherit = ['hr.job.history', 'hr.letter.utils.mixin']
 
     @api.model
     def get_experience_letter_logo_data_uri(self):

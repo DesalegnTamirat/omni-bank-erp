@@ -152,6 +152,7 @@
                                     <field name="parent_objective_id" string="Strategic Objective" readonly="1"/>
                                     <field name="name" string="Job Position Measure" required="1" placeholder="e.g. Deposit collection of 10M"/>
                                     <field name="weight" string="Weight (%)" sum="Total Weight" required="1"/>
+                                    <field name="max_score" string="Max Score"/>
                                     <field name="target_type" string="Target Type" required="1"/>
                                 </list>
                             </field>

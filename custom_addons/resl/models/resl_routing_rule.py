@@ -759,6 +759,17 @@ class ReslRoutingRule(models.Model):
 
     @api.model
     def _sync_dashboard_group(self):
+        """Runs in its own savepoint (no flush) so a failure can never break
+        an upgrade or abort the database transaction."""
+        try:
+            with self.env.cr.savepoint(flush=False):
+                self._sync_dashboard_group_now()
+        except Exception:
+            _logger.exception('Could not synchronise the RESL dashboard group')
+        return True
+
+    @api.model
+    def _sync_dashboard_group_now(self):
         """The RESL Dashboard is for the people selected in HO Setup (job
         positions and / or employees of ANY Head Office line) and the Odoo
         administrator. Keep the members of resl.group_resl_dashboard equal to
@@ -1128,8 +1139,13 @@ class ReslRoutingRule(models.Model):
         self._migrate_defaults_v2()
         self._migrate_defaults_v3()
         self._migrate_defaults_v4()
-        self._refresh_rule_names()
-        self.env['resl.routing.rule']._after_change()
+        ICP = self.env['ir.config_parameter'].sudo()
+        if created or not ICP.get_param('resl.rule_names_refreshed_v1'):
+            self._refresh_rule_names()
+            if not ICP.get_param('resl.rule_names_refreshed_v1'):
+                ICP.set_param('resl.rule_names_refreshed_v1', '1')
+        if created:
+            self.env['resl.routing.rule']._after_change()
         return True
 
 

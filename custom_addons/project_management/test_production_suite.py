@@ -11,7 +11,7 @@ import odoo
 import odoo.api
 import odoo.tools
 import odoo.sql_db
-from odoo.exceptions import ValidationError, UserError
+from odoo.exceptions import ValidationError, UserError, AccessError
 
 class ProductionTestSuite:
     def __init__(self):
@@ -667,22 +667,41 @@ class ProductionTestSuite:
                 'project_id': self.project_id,
                 'name': '[PROD_TEST] Third-party Core Banking API rate limit bottleneck',
                 'category': 'external',
-                'probability': '3',  # High (3)
-                'impact': '4',       # Critical (4)
+                'probability': '5',  # Critical (5)
+                'impact': '5',       # Critical (5)
+                'owner_id': f'po:{self.process_owner_id}',
                 'mitigation': 'Implement Redis caching layer for read-only account balance queries',
                 'status': 'open',
             }))
             assert risk.id
-            assert risk.severity == 12, f"Expected severity 12 (3 * 4), got {risk.severity}"
-            risk.write({'status': 'mitigated'})
-            assert risk.status == 'mitigated'
+            assert risk.severity == 25, f"Expected severity 25 (5 * 5), got {risk.severity}"
+            assert risk.owner_id == f'po:{self.process_owner_id}'
+            assert risk._get_owner_display_name() != 'Unassigned'
+            risk.write({'status': 'mitigating'})
+            assert risk.status == 'mitigating'
+            risk.write({'status': 'watchlist'})
+            assert risk.status == 'watchlist'
+            risk.write({'status': 'closed'})
+            assert risk.status == 'closed'
             self.risk_id = risk.id
-        self.run_case("Level 7", "TC-7.1", "Create Project Risk & Verify Computed Severity Score (Probability x Impact)", case_7_1)
+
+            dep = self.track(self.env['pm.project.dependency'].create({
+                'project_id': self.project_id,
+                'name': '[PROD_TEST] Core Network Firewall Approval',
+                'dependency_type': 'external',
+                'owner_id': f'lo:{self.lead_office_id}',
+                'impact_level': 'medium',
+                'status': 'pending',
+            }))
+            dep.write({'impact_level': 'critical', 'status': 'in_progress'})
+            assert dep.impact_level == 'critical' and dep.status == 'in_progress'
+            assert dep.owner_id == f'lo:{self.lead_office_id}'
+        self.run_case("Level 7", "TC-7.1", "5x5 Risk Severity, Work Unit Owners, Risk Statuses & Editable Dependency", case_7_1)
 
         def case_7_2():
             project = self.env['pm.project'].browse(self.project_id)
+            project.write({'short_name': 'GW'})
             update = self.track(self.env['pm.project.progress.update'].create({
-                'name': '[PROD_TEST] Weekly Executive Briefing #1',
                 'project_id': project.id,
                 'report_type': 'weekly',
                 'report_date': self.today,
@@ -691,9 +710,315 @@ class ProductionTestSuite:
                 'executive_summary': 'Architecture phase 100% completed, gateway implementation on schedule.',
             }))
             assert update.id
+            assert update.name.startswith('GW Progress update as on '), f"Unexpected auto-title: {update.name}"
             assert update.project_id.id == project.id
             assert update.health_state == 'on_track'
-        self.run_case("Level 7", "TC-7.2", "Create Periodic Progress Update Snapshot with Health Status & Executive Summary", case_7_2)
+        self.run_case("Level 7", "TC-7.2", "Progress Update Auto-Title with Project Short Name & Health Snapshot", case_7_2)
+
+        def case_7_3():
+            obj = self.track(self.env['pm.strategic.objective'].create({
+                'name': '[PROD_TEST] Weight Rollup Objective',
+                'strategic_issue_id': self.issue_id,
+            }))
+            init1 = self.track(self.env['pm.initiative'].create({
+                'name': '[PROD_TEST] Weight Rollup Initiative 1',
+                'strategic_objective_ids': [(6, 0, [obj.id])],
+                'objective_weight': 60.0,
+            }))
+            init2 = self.track(self.env['pm.initiative'].create({
+                'name': '[PROD_TEST] Weight Rollup Initiative 2',
+                'strategic_objective_ids': [(6, 0, [obj.id])],
+                'objective_weight': 40.0,
+            }))
+            # 3 projects: 30% (100% done), 45% (50% done), 25% (0% done) => 52.5%
+            pa = self.track(self.env['pm.project'].create({
+                'name': '[PROD_TEST] Project A', 'initiative_id': init1.id, 'initiative_weight': 30.0,
+                'date_start': self.today, 'date_end': self.today + timedelta(days=10), 'status': 'active',
+            }))
+            pb = self.track(self.env['pm.project'].create({
+                'name': '[PROD_TEST] Project B', 'initiative_id': init1.id, 'initiative_weight': 45.0,
+                'date_start': self.today, 'date_end': self.today + timedelta(days=10), 'status': 'active',
+            }))
+            pc = self.track(self.env['pm.project'].create({
+                'name': '[PROD_TEST] Project C', 'initiative_id': init1.id, 'initiative_weight': 25.0,
+                'date_start': self.today, 'date_end': self.today + timedelta(days=10), 'status': 'active',
+            }))
+            self.track(self.env['pm.task'].create({
+                'name': '[PROD_TEST] Task A Done', 'project_id': pa.id, 'is_project_task': True,
+                'weight': 100.0, 'progress_rate': 100.0, 'state': 'done',
+                'date_start': self.today, 'date_deadline': self.today + timedelta(days=5),
+            }))
+            self.track(self.env['pm.task'].create({
+                'name': '[PROD_TEST] Task B Half', 'project_id': pb.id, 'is_project_task': True,
+                'weight': 100.0, 'progress_rate': 50.0, 'state': 'in_progress',
+                'date_start': self.today, 'date_deadline': self.today + timedelta(days=5),
+            }))
+            self.env.flush_all()
+            init1.invalidate_recordset()
+            obj.invalidate_recordset()
+            assert abs(init1.progress_rate - 52.5) < 0.01, f"Expected 52.5%, got {init1.progress_rate}"
+            # Objective: init1 (60% * 52.5%) + init2 (40% * 0%) = 31.5%
+            assert abs(obj.progress_rate - 31.5) < 0.01, f"Expected 31.5%, got {obj.progress_rate}"
+            # Verify Initiative Owner (Work Unit), Scope/Deliverables notes, and Expected Benefits
+            init1.write({
+                'initiative_owner': f'po:{self.process_owner_id}',
+                'in_scope': '<p>Core ERP modules</p>',
+                'out_of_scope': '<p>Legacy mainframe</p>',
+                'key_deliverables_note': '<p>Go-live &amp; Cutover</p>',
+                'benefit_ids': [(0, 0, {
+                    'name': 'Faster Month-End Close',
+                    'benefit_type': 'capability',
+                    'baseline': '10 days',
+                    'target': '3 days',
+                    'realization_date': self.today + timedelta(days=90),
+                    'remark': 'Measured post go-live',
+                })],
+            })
+            assert init1.initiative_owner == f'po:{self.process_owner_id}'
+            assert len(init1.benefit_ids) == 1
+            assert init1.benefit_ids[0].benefit_type == 'capability'
+            # Constraint check: > 100% under Initiative raises ValidationError
+            try:
+                self.env['pm.project'].create({
+                    'name': '[PROD_TEST] Overflow Project', 'initiative_id': init1.id, 'initiative_weight': 1.0,
+                    'date_start': self.today, 'date_end': self.today + timedelta(days=10),
+                })
+                raise AssertionError("Expected ValidationError for project weights > 100%")
+            except ValidationError:
+                pass
+            # Constraint check: > 100% under Objective raises ValidationError
+            try:
+                self.env['pm.initiative'].create({
+                    'name': '[PROD_TEST] Overflow Initiative',
+                    'strategic_objective_ids': [(6, 0, [obj.id])],
+                    'objective_weight': 5.0,
+                })
+                raise AssertionError("Expected ValidationError for initiative weights > 100%")
+            except ValidationError:
+                pass
+        self.run_case("Level 7", "TC-7.3", "Project -> Initiative & Initiative -> Objective Weighted Rollup & 100% Cap", case_7_3)
+
+        def case_7_4():
+            init = self.env['pm.initiative'].browse(self.initiative_id)
+            init.write({
+                'initiative_owner': f'po:{self.process_owner_id}',
+                'description': '<p>[PROD_TEST] Initiative Charter Description</p>',
+                'in_scope': '<p>[PROD_TEST] Core APIs</p>',
+                'out_of_scope': '<p>[PROD_TEST] Legacy Batch</p>',
+                'key_deliverables_note': '<p>[PROD_TEST] Gateway Cutover</p>',
+                'date_start': self.today,
+                'date_end': self.today + timedelta(days=60),
+                'benefit_ids': [(0, 0, {
+                    'name': '[PROD_TEST] STP Throughput Gain',
+                    'benefit_type': 'capability',
+                    'baseline': '50 tx/s',
+                    'target': '200 tx/s',
+                    'realization_date': self.today + timedelta(days=90),
+                })],
+            })
+            iupd = self.track(self.env['pm.initiative.progress.update'].create({
+                'initiative_id': init.id,
+                'report_type': 'monthly',
+                'report_date': self.today,
+            }))
+            assert iupd.id
+            assert 'Progress update as on ' in iupd.name
+            assert iupd.initiative_owner == f'po:{self.process_owner_id}'
+            assert len(iupd.info_line_ids) == 8
+            assert any('Initiative Owner:' in l.name for l in iupd.info_line_ids)
+            assert len(iupd.benefit_line_ids) >= 1
+            assert '1. Initiative Information' in iupd.consolidated_preview_html
+            assert '2. Description' in iupd.consolidated_preview_html
+            assert '3. Scope &amp; Key Deliverables' in iupd.consolidated_preview_html
+            assert '[PROD_TEST] Core APIs' in iupd.consolidated_preview_html
+            iupd.action_submit()
+            assert iupd.state == 'submitted'
+        self.run_case("Level 7", "TC-7.4", "Initiative Progress Update Auto-Population, Consolidated Preview & Submit", case_7_4)
+
+        def case_7_5():
+            obj = self.track(self.env['pm.strategic.objective'].create({
+                'name': '[PROD_TEST] Expected Progress Objective',
+                'strategic_issue_id': self.issue_id,
+                'strategic_source_ids': [(6, 0, [self.source_id])],
+            }))
+            init = self.track(self.env['pm.initiative'].create({
+                'name': '[PROD_TEST] Expected Progress Initiative',
+                'strategic_issue_id': self.issue_id,
+                'strategic_objective_ids': [(6, 0, [obj.id])],
+                'objective_weight': 50.0,
+                'date_start': self.today - timedelta(days=30),
+                'date_end': self.today + timedelta(days=60),
+            }))
+            proj = self.track(self.env['pm.project'].create({
+                'name': '[PROD_TEST] Expected Progress Project',
+                'short_name': 'EXP',
+                'initiative_id': init.id,
+                'initiative_weight': 100.0,
+                'manager_id': self.env.user.id,
+                'date_start': self.today - timedelta(days=30),
+                'date_end': self.today + timedelta(days=60),
+            }))
+            ms = self.track(self.env['pm.milestone'].create({
+                'name': '[PROD_TEST] Expected Progress Milestone',
+                'project_id': proj.id,
+                'weight': 100.0,
+                'date_start': self.today - timedelta(days=30),
+                'date_deadline': self.today + timedelta(days=30),
+            }))
+            deliv_past = self.track(self.env['pm.deliverable'].create({
+                'name': '[PROD_TEST] Past Deadline Deliverable',
+                'project_id': proj.id,
+                'milestone_id': ms.id,
+                'weight': 40.0,
+                'date_start': self.today - timedelta(days=30),
+                'date_deadline': self.today - timedelta(days=1),
+            }))
+            deliv_future = self.track(self.env['pm.deliverable'].create({
+                'name': '[PROD_TEST] Future Deadline Deliverable',
+                'project_id': proj.id,
+                'milestone_id': ms.id,
+                'weight': 60.0,
+                'date_start': self.today - timedelta(days=5),
+                'date_deadline': self.today + timedelta(days=20),
+            }))
+            assert deliv_past.expected_progress_rate == 100.0
+            assert deliv_future.expected_progress_rate == 0.0
+            assert round(ms.expected_progress_rate, 2) == 40.0
+            assert round(proj.expected_progress_rate, 2) == 40.0
+            assert round(init.expected_progress_rate, 2) == 40.0
+            assert round(obj.expected_progress_rate, 2) == 20.0
+            self.env['pm.project']._cron_recompute_expected_progress()
+            dash = self.env['pm.project'].get_dashboard_data({'initiative_id': init.id, 'project_id': proj.id})
+            assert 'objective_avg_expected' in dash['kpi']
+            assert 'initiative_avg_expected' in dash['kpi']
+            assert 'portfolio_expected_progress' in dash['kpi']
+            assert dash['kpi']['portfolio_expected_progress'] == 40.0
+        self.run_case("Level 7", "TC-7.5", "5-Level Deadline Expected Progress Rollup, Cron & Dashboard KPIs", case_7_5)
+
+        def case_7_6():
+            uid_suffix = str(int(time.time() * 1000))
+            group_base_user = self.env.ref('base.group_user')
+            group_task_mgr = self.env.ref('project_management.group_pm_user')
+            group_audit = self.env.ref('project_management.group_pm_audit')
+            user_a = self.track(self.env['res.users'].create({
+                'name': '[PROD_TEST] Default User A',
+                'login': f'prod_test_default_a_{uid_suffix}@example.com',
+                'group_ids': [(6, 0, [group_base_user.id])],
+            }))
+            user_b = self.track(self.env['res.users'].create({
+                'name': '[PROD_TEST] Default User B',
+                'login': f'prod_test_default_b_{uid_suffix}@example.com',
+                'group_ids': [(6, 0, [group_base_user.id])],
+            }))
+            user_lead = self.track(self.env['res.users'].create({
+                'name': '[PROD_TEST] Initiative Lead',
+                'login': f'prod_test_lead_{uid_suffix}@example.com',
+                'group_ids': [(6, 0, [group_audit.id])],
+            }))
+            assert user_a.has_group('project_management.group_pm_user')
+            assert user_b.has_group('project_management.group_pm_user')
+            assert user_lead.has_group('project_management.group_pm_user')
+
+            # User A creates, updates, and unlinks/archives own Non-Project Task
+            TaskA = self.env['pm.task'].with_user(user_a)
+            np_task_a = self.track(TaskA.create({
+                'name': '[PROD_TEST] User A Non-Project Task',
+                'is_project_task': False,
+            }))
+            assert np_task_a.id and np_task_a.owner_id.id == user_a.id
+            np_task_a.write({'name': '[PROD_TEST] User A Non-Project Task Updated'})
+            np_task_a.unlink()
+            assert np_task_a.active is False
+
+            # User B cannot see User A's non-project task
+            TaskB = self.env['pm.task'].with_user(user_b)
+            assert TaskB.with_context(active_test=False).search_count([('id', '=', np_task_a.id)]) == 0
+
+            # Default user cannot create a Project Task
+            proj = self.track(self.env['pm.project'].create({
+                'name': '[PROD_TEST] Security Check Project',
+                'manager_id': self.env.user.id,
+            }))
+            raised_create = False
+            try:
+                TaskA.create({
+                    'name': '[PROD_TEST] Unauthorized Project Task',
+                    'project_id': proj.id,
+                    'is_project_task': True,
+                })
+            except AccessError:
+                raised_create = True
+            assert raised_create, "Default user should not be allowed to create a Project Task"
+
+            # Assigned Project Task: User A can update it, but cannot unlink it
+            proj_task = self.track(self.env['pm.task'].create({
+                'name': '[PROD_TEST] Assigned Project Task',
+                'project_id': proj.id,
+                'is_project_task': True,
+                'user_ids': [(6, 0, [user_a.id])],
+            }))
+            proj_task_as_a = TaskA.browse(proj_task.id)
+            proj_task_as_a.write({'progress_rate': 25.0})
+            raised_unlink = False
+            try:
+                proj_task_as_a.unlink()
+            except AccessError:
+                raised_unlink = True
+            assert raised_unlink, "Default user should not be allowed to unlink a Project Task"
+
+            # Initiative Lead can read all Project Tasks AND create/unlink own Non-Project Tasks
+            TaskLead = self.env['pm.task'].with_user(user_lead)
+            assert TaskLead.search_count([('id', '=', proj_task.id)]) == 1
+            lead_np = self.track(TaskLead.create({
+                'name': '[PROD_TEST] Lead Non-Project Task',
+                'is_project_task': False,
+            }))
+            lead_np.unlink()
+            assert lead_np.active is False
+
+            # Enhanced Option A: Project Member (User A) sees involved Project, Document, Test Execution, and Submitted Reports only
+            other_proj = self.track(self.env['pm.project'].create({
+                'name': '[PROD_TEST] Unrelated Project',
+                'manager_id': self.env.user.id,
+            }))
+            doc_own = self.track(self.env['pm.project.document'].create({
+                'name': '[PROD_TEST] Own Project BRD',
+                'project_id': proj.id,
+                'document_type': 'requirement',
+            }))
+            doc_other = self.track(self.env['pm.project.document'].create({
+                'name': '[PROD_TEST] Other Project BRD',
+                'project_id': other_proj.id,
+                'document_type': 'requirement',
+            }))
+            upd_draft = self.track(self.env['pm.project.progress.update'].create({
+                'project_id': proj.id,
+                'report_type': 'weekly',
+                'report_date': self.today,
+            }))
+            upd_submitted = self.track(self.env['pm.project.progress.update'].create({
+                'project_id': proj.id,
+                'report_type': 'monthly',
+                'report_date': self.today,
+            }))
+            upd_submitted.action_submit()
+
+            assert self.env['pm.project'].with_user(user_a).search_count([('id', '=', proj.id)]) == 1
+            assert self.env['pm.project'].with_user(user_a).search_count([('id', '=', other_proj.id)]) == 0
+            assert self.env['pm.project.document'].with_user(user_a).search_count([('id', '=', doc_own.id)]) == 1
+            assert self.env['pm.project.document'].with_user(user_a).search_count([('id', '=', doc_other.id)]) == 0
+            assert self.env['pm.project.progress.update'].with_user(user_a).search_count([('id', '=', upd_draft.id)]) == 0
+            assert self.env['pm.project.progress.update'].with_user(user_a).search_count([('id', '=', upd_submitted.id)]) == 1
+            assert self.env['pm.project'].with_user(user_b).search_count([('id', '=', proj.id)]) == 0
+            assert self.env['pm.project.progress.update'].with_user(user_b).search_count([('id', '=', upd_submitted.id)]) == 0
+
+            # Project Member can run Test Execution on involved project
+            texec = self.track(self.env['pm.test.execution'].with_user(user_a).create({
+                'name': '[PROD_TEST] Member QA Run',
+                'project_id': proj.id,
+            }))
+            assert texec.id
+        self.run_case("Level 7", "TC-7.6", "4-Tier User Group Hierarchy, Non-Project Task CRUD & Unlink Rules", case_7_6)
 
     # -------------------------------------------------------------------------
     # Cleanup & Final Report
@@ -704,11 +1029,15 @@ class ProductionTestSuite:
         # Delete created records in reverse order
         for model_name, rec_id in reversed(self.created_record_refs):
             try:
-                rec = self.env[model_name].browse(rec_id)
-                if rec.exists():
-                    rec.unlink()
-                    cleaned_count += 1
-            except Exception as e:
+                with self.cr.savepoint():
+                    rec = self.env[model_name].browse(rec_id)
+                    if rec.exists():
+                        if model_name == 'res.users':
+                            rec.write({'active': False})
+                        else:
+                            rec.unlink()
+                        cleaned_count += 1
+            except Exception:
                 pass
         self.cr.commit()
         print(f"  Sanitized and cleaned up {cleaned_count} test records from database.")

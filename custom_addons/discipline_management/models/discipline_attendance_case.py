@@ -15,7 +15,7 @@ _logger = logging.getLogger(__name__)
 class DisciplineAttendanceCase(models.Model):
     _name = 'discipline.attendance.case'
     _description = 'Attendance & Absence Disciplinary Case'
-    _inherit = ['mail.thread', 'mail.activity.mixin', 'discipline.email.mixin']
+    _inherit = ['discipline.mail.sudo.mixin', 'mail.thread', 'mail.activity.mixin', 'discipline.email.mixin']
     _order = 'incident_date desc, id desc'
 
     PUNISHMENT_SELECTION = [
@@ -51,6 +51,13 @@ class DisciplineAttendanceCase(models.Model):
         required=True,
         tracking=True,
     )
+    employee_display_name = fields.Char(string='Subject Employee Name', compute='_compute_employee_display_name', compute_sudo=True)
+
+    @api.depends('employee_id')
+    def _compute_employee_display_name(self):
+        for rec in self:
+            emp = rec.sudo().employee_id
+            rec.employee_display_name = emp.name if emp else ''
     operating_unit_id = fields.Many2one(
         'operating.unit',
         string='Operating Unit',
@@ -491,7 +498,7 @@ class DisciplineAttendanceCase(models.Model):
     state = fields.Selection([
         ('draft', 'Draft'),
         ('coach_review', 'Pending Coach Action'),
-        ('director_review', 'Pending Director Review (≥5 Days)'),
+        ('director_review', 'Pending Dismissal Review (≥5 Days)'),
         ('pomd_review', 'Pending POMD Dismissal Enforcement'),
         ('leave_adjusted', 'Adjusted by Leave'),
         ('exonerated', 'Acknowledged / Exonerated'),
@@ -584,8 +591,8 @@ class DisciplineAttendanceCase(models.Model):
             rec.staff_category = 'managerial' if is_mgr else 'non_managerial'
             rec.staff_category_display = _('Managerial') if is_mgr else _('Non-Managerial')
 
-            # Resolve Direct Coach
-            coach_emp = emp.coach_id or emp.parent_id or (emp.department_id and emp.department_id.manager_id)
+            # Resolve Direct Coach (prioritize parent_id over coach_id)
+            coach_emp = emp.parent_id or emp.coach_id or (emp.department_id and emp.department_id.manager_id)
             rec.coach_id = coach_emp.user_id.id if (coach_emp and coach_emp.user_id) else False
 
             # Resolve Directorate Director (Coach of Coach or first Director/Chief in supervisor chain)
@@ -595,7 +602,7 @@ class DisciplineAttendanceCase(models.Model):
                     director_user = sup.user_id
                     break
             if not director_user and coach_emp:
-                upper_sup = coach_emp.coach_id or coach_emp.parent_id
+                upper_sup = coach_emp.parent_id or coach_emp.coach_id
                 if upper_sup and upper_sup.user_id:
                     director_user = upper_sup.user_id
             if not director_user and emp.department_id and emp.department_id.manager_id and emp.department_id.manager_id.user_id:
@@ -852,6 +859,34 @@ class DisciplineAttendanceCase(models.Model):
             rec._notify_initial_routing()
         return records
 
+    def write(self, vals):
+        force_write = self.env.context.get('force_write')
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        if not self.env.su and not force_write and not is_admin:
+            chatter_only = {'message_follower_ids', 'message_ids', 'activity_ids'}
+            non_chatter = set(vals.keys()) - chatter_only
+            if non_chatter:
+                if 'state' in vals or 'deduction_status' in vals or 'active' in vals:
+                    raise UserError(_('Workflow Protection: Attendance case state, deduction status, and archival can only be changed through authorized workflow actions.'))
+                for rec in self:
+                    if rec.is_case_employee:
+                        raise UserError(_('Access Restriction: You cannot modify your own attendance disciplinary case record.'))
+                    if rec.state in ('enforced', 'dismissed', 'exonerated', 'leave_adjusted', 'hr_refused'):
+                        raise UserError(_('Immutable Record: Attendance case %s is finalized and cannot be edited.') % rec.name)
+        return super().write(vals)
+
+    def unlink(self):
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        for rec in self:
+            if rec.state in ('enforced', 'dismissed', 'exonerated', 'leave_adjusted', 'hr_refused'):
+                raise UserError(_('Preservation Policy Violation: Finalized attendance case %s cannot be deleted.') % rec.name)
+            is_creator = bool(rec.create_uid and rec.create_uid.id == user.id)
+            if not (self.env.su or is_admin or is_creator):
+                raise UserError(_('Permission Denied: You are not authorized to delete attendance case %s.') % rec.name)
+        return super().unlink()
+
     def _post_discuss_dm_to_user(self, recipient_user, html_body):
         """Send an instant Odoo Discuss DM and subscribe the recipient to the attendance case."""
         self.ensure_one()
@@ -873,12 +908,37 @@ class DisciplineAttendanceCase(models.Model):
                 if ch_id:
                     channel = DiscussChannel.browse(ch_id)
             if channel:
+                member = self.env['discuss.channel.member'].sudo().search([
+                    ('channel_id', '=', channel.id),
+                    ('partner_id', '=', target_partner.id),
+                ], limit=1)
+                if member:
+                    m_vals = {'is_pinned': True, 'unpin_dt': False}
+                    if 'fold_state' in member._fields and member.fold_state in ('closed', False):
+                        m_vals['fold_state'] = 'folded'
+                    member.write(m_vals)
+                post_body = Markup(html_body) if not isinstance(html_body, Markup) else html_body
+                if len(self) == 1 and self.id and 'href=' not in str(post_body):
+                    rec_name = getattr(self, 'name', False) or _('Attendance Case')
+                    action_url = f"/web#id={self.id}&model={self._name}&view_type=form"
+                    post_body = post_body + Markup(
+                        f"<p style='margin-top:8px;margin-bottom:2px;'>"
+                        f"<a href='{action_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+                        f"👉 Open {rec_name} &amp; Take Action</a></p>"
+                    )
                 channel.sudo().with_user(self.env.user).message_post(
-                    body=Markup(html_body) if not isinstance(html_body, Markup) else html_body,
+                    body=post_body,
                     message_type='comment',
                     subtype_xmlid='mail.mt_comment',
                     author_id=sender_partner.id,
                 )
+            if target_partner.id != sender_partner.id:
+                self.env['bus.bus'].sudo()._sendone(target_partner, 'simple_notification', {
+                    'title': _('Attendance Discipline Alert (%s)') % (self.name or _('Case')),
+                    'message': _('New attendance disciplinary notice requiring attention.'),
+                    'type': 'warning',
+                    'sticky': False,
+                })
         except Exception as e:
             _logger.warning("Failed to dispatch Discuss DM for attendance case: %s", str(e))
 
@@ -942,6 +1002,8 @@ class DisciplineAttendanceCase(models.Model):
     def action_director_send_to_pomd(self):
         """Director reviews >=5 consecutive days unexcused absence and sends it to POMD for dismissal enforcement."""
         for rec in self:
+            if not self.env.su and (rec.is_case_employee or not (rec.is_case_director or rec.is_pomd_or_admin)):
+                raise UserError(_('Authority Restriction: Only the Directorate Director or POMD/Admin can forward this case to POMD.'))
             if rec.state != 'director_review':
                 raise UserError(_('Only cases in Pending Director Review can be forwarded to POMD.'))
             # Re-verify leave coverage before sending to POMD
@@ -949,7 +1011,7 @@ class DisciplineAttendanceCase(models.Model):
             if rec.state == 'leave_adjusted':
                 return
 
-            rec.write({'state': 'pomd_review'})
+            rec.with_context(force_write=True).write({'state': 'pomd_review'})
             sec_user = self.env['hr.employee'].sudo().get_secretary_user()
             partners = []
             if sec_user and sec_user.partner_id:
@@ -980,6 +1042,10 @@ class DisciplineAttendanceCase(models.Model):
     def action_open_dismissal_signoff_wizard(self):
         """Open the digital sign-off and enforcement modal popup for attendance dismissal."""
         self.ensure_one()
+        if not self.env.su and (self.is_case_employee or not self.is_pomd_or_admin):
+            raise UserError(_('Authority Restriction: Only POMD or HR Administration can execute attendance dismissal sign-off.'))
+        if self.state != 'pomd_review':
+            raise UserError(_('Dismissal sign-off can only be executed when the case is in Pending POMD Review.'))
         return {
             'name': _('Official Dismissal Digital Sign-Off & Separation'),
             'type': 'ir.actions.act_window',
@@ -1009,7 +1075,7 @@ class DisciplineAttendanceCase(models.Model):
                 ))
 
             today = fields.Date.context_today(self)
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'enforced',
                 'punishment_type': 'dismissal',
                 'enforced_by_id': self.env.user.id,
@@ -1132,6 +1198,7 @@ class DisciplineAttendanceCase(models.Model):
         notification = None
 
         for rec in self:
+            rec = rec.with_context(force_write=True)
             if rec.state in ('enforced', 'leave_adjusted', 'exonerated', 'hr_refused'):
                 continue
             emp = rec.employee_id.sudo()
@@ -1444,6 +1511,10 @@ class DisciplineAttendanceCase(models.Model):
         is_emp = bool(emp and (emp.user_id == user or emp.id in user.employee_ids.ids))
         if is_emp and not (user.has_group('discipline_management.group_discipline_admin') or user._is_admin()):
             raise UserError(_("You cannot approve your own leave adjustment. Your Direct Coach or Line Manager must approve it."))
+        if not self.env.su and not (self.is_case_coach or self.is_case_director or self.is_pomd_or_admin):
+            raise UserError(_("Authority Restriction: Only the Direct Coach, Director, or POMD/Admin can approve this leave adjustment."))
+        if self.state not in ('coach_review', 'director_review', 'pomd_review'):
+            raise UserError(_("Leave adjustment can only be approved on pending attendance cases."))
 
         if not self.leave_id:
             raise UserError(_("No linked leave request found to approve."))
@@ -1481,7 +1552,7 @@ class DisciplineAttendanceCase(models.Model):
                     pass
 
         # Close the case with zero penalty
-        self.write({
+        self.with_context(force_write=True).write({
             'state': 'leave_adjusted',
             'punishment_type': 'leave_adjusted',
             'penalty_percentage': 0.0,
@@ -1520,6 +1591,8 @@ class DisciplineAttendanceCase(models.Model):
     def action_open_exonerate_wizard(self):
         """Open wizard for Direct Coach to acknowledge/exonerate one or more attendance cases with justification."""
         for rec in self:
+            if not self.env.su and (rec.is_case_employee or not (rec.can_coach_act or rec.is_case_director or rec.is_pomd_or_admin)):
+                raise UserError(_('Authority Restriction: You are not authorized to exonerate attendance case %s.') % rec.name)
             if rec.state not in ('coach_review', 'director_review'):
                 raise UserError(_('Only pending attendance cases can be exonerated.'))
         return {
@@ -1667,10 +1740,14 @@ class DisciplineAttendanceCase(models.Model):
         """Direct Coach acknowledges/exonerates the attendance breach with valid justification."""
         today = fields.Date.context_today(self)
         for rec in self:
+            if not self.env.su and (rec.is_case_employee or not (rec.can_coach_act or rec.is_case_director or rec.is_pomd_or_admin)):
+                raise UserError(_('Authority Restriction: You are not authorized to exonerate attendance case %s.') % rec.name)
+            if rec.state not in ('coach_review', 'director_review'):
+                raise UserError(_('Only pending attendance cases can be exonerated.'))
             reason = justification or rec.justification_reason
             if not reason:
                 raise UserError(_('Please provide a valid justification reason before exonerating the attendance case.'))
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'exonerated',
                 'punishment_type': 'exonerate',
                 'penalty_percentage': 0.0,
@@ -1744,6 +1821,9 @@ class DisciplineAttendanceCase(models.Model):
         """Open the digital signature & enforcement modal popup when manager clicks Enforce Penalty."""
         if not self:
             return
+        for rec in self:
+            if not self.env.su and (rec.is_case_employee or not (rec.can_coach_act or rec.is_case_director or rec.is_pomd_or_admin)):
+                raise UserError(_('Authority Restriction: You are not authorized to enforce attendance case %s.') % rec.name)
         dismissal_cases = self.filtered(lambda c: c.violation_type == 'absence_dismissal')
         if dismissal_cases:
             raise UserError(_(
@@ -1755,7 +1835,6 @@ class DisciplineAttendanceCase(models.Model):
             raise UserError(_('Only pending attendance cases can be enforced.'))
 
         first_case = self[0]
-        saved_sig = first_case.signatory_signature or self.env.user.get_effective_digital_signature()
 
         return {
             'name': _('Enforce Sanction & Sign Official Notice'),
@@ -1766,7 +1845,6 @@ class DisciplineAttendanceCase(models.Model):
             'context': {
                 'default_case_id': first_case.id,
                 'default_case_ids': [(6, 0, self.ids)],
-                'default_signature': saved_sig or False,
                 'default_coach_hearing_notes': first_case.coach_hearing_notes or '',
             }
         }
@@ -1776,6 +1854,8 @@ class DisciplineAttendanceCase(models.Model):
         today = fields.Date.context_today(self)
         target_month = str(today.month)
         for rec in self:
+            if not self.env.su and (rec.is_case_employee or not (rec.can_coach_act or rec.is_case_director or rec.is_pomd_or_admin)):
+                raise UserError(_('Authority Restriction: You are not authorized to enforce attendance case %s.') % rec.name)
             if rec.violation_type == 'absence_dismissal':
                 raise UserError(_(
                     'Dismissal Absence (≥5 Consecutive Working Days) cannot be enforced by the Direct Coach. '
@@ -1811,7 +1891,7 @@ class DisciplineAttendanceCase(models.Model):
                 'final_warning_penalty': 365,
             }
             v_duration = validity_map.get(rec.punishment_type, 180)
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'enforced',
                 'enforced_by_id': self.env.user.id,
                 'enforced_date': today,
@@ -1843,7 +1923,7 @@ class DisciplineAttendanceCase(models.Model):
                 _logger.warning("Could not auto-render attendance notice letter PDF: %s", e)
 
             if pdf_data:
-                rec.write({
+                rec.with_context(force_write=True).write({
                     'notice_letter_pdf': base64.b64encode(pdf_data),
                     'notice_letter_filename': filename,
                 })
@@ -2023,7 +2103,7 @@ class DisciplineAttendanceCase(models.Model):
             if active_pens:
                 active_pens.write({'state': 'cancelled'})
 
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'hr_refused',
                 'hr_refusal_reason': reason,
                 'refused_by_id': self.env.user.id,
@@ -2054,6 +2134,18 @@ class DisciplineAttendanceCase(models.Model):
     @api.model
     def action_run_attendance_scan(self):
         """Action invoked from UI button to trigger violation scan."""
+        user = self.env.user
+        is_authorized = (
+            self.env.su or
+            user.has_group('discipline_management.group_discipline_pomd') or
+            user.has_group('discipline_management.group_discipline_pomd_director') or
+            user.has_group('discipline_management.group_discipline_cpco') or
+            user.has_group('discipline_management.group_discipline_ceo') or
+            user.has_group('discipline_management.group_discipline_admin') or
+            user.has_group('base.group_system')
+        )
+        if not is_authorized:
+            raise UserError(_('Authority Restriction: Only POMD or HR Administration can manually trigger an attendance violation scan.'))
         cases = self.env['hr.attendance'].sudo().scan_and_initiate_attendance_cases()
         new_count = len(cases) if cases else 0
         return {

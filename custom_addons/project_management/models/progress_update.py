@@ -1,12 +1,33 @@
 # -*- coding: utf-8 -*-
+from datetime import date
 from markupsafe import Markup
 from odoo import api, fields, models, _
+from odoo.exceptions import ValidationError
 
 class PmProjectProgressUpdate(models.Model):
     _name = 'pm.project.progress.update'
     _description = 'Project Periodic Progress Update'
     _inherit = ['mail.thread', 'mail.activity.mixin']
     _order = 'report_date desc, id desc'
+
+    @api.model
+    def _backfill_line_start_dates(self):
+        """Populate missing Start Date on existing progress update lines from their source records."""
+        for line in self.env['pm.project.update.deliverable.line'].search([
+            ('date_start', '=', False), ('deliverable_id', '!=', False),
+        ]):
+            if line.deliverable_id.date_start:
+                line.date_start = line.deliverable_id.date_start
+        for line in self.env['pm.project.update.task.line'].search([
+            ('date_start', '=', False), ('task_id', '!=', False),
+        ]):
+            if line.task_id.date_start:
+                line.date_start = line.task_id.date_start
+        for line in self.env['pm.project.update.milestone.line'].search([
+            ('date_start', '=', False), ('milestone_id', '!=', False),
+        ]):
+            if line.milestone_id.date_start:
+                line.date_start = line.milestone_id.date_start
 
     name = fields.Char(string='Report Title', required=True, tracking=True)
     project_id = fields.Many2one('pm.project', string='Project', required=True, ondelete='cascade', tracking=True)
@@ -41,6 +62,7 @@ class PmProjectProgressUpdate(models.Model):
     progress_rate = fields.Float(string='Current Progress (%)', store=True, readonly=False, tracking=True)
     milestones_summary = fields.Char(string='Milestones (Reached/Total)', store=True)
     deliverables_summary = fields.Char(string='Deliverables (Reached/Total)', store=True)
+    tasks_summary = fields.Char(string='Tasks (Reached/Total)', store=True)
     project_date_start = fields.Date(string='Project Start', store=True)
     project_date_end = fields.Date(string='Project End', store=True)
     active = fields.Boolean(string='Active', default=True)
@@ -115,6 +137,27 @@ class PmProjectProgressUpdate(models.Model):
         ('reviewed', 'Reviewed by Stakeholders')
     ], string='Status', default='draft', tracking=True)
 
+    @api.constrains('milestone_line_ids', 'deliverable_line_ids', 'task_line_ids', 'risk_line_ids')
+    def _check_duplicate_lines(self):
+        checks = [
+            ('milestone_line_ids', 'milestone_id', _('Milestone')),
+            ('deliverable_line_ids', 'deliverable_id', _('Deliverable')),
+            ('task_line_ids', 'task_id', _('Task')),
+            ('risk_line_ids', 'risk_id', _('Risk')),
+        ]
+        for rec in self:
+            for line_field, ref_field, label in checks:
+                seen = set()
+                for line in rec[line_field]:
+                    target = line[ref_field]
+                    if target:
+                        if target.id in seen:
+                            raise ValidationError(
+                                _("Duplicate %s '%s' cannot be added twice to the same Progress Update.")
+                                % (label, target.display_name)
+                            )
+                        seen.add(target.id)
+
     @api.model
     def default_get(self, fields_list):
         res = super().default_get(fields_list)
@@ -142,6 +185,10 @@ class PmProjectProgressUpdate(models.Model):
                     d_total = len(p.deliverable_ids)
                     d_reached = len(p.deliverable_ids.filtered(lambda d: d.progress_rate >= 100.0 or d.state == 'completed'))
                     res['deliverables_summary'] = f"{d_reached} / {d_total} reached"
+                if 'tasks_summary' in fields_list and 'tasks_summary' not in res:
+                    t_total = len(p.task_ids)
+                    t_reached = len(p.task_ids.filtered(lambda t: t.progress_rate >= 100.0 or t.state in ('done', 'completed')))
+                    res['tasks_summary'] = f"{t_reached} / {t_total} reached"
         return res
 
     @api.depends('project_id')
@@ -150,13 +197,31 @@ class PmProjectProgressUpdate(models.Model):
             if rec.project_id and not rec.manager_id:
                 rec.manager_id = rec.project_id.manager_id
 
+    def _build_report_title(self, project, report_date=None):
+        dt = fields.Date.to_date(report_date) if report_date else fields.Date.today()
+        prefix = (project.short_name or project.name or '').strip() if project else ''
+        date_str = dt.strftime('%d-%m-%Y')
+        return f"{prefix} Progress update as on {date_str}".strip()
+
+    @api.onchange('project_id', 'report_date')
+    def _onchange_project_id_title(self):
+        for rec in self:
+            if rec.project_id:
+                if not rec.name or 'Progress update as on' in rec.name:
+                    rec.name = rec._build_report_title(rec.project_id, rec.report_date)
+
+    @api.onchange('report_date')
+    def _onchange_report_date_lines(self):
+        if self.project_id and not self._origin.id:
+            self._populate_lines_from_project(self.project_id, clear_existing=True)
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
             if vals.get('project_id'):
                 p = self.env['pm.project'].browse(vals['project_id'])
                 if not vals.get('name'):
-                    vals['name'] = f"Progress update as on {fields.Date.today().strftime('%d-%m-%Y')}"
+                    vals['name'] = self._build_report_title(p, vals.get('report_date'))
                 if not vals.get('date_from'):
                     vals['date_from'] = fields.Date.today().replace(day=1)
                 if not vals.get('date_to'):
@@ -181,6 +246,10 @@ class PmProjectProgressUpdate(models.Model):
                     d_total = len(p.deliverable_ids)
                     d_reached = len(p.deliverable_ids.filtered(lambda d: d.progress_rate >= 100.0 or d.state == 'completed'))
                     vals['deliverables_summary'] = f"{d_reached} / {d_total} reached"
+                if 'tasks_summary' not in vals:
+                    t_total = len(p.task_ids)
+                    t_reached = len(p.task_ids.filtered(lambda t: t.progress_rate >= 100.0 or t.state in ('done', 'completed')))
+                    vals['tasks_summary'] = f"{t_reached} / {t_total} reached"
 
         records = super().create(vals_list)
         for rec in records:
@@ -207,7 +276,7 @@ class PmProjectProgressUpdate(models.Model):
             # 2. Executive Summary
             parts.append('<h4 style="font-weight: 700; color: #0d6efd; margin-top: 15px; margin-bottom: 8px; border-bottom: 2px solid #0d6efd; padding-bottom: 4px;">2. Executive Summary</h4>')
             if rec.executive_summary:
-                parts.append(f'<div style="background-color: #f8f9fa; border-left: 4px solid #0d6efd; padding: 8px 12px; margin-bottom: 12px;">{rec.executive_summary}</div>')
+                parts.append(f'<div style="background-color: #f8f9fa; border-left: 4px solid #0d6efd; padding: 8px 12px; margin-bottom: 12px; white-space: pre-wrap;">{Markup.escape(rec.executive_summary)}</div>')
             else:
                 parts.append('<p style="color: #6c757d; margin-left: 20px;"><em>No executive summary entered.</em></p>')
 
@@ -217,7 +286,16 @@ class PmProjectProgressUpdate(models.Model):
                 parts.append('<table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 13px;">')
                 parts.append('<tr style="background-color: #e9ecef;"><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Parameter</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Status / Value</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Health</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Notes</th></tr>')
                 for s in rec.status_line_ids:
-                    color = "#198754" if s.health == 'on_track' else ("#ffc107" if s.health == 'at_risk' else ("#dc3545" if s.health == 'off_track' else "#6c757d"))
+                    if s.health in ('on_track', 'on_budget', 'in_scope'):
+                        color = "#198754"
+                    elif s.health == 'at_risk':
+                        color = "#ffc107"
+                    elif s.health in ('off_track', 'out_of_budget', 'out_of_scope'):
+                        color = "#dc3545"
+                    elif s.health == 'progressing':
+                        color = "#0d6efd"
+                    else:
+                        color = "#6c757d"
                     health_label = dict(s._fields['health'].selection).get(s.health, s.health or '')
                     parts.append(f'<tr><td style="border: 1px solid #dee2e6; padding: 6px 10px; font-weight: bold;">{s.name}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{s.value or ""}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px; color: {color}; font-weight: bold;">{health_label}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{s.notes or ""}</td></tr>')
                 parts.append('</table>')
@@ -228,9 +306,12 @@ class PmProjectProgressUpdate(models.Model):
             parts.append('<h4 style="font-weight: 700; color: #0d6efd; margin-top: 15px; margin-bottom: 8px; border-bottom: 2px solid #0d6efd; padding-bottom: 4px;">4. Major Activities / Deliverables Reached</h4>')
             if rec.deliverable_line_ids:
                 parts.append('<table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 13px;">')
-                parts.append('<tr style="background-color: #e9ecef;"><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Deliverable Title</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Deadline</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Progress</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Status</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Remark</th></tr>')
+                parts.append('<tr style="background-color: #e9ecef;"><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Deliverable</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Start Date</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Deadline</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Progress</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Status</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Remark</th></tr>')
                 for d in rec.deliverable_line_ids:
-                    parts.append(f'<tr><td style="border: 1px solid #dee2e6; padding: 6px 10px; font-weight: bold;">{d.name}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{d.date_deadline.strftime("%d/%m/%Y") if d.date_deadline else "N/A"}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{d.progress_rate:.0f}%</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{dict(d._fields["state"].selection).get(d.state, d.state or "")}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{d.notes or ""}</td></tr>')
+                    d_title = d.deliverable_id.name if d.deliverable_id else (d.name or "-")
+                    d_start = d.date_start.strftime("%d/%m/%Y") if d.date_start else "N/A"
+                    d_end = d.date_deadline.strftime("%d/%m/%Y") if d.date_deadline else "N/A"
+                    parts.append(f'<tr><td style="border: 1px solid #dee2e6; padding: 6px 10px; font-weight: bold;">{d_title}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{d_start}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{d_end}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{d.progress_rate:.0f}%</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{dict(d._fields["state"].selection).get(d.state, d.state or "")}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{d.notes or ""}</td></tr>')
                 parts.append('</table>')
             else:
                 parts.append('<p style="color: #6c757d; margin-left: 20px;"><em>No deliverables listed for this period.</em></p>')
@@ -239,9 +320,12 @@ class PmProjectProgressUpdate(models.Model):
             parts.append('<h4 style="font-weight: 700; color: #0d6efd; margin-top: 15px; margin-bottom: 8px; border-bottom: 2px solid #0d6efd; padding-bottom: 4px;">5. Task / Activities Completed</h4>')
             if rec.task_line_ids:
                 parts.append('<table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 13px;">')
-                parts.append('<tr style="background-color: #e9ecef;"><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Task Name</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Assignee</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Deadline</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Progress</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Status</th></tr>')
+                parts.append('<tr style="background-color: #e9ecef;"><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Task</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Assignee</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Start Date</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Deadline</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Progress</th><th style="border: 1px solid #dee2e6; padding: 6px 10px; text-align: left;">Status</th></tr>')
                 for t in rec.task_line_ids:
-                    parts.append(f'<tr><td style="border: 1px solid #dee2e6; padding: 6px 10px; font-weight: bold;">{t.name}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{t.user_id.name if t.user_id else "-"}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{t.date_deadline.strftime("%d/%m/%Y") if t.date_deadline else "N/A"}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{t.progress_rate:.0f}%</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{dict(t._fields["state"].selection).get(t.state, t.state or "")}</td></tr>')
+                    t_title = t.task_id.name if t.task_id else (t.name or "-")
+                    t_start = t.date_start.strftime("%d/%m/%Y") if t.date_start else "N/A"
+                    t_end = t.date_deadline.strftime("%d/%m/%Y") if t.date_deadline else "N/A"
+                    parts.append(f'<tr><td style="border: 1px solid #dee2e6; padding: 6px 10px; font-weight: bold;">{t_title}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{t.user_id.name if t.user_id else "-"}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{t_start}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{t_end}</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{t.progress_rate:.0f}%</td><td style="border: 1px solid #dee2e6; padding: 6px 10px;">{dict(t._fields["state"].selection).get(t.state, t.state or "")}</td></tr>')
                 parts.append('</table>')
             else:
                 parts.append('<p style="color: #6c757d; margin-left: 20px;"><em>No completed tasks recorded.</em></p>')
@@ -251,14 +335,21 @@ class PmProjectProgressUpdate(models.Model):
             if rec.milestone_line_ids:
                 parts.append('<ul style="margin: 4px 0 12px 20px; padding: 0; list-style-type: none;">')
                 for m in rec.milestone_line_ids:
+                    start_str = m.date_start.strftime('%m/%d/%Y') if m.date_start else "N/A"
                     due_str = m.date_deadline.strftime('%m/%d/%Y') if m.date_deadline else "N/A"
                     reached_str = m.date_reached.strftime('%m/%d/%Y') if m.date_reached else (fields.Date.today().strftime('%m/%d/%Y') if m.is_reached else "Pending")
+                    status_colors = {
+                        'in_time': '#198754',
+                        'on_time': '#198754',
+                        'in_schedule': '#0d6efd',
+                        'planned': '#6c757d',
+                        'delayed': '#dc3545',
+                    }
+                    color = status_colors.get(m.delay_status, '#0d6efd')
                     if m.is_reached:
-                        color = "#dc3545" if m.delay_status == 'delayed' else "#198754"
-                        parts.append(f'<li style="margin-bottom: 6px; font-size: 13.5px;">&#9633; <strong>{m.name}</strong> (due {due_str} - reached on <span style="color: {color}; font-weight: bold;">{reached_str}</span>)</li>')
+                        parts.append(f'<li style="margin-bottom: 6px; font-size: 13.5px;">&#9633; <strong>{m.name}</strong> (start {start_str}, due {due_str} - reached on <span style="color: {color}; font-weight: bold;">{reached_str}</span>)</li>')
                     else:
-                        color = "#dc3545" if m.delay_status == 'overdue' else "#0d6efd"
-                        parts.append(f'<li style="margin-bottom: 6px; font-size: 13.5px;">&#9633; {m.name} (due {due_str} - <span style="color: {color}; font-weight: bold;">{m.progress_rate:.0f}%</span>)</li>')
+                        parts.append(f'<li style="margin-bottom: 6px; font-size: 13.5px;">&#9633; {m.name} (start {start_str}, due {due_str} - <span style="color: {color}; font-weight: bold;">{m.progress_rate:.0f}%</span>)</li>')
                 parts.append('</ul>')
             else:
                 parts.append('<p style="color: #6c757d; margin-left: 20px;"><em>No milestones logged.</em></p>')
@@ -308,7 +399,7 @@ class PmProjectProgressUpdate(models.Model):
             # 10. Remark (Final concluding wrap-up)
             parts.append('<h4 style="font-weight: 700; color: #0d6efd; margin-top: 15px; margin-bottom: 8px; border-bottom: 2px solid #0d6efd; padding-bottom: 4px;">10. Remark</h4>')
             if rec.remark:
-                parts.append(f'<div style="background-color: #f8f9fa; border-left: 4px solid #198754; padding: 8px 12px; margin-bottom: 12px;">{rec.remark}</div>')
+                parts.append(f'<div style="background-color: #f8f9fa; border-left: 4px solid #198754; padding: 8px 12px; margin-bottom: 12px; white-space: pre-wrap;">{Markup.escape(rec.remark)}</div>')
             else:
                 parts.append('<p style="color: #6c757d; margin-left: 20px;"><em>Project progress remark.</em></p>')
 
@@ -320,8 +411,8 @@ class PmProjectProgressUpdate(models.Model):
         if not self.project_id:
             return
         p = self.project_id
-        if not self.name:
-            self.name = f"Progress update as on {fields.Date.today().strftime('%d-%m-%Y')}"
+        if not self.name or 'Progress update as on' in self.name:
+            self.name = self._build_report_title(p, self.report_date)
 
         if not self.date_from:
             self.date_from = fields.Date.today().replace(day=1)
@@ -330,9 +421,9 @@ class PmProjectProgressUpdate(models.Model):
 
         self.manager_id = p.manager_id
         self.project_status = p.status
-        if not self.health_state:
+        if not self.health_state or not self._origin.id:
             self.health_state = p.health_state or 'planning'
-        if not self.progress_rate:
+        if not self.progress_rate or not self._origin.id:
             self.progress_rate = p.progress_rate or 0.0
         self.project_date_start = p.date_start
         self.project_date_end = p.date_end
@@ -345,7 +436,11 @@ class PmProjectProgressUpdate(models.Model):
         d_reached = len(p.deliverable_ids.filtered(lambda d: d.progress_rate >= 100.0 or d.state == 'completed'))
         self.deliverables_summary = f"{d_reached} / {d_total} reached"
 
-        self._populate_lines_from_project(p)
+        t_total = len(p.task_ids)
+        t_reached = len(p.task_ids.filtered(lambda t: t.progress_rate >= 100.0 or t.state in ('done', 'completed')))
+        self.tasks_summary = f"{t_reached} / {t_total} reached"
+
+        self._populate_lines_from_project(p, clear_existing=not bool(self._origin.id))
 
     def action_refresh_from_project(self):
         self.ensure_one()
@@ -367,6 +462,10 @@ class PmProjectProgressUpdate(models.Model):
         d_reached = len(p.deliverable_ids.filtered(lambda d: d.progress_rate >= 100.0 or d.state == 'completed'))
         self.deliverables_summary = f"{d_reached} / {d_total} reached"
 
+        t_total = len(p.task_ids)
+        t_reached = len(p.task_ids.filtered(lambda t: t.progress_rate >= 100.0 or t.state in ('done', 'completed')))
+        self.tasks_summary = f"{t_reached} / {t_total} reached"
+
         self._populate_lines_from_project(p, clear_existing=True)
 
     def _populate_lines_from_project(self, p, clear_existing=False):
@@ -381,17 +480,31 @@ class PmProjectProgressUpdate(models.Model):
         scope_str = dict(p._fields['status'].selection).get(p.status, p.status or 'Planning')
         health_dict = dict(p._fields['health_state'].selection) if 'health_state' in p._fields else {}
         health_str = health_dict.get(p.health_state, p.health_state or 'On Track')
-        sponsor_str = p.lead_office_id.name if getattr(p, 'lead_office_id', False) else (p.customer_id.name if p.customer_id else 'Enterprise Banking')
+        initiative_str = p.initiative_id.name if p.initiative_id else 'N/A'
+        sponsor_str = ', '.join(s.code or s.name for s in p.sponsor_ids) if getattr(p, 'sponsor_ids', False) else 'N/A'
+        process_owner_str = ', '.join(po.code or po.name for po in p.process_owner_ids) if getattr(p, 'process_owner_ids', False) else 'N/A'
+        lead_office_str = (
+            ', '.join(lo.name for lo in p.lead_office_ids)
+            if getattr(p, 'lead_office_ids', False)
+            else (p.lead_office_id.name if getattr(p, 'lead_office_id', False) else 'N/A')
+        )
+        rep_from = self.date_from.strftime('%d/%m/%Y') if self.date_from else 'N/A'
+        rep_to = self.date_to.strftime('%d/%m/%Y') if self.date_to else 'N/A'
+        reporting_period_str = f"{rep_from} to {rep_to}"
+        report_date_str = self.report_date.strftime('%d/%m/%Y') if self.report_date else fields.Date.today().strftime('%d/%m/%Y')
 
-        # 1. Project Information Lines (1 column)
+        # 1. Project Information Lines (1 column, ordered without line-number prefixes)
         info_cmds = [(5, 0, 0)] if clear_existing else []
         if not self.info_line_ids or clear_existing:
             info_cmds.extend([
-                (0, 0, {'name': f"line 1: Project Name: {p.name} ({p.code or 'N/A'})"}),
-                (0, 0, {'name': f"line 2: Project Manager: {p.manager_id.name if p.manager_id else 'Unassigned'}"}),
-                (0, 0, {'name': f"line 3: Timeline: {schedule_str}"}),
-                (0, 0, {'name': f"line 4: Strategic Issue / Initiative: {p.initiative_id.name if p.initiative_id else 'Direct Corporate Alignment'}"}),
-                (0, 0, {'name': f"line 5: Sponsor / Lead Office: {sponsor_str}"}),
+                (0, 0, {'name': f"Project Name: {p.name or 'N/A'}"}),
+                (0, 0, {'name': f"Initiative: {initiative_str}"}),
+                (0, 0, {'name': f"Project Sponsor: {sponsor_str}"}),
+                (0, 0, {'name': f"Process Owner: {process_owner_str}"}),
+                (0, 0, {'name': f"Lead Office: {lead_office_str}"}),
+                (0, 0, {'name': f"Project Timeline: {schedule_str}"}),
+                (0, 0, {'name': f"Reporting Period: {reporting_period_str}"}),
+                (0, 0, {'name': f"Report Date: {report_date_str}"}),
             ])
             self.info_line_ids = info_cmds
 
@@ -414,79 +527,107 @@ class PmProjectProgressUpdate(models.Model):
             ])
             self.status_line_ids = status_cmds
 
-        # 4. Major Activities / Deliverables Reached Lines
+        ref_date = self.report_date or fields.Date.today()
+
+        # 4. Major Activities / Deliverables Reached Lines (Completed OR Deadline <= report_date)
         deliv_cmds = [(5, 0, 0)] if clear_existing else []
         if not self.deliverable_line_ids or clear_existing:
-            # Strictly load only reached / completed deliverables (100% or completed status)
-            completed_delivs = p.deliverable_ids.filtered(lambda d: d.progress_rate >= 100.0 or d.state == 'completed')
-            for d in completed_delivs:
+            target_delivs = p.deliverable_ids.filtered(
+                lambda d: (d.progress_rate >= 100.0 or d.state == 'completed')
+                or (d.date_deadline and d.date_deadline <= ref_date)
+            ).sorted(key=lambda d: (d.date_deadline or date.max, d.id))
+            valid_deliv_states = {'draft', 'in_progress', 'at_risk', 'completed', 'cancelled'}
+            for d in target_delivs:
+                is_done = d.progress_rate >= 100.0 or d.state == 'completed'
+                d_state = d.state if d.state in valid_deliv_states else ('completed' if is_done else 'in_progress')
+                d_note = (
+                    'Delivered and accepted' if is_done
+                    else ('Overdue' if d.date_deadline and d.date_deadline < ref_date else 'Due within reporting period')
+                )
                 deliv_cmds.append((0, 0, {
+                    'milestone_id': d.milestone_id.id if d.milestone_id else False,
                     'deliverable_id': d.id,
                     'name': d.name,
+                    'date_start': d.date_start,
                     'date_deadline': d.date_deadline,
                     'progress_rate': d.progress_rate,
-                    'state': 'completed',
-                    'notes': 'Delivered and accepted',
+                    'state': d_state,
+                    'notes': d_note,
                 }))
             if deliv_cmds:
                 self.deliverable_line_ids = deliv_cmds
             elif clear_existing:
                 self.deliverable_line_ids = [(5, 0, 0)]
 
-        # 5. Task / Activities Completed Lines (Period-filtered)
+        # 5. Task / Activities Completed Lines (Completed OR Deadline <= report_date)
         task_cmds = [(5, 0, 0)] if clear_existing else []
         if not self.task_line_ids or clear_existing:
-            # Strictly load only completed tasks (state == 'done' or progress_rate >= 100.0)
-            completed_tasks = p.task_ids.filtered(lambda t: t.state in ('done', 'completed') or t.progress_rate >= 100.0)
-            if self.date_from and self.date_to and completed_tasks:
-                period_tasks = completed_tasks.filtered(lambda t: t.date_deadline and self.date_from <= t.date_deadline <= self.date_to)
-                if period_tasks:
-                    completed_tasks = period_tasks
-            for t in completed_tasks:
+            target_tasks = p.task_ids.filtered(
+                lambda t: (t.state in ('done', 'completed') or t.progress_rate >= 100.0)
+                or (t.date_deadline and t.date_deadline <= ref_date)
+            ).sorted(key=lambda t: (t.date_deadline or date.max, t.id))
+            valid_task_states = {'pending', 'in_progress', 'blocked', 'done', 'canceled'}
+            for t in target_tasks:
+                is_done = t.state in ('done', 'completed') or t.progress_rate >= 100.0
+                t_state = t.state if t.state in valid_task_states else ('done' if is_done else 'in_progress')
+                t_note = (
+                    'Completed within schedule' if is_done
+                    else ('Overdue' if t.date_deadline and t.date_deadline < ref_date else 'Due within reporting period')
+                )
                 task_cmds.append((0, 0, {
+                    'milestone_id': t.milestone_id.id if t.milestone_id else False,
+                    'deliverable_id': t.deliverable_id.id if t.deliverable_id else False,
                     'task_id': t.id,
                     'name': t.name,
                     'user_id': t.user_ids[0].id if t.user_ids else False,
+                    'date_start': t.date_start,
                     'date_deadline': t.date_deadline,
                     'progress_rate': t.progress_rate,
-                    'state': 'done',
-                    'notes': 'Completed within schedule',
+                    'state': t_state,
+                    'notes': t_note,
                 }))
             if task_cmds:
                 self.task_line_ids = task_cmds
             elif clear_existing:
                 self.task_line_ids = [(5, 0, 0)]
 
-        # 6. Milestones Lines
+        # 6. Milestones Lines (Reached OR Deadline <= report_date)
         milestone_cmds = [(5, 0, 0)] if clear_existing else []
         if not self.milestone_line_ids or clear_existing:
-            for m in p.milestone_ids:
+            milestone_line_model = self.env['pm.project.update.milestone.line']
+            note_map = {
+                'in_time': "Completed before deadline",
+                'on_time': "Completed on deadline",
+                'in_schedule': "In schedule",
+                'planned': "Planned for future start",
+                'delayed': "Delayed / deadline passed",
+            }
+            target_milestones = p.milestone_ids.filtered(
+                lambda m: (m.progress_rate >= 100.0 or m.state == 'completed')
+                or (m.date_deadline and m.date_deadline <= ref_date)
+            ).sorted(key=lambda m: (m.date_deadline or date.max, m.id))
+            for m in target_milestones:
                 is_reached = (m.progress_rate >= 100.0 or m.state == 'completed')
-                reached_date = m.date_deadline if is_reached and m.date_deadline else (fields.Date.today() if is_reached else False)
-                delay_status = 'pending'
-                if is_reached:
-                    if m.date_deadline and reached_date and reached_date > m.date_deadline:
-                        delay_status = 'delayed'
-                    else:
-                        delay_status = 'on_time'
-                else:
-                    if m.date_deadline and m.date_deadline < fields.Date.today():
-                        delay_status = 'overdue'
-                    else:
-                        delay_status = 'pending'
+                reached_date = m.date_deadline if is_reached and m.date_deadline else (ref_date if is_reached else False)
+                delay_status = milestone_line_model._compute_milestone_delay_status(
+                    m.date_start, m.date_deadline, reached_date, is_reached, ref_date
+                )
 
                 milestone_cmds.append((0, 0, {
                     'milestone_id': m.id,
                     'name': m.name,
+                    'date_start': m.date_start,
                     'date_deadline': m.date_deadline,
                     'date_reached': reached_date,
                     'is_reached': is_reached,
                     'delay_status': delay_status,
                     'progress_rate': m.progress_rate,
-                    'status_note': "Completed on time" if delay_status == 'on_time' else ("Delayed milestone" if delay_status == 'delayed' else "In progress"),
+                    'status_note': note_map.get(delay_status, "In schedule"),
                 }))
             if milestone_cmds:
                 self.milestone_line_ids = milestone_cmds
+            elif clear_existing:
+                self.milestone_line_ids = [(5, 0, 0)]
 
         # 7. Remark
         if not self.remark or clear_existing:
@@ -498,7 +639,7 @@ class PmProjectProgressUpdate(models.Model):
             for r in p.risk_ids.filtered(lambda r: getattr(r, 'status', '') != 'closed'):
                 cat_code = r.category if getattr(r, 'category', False) in ('technical', 'resource', 'schedule', 'budget', 'external', 'compliance') else 'operational'
                 sev_score = getattr(r, 'severity', 1) or 1
-                if sev_score >= 12:
+                if sev_score >= 15:
                     sev_choice = 'critical'
                 elif sev_score >= 9:
                     sev_choice = 'high'
@@ -564,6 +705,9 @@ class PmProjectProgressUpdate(models.Model):
                 d_total = len(rec.project_id.deliverable_ids)
                 d_reached = len(rec.project_id.deliverable_ids.filtered(lambda d: d.progress_rate >= 100.0 or d.state == 'completed'))
                 rec.deliverables_summary = f"{d_reached} / {d_total} reached"
+                t_total = len(rec.project_id.task_ids)
+                t_reached = len(rec.project_id.task_ids.filtered(lambda t: t.progress_rate >= 100.0 or t.state in ('done', 'completed')))
+                rec.tasks_summary = f"{t_reached} / {t_total} reached"
                 if rec.health_state:
                     rec.project_id.write({
                         'health_state': rec.health_state,
@@ -623,7 +767,12 @@ class PmProjectUpdateStatusLine(models.Model):
         ('on_track', 'On Track'),
         ('at_risk', 'At Risk'),
         ('off_track', 'Off Track'),
-        ('on_hold', 'On Hold')
+        ('on_hold', 'On Hold'),
+        ('on_budget', 'On Budget'),
+        ('out_of_budget', 'Out of Budget'),
+        ('in_scope', 'In Scope'),
+        ('out_of_scope', 'Out of Scope'),
+        ('progressing', 'Progressing'),
     ], string='Health', default='on_track')
     notes = fields.Char(string='Notes / Assessment')
 
@@ -634,8 +783,10 @@ class PmProjectUpdateDeliverableLine(models.Model):
     _order = 'id asc'
 
     update_id = fields.Many2one('pm.project.progress.update', string='Update Report', required=True, ondelete='cascade')
+    milestone_id = fields.Many2one('pm.milestone', string='Milestone', ondelete='set null')
     deliverable_id = fields.Many2one('pm.deliverable', string='Deliverable', ondelete='set null')
-    name = fields.Char(string='Deliverable / Major Activity Title', required=True)
+    name = fields.Char(string='Deliverable / Major Activity Title', default='Deliverable')
+    date_start = fields.Date(string='Start Date')
     date_deadline = fields.Date(string='Target Deadline')
     progress_rate = fields.Float(string='Progress (%)', default=0.0)
     state = fields.Selection([
@@ -647,11 +798,19 @@ class PmProjectUpdateDeliverableLine(models.Model):
     ], string='Status', default='completed')
     notes = fields.Char(string='Remark')
 
+    @api.onchange('milestone_id')
+    def _onchange_milestone_id(self):
+        if self.milestone_id and self.deliverable_id and self.deliverable_id.milestone_id != self.milestone_id:
+            self.deliverable_id = False
+
     @api.onchange('deliverable_id')
     def _onchange_deliverable_id(self):
         if self.deliverable_id:
             d = self.deliverable_id
+            if d.milestone_id:
+                self.milestone_id = d.milestone_id
             self.name = d.name
+            self.date_start = d.date_start
             self.date_deadline = d.date_deadline
             self.progress_rate = d.progress_rate
             self.state = d.state if d.state in dict(self._fields['state'].selection) else 'completed'
@@ -710,9 +869,12 @@ class PmProjectUpdateTaskLine(models.Model):
     _order = 'id asc'
 
     update_id = fields.Many2one('pm.project.progress.update', string='Update Report', required=True, ondelete='cascade')
+    milestone_id = fields.Many2one('pm.milestone', string='Milestone', ondelete='set null')
+    deliverable_id = fields.Many2one('pm.deliverable', string='Deliverable', ondelete='set null')
     task_id = fields.Many2one('pm.task', string='Task', ondelete='set null')
-    name = fields.Char(string='Task Name', required=True)
+    name = fields.Char(string='Task Name', default='Task')
     user_id = fields.Many2one('res.users', string='Assignee')
+    date_start = fields.Date(string='Start Date')
     date_deadline = fields.Date(string='Deadline')
     progress_rate = fields.Float(string='Progress (%)', default=100.0)
     state = fields.Selection([
@@ -724,12 +886,33 @@ class PmProjectUpdateTaskLine(models.Model):
     ], string='State', default='done')
     notes = fields.Char(string='Notes')
 
+    @api.onchange('milestone_id')
+    def _onchange_milestone_id(self):
+        if self.milestone_id:
+            if self.deliverable_id and self.deliverable_id.milestone_id != self.milestone_id:
+                self.deliverable_id = False
+            if self.task_id and self.task_id.milestone_id != self.milestone_id:
+                self.task_id = False
+
+    @api.onchange('deliverable_id')
+    def _onchange_deliverable_id(self):
+        if self.deliverable_id:
+            if self.deliverable_id.milestone_id:
+                self.milestone_id = self.deliverable_id.milestone_id
+            if self.task_id and self.task_id.deliverable_id != self.deliverable_id:
+                self.task_id = False
+
     @api.onchange('task_id')
     def _onchange_task_id(self):
         if self.task_id:
             t = self.task_id
+            if t.milestone_id:
+                self.milestone_id = t.milestone_id
+            if t.deliverable_id:
+                self.deliverable_id = t.deliverable_id
             self.name = t.name
             self.user_id = t.user_ids[0].id if t.user_ids else False
+            self.date_start = t.date_start
             self.date_deadline = t.date_deadline
             self.progress_rate = t.progress_rate
             self.state = t.state if t.state in dict(self._fields['state'].selection) else 'done'
@@ -743,52 +926,60 @@ class PmProjectUpdateMilestoneLine(models.Model):
     update_id = fields.Many2one('pm.project.progress.update', string='Update Report', required=True, ondelete='cascade')
     milestone_id = fields.Many2one('pm.milestone', string='Milestone', ondelete='set null')
     name = fields.Char(string='Milestone Phase', required=True)
+    date_start = fields.Date(string='Start Date')
     date_deadline = fields.Date(string='Due Date')
     date_reached = fields.Date(string='Reached On')
     is_reached = fields.Boolean(string='Reached', default=False)
     delay_status = fields.Selection([
+        ('in_time', 'In Time 🟢'),
         ('on_time', 'On Time 🟢'),
+        ('in_schedule', 'In Schedule 🔵'),
+        ('planned', 'Planned ⏳'),
         ('delayed', 'Delayed 🔴'),
-        ('overdue', 'Overdue 🔴'),
-        ('pending', 'Pending ⏳')
-    ], string='Schedule Status', default='pending')
+    ], string='Schedule Status', default='in_schedule')
     progress_rate = fields.Float(string='Progress (%)', default=0.0)
     status_note = fields.Char(string='Notes / Remark')
+
+    @api.model
+    def _compute_milestone_delay_status(self, date_start, date_deadline, date_reached, is_reached, ref_date=None):
+        ref = ref_date or fields.Date.today()
+        if is_reached:
+            if date_deadline and date_reached:
+                if date_reached < date_deadline:
+                    return 'in_time'
+                if date_reached > date_deadline:
+                    return 'delayed'
+                return 'on_time'
+            return 'on_time'
+        if date_deadline and date_deadline < ref:
+            return 'delayed'
+        if date_start and date_start > ref:
+            return 'planned'
+        return 'in_schedule'
 
     @api.onchange('milestone_id')
     def _onchange_milestone_id(self):
         if self.milestone_id:
             m = self.milestone_id
+            ref = (self.update_id.report_date if self.update_id else False) or fields.Date.today()
             self.name = m.name
+            self.date_start = m.date_start
             self.date_deadline = m.date_deadline
             self.progress_rate = m.progress_rate
             is_reached = (m.progress_rate >= 100.0 or m.state == 'completed')
             self.is_reached = is_reached
-            self.date_reached = m.date_deadline if is_reached and m.date_deadline else (fields.Date.today() if is_reached else False)
-            if is_reached:
-                if m.date_deadline and self.date_reached and self.date_reached > m.date_deadline:
-                    self.delay_status = 'delayed'
-                else:
-                    self.delay_status = 'on_time'
-            else:
-                if m.date_deadline and m.date_deadline < fields.Date.today():
-                    self.delay_status = 'overdue'
-                else:
-                    self.delay_status = 'pending'
+            self.date_reached = m.date_deadline if is_reached and m.date_deadline else (ref if is_reached else False)
+            self.delay_status = self._compute_milestone_delay_status(
+                self.date_start, self.date_deadline, self.date_reached, self.is_reached, ref
+            )
 
-    @api.onchange('date_deadline', 'date_reached', 'is_reached')
+    @api.onchange('date_start', 'date_deadline', 'date_reached', 'is_reached')
     def _onchange_delay_calculation(self):
         for rec in self:
-            if rec.is_reached:
-                if rec.date_deadline and rec.date_reached and rec.date_reached > rec.date_deadline:
-                    rec.delay_status = 'delayed'
-                else:
-                    rec.delay_status = 'on_time'
-            else:
-                if rec.date_deadline and rec.date_deadline < fields.Date.today():
-                    rec.delay_status = 'overdue'
-                else:
-                    rec.delay_status = 'pending'
+            ref = (rec.update_id.report_date if rec.update_id else False) or fields.Date.today()
+            rec.delay_status = rec._compute_milestone_delay_status(
+                rec.date_start, rec.date_deadline, rec.date_reached, rec.is_reached, ref
+            )
 
     def action_view_evidence(self):
         self.ensure_one()
@@ -862,9 +1053,10 @@ class PmProjectUpdateRiskLine(models.Model):
         ('critical', 'Critical')
     ], string='Severity', default='medium')
     status = fields.Selection([
-        ('open', 'Identified / Open'),
-        ('mitigated', 'Mitigated / Under Control'),
-        ('closed', 'Resolved / Closed')
+        ('open', 'Open'),
+        ('mitigating', 'Mitigating'),
+        ('watchlist', 'Watchlist'),
+        ('closed', 'Closed')
     ], string='Status', default='open')
     mitigation = fields.Char(string='Mitigation Strategy')
 
@@ -878,7 +1070,7 @@ class PmProjectUpdateRiskLine(models.Model):
             else:
                 self.category = 'operational'
             sev_score = getattr(r, 'severity', 1) or 1
-            if sev_score >= 12:
+            if sev_score >= 15:
                 self.severity = 'critical'
             elif sev_score >= 9:
                 self.severity = 'high'

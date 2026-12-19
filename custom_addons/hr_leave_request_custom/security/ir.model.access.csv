@@ -17,3 +17,7 @@ access_hr_sick_leave_threshold_report_line_user,hr.sick.leave.threshold.report.l
 access_hr_leave_config_settings_user,hr.leave.config.settings.user,model_hr_leave_config_settings,base.group_user,1,0,0,0
 access_hr_leave_config_settings_manager,hr.leave.config.settings.manager,model_hr_leave_config_settings,hr_holidays.group_hr_holidays_manager,1,1,1,1
 access_hr_leave_config_settings_hr,hr.leave.config.settings.hr,model_hr_leave_config_settings,hr_holidays.group_hr_holidays_user,1,1,1,1
+access_hr_leave_balance_transfer_hr,hr.leave.balance.transfer.hr,model_hr_leave_balance_transfer,hr_holidays.group_hr_holidays_user,1,1,1,1
+access_hr_leave_balance_transfer_manager,hr.leave.balance.transfer.manager,model_hr_leave_balance_transfer,hr_holidays.group_hr_holidays_manager,1,1,1,1
+access_hr_leave_balance_transfer_line_hr,hr.leave.balance.transfer.line.hr,model_hr_leave_balance_transfer_line,hr_holidays.group_hr_holidays_user,1,1,1,1
+access_hr_leave_balance_transfer_line_manager,hr.leave.balance.transfer.line.manager,model_hr_leave_balance_transfer_line,hr_holidays.group_hr_holidays_manager,1,1,1,1

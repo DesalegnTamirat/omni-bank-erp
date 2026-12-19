@@ -372,9 +372,11 @@ export class CareerIdpListController extends ListController {
         try {
             const domain = this.model.root.domain || [];
             const visibleFields = this.getVisibleFields();
+            const includeSummary = this.isIdpFilterActive("all");
             const action = await this.orm.call("hr.career.idp", "action_export_excel", [], {
                 domain: domain,
                 visible_fields: visibleFields,
+                include_summary: includeSummary,
             });
             if (action) {
                 await this.actionService.doAction(action);

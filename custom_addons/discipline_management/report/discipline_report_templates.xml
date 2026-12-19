@@ -5,37 +5,33 @@
         <!-- Main Report Template Document: Disciplinary Decision & Sanction Letter -->
         <template id="report_disciplinary_warning_letter_template">
             <t t-call="web.html_container">
-                <style t-out="docs[0].get_ethiopic_sadiss_font_css() if docs else ''"/>
+                <style t-out="docs[0].get_discipline_letter_font_css() if docs else ''"/>
                 <t t-foreach="docs" t-as="o">
-                    <div class="article" t-att-data-oe-model="o._name" t-att-data-oe-id="o.id" style="color: #111111; font-size: 11.5px; line-height: 1.35; padding: 0 25px; position: relative; width: 100%; box-sizing: border-box;">
+                    <div class="article discipline-notice-letter" t-att-data-oe-model="o._name" t-att-data-oe-id="o.id" style="color: #111111; font-size: 12pt; line-height: 1.5; padding: 0 25px; position: relative; width: 100%; box-sizing: border-box;">
 
-                        <!-- Official Corporate Header: Logo + Full Corporate Header Banner in Bunna Primary Color -->
-                        <table style="width: 100%; margin-bottom: 8px; border-collapse: collapse;">
-                            <tr>
-                                <td style="width: 26%; vertical-align: middle;">
+                        <!-- Official Corporate Header: Logo + Full Corporate Header Banner in Bunna Primary Color (Borderless div layout) -->
+                        <div style="display: table; width: 100%; margin-bottom: 10px;">
+                            <div style="display: table-row;">
+                                <div style="display: table-cell; width: 26%; vertical-align: middle;">
                                     <img t-att-src="'data:image/png;base64,%s' % o.get_official_bunna_logo_base64()" style="max-height: 55px; max-width: 150px; height: auto;" alt="Bunna Bank S.C."/>
-                                </td>
-                                <td style="width: 74%; vertical-align: middle; padding-left: 10px;">
-                                    <table style="width: 100%; background-color: #541718; color: #ffffff; border-radius: 3px; border-collapse: collapse;">
-                                        <tr>
-                                            <td style="text-align: center; padding: 7px 10px; font-size: 13px; font-weight: bold; color: #ffffff; letter-spacing: 0.5px;">
-                                                ቡና ባንክ አ.ማ. | BUNNA BANK S.C.
-                                            </td>
-                                        </tr>
-                                    </table>
-                                </td>
-                            </tr>
-                        </table>
+                                </div>
+                                <div style="display: table-cell; width: 74%; vertical-align: middle; padding-left: 10px;">
+                                    <div style="width: 100%; background-color: #541718; color: #ffffff; border-radius: 3px; text-align: center; padding: 7px 10px; font-size: 13px; font-weight: bold; letter-spacing: 0.5px;">
+                                        ቡና ባንክ አ.ማ. | BUNNA BANK S.C.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
 
                         <!-- ========================================================= -->
                         <!-- 1. AMHARIC NOTICE LETTER (Official Standard for Bunna)     -->
                         <!-- ========================================================= -->
                         <t t-if="(o.notice_language or o.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')) != 'english'">
-                            <!-- Date & Reference Numbers (Amharic) -->
-                            <table style="width: 100%; margin-bottom: 6px; border-collapse: collapse;">
-                                <tr>
-                                    <td style="width: 50%;"></td>
-                                    <td style="width: 50%; font-size: 11.5px; line-height: 1.3; text-align: left; padding-left: 15px;">
+                            <!-- Date & Reference Numbers (Amharic - Borderless div layout) -->
+                            <div style="display: table; width: 100%; margin-bottom: 8px;">
+                                <div style="display: table-row;">
+                                    <div style="display: table-cell; width: 50%;"></div>
+                                    <div style="display: table-cell; width: 50%; font-size: 12pt; line-height: 1.5; text-align: left; padding-left: 15px;">
                                         <div>
                                             <strong>ቀን፡ </strong>
                                             <span t-esc="o.get_ethiopian_date_long(o.final_decision_date) or o.get_ethiopian_date_short(o.final_decision_date)"/>
@@ -48,12 +44,12 @@
                                             <strong>መለያ ቁጥር፡ </strong>
                                             <span t-esc="o.sudo().employee_id.identification_id or o.sudo().employee_id.barcode or ''"/>
                                         </div>
-                                    </td>
-                                </tr>
-                            </table>
+                                    </div>
+                                </div>
+                            </div>
 
-                            <!-- Recipient Block (Amharic) -->
-                            <div style="margin-bottom: 6px; font-size: 11.5px; line-height: 1.25;">
+                            <!-- Recipient Block (Amharic - Workplace omitted) -->
+                            <div style="margin-bottom: 8px; font-size: 12pt; line-height: 1.5;">
                                 <div>
                                     <strong>ለ፡ </strong>
                                     <span style="text-decoration: underline; font-weight: bold;" t-esc="o.get_formatted_employee_name_amharic()"/>
@@ -61,35 +57,23 @@
                                 <div t-if="o.job_id">
                                     <strong><span t-esc="o.job_id.name"/></strong>
                                 </div>
-                                <div t-if="o.department_id">
-                                    <strong><span t-esc="o.department_id.name"/></strong>
-                                </div>
                                 <div><strong>ቡና ባንክ አ.ማ.</strong></div>
-                                <div><u><strong><span t-esc="o.work_location_id.name if o.work_location_id else 'አዲስ አበባ'"/></strong></u></div>
                             </div>
 
                             <!-- Subject (Amharic) -->
-                            <div class="text-center" style="margin: 4px 0 6px 0;">
-                                <span style="font-size: 12.5px; font-weight: bold;">
-                                    <t t-if="o.case_action_track == 'direct_enforce' and not o.appeal_ids">
-                                        ጉዳዩ፡- <u>የዲሲፕሊን ማስጠንቀቂያ ማሳወቂያ</u>
-                                    </t>
-                                    <t t-elif="o.appeal_ids">
-                                        ጉዳዩ፡- <u>የዲሲፕሊን ውሳኔ እና የይግባኝ አወሳሰን ማሳወቂያ</u>
-                                    </t>
-                                    <t t-else="">
-                                        ጉዳዩ፡- <u>የዲሲፕሊን ቅጣት ውሳኔ ማሳወቂያ</u>
-                                    </t>
+                            <div class="text-center" style="margin: 6px 0 8px 0;">
+                                <span style="font-size: 12pt; font-weight: bold;">
+                                    ጉዳዩ፡- <u>የዲስፕሊን እርምጃ ማሳወቂያ</u>
                                 </span>
                             </div>
 
                             <!-- Body Content (Amharic) -->
-                            <div style="text-align: justify; font-size: 11.5px; line-height: 1.35;">
-                                <p style="margin-bottom: 5px;">
+                            <div style="text-align: justify; font-size: 12pt; line-height: 1.5;">
+                                <p style="margin-bottom: 6px;">
                                     ይህ ደብዳቤ የተጻፈው በ <strong><span t-esc="o.get_ethiopian_date_long(o.incident_date) if o.incident_date else ''"/></strong> በተፈጸመው እና የባንኩን 
                                     <strong>
                                         <t t-if="o.legal_article_display">
-                                            <span t-esc="o.legal_article_display"/>
+                                            <span t-esc="o.get_legal_article_display_amharic()"/>
                                         </t>
                                         <t t-elif="o.offense_id">
                                             <span t-esc="o.offense_id.name"/>
@@ -101,7 +85,7 @@
                                 </p>
 
                                 <!-- Statement of Facts (Clean Amharic rendering without italic) -->
-                                <div style="background-color: #f9f9f9; border-left: 3px solid #541718; padding: 4px 10px; margin-bottom: 5px; font-size: 11.5px; line-height: 1.4;">
+                                <div style="background-color: #f9f9f9; border-left: 3px solid #541718; padding: 4px 10px; margin-bottom: 6px; font-size: 12pt; line-height: 1.5;">
                                     <span t-esc="o.description or 'የተፈጸመው የጥፋት ድርጊት ዝርዝር በማህደር ተይዟል።'"/>
                                 </div>
 
@@ -112,7 +96,7 @@
                                         <div style="font-weight: bold; color: #b52b27; font-size: 10.5px; margin-bottom: 2px;">
                                             ⚠️ የቀደምት ንቁ የዲሲፕሊን ቅጣቶች መዝገብ (የዲሲፕሊን ደንብ አንቀጽ 33.1.4 እርከን ማክበጃ)
                                         </div>
-                                        <table style="width: 100%; border-collapse: collapse; font-size: 10px; line-height: 1.25;">
+                                        <table class="prior-penalties-table" style="width: 100%; border-collapse: collapse; font-size: 10px; line-height: 1.25;">
                                             <tr style="background-color: #f5e6e5; font-weight: bold;">
                                                 <td style="padding: 2px 4px; border: 1px solid #eed3d2; width: 28%;">የቀደምት መዝገብ ቁጥር</td>
                                                 <td style="padding: 2px 4px; border: 1px solid #eed3d2; width: 47%;">የተላለፈው የቅጣት እርምጃ</td>
@@ -155,10 +139,10 @@
                                 </p>
                             </div>
 
-                            <!-- Sign-off Block with Authorized Signatory & Bank Stamp (Amharic - Authentic Overlapping Stamp) -->
-                            <table style="border-collapse: collapse; margin-top: 6px; margin-bottom: 6px;">
-                                <tr>
-                                    <td style="vertical-align: bottom; font-size: 11.5px; line-height: 1.25; padding-right: 0px; white-space: nowrap;">
+                            <!-- Sign-off Block with Authorized Signatory & Bank Stamp (Amharic - Borderless div layout) -->
+                            <div style="display: table; margin-top: 8px; margin-bottom: 16px;">
+                                <div style="display: table-row;">
+                                    <div style="display: table-cell; vertical-align: bottom; font-size: 12pt; line-height: 1.5; padding-right: 0px; white-space: nowrap;">
                                         <t t-if="o.get_signatory_signature_image()">
                                             <div style="min-height: 48px; margin-bottom: 2px;">
                                                 <img t-att-src="'data:image/png;base64,%s' % o.get_signatory_signature_image()" style="max-height: 58px; max-width: 200px; display: block;" alt="Signature"/>
@@ -170,19 +154,19 @@
                                         <div><strong><span t-esc="o.get_signatory_name()"/></strong></div>
                                         <div><strong><span t-esc="o.get_signatory_title_amharic()"/></strong></div>
                                         <div><strong>ቡና ባንክ አ.ማ.</strong></div>
-                                    </td>
-                                    <td style="vertical-align: bottom; padding-left: 0px;">
+                                    </div>
+                                    <div style="display: table-cell; vertical-align: bottom; padding-left: 0px;">
                                         <t t-if="o.get_official_bank_stamp_image()">
                                             <div style="margin-left: -40px; margin-bottom: -5px; display: inline-block;">
-                                                <img t-att-src="'data:image/png;base64,%s' % o.get_official_bank_stamp_image()" style="width: 120px; height: 120px; display: block; opacity: 0.88; transform: rotate(-6deg); -webkit-transform: rotate(-6deg);" alt="Bank Stamp"/>
+                                                <img t-att-src="'data:image/png;base64,%s' % o.get_official_bank_stamp_image()" style="width: 120px; height: 120px; display: block; opacity: 0.92; transform: rotate(-6deg); -webkit-transform: rotate(-6deg);" alt="Bank Stamp"/>
                                             </div>
                                         </t>
-                                    </td>
-                                </tr>
-                            </table>
+                                    </div>
+                                </div>
+                            </div>
 
                             <!-- Digital System Tracking & CC Block (Amharic) -->
-                            <div style="margin-top: 4px; padding-top: 3px; border-top: 1px dashed #cccccc; font-size: 9.5px; line-height: 1.25; color: #444444;">
+                            <div style="margin-top: 24px; padding-top: 10px; border-top: 1px dashed #cccccc; font-size: 12pt; line-height: 1.5; color: #444444;">
                                 <div style="margin-bottom: 2px;">
                                     <em>* ይህ ይፋዊ የዲሲፕሊን ማሳወቂያ በቡና ባንክ የሰው ኃይል አስተዳደር ሥርዓት (ERP) በዲጂታል መንገድ በቀጥታ ለሠራተኛው እንዲደርስ የተደረገ በመሆኑ የአካል ፊርማ አያስፈልገውም።</em>
                                 </div>
@@ -199,11 +183,11 @@
                         <!-- 2. ENGLISH NOTICE LETTER (When explicitly chosen)          -->
                         <!-- ========================================================= -->
                         <t t-else="">
-                            <!-- Date & Reference Numbers -->
-                            <table style="width: 100%; margin-bottom: 6px; border-collapse: collapse;">
-                                <tr>
-                                    <td style="width: 55%;"></td>
-                                    <td style="width: 45%; font-size: 11.5px; line-height: 1.3; text-align: left; padding-left: 15px;">
+                            <!-- Date & Reference Numbers (Borderless div layout) -->
+                            <div style="display: table; width: 100%; margin-bottom: 8px;">
+                                <div style="display: table-row;">
+                                    <div style="display: table-cell; width: 55%;"></div>
+                                    <div style="display: table-cell; width: 45%; font-size: 12pt; line-height: 1.5; text-align: left; padding-left: 15px;">
                                         <div>
                                             <strong>Date: </strong>
                                             <span t-esc="o.final_decision_date.strftime('%B %d, %Y') if o.final_decision_date else (context_timestamp(datetime.datetime.now()).strftime('%B %d, %Y'))"/>
@@ -216,12 +200,12 @@
                                             <strong>ID No: </strong>
                                             <span t-esc="o.sudo().employee_id.identification_id or o.sudo().employee_id.barcode or ''"/>
                                         </div>
-                                    </td>
-                                </tr>
-                            </table>
+                                    </div>
+                                </div>
+                            </div>
 
-                            <!-- Recipient Block -->
-                            <div style="margin-bottom: 5px; font-size: 11.5px; line-height: 1.25;">
+                            <!-- Recipient Block (Workplace omitted) -->
+                            <div style="margin-bottom: 8px; font-size: 12pt; line-height: 1.5;">
                                 <div>
                                     <strong><span t-esc="o.get_salutation_label()"/> </strong>
                                     <span style="text-decoration: underline; font-weight: bold;" t-esc="o.sudo().employee_id.name if o.sudo().employee_id else '____________________'"/>
@@ -229,21 +213,17 @@
                                 <div t-if="o.job_id">
                                     <strong><span t-esc="o.job_id.name"/></strong>
                                 </div>
-                                <div t-if="o.department_id">
-                                    <strong><span t-esc="o.department_id.name"/></strong>
-                                </div>
                                 <div><strong>Bunna Bank S.C.</strong></div>
-                                <div><u><strong><span t-esc="o.work_location_id.name if o.work_location_id else 'Addis Ababa'"/></strong></u></div>
                             </div>
 
                             <!-- Salutation -->
-                            <div style="margin-bottom: 4px; font-size: 11.5px;">
+                            <div style="margin-bottom: 6px; font-size: 12pt; line-height: 1.5;">
                                 Dear <span t-esc="o.get_salutation_title_and_first_name()"/>,
                             </div>
 
                             <!-- Subject -->
-                            <div class="text-center" style="margin: 4px 0 6px 0;">
-                                <span style="font-size: 12.5px; font-weight: bold;">
+                            <div class="text-center" style="margin: 6px 0 8px 0;">
+                                <span style="font-size: 12pt; font-weight: bold;">
                                     <t t-if="o.case_action_track == 'direct_enforce' and not o.appeal_ids">
                                         Subject: – <u>Official Disciplinary Warning Notice</u>
                                     </t>
@@ -257,8 +237,8 @@
                             </div>
 
                             <!-- Body Content -->
-                            <div style="text-align: justify; font-size: 11.5px; line-height: 1.35;">
-                                <p style="margin-bottom: 5px;">
+                            <div style="text-align: justify; font-size: 12pt; line-height: 1.5;">
+                                <p style="margin-bottom: 6px;">
                                     This is to formally notify you that following the review of the disciplinary incident which occurred on 
                                     <strong><span t-esc="o.incident_date.strftime('%B %d, %Y') if o.incident_date else 'the incident date'"/></strong> 
                                     regarding 
@@ -277,7 +257,7 @@
                                 </p>
 
                                 <!-- Statement of Facts Indented Block (No italic to ensure crisp Ethiopic font) -->
-                                <div style="background-color: #f9f9f9; border-left: 3px solid #9C7D73; padding: 4px 10px; margin-bottom: 5px; font-size: 11px; line-height: 1.35;">
+                                <div style="background-color: #f9f9f9; border-left: 3px solid #9C7D73; padding: 4px 10px; margin-bottom: 6px; font-size: 12pt; line-height: 1.5;">
                                     <span t-esc="o.description or 'Misconduct details recorded on file.'"/>
                                 </div>
 
@@ -312,10 +292,10 @@
                                 </p>
                             </div>
 
-                            <!-- Sign-off Block with Authorized Signatory & Bank Stamp (English - Authentic Overlapping Stamp) -->
-                            <table style="border-collapse: collapse; margin-top: 6px; margin-bottom: 6px;">
-                                <tr>
-                                    <td style="vertical-align: bottom; font-size: 11.5px; line-height: 1.25; padding-right: 0px; white-space: nowrap;">
+                            <!-- Sign-off Block with Authorized Signatory & Bank Stamp (English - Borderless div layout) -->
+                            <div style="display: table; margin-top: 8px; margin-bottom: 16px;">
+                                <div style="display: table-row;">
+                                    <div style="display: table-cell; vertical-align: bottom; font-size: 12pt; line-height: 1.5; padding-right: 0px; white-space: nowrap;">
                                         <t t-if="o.get_signatory_signature_image()">
                                             <div style="min-height: 48px; margin-bottom: 2px;">
                                                 <img t-att-src="'data:image/png;base64,%s' % o.get_signatory_signature_image()" style="max-height: 58px; max-width: 200px; display: block;" alt="Signature"/>
@@ -327,19 +307,19 @@
                                         <div><strong><span t-esc="o.get_signatory_name()"/></strong></div>
                                         <div><strong><span t-esc="o.get_signatory_title()"/></strong></div>
                                         <div><strong><span t-esc="o.get_signatory_company()"/></strong></div>
-                                    </td>
-                                    <td style="vertical-align: bottom; padding-left: 0px;">
+                                    </div>
+                                    <div style="display: table-cell; vertical-align: bottom; padding-left: 0px;">
                                         <t t-if="o.get_official_bank_stamp_image()">
                                             <div style="margin-left: -40px; margin-bottom: -5px; display: inline-block;">
-                                                <img t-att-src="'data:image/png;base64,%s' % o.get_official_bank_stamp_image()" style="width: 120px; height: 120px; display: block; opacity: 0.88; transform: rotate(-6deg); -webkit-transform: rotate(-6deg);" alt="Bank Stamp"/>
+                                                <img t-att-src="'data:image/png;base64,%s' % o.get_official_bank_stamp_image()" style="width: 120px; height: 120px; display: block; opacity: 0.92; transform: rotate(-6deg); -webkit-transform: rotate(-6deg);" alt="Bank Stamp"/>
                                             </div>
                                         </t>
-                                    </td>
-                                </tr>
-                            </table>
+                                    </div>
+                                </div>
+                            </div>
 
                             <!-- Digital System Tracking & CC Block (English) -->
-                            <div style="margin-top: 4px; padding-top: 3px; border-top: 1px dashed #cccccc; font-size: 9.5px; line-height: 1.25; color: #444444;">
+                            <div style="margin-top: 24px; padding-top: 10px; border-top: 1px dashed #cccccc; font-size: 12pt; line-height: 1.5; color: #444444;">
                                 <div style="margin-bottom: 2px;">
                                     <em>* This official disciplinary decision notice is electronically dispatched directly to the employee via Bunna Bank ERP and requires no manual physical signature.</em>
                                 </div>

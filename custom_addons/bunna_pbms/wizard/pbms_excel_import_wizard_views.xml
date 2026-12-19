@@ -26,7 +26,7 @@
                 </group>
                 <group string="Attach Completed File">
                     <field name="file_name" invisible="1"/>
-                    <field name="file_data" filename="file_name" string="Excel Spreadsheet (.xlsx)"/>
+                    <field name="file_data" filename="file_name" string="Excel / CSV File (.xlsx, .csv)"/>
                 </group>
                 <footer>
                     <button name="action_import" type="object" string="Import Lines" icon="fa-upload" class="btn-primary"/>

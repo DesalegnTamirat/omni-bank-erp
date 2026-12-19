@@ -37,3 +37,7 @@ access_hr_employee_resl_admin,hr.employee resl admin,hr.model_hr_employee,resl.g
 access_hr_job_resl_admin,hr.job resl admin,hr.model_hr_job,resl.group_resl_admin,1,0,0,0
 access_resl_dashboard_ho,resl.dashboard ho setup,model_resl_dashboard,resl.group_resl_dashboard,1,0,0,0
 access_resl_dashboard_system,resl.dashboard system,model_resl_dashboard,base.group_system,1,0,0,0
+access_resl_cbs_import_wizard_admin,resl.cbs.import.wizard admin,model_resl_cbs_import_wizard,resl.group_resl_admin,1,1,1,1
+access_resl_cbs_import_wizard_system,resl.cbs.import.wizard system,model_resl_cbs_import_wizard,base.group_system,1,1,1,1
+access_resl_guarantor_import_wizard_admin,resl.guarantor.import.wizard admin,model_resl_guarantor_import_wizard,resl.group_resl_admin,1,1,1,1
+access_resl_guarantor_import_wizard_system,resl.guarantor.import.wizard system,model_resl_guarantor_import_wizard,base.group_system,1,1,1,1

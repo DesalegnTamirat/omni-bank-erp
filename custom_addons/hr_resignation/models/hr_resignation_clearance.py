@@ -25,6 +25,10 @@ class HrResignationClearanceLineItem(models.Model):
         is_officer = self.env.user.has_group('hr_resignation.group_clearance_officer')
         is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
         for rec in self:
+            res_emp = rec.clearance_line_id.resignation_id.employee_id if rec.clearance_line_id and rec.clearance_line_id.resignation_id else False
+            if res_emp and res_emp.sudo().user_id == self.env.user:
+                rec.can_clear = False
+                continue
             resp_user = rec.clearance_line_id.responsible_user
             is_responsible = (resp_user == self.env.user)
             is_delegate = False
@@ -77,6 +81,9 @@ class HrResignationClearanceLineItem(models.Model):
     def write(self, vals):
         if 'is_done' in vals:
             for rec in self:
+                res_emp = rec.clearance_line_id.resignation_id.employee_id if rec.clearance_line_id and rec.clearance_line_id.resignation_id else False
+                if res_emp and res_emp.sudo().user_id == self.env.user:
+                    raise AccessError(_("You cannot clear or modify your own clearance items."))
                 is_officer = self.env.user.has_group('hr_resignation.group_clearance_officer')
                 is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
                 resp_user = rec.clearance_line_id.responsible_user
@@ -476,6 +483,9 @@ class HrResignationClearance(models.Model):
     def _check_clearance_permission(self):
         self.ensure_one()
         user           = self.env.user
+        res_emp        = self.resignation_id.employee_id if self.resignation_id else False
+        if res_emp and res_emp.sudo().user_id == user:
+            raise AccessError(_('You cannot clear or approve your own clearance.'))
         is_hr          = (
             user.has_group('hr_resignation.group_pomd_officer')
             or user.has_group('hr_resignation.group_resignation_hr_manager')

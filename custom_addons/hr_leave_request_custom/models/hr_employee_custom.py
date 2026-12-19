@@ -7,16 +7,12 @@ _logger = logging.getLogger(__name__)
 class HrEmployeeCustom(models.Model):
     _inherit = 'hr.employee'
 
-    job_grade = fields.Char(string='Job Grade')
-    job_category = fields.Char(string='Job Category')
-    operating_unit = fields.Many2one('operating.unit', string='Operating Unit')
-
-    # Add gender field if it doesn't exist in base hr.employee
-    # In Odoo 19, gender might not be a standard field
-    gender = fields.Selection([
-        ('male', 'Male'),
-        ('female', 'Female'),
-    ], string='Gender')
+    cap_stopped_since = fields.Date(
+        string='Carryover Cap Stopped Since',
+        copy=False,
+        help="Date when this employee's leave balance reached the carryover cap and accrual paused. "
+             "Automatically cleared (reset to 0 days) once balance drops below the cap.",
+    )
 
     @api.model
     def get_employee_leave_balances(self, employee_id=None):
@@ -114,9 +110,49 @@ class HrEmployeeCustom(models.Model):
                 is_manager = bool(self.sudo().search_count([('parent_id', '=', leader.id)]))
 
                 if is_coach or is_manager:
-                    if group not in user.group_ids:
+                    if group not in user.all_group_ids:
                         user.sudo().write({'group_ids': [(4, group.id)]})
                         _logger.info("Automatically granted Time Off Manager Approver group to user %s (%s) [Coach: %s, Manager: %s]",
                                      user.login, leader.name, is_coach, is_manager)
+                elif group in user.group_ids:
+                    user.sudo().write({'group_ids': [(3, group.id)]})
+                    _logger.info("Removed Time Off Manager Approver group from user %s (%s) [no longer Coach/Manager]",
+                                 user.login, leader.name)
         except Exception as e:
             _logger.warning("Failed to auto-sync Time Off Manager Approver group: %s", e)
+
+    @api.model
+    def sync_all_coach_manager_approval_groups(self):
+        """Backfill / sync Time Off Manager group for all existing coaches and managers."""
+        try:
+            group = self.env.ref('hr_leave_request_custom.group_hr_holidays_manager_approver', raise_if_not_found=False)
+            if not group:
+                return
+            rows = self.sudo().search_read(
+                ['|', ('coach_id', '!=', False), ('parent_id', '!=', False)],
+                ['coach_id', 'parent_id'],
+            )
+            leader_ids = set()
+            for r in rows:
+                if r.get('coach_id'):
+                    leader_ids.add(r['coach_id'][0])
+                if r.get('parent_id'):
+                    leader_ids.add(r['parent_id'][0])
+            if not leader_ids:
+                return
+            leaders = self.sudo().browse(list(leader_ids)).exists()
+            users_to_grant = self.env['res.users']
+            for leader in leaders:
+                user = leader.user_id or self.env['res.users'].sudo().search(
+                    [('employee_ids', 'in', [leader.id])], limit=1
+                )
+                if user and group not in user.all_group_ids:
+                    users_to_grant |= user
+            if users_to_grant:
+                users_to_grant.sudo().write({'group_ids': [(4, group.id)]})
+                _logger.info(
+                    "Synced Time Off Manager Approver group for %s existing coach/manager user(s).",
+                    len(users_to_grant),
+                )
+        except Exception as e:
+            _logger.warning("Failed to backfill Time Off Manager Approver group: %s", e)

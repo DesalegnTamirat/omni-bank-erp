@@ -243,7 +243,7 @@ class DisciplineAttendanceActionWizard(models.TransientModel):
                             'Permission Denied: Direct manual leave adjustment without an approved Time Off record '
                             'is restricted to POMD Officers and HR Administrators.'
                         ))
-                    case.write({
+                    case.with_context(force_write=True).write({
                         'state': 'leave_adjusted',
                         'punishment_type': 'leave_adjusted',
                         'penalty_percentage': 0.0,
@@ -404,7 +404,7 @@ class DisciplineAttendanceActionWizard(models.TransientModel):
                         getattr(linked_leave, 'leave_request_status', False) in ('draft', 'fetch', 'notify')
                     )
 
-                    case.write({
+                    case.with_context(force_write=True).write({
                         'leave_id': linked_leave.id,
                         'justification_reason': self.reason_notes,
                     })
@@ -458,6 +458,13 @@ class DisciplineAttendanceEnforceWizard(models.TransientModel):
     case_count = fields.Integer(compute='_compute_case_count')
 
     employee_id = fields.Many2one('hr.employee', related='case_id.employee_id', readonly=True)
+    employee_display_name = fields.Char(string='Employee', compute='_compute_employee_display_name', compute_sudo=True)
+
+    @api.depends('case_id', 'case_id.employee_id')
+    def _compute_employee_display_name(self):
+        for rec in self:
+            emp = rec.case_id.sudo().employee_id if rec.case_id else False
+            rec.employee_display_name = emp.name if emp else ''
     department_id = fields.Many2one('hr.department', related='case_id.department_id', readonly=True)
     job_id = fields.Many2one('hr.job', related='case_id.job_id', readonly=True)
     violation_type = fields.Selection(related='case_id.violation_type', readonly=True)
@@ -487,6 +494,31 @@ class DisciplineAttendanceEnforceWizard(models.TransientModel):
             else:
                 rec.prescribed_measure_display = ''
                 rec.has_financial_deduction = False
+
+    def action_load_saved_signature(self):
+        """Allow user to manually load their saved digital signature onto the wizard pad."""
+        self.ensure_one()
+        sig = self.env.user.get_effective_digital_signature()
+        if not sig:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('No Saved Signature Found'),
+                    'message': _('No saved signature exists on your profile. Please draw your signature directly on the pad.'),
+                    'type': 'warning',
+                    'sticky': False,
+                }
+            }
+        self.signature = sig
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'discipline.attendance.enforce.wizard',
+            'res_id': self.id,
+            'view_mode': 'form',
+            'target': 'new',
+            'context': self.env.context,
+        }
 
     def action_confirm_enforce(self):
         self.ensure_one()

@@ -13,7 +13,7 @@
               name="Dashboard"
               parent="menu_performance_management_root"
               action="action_performance_dashboard"
-              groups="performance_management.group_performance_manager,performance_management.group_performance_planning,performance_management.group_performance_hr,performance_management.group_performance_admin"
+              groups="performance_management.group_performance_user"
               sequence="1"/>
 
 </odoo>

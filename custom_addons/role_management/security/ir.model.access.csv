@@ -1,0 +1,33 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_auto_role_rule_viewer,auto.role.rule viewer,model_hr_auto_role_rule,group_role_viewer,1,0,0,0
+access_auto_role_rule_user,auto.role.rule user,model_hr_auto_role_rule,group_role_user,1,1,1,0
+access_auto_role_rule_admin,auto.role.rule admin,model_hr_auto_role_rule,group_role_admin,1,1,1,0
+access_auto_role_grant_viewer,auto.role.grant viewer,model_hr_auto_role_grant,group_role_viewer,1,0,0,0
+access_auto_role_grant_admin,auto.role.grant admin,model_hr_auto_role_grant,group_role_admin,1,1,1,0
+access_auto_role_bundle_viewer,auto.role.bundle viewer,model_hr_auto_role_bundle,group_role_viewer,1,0,0,0
+access_auto_role_bundle_user,auto.role.bundle user,model_hr_auto_role_bundle,group_role_user,1,0,0,0
+access_auto_role_bundle_admin,auto.role.bundle admin,model_hr_auto_role_bundle,group_role_admin,1,1,1,1
+access_auto_role_temp_viewer,auto.role.temporary viewer,model_hr_auto_role_temporary,group_role_viewer,1,0,0,0
+access_auto_role_temp_user,auto.role.temporary user,model_hr_auto_role_temporary,group_role_user,1,1,1,1
+access_auto_role_temp_admin,auto.role.temporary admin,model_hr_auto_role_temporary,group_role_admin,1,1,1,1
+access_auto_role_log_viewer,auto.role.log viewer,model_hr_auto_role_log,group_role_viewer,1,0,0,0
+access_auto_role_notif_config_admin,auto.role.notification.config admin,model_hr_auto_role_notification_config,group_role_admin,1,1,1,0
+access_auto_role_config_admin,auto.role.config admin,model_hr_auto_role_config,group_role_admin,1,1,1,1
+access_auto_role_preview_wizard_user,auto.role.preview.wizard user,model_hr_auto_role_preview_wizard,group_role_user,1,1,1,1
+access_auto_role_preview_line_user,auto.role.preview.line user,model_hr_auto_role_preview_line,group_role_user,1,1,1,1
+access_hr_role_assign_wizard_user,hr.role.assign.wizard user,model_hr_role_assign_wizard,group_role_user,1,1,1,1
+access_hr_role_offboard_wizard_admin,hr.role.offboard.wizard admin,model_hr_role_offboard_wizard,group_role_admin,1,1,1,1
+access_hr_role_offboard_line_admin,hr.role.offboard.line admin,model_hr_role_offboard_line,group_role_admin,1,1,1,1
+access_hr_role_dashboard_date_viewer,hr.role.dashboard.date.wizard viewer,model_hr_role_dashboard_date_wizard,group_role_viewer,1,1,1,1
+access_hr_role_user_status_wizard_admin,hr.role.user.status.wizard admin,model_hr_role_user_status_wizard,group_role_admin,1,1,1,1
+access_hr_role_user_status_line_admin,hr.role.user.status.line admin,model_hr_role_user_status_line,group_role_admin,1,1,1,1
+access_auto_role_group_access_viewer,auto.role.group.access viewer,model_hr_auto_role_group_access,group_role_viewer,1,0,0,0
+access_auto_role_emp_summary_viewer,auto.role.employee.summary viewer,model_hr_auto_role_employee_summary,group_role_viewer,1,0,0,0
+access_role_overview_dashboard_viewer,role.overview.dashboard viewer,model_role_overview_dashboard,group_role_viewer,1,0,0,0
+access_hr_employee_role_viewer,hr.employee role viewer,hr.model_hr_employee,group_role_viewer,1,0,0,0
+access_role_mgmt_ir_model_access_admin,role.mgmt ir.model.access admin,base.model_ir_model_access,group_role_admin,1,1,1,1
+access_role_mgmt_ir_rule_admin,role.mgmt ir.rule admin,base.model_ir_rule,group_role_admin,1,1,1,1
+access_role_mgmt_res_groups_admin,role.mgmt res.groups admin,base.model_res_groups,group_role_admin,1,0,0,0
+access_role_mgmt_ir_model_admin,role.mgmt ir.model admin,base.model_ir_model,group_role_admin,1,0,0,0
+access_role_mgmt_ir_ui_menu_admin,role.mgmt ir.ui.menu admin,base.model_ir_ui_menu,group_role_admin,1,0,0,0
+access_role_mgmt_res_groups_priv_admin,role.mgmt res.groups.privilege admin,base.model_res_groups_privilege,group_role_admin,1,0,0,0

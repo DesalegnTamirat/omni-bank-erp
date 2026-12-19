@@ -32,8 +32,8 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
             cat_def = getattr(self, "category_definition_id", False)
             if cat_def:
                 return cat_def
-        except Exception:
-            pass
+        except Exception as err:
+            _logger.debug("Category definition field fallback needed: %s", err)
         if not _safe_table_exists(self.env, "pbms.planning.category.definition"):
             return False
         try:
@@ -316,8 +316,21 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
         is_dist = self._is_district_plan() or self.org_unit_type == "district_office"
         target_cat = getattr(self, "category", False)
 
-        # 0. Respective Chief Submission Routing (Configured in 1. Planning Categories Configuration)
-        if self.env.user._pbms_is_respective_chief():
+        # Deputy Chief plans use a separate path: own plans go to the Respective Chief;
+        # subordinate plans go through the Deputy, with Initiative Budget then reaching the manager and Chief.
+        deputy = self.env.user._pbms_is_deputy_chief()
+        deputy_child = deputy and self.org_unit_id and self.org_unit_id.id in self.env.user._pbms_child_operating_unit_ids()
+        deputy_own = deputy and (self.submitted_by.id == self.env.uid or self.create_uid.id == self.env.uid)
+        if deputy:
+            if target_cat == "initiative_budget" and deputy_child:
+                return "district_approved", False  # Subordinate plan: Deputy endorsement, then manager and Respective Chief
+            if deputy_child:
+                return "district_endorsed", False  # Deputy endorsement to Head Office Functional Reviewer
+            if deputy_own:
+                return "chief_review", False
+
+        # 0. Respective Chief Submission Routing (Head Office / District plans submitted by an actual Chief)
+        if self.env.user._pbms_is_actual_chief() and (is_ho or is_dist):
             chief_dest = getattr(cat_def, "chief_submission_destination", False) if cat_def else "default"
 
             if chief_dest == "ho_reviewer":
@@ -331,7 +344,12 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
             elif chief_dest == "final_approved":
                 return "approved", False
             else:
-                # Default behavior: Workforce to People Solutions, others to HO Functional Reviewer
+                # Default behavior: Initiative Budget escalates to non-CEO Respective Chief manager if present;
+                # Workforce to People Solutions; others to HO Functional Reviewer.
+                if target_cat == "initiative_budget" and self.env.user._pbms_is_non_ceo_chief():
+                    own_mgr = self._get_direct_manager_for_user(self.env.user)
+                    if own_mgr and own_mgr._pbms_is_non_ceo_chief():
+                        return "chief_review", False
                 if target_cat == "manpower" or (cat_def and getattr(cat_def, "code", False) == "manpower"):
                     return "people_solutions_review", False
                 return "submitted", False
@@ -351,13 +369,20 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
             elif is_ho and cat_def.ho_submission_destination and cat_def.ho_submission_destination != "default":
                 dest = cat_def.ho_submission_destination
                 if dest == "respective_chief":
-                    if self.env.user._pbms_is_respective_chief():
+                    if self.env.user._pbms_is_actual_chief():
+                        if target_cat == "initiative_budget" and self.env.user._pbms_is_non_ceo_chief():
+                            own_mgr = self._get_direct_manager_for_user(self.env.user)
+                            if own_mgr and own_mgr._pbms_is_non_ceo_chief():
+                                return "chief_review", False
                         if target_cat == "manpower":
                             return "people_solutions_review", False
                         return "submitted", False
+                    _, mgr_role = self._classify_manager_chief_role(self._get_direct_manager_for_user(self.env.user))
+                    if mgr_role not in ("respective_chief", "deputy_chief"):
+                        return "submitted", False
                     return "chief_review", False
                 elif dest == "ho_reviewer":
-                    return "district_endorsed", False
+                    return "submitted", False
                 elif dest == "sppmd_approver":
                     return "approved", False
             elif is_dist and cat_def.district_submission_destination and cat_def.district_submission_destination != "default":
@@ -383,10 +408,17 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
         )
         is_people_ops = self.env.user.has_group("bunna_pbms.group_pbms_people_operations") or (self.org_unit_id and "people" in (self.org_unit_id.name or "").lower() and "operation" in (self.org_unit_id.name or "").lower())
 
-        if (is_ho and is_ho_cascade_cat) or is_people_ops:
-            if self.env.user._pbms_is_respective_chief():
+        if is_ho or (is_ho and is_ho_cascade_cat) or is_people_ops:
+            if self.env.user._pbms_is_actual_chief():
+                if target_cat == "initiative_budget" and self.env.user._pbms_is_non_ceo_chief():
+                    own_mgr = self._get_direct_manager_for_user(self.env.user)
+                    if own_mgr and own_mgr._pbms_is_non_ceo_chief():
+                        return "chief_review", False
                 if target_cat == "manpower":
                     return "people_solutions_review", False
+                return "submitted", False
+            _, mgr_role = self._classify_manager_chief_role(self._get_direct_manager_for_user(self.env.user))
+            if mgr_role not in ("respective_chief", "deputy_chief"):
                 return "submitted", False
             return "chief_review", False
         elif is_dist and target_cat == "manpower":
@@ -455,6 +487,8 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
             dest = cat_def.ho_approve_destination
             if dest == "final_approved":
                 return "approved", _("Final Approved")
+            elif dest == "committee":
+                return "committee_review", _("Budget Hiring Committee")
             elif dest == "sppmd_approver":
                 return "ho_reviewed", _("SPPMD Final Review / Consolidation")
             elif dest == "respective_chief":
@@ -588,7 +622,7 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
 
         # Check if any plan has a custom destination configured
         has_custom_destination = False
-        if self.env.user._pbms_is_respective_chief():
+        if self.env.user._pbms_is_actual_chief() or self.env.user._pbms_is_deputy_chief():
             has_custom_destination = True
         else:
             for p in self:
@@ -623,17 +657,32 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
         candidate_plans = self.env[self._name]
         for rec in plans_to_submit:
             candidate_plans |= rec
-            if hasattr(rec, "org_unit_id") and hasattr(rec, "cycle_id") and rec.org_unit_id and rec.cycle_id:
+            if not self.env.context.get("submit_single_category") and hasattr(rec, "org_unit_id") and hasattr(rec, "cycle_id") and rec.org_unit_id and rec.cycle_id:
                 siblings = self.env[rec._name].search([
                     ("org_unit_id", "=", rec.org_unit_id.id),
                     ("cycle_id", "=", rec.cycle_id.id),
+                    ("is_consolidated_district_plan", "=", bool(rec.is_consolidated_district_plan)),
+                    ("is_consolidated_ho_plan", "=", bool(rec.is_consolidated_ho_plan)),
                     ("active", "=", True),
                     ("state", "in", ("draft", "returned", "info_requested")),
                 ])
                 candidate_plans |= siblings
 
+        Config = self.env.get("pbms.planning.config")
+        MOBILIZATION_CATS = {"deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding"}
         all_plans = self.env[self._name]
         for p in candidate_plans:
+            unit_type = p.org_unit_type or (p.org_unit_id.work_unit_type if p.org_unit_id else False)
+            is_dist_or_ho = unit_type in ("district_office", "head_office", "regional_office")
+            if is_dist_or_ho and p.category in MOBILIZATION_CATS:
+                is_enabled = True
+            else:
+                is_enabled = Config.is_category_enabled(p.category, p.org_unit_id) if (Config is not None and p.category and p.org_unit_id) else True
+            has_plan_data = p._pbms_has_valid_planning_data() if hasattr(p, "_pbms_has_valid_planning_data") else bool(p.line_ids)
+            if not is_enabled or not has_plan_data:
+                if p.state in ("draft", "returned", "info_requested") and not (is_dist_or_ho and p.category in MOBILIZATION_CATS) and not p.line_ids:
+                    p.with_context(bypass_plan_lock=True).write({"active": False})
+                continue
             all_plans |= p
 
         if not all_plans:
@@ -661,24 +710,39 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
             if is_dist_endorsed:
                 write_vals["district_reviewer_id"] = self.env.uid
                 write_vals["district_review_date"] = now
-            if self.env.user._pbms_is_respective_chief() and next_state != "chief_review":
+            if self.env.user._pbms_is_actual_chief() and next_state != "chief_review" and any(p.is_head_office_unit or p.is_district_unit for p in plan_group):
                 write_vals["chief_approver_id"] = self.env.uid
                 write_vals["chief_approval_date"] = now
+            if next_state == "approved":
+                write_vals["approver_id"] = self.env.uid
+                write_vals["approval_date"] = now
             plan_group.sudo().with_context(
                 bypass_plan_lock=True,
                 skip_sync_category_records=True,
                 skip_split_mixed_lines=True,
                 skip_dropdown_plan_check=True,
             ).write(write_vals)
+            if next_state == "approved":
+                for app_line in plan_group:
+                    if hasattr(app_line, "line_ids") and hasattr(app_line.line_ids, "_populate_approved_targets_batch"):
+                        app_line.line_ids._populate_approved_targets_batch()
 
             for line in plan_group:
                 old_s = old_states.get(line.id, "draft")
-                if next_state == "chief_review":
+                if next_state == "approved":
+                    line._log_audit_action("submit", old_s, "approved", _("%s directly approved upon submission.") % (line.plan_category_title or _("Plan")))
+                    if hasattr(line, "_notify_approved"):
+                        line._notify_approved(line.plan_category_title or _("Plan"), is_final=True)
+                elif next_state == "chief_review":
                     line._log_audit_action("submit", old_s, "chief_review", _("%s submitted to Respective Chief for review.") % (line.plan_category_title or _("Plan")))
                     line._notify_pending_approval("chief_review", _("Respective Chief Review"))
                 elif next_state == "people_solutions_review":
                     line._log_audit_action("submit", old_s, "people_solutions_review", _("%s submitted to People Solutions Directorate.") % (line.plan_category_title or _("Plan")))
                     line._notify_pending_approval("people_solutions_review", _("People Solutions Directorate Review"))
+                elif next_state == "district_approved":
+                    label = _("Deputy Chief Endorsement")
+                    line._log_audit_action("submit", old_s, "district_approved", _("%s submitted to the Deputy Chief for endorsement.") % (line.plan_category_title or _("Plan")))
+                    line._notify_pending_approval("district_approved", label)
                 elif next_state == "district_endorsed":
                     line._log_audit_action("submit", old_s, "district_endorsed", _("%s submitted to Head Office Functional Reviewer.") % (line.plan_category_title or _("Plan")))
                     line._notify_pending_approval("district_endorsed", _("Head Office Functional Review"))
@@ -780,7 +844,6 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
 
             line.with_context(bypass_plan_lock=True).write({
                 "state": next_state,
-                "active": True,
                 "district_reviewer_id": self.env.uid,
                 "district_review_date": fields.Datetime.now(),
             })
@@ -793,12 +856,10 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
                 if target_cat in ("deposit", "customer_base", "fx", "digital_banking"):
                     district = line.district_id or line._find_district_ancestor(line.org_unit_id)
                     if district and hasattr(line, "_consolidate_district_plan_data"):
-                        dist_plan = line.sudo().with_context(
+                        line.sudo().with_context(
                             target_category=target_cat,
                             skip_sync_category_records=True,
                         )._consolidate_district_plan_data(line.cycle_id, district)
-                        if dist_plan and not dist_plan.active:
-                            dist_plan.with_context(bypass_plan_lock=True, skip_sync_category_records=True).write({"active": True})
             else:
                 # District plan endorsed to Head Office:
                 # Bank-Wide Head Office Overview is NOT generated here.
@@ -859,9 +920,14 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
 
         # Dynamic HO Approval Routing
         now = fields.Datetime.now()
+        committee_plans = self.env[self._name]
         for line in all_plans:
             if not line._pbms_can_ho_review_plan():
                 raise AccessError(_("Only Head Office Functional Reviewers can approve plans at this stage."))
+            cat_def = line._get_category_def()
+            if cat_def and cat_def.ho_approve_destination == "committee" and getattr(line, "category", False) in ("general_expense", "fixed_asset", "initiative_budget"):
+                committee_plans |= line
+                continue
             old_state = line.state
             next_state, next_label = line._get_ho_approve_destination_and_state()
             target_cat = getattr(line, "category", False)
@@ -953,6 +1019,9 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
 
                         ho_plan._log_audit_action("ho_approve", ho_old_state, "approved", _("Bank-Wide Head Office consolidated plan finally approved."))
 
+        if committee_plans:
+            committee_plans.action_submit_to_committee()
+
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -969,14 +1038,17 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
         for rec in self:
             cat_def = rec._get_category_def()
             req_priv = cat_def.chief_endorse_required_privilege_id if cat_def else False
-            req_action = req_priv.action_type if req_priv else "chief_approve"
+            req_action = "deputy_chief_approve" if self.env.user._pbms_is_deputy_chief() else (req_priv.action_type if req_priv else "chief_approve")
             dyn_chief = rec._check_dynamic_privilege(req_action)
             if dyn_chief is False:
                 raise AccessError(_("You do not have the required dynamic privilege '%s' to approve/endorse this plan at Chief level.") % (
                     req_priv.name if req_priv else req_action
                 ))
 
-        has_custom = False
+        has_custom = self.env.user._pbms_is_deputy_chief() or any(
+            p.category == "initiative_budget"
+            for p in self
+        )
         all_plans = self._get_workflow_sibling_plans()
         for p in all_plans:
             cat_def = p._get_category_def()
@@ -995,6 +1067,7 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
         for line in all_plans:
             can_approve = (
                 self.env.user._pbms_is_respective_chief()
+                or self.env.user._pbms_is_deputy_chief()
                 or self.env.user._pbms_is_ceo()
                 or line._is_plan_manager_user(self.env.user)
                 or self.env.user._pbms_is_sppmd_admin()
@@ -1006,21 +1079,81 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
 
             if line.state not in ("chief_review", "district_approved", "district_endorsed"):
                 continue
+            if not line.can_chief_review and not (self.env.user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su):
+                raise AccessError(_("Only the designated direct manager / Chief for this stage may endorse or approve this plan."))
 
             if hasattr(line, "_compute_category_summaries"):
                 line._compute_category_summaries()
 
             old_state = line.state
-            next_state, next_label = line._get_chief_endorse_destination_and_state()
-            audit_msg = line.chief_comment or _("Approved and forwarded by Respective Chief (routed to %s).") % next_label
+            is_deputy = self.env.user._pbms_is_deputy_chief() and not self.env.user._pbms_is_actual_chief()
+            init_waiting_next_chief = bool(
+                line.category == "initiative_budget"
+                and old_state == "district_endorsed"
+                and (
+                    (line.chief_approver_id and line.chief_approver_id.id != self.env.uid)
+                    or (not line.chief_approver_id and line.submitted_by and line.submitted_by._pbms_is_deputy_chief() and not line.submitted_by._pbms_is_actual_chief())
+                )
+            )
+            if init_waiting_next_chief:
+                next_state, next_label = "submitted", _("Head Office Functional Review")
+            elif is_deputy and old_state in ("chief_review", "district_approved"):
+                if line.category == "manpower":
+                    next_state, next_label = "people_solutions_review", _("People Solutions Directorate Review")
+                elif line.category == "initiative_budget":
+                    dep_mgr = line._get_direct_manager_for_user(self.env.user)
+                    if not dep_mgr:
+                        raise UserError(_(
+                            "Cannot endorse Initiative Budget plan: your employee profile has no linked "
+                            "direct manager user (Employee -> Manager -> Related User)."
+                        ))
+                    elig_user, role = line._classify_manager_chief_role(dep_mgr)
+                    if role != "respective_chief" or not elig_user:
+                        raise UserError(_(
+                            "Cannot endorse Initiative Budget plan: your direct manager (%s) is not "
+                            "assigned the PBMS Respective Chief role."
+                        ) % (dep_mgr.name or dep_mgr.login))
+                    next_state, next_label = "district_endorsed", _("Manager & PBMS Respective Chief Review")
+                else:
+                    next_state, next_label = "district_endorsed", _("Head Office Functional Review")
+            elif line.category == "initiative_budget" and old_state in ("chief_review", "district_approved") and not is_deputy:
+                next_chief_mgr = line._get_direct_manager_for_user(self.env.user)
+                if (
+                    old_state == "chief_review"
+                    and self.env.user._pbms_is_non_ceo_chief()
+                    and next_chief_mgr
+                    and next_chief_mgr.id != self.env.uid
+                    and next_chief_mgr._pbms_is_non_ceo_chief()
+                ):
+                    next_state, next_label = "district_endorsed", _("Manager & PBMS Respective Chief Review")
+                else:
+                    cat_def = line._get_category_def()
+                    if cat_def and cat_def.chief_endorse_destination not in ("default", "ho_reviewer", False):
+                        next_state, next_label = line._get_chief_endorse_destination_and_state()
+                    else:
+                        next_state, next_label = "submitted", _("Head Office Functional Review")
+            else:
+                next_state, next_label = line._get_chief_endorse_destination_and_state()
+            audit_msg = line.chief_comment or (_("Deputy Chief endorsed the plan to %s.") % next_label if self.env.user._pbms_is_deputy_chief() else _("Approved and forwarded by Respective Chief (routed to %s).") % next_label)
 
-            line.sudo().with_context(bypass_plan_lock=True).write({
+            write_vals = {
                 "state": next_state,
                 "chief_approver_id": self.env.uid,
                 "chief_approval_date": now,
-            })
+            }
+            if next_state == "approved":
+                write_vals["approver_id"] = self.env.uid
+                write_vals["approval_date"] = now
+            line.sudo().with_context(bypass_plan_lock=True).write(write_vals)
+            if hasattr(line, "_compute_plan_routing_users"):
+                line.sudo()._compute_plan_routing_users()
+            if next_state == "approved" and hasattr(line, "line_ids") and hasattr(line.line_ids, "_populate_approved_targets_batch"):
+                line.line_ids._populate_approved_targets_batch()
             line.sudo()._log_audit_action("chief_approve_escalate", old_state, next_state, audit_msg)
-            line.sudo()._notify_pending_approval(next_state, next_label)
+            if next_state == "approved" and hasattr(line, "_notify_approved"):
+                line.sudo()._notify_approved(line.plan_category_title or _("Plan"), is_final=True)
+            else:
+                line.sudo()._notify_pending_approval(next_state, next_label)
 
         return {
             'type': 'ir.actions.client',

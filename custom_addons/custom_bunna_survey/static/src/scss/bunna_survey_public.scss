@@ -10,6 +10,9 @@ $bunna-bronze: #726732;
 $bunna-terracotta: #C17540;
 $bunna-pine: #1E2917;
 
+// One typography scale for every Bunna surface (dashboard, survey pages, print, portal)
+$bunna-font: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
+
 .bunna-survey-topbar {
     background: linear-gradient(135deg, $bunna-maroon 0%, #3a0d0e 60%, $bunna-slate 100%);
     color: #ffffff;
@@ -23,14 +26,18 @@ $bunna-pine: #1E2917;
     position: relative;
     z-index: 10;
 
+    font-family: $bunna-font;
+    line-height: 1.25;
+
     .bunna-survey-topbar-logo {
         height: 40px;
-        width: auto;
+        width: 40px;
         background: #ffffff;
-        padding: 3px 7px;
-        border-radius: 6px;
+        padding: 2px;
+        border-radius: 8px;
         box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
         object-fit: contain;
+        flex-shrink: 0;
     }
 
     .bunna-survey-topbar-brand {
@@ -41,13 +48,62 @@ $bunna-pine: #1E2917;
     }
 
     .bunna-survey-topbar-tag {
-        font-size: 0.78rem;
+        font-size: 0.8rem;
         color: #f3d7c5;
+        max-width: 60vw;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 }
 
 .o_survey_background {
     background-color: #f7f9f6;
+    font-family: $bunna-font;
+    font-size: 1rem;
+    line-height: 1.5;
+
+    /* Typography scale: page title > question title > description > answers */
+    .o_survey_main_title { font-size: 1.75rem; font-weight: 700; line-height: 1.25; }
+    .js_question-wrapper h3 { font-size: 1.25rem; font-weight: 600; line-height: 1.35; margin-bottom: 0.4rem; }
+    .o_bunna_question_description {
+        font-size: 1rem;
+        line-height: 1.5;
+        &, p, h1, h2, h3, h4 { color: $bunna-slate !important; }
+        h1, h2 { font-size: 1.5rem; font-weight: 700; color: $bunna-maroon !important; margin-bottom: 0.25rem; }
+        h3, h4 { font-size: 1.2rem; font-weight: 600; }
+        p:last-child { margin-bottom: 0; }
+    }
+    .o_survey_choice_btn { font-size: 0.95rem; }
+    .o_survey_finished h1.fs-2 { font-size: 1.5rem !important; }
+    .o_survey_finished .o_survey_main_title { font-size: 1.5rem; }
+
+    /* Single-select dropdown */
+    .o_bunna_dropdown_select, .o_bunna_dropdown_readonly {
+        min-height: 2.75rem;
+        font-size: 1rem;
+        color: $bunna-slate;
+        background-color: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        &:focus {
+            border-color: $bunna-maroon;
+            box-shadow: 0 0 0 0.2rem rgba($bunna-maroon, 0.15);
+        }
+    }
+
+    /* Matrix: brand colours (rows/columns come from the stock template) */
+    .o_survey_question_matrix {
+        font-size: 0.95rem;
+        th { background-color: $bunna-maroon !important; color: #ffffff; vertical-align: middle; }
+        thead th { text-align: center; font-weight: 600; }
+        tbody th { text-align: left; font-weight: 500; min-width: 11rem; }
+        td { background-color: rgba($bunna-maroon, 0.07) !important; vertical-align: middle; color: $bunna-maroon; }
+        td:hover { background-color: rgba($bunna-terracotta, 0.35) !important; }
+        td.o_survey_selected { background-color: rgba($bunna-maroon, 0.18) !important; }
+    }
+    .o_survey_question_matrix, .o_bunna_dropdown_wrapper { max-width: 100%; }
+    div:has(> .o_survey_question_matrix) { overflow-x: auto; }
 
     h1, h2, h3,
     .o_survey_title,
@@ -149,9 +205,70 @@ $bunna-pine: #1E2917;
     }
 }
 
+/* ==========================================================================
+   Print (/survey/print/*, "Review your answers", browser Ctrl+P)
+   ========================================================================== */
 @media print {
+    @page { size: A4; margin: 14mm 12mm; }
+
+    html, body, .o_survey_background, .o_survey_print {
+        background: #ffffff !important;
+        background-image: none !important;
+        font-family: $bunna-font !important;
+        font-size: 11pt !important;
+        line-height: 1.4 !important;
+        color: #000000 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    /* Keep one compact branded header, drop everything interactive */
     .bunna-survey-topbar {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
+        box-shadow: none;
+        padding: 0.4rem 0.8rem;
+        margin-bottom: 8mm;
+        border-radius: 4px;
+        .bunna-survey-topbar-logo { height: 28px; width: 28px; }
+        .bunna-survey-topbar-tag { max-width: none; white-space: normal; }
+        .badge { display: none !important; }
+    }
+    .o_survey_brand_message,
+    .o_survey_print .btn,
+    .o_survey_navigation_wrapper,
+    .o_survey_progress_wrapper,
+    .o_survey_error,
+    .o_survey_breadcrumb_container { display: none !important; }
+
+    .o_survey_print {
+        .o_survey_main_title, h1 { font-size: 18pt !important; margin: 0 0 4mm !important; color: $bunna-maroon !important; }
+        h2 { font-size: 14pt !important; margin: 6mm 0 2mm !important; color: $bunna-maroon !important; }
+        h3 { font-size: 12pt !important; font-weight: 600 !important; margin: 0 0 1.5mm !important; }
+        .o_bunna_question_description, .text-muted { font-size: 10pt !important; color: #333333 !important; }
+
+        /* never split a question or a section heading across two pages */
+        .js_question-wrapper, .o_survey_choice_btn, table, tr {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+        h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+        .js_question-wrapper { padding-bottom: 4mm !important; margin: 0 !important; }
+
+        .o_survey_choice_btn {
+            font-size: 10.5pt !important;
+            padding: 1.5mm 3mm !important;
+            border: 0.3mm solid #94a3b8 !important;
+            box-shadow: none !important;
+        }
+        .o_survey_choice_btn.o_survey_selected { border-color: $bunna-maroon !important; background: #fdf6f5 !important; font-weight: 600; }
+        .o_survey_question_text_box, textarea, input[type=text], input[type=number] {
+            border: none !important;
+            border-bottom: 0.3mm solid #475569 !important;
+            font-size: 11pt !important;
+            min-height: 8mm;
+        }
+        .o_survey_question_matrix { font-size: 10pt !important; width: 100% !important; }
+        .o_bunna_dropdown_select { appearance: none; border: 0.3mm solid #94a3b8; }
     }
 }

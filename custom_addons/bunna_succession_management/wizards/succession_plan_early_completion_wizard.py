@@ -82,7 +82,7 @@ class SuccessionPlanEarlyCompletionWizard(models.TransientModel):
         """Allow PPDD or Admin."""
         self.ensure_one()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager') or user.has_group('bunna_succession_management.group_succession_spmc')
         is_admin = user.has_group('bunna_succession_management.group_succession_admin') or user._is_admin()
         if not (is_ppdd or is_admin):
             raise AccessError(_(
@@ -117,6 +117,8 @@ class SuccessionPlanEarlyCompletionWizard(models.TransientModel):
         })
 
         # Upgrade Candidate Readiness if requested
+        readiness_upgraded = False
+        readiness_name = ''
         if self.update_candidate_readiness and plan.candidate_id:
             ready_now = self.env['succession.readiness.level'].search([
                 ('is_ready_for_deployment', '=', True)
@@ -126,6 +128,8 @@ class SuccessionPlanEarlyCompletionWizard(models.TransientModel):
                     ('code', '=', 'ready_now')
                 ], limit=1)
             if ready_now:
+                readiness_upgraded = plan.candidate_id.readiness_level_id != ready_now
+                readiness_name = ready_now.name
                 plan.candidate_id.sudo().with_context(force_write=True).write({'readiness_level_id': ready_now.id})
                 plan.candidate_id.sudo().message_post(body=_(
                     'Readiness Level upgraded to "%s" following early completion of Development Plan %s.'
@@ -155,6 +159,12 @@ class SuccessionPlanEarlyCompletionWizard(models.TransientModel):
                 'Development Plan %s completed %d days ahead of schedule. Submitted by: %s. Reason: %s' % (
                     plan.name, self.days_ahead, self.env.user.name, self.justification)
             )
+
+        plan._notify_plan_completed(
+            completion_label=_('Completed Ahead of Schedule'),
+            readiness_upgraded=readiness_upgraded,
+            readiness_name=readiness_name,
+        )
 
         return {
             'type': 'ir.actions.client',

@@ -31,6 +31,7 @@
         'views/resl_dashboard_views.xml',
         'views/resl_routing_rule_views.xml',
         'views/resl_config_settings_views.xml',
+        'views/resl_cbs_import_views.xml',
         'data/resl_routing_default_data.xml',
         'data/resl_cron.xml',
     ],

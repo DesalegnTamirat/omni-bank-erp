@@ -55,7 +55,7 @@
             <field name="arch" type="xml">
                 <list string="Disciplinary Cases" delete="false" decoration-danger="severity_level == 'level_1'" decoration-warning="is_deadline_exceeded and state not in ('enforced', 'closed', 'revoked')" decoration-muted="state in ('closed', 'revoked')">
                     <field name="name"/>
-                    <field name="employee_id"/>
+                    <field name="employee_display_name" string="Employee"/>
                     <field name="operating_unit_id" optional="show"/>
                     <field name="department_id"/>
                     <field name="legal_article_display" string="Article / Clause"/>
@@ -99,16 +99,19 @@
 
                         <!-- Directorate Director / Internal Audit -> Executive Review Flow -->
                         <button name="action_submit_to_chief" string="Submit to Executive Office" type="object" class="btn-primary"
-                                invisible="state != 'initiated' or case_action_track != 'committee_escalation' or (not is_director_user and not is_hr_admin and not is_auditor_user)"/>
+                                invisible="state != 'initiated' or case_action_track != 'committee_escalation' or is_ceo_user or (not is_director_user and not is_hr_admin and not is_auditor_user)"/>
 
                         <!-- Respective Executive Actions (State: submitted_chief) - Dynamic Multi-Tier Escalation -->
                         <button name="action_escalate_case" string="Escalate Case" type="object" class="oe_highlight btn-primary"
                                 invisible="state != 'submitted_chief' or not is_case_chief_user and not is_hr_admin"
                                 confirm="Are you sure you want to escalate this case to the next executive authority?"/>
+                        <button name="action_executive_close_case" string="Close Case" type="object" class="btn-danger"
+                                invisible="state != 'submitted_chief' or (not is_case_chief_user and not is_hr_admin)"
+                                confirm="Are you sure you want to close this case without proceeding?"/>
                         
                         <!-- Audit Directorate: Submit directly to CEO -->
                         <button name="action_audit_submit_to_ceo" string="Submit to CEO" type="object" class="btn-primary"
-                                invisible="state != 'initiated' or not is_auditor_user and not is_hr_admin"/>
+                                invisible="state != 'initiated' or is_ceo_user or (not is_auditor_user and not is_hr_admin)"/>
 
                         <!-- CEO Action: Refer to Audit for Investigation & Committee Secretary for Suspension -->
                         <button name="action_ceo_announce_audit_and_suspend" 
@@ -124,6 +127,9 @@
                                 type="object"
                                 class="btn-primary"
                                 invisible="state != 'ceo_review' or not is_ceo_user and not is_hr_admin or not has_completed_investigation"/>
+                        <button name="action_executive_close_case" string="Close Case" type="object" class="btn-danger"
+                                invisible="state != 'ceo_review' or (not is_ceo_user and not is_hr_admin)"
+                                confirm="Are you sure you want to close this case without proceeding?"/>
 
                         <!-- Committee Chairman Action: Forward to Secretary for Meeting Scheduling -->
                         <button name="action_chair_forward_to_secretary"
@@ -132,12 +138,12 @@
                                 class="oe_highlight btn-primary"
                                 invisible="state != 'chairman_review' or not is_cpco_user or is_ceo_user"/>
 
-                        <!-- Step 1 in Committee Review: Schedule Committee Meeting (Secretary POMD / HR Admin Only) -->
+                        <!-- Step 1 in Committee Review: Schedule Committee Meeting (Secretary POMD Only) -->
                         <button name="action_schedule_committee_meeting"
                                 string="Schedule Meeting"
                                 type="object"
                                 class="oe_highlight"
-                                invisible="state != 'committee_review' or has_active_committee_meeting or has_completed_committee_meeting or (not is_pomd_user and not is_hr_admin)"/>
+                                invisible="state != 'committee_review' or has_active_committee_meeting or has_completed_committee_meeting or not is_pomd_user or is_cpco_user"/>
 
                         <!-- Step 2 in Committee Review: Committee Meeting Navigation (Stage-Aware & Date-Validated) -->
                         <button name="action_open_active_committee_meeting"
@@ -172,7 +178,7 @@
 
                         <!-- Manual Resend Official Email Notice -->
                         <button name="action_resend_official_email" string="Resend Email Notice" type="object" class="btn-outline-secondary"
-                                invisible="state not in ('enforced', 'closed', 'appealed')"
+                                invisible="state not in ('enforced', 'appealed') and (state != 'closed' or not signatory_id)"
                                 groups="discipline_management.group_discipline_pomd,discipline_management.group_discipline_admin"
                                 help="Manually re-dispatch the official branded email notice and PDF attachment."/>
                         
@@ -191,7 +197,7 @@
                                 type="object" 
                                 class="btn-secondary" 
                                 icon="fa-print"
-                                invisible="state not in ('enforced', 'closed', 'appealed') or is_exonerated_case"
+                                invisible="(state not in ('enforced', 'appealed') and (state != 'closed' or not signatory_id)) or is_exonerated_case"
                                 help="Download or print the official disciplinary warning letter / decision notice."/>
 
                         <button name="action_print_exoneration_certificate" 
@@ -213,12 +219,12 @@
 
                         <!-- On Behalf Appeals: POMD Director ONLY for Dismissal / Deactivated cases -->
                         <button name="action_create_appeal_on_behalf" string="Lodge Appeal (On Behalf)" type="object" class="btn-info"
-                                invisible="not can_lodge_appeal_on_behalf or not is_pomd_user and not is_hr_admin"
+                                invisible="not can_lodge_appeal_on_behalf or is_ceo_user or (not is_pomd_user and not is_hr_admin)"
                                 help="POMD Director or Committee Secretary can lodge an appeal on behalf of a dismissed or deactivated employee."/>
 
-                        <!-- Revocation: HR Administrator ONLY -->
+                        <!-- Revocation: CPCO, POMD / POMD Director / Secretary, or HR Administrator -->
                         <button name="action_open_revocation_wizard" string="Revoke Case" type="object" class="btn-danger"
-                                invisible="state not in ('enforced', 'closed', 'appealed') or is_revoked or is_exonerated_case or not is_hr_admin"
+                                invisible="state not in ('enforced', 'closed', 'appealed') or is_revoked or is_exonerated_case or (not is_cpco_user and not is_pomd_user and not is_hr_admin)"
                                 help="Revoke this disciplinary case with formal justification."/>
 
                         <!-- Discard / Delete Pre-Enforcement Case: Creator or HR Administrator ONLY -->
@@ -346,18 +352,6 @@
                             </div>
                         </div>
 
-                        <!-- Executive Review Guidance Banner -->
-                        <div class="alert alert-info d-flex align-items-center mb-3" role="status" invisible="state != 'submitted_chief'">
-                            <i class="fa fa-sitemap fa-2x me-3 text-info" title="Executive Review"/>
-                            <div>
-                                <h5 class="mb-1 font-weight-bold">Executive Review in Progress</h5>
-                                <p class="mb-0">
-                                    Assigned Reviewer: <strong><field name="chief_id" readonly="1" options="{'no_open': True}"/></strong>.
-                                    <span invisible="not next_escalation_target_name"> Next Escalation Authority: <strong><field name="next_escalation_target_name" readonly="1"/></strong>.</span>
-                                    Click <strong>Escalate Case</strong> to forward the case along the reporting line.
-                                </p>
-                            </div>
-                        </div>
 
                         <!-- Committee Review Lifecycle Guidance Banners -->
                         <div class="alert alert-warning d-flex align-items-center mb-3" role="status" invisible="state != 'committee_review' or has_active_committee_meeting or has_completed_committee_meeting">
@@ -404,8 +398,8 @@
                             <group string="Employee &amp; Organizational Profile">
                                 <field name="subordinate_employee_ids" invisible="1"/>
                                 <field name="staff_category" invisible="1"/>
-                                <field name="employee_id" string="Subject Employee" domain="[('id', 'in', subordinate_employee_ids), ('user_id', '!=', uid)] if (case_action_track == 'direct_enforce' and not is_hr_admin) else [('user_id', '!=', uid)]" readonly="state != 'draft'" options="{'no_open': True, 'no_create': True}"/>
-                                <field name="reported_by_id" string="Reporting Manager / Initiator" readonly="1" options="{'no_open': True}"/>
+                                <field name="public_employee_id" string="Subject Employee" domain="[('id', 'in', subordinate_employee_ids), ('user_id', '!=', uid)] if (case_action_track == 'direct_enforce' and not is_hr_admin) else [('user_id', '!=', uid)]" readonly="state != 'draft'" options="{'no_open': True, 'no_create': True}"/>
+                                <field name="reported_by_display_name" string="Reporting Manager / Initiator" readonly="1"/>
                                 <field name="operating_unit_id" string="Operating Unit" readonly="1" options="{'no_open': True, 'no_create': True}"/>
                                 <field name="department_id" string="Department" options="{'no_open': True}"/>
                                 <field name="job_id" string="Job Position" options="{'no_open': True}"/>
@@ -422,7 +416,7 @@
                                 <field name="incident_date" string="Misconduct Incident Date" readonly="state != 'draft'"/>
                                 <label for="offense_id" string="Misconduct Clause / Offense Definition"/>
                                 <div class="o_row d-flex align-items-center">
-                                    <field name="offense_id" domain="[('id', 'in', allowed_offense_ids)]" options="{'no_create': True, 'no_open': True}" readonly="state not in ('draft', 'initiated')" nolabel="1" class="text-truncate flex-grow-1 me-2" placeholder="Search and select misconduct clause..."/>
+                                    <field name="offense_id" domain="[('id', 'in', allowed_offense_ids)]" options="{'no_create': True, 'no_open': True}" readonly="not can_executive_modify_case" nolabel="1" class="text-truncate flex-grow-1 me-2" placeholder="Search and select misconduct clause..."/>
                                     <button name="action_view_full_offense_clause" type="object" string="Show more" class="btn btn-link btn-sm text-primary p-0 fw-bold text-nowrap" invisible="not offense_id" icon="fa-external-link"/>
                                 </div>
                                 <field name="legal_article_display" string="Clause / Citation" readonly="1" force_save="1" invisible="not legal_article_display"/>
@@ -439,7 +433,7 @@
                                 <field name="punishment_type" string="Prescribed Disciplinary Measure" readonly="not is_statutory_mitigation_applied or state in ('enforced', 'closed', 'revoked', 'appealed')" invisible="case_action_track == 'committee_escalation' and (state in ('draft', 'initiated', 'submitted_chief', 'ceo_review', 'chairman_review', 'investigating', 'committee_review') or not can_user_see_committee_verdict)"/>
                                 <field name="penalty_percentage" string="Salary Deduction Rate (%)" readonly="1" invisible="(case_action_track == 'committee_escalation' and (state in ('draft', 'initiated', 'submitted_chief', 'ceo_review', 'chairman_review', 'investigating', 'committee_review') or not can_user_see_committee_verdict)) or staff_category == 'managerial' or (penalty_percentage == 0 and fine_days > 0)"/>
                                 <field name="fine_days" string="Salary Fine (Days)" readonly="1" invisible="(case_action_track == 'committee_escalation' and (state in ('draft', 'initiated', 'submitted_chief', 'ceo_review', 'chairman_review', 'investigating', 'committee_review') or not can_user_see_committee_verdict)) or staff_category != 'managerial' or (fine_days == 0 and penalty_percentage > 0)"/>
-                                <field name="supporting_attachment" filename="attachment_filename" widget="binary" readonly="state in ('enforced', 'closed', 'revoked', 'appealed')" invisible="is_discipline_secretary_only"/>
+                                <field name="supporting_attachment" filename="attachment_filename" widget="binary" readonly="state in ('ceo_review', 'enforced', 'closed', 'revoked', 'appealed')" invisible="is_discipline_secretary_only"/>
                                 <field name="attachment_filename" invisible="1"/>
                                 <field name="payroll_month" string="Payroll Deduction Month" invisible="1"/>
                                 <field name="active_duration_days" string="Warning Active Validity (Days)" readonly="1" invisible="punishment_type == 'dismissal' or active_duration_days &lt;= 0 or (case_action_track == 'committee_escalation' and (state in ('draft', 'initiated', 'submitted_chief', 'ceo_review', 'chairman_review', 'investigating', 'committee_review') or not can_user_see_committee_verdict))"/>
@@ -480,7 +474,7 @@
                             </group>
                             <group string="Committee Hearing Resolution (Auto-Populated)">
                                 <field name="decided_punishment_type" readonly="1"/>
-                                <field name="is_demotion_decided" widget="boolean_toggle" readonly="1"/>
+                                <field name="is_demotion_decided" widget="boolean_toggle" readonly="1" invisible="staff_category != 'managerial'"/>
                                 <field name="demotion_id" readonly="1" invisible="not is_demotion_decided"/>
                                 <field name="decided_penalty_percentage" readonly="1" invisible="staff_category == 'managerial'"/>
                                 <field name="decided_fine_days" readonly="1" invisible="staff_category == 'non_managerial'"/>
@@ -492,16 +486,33 @@
                             <!-- 1. Incident Allegation & Facts -->
                             <page string="Incident Facts" name="incident_description" invisible="is_discipline_secretary_only">
                                 <separator string="Initiator Incident Facts &amp; Description"/>
-                                <field name="description" placeholder="Provide complete facts, dates, time, witnesses, and details of misconduct..." required="state not in ('draft',)" readonly="state not in ('draft', 'initiated')" class="w-100 mb-3" style="min-height: 90px; width: 100%;"/>
+                                <field name="can_executive_modify_case" invisible="1"/>
+                                <field name="is_current_reviewer_deputy_chief" invisible="1"/>
+                                <field name="description" placeholder="Provide complete facts, dates, time, witnesses, and details of misconduct..." required="state not in ('draft',)" readonly="not can_executive_modify_case or state == 'ceo_review'" class="w-100 mb-3" style="min-height: 90px; width: 100%;"/>
                                 
-                                <div invisible="case_action_track != 'committee_escalation' or (not chief_review_notes and state not in ('submitted_chief', 'ceo_review'))">
-                                    <separator string="Executive Remark (Respective Chief Officer)"/>
-                                    <field name="chief_review_notes" placeholder="Enter executive remarks, observations, or directives before escalating..." readonly="state not in ('submitted_chief', 'ceo_review') or (not is_chief_user and not is_cpco_user and not is_hr_admin)" class="w-100 mb-3" style="min-height: 100px; width: 100%;"/>
+                                <div invisible="case_action_track != 'committee_escalation' or (not deputy_chief_review_notes and (state != 'submitted_chief' or not is_current_reviewer_deputy_chief or (not is_case_chief_user and not is_hr_admin)))">
+                                    <separator string="Deputy Chief Review Remarks"/>
+                                    <field name="deputy_chief_review_notes" placeholder="Enter Deputy Chief remarks, observations, or directives..." readonly="state != 'submitted_chief' or not is_current_reviewer_deputy_chief or (not is_case_chief_user and not is_hr_admin)" class="w-100 mb-3" style="min-height: 100px; width: 100%;"/>
                                 </div>
 
-                                <div invisible="case_action_track != 'committee_escalation' or (not ceo_assignment_notes and state != 'ceo_review')">
-                                    <separator string="CEO Executive Directive &amp; Assignment Remarks"/>
+                                <div invisible="case_action_track != 'committee_escalation' or (not chief_review_notes and (state != 'submitted_chief' or is_current_reviewer_deputy_chief or (not is_case_chief_user and not is_hr_admin)))">
+                                    <separator string="Chief Officer Review Remarks"/>
+                                    <field name="chief_review_notes" placeholder="Enter Chief Officer remarks, observations, or directives before escalating..." readonly="state != 'submitted_chief' or is_current_reviewer_deputy_chief or (not is_case_chief_user and not is_hr_admin)" class="w-100 mb-3" style="min-height: 100px; width: 100%;"/>
+                                </div>
+
+                                <div invisible="case_action_track != 'committee_escalation' or (not ceo_assignment_notes and (state != 'ceo_review' or (not is_ceo_user and not is_hr_admin)))">
+                                    <separator string="CEO Review &amp; Directive Remarks"/>
                                     <field name="ceo_assignment_notes" placeholder="Enter CEO executive directives, special instructions for Internal Audit, suspension orders, or committee review instructions..." readonly="state != 'ceo_review' or (not is_ceo_user and not is_hr_admin)" class="w-100" style="min-height: 100px; width: 100%;"/>
+                                </div>
+
+                                <div invisible="case_action_track != 'committee_escalation' or (not ceo_committee_notes and (state != 'ceo_review' or not has_completed_investigation or (not is_ceo_user and not is_hr_admin)))">
+                                    <separator string="CEO Note to Committee (Optional)"/>
+                                    <field name="ceo_committee_notes" placeholder="Optional message or note for the Disciplinary Committee after investigation..." readonly="state != 'ceo_review' or (not is_ceo_user and not is_hr_admin)" class="w-100" style="min-height: 90px; width: 100%;"/>
+                                </div>
+
+                                <div invisible="case_action_track != 'committee_escalation' or (not chair_forward_notes and (state != 'chairman_review' or (not is_cpco_user and not is_hr_admin)))">
+                                    <separator string="Chairman (CPCO) Remark to Committee Secretary"/>
+                                    <field name="chair_forward_notes" placeholder="Enter Chairman remarks or scheduling instructions for the Committee Secretary (POMD)..." readonly="state != 'chairman_review' or (not is_cpco_user and not is_hr_admin)" class="w-100" style="min-height: 90px; width: 100%;"/>
                                 </div>
                             </page>
 
@@ -703,7 +714,8 @@
                                                     <i class="fa fa-check text-success" title="Completed"/>
                                                 </div>
                                                 <div class="small text-truncate"><strong>Reviewer:</strong> <field name="current_stage_authority_name" readonly="1"/></div>
-                                                <div class="text-muted small">Sanction approved</div>
+                                                <div class="text-muted small" invisible="state == 'closed' and not signatory_id">Sanction approved</div>
+                                                <div class="text-muted small" invisible="state != 'closed' or signatory_id">Case closed</div>
                                             </div>
                                         </div>
 
@@ -716,13 +728,21 @@
                                                 <div class="text-muted small">Formal Sanction Notice</div>
                                                 <div class="text-muted small">Sign-off &amp; Enforce</div>
                                             </div>
-                                            <div class="p-2 rounded border h-100 bg-white" invisible="executive_flow_step != 4" style="border-left: 4px solid #16a34a !important;">
+                                            <div class="p-2 rounded border h-100 bg-white" invisible="executive_flow_step != 4 or (state == 'closed' and not signatory_id)" style="border-left: 4px solid #16a34a !important;">
                                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                                     <span class="fw-bold small text-success"><i class="fa fa-check-circle me-1"/>4. Decision &amp; Notice</span>
                                                     <span class="badge bg-success text-white py-0 px-1">ENFORCED</span>
                                                 </div>
                                                 <div class="small text-truncate"><strong>Signatory:</strong> <field name="signatory_id" readonly="1"/></div>
                                                 <div class="text-muted small">Decision Enforced &amp; Served</div>
+                                            </div>
+                                            <div class="p-2 rounded border h-100 bg-white" invisible="state != 'closed' or signatory_id" style="border-left: 4px solid #6b7280 !important;">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-secondary"><i class="fa fa-times-circle me-1"/>4. Case Closed</span>
+                                                    <span class="badge bg-secondary text-white py-0 px-1">CLOSED</span>
+                                                </div>
+                                                <div class="small text-truncate"><strong>Closed By:</strong> <field name="approver_id" readonly="1"/></div>
+                                                <div class="text-muted small">Closed Without Proceeding</div>
                                             </div>
                                         </div>
                                     </div>
@@ -754,8 +774,8 @@
 
                             <!-- 4. Audit Investigations & Findings (Stage-Gated Confidentiality) -->
                             <page string="Audit Investigations" name="investigations" invisible="case_action_track == 'direct_enforce' or not investigation_ids or not can_user_see_investigations or is_discipline_secretary_only">
-                                <field name="investigation_ids" readonly="1">
-                                    <list string="Investigations">
+                                <field name="investigation_ids" readonly="not is_auditor_user and not is_hr_admin">
+                                    <list string="Investigations" create="0" delete="0">
                                         <field name="name"/>
                                         <field name="director_id" string="Audit Director"/>
                                         <field name="investigation_date"/>
@@ -952,7 +972,8 @@ action = model.action_open_disciplinary_cases()
                       decoration-success="sla_status == 'on_track'">
                     <field name="is_my_executive_case" column_invisible="True"/>
                     <field name="name" string="Case Ref"/>
-                    <field name="employee_id" string="Subject Employee" class="fw-bold text-dark"/>
+                    <field name="employee_display_name" string="Subject Employee" class="fw-bold text-dark"
+                           groups="discipline_management.group_discipline_admin,discipline_management.group_discipline_pomd,discipline_management.group_discipline_ceo,discipline_management.group_discipline_cpco"/>
                     <field name="operating_unit_id" optional="show"/>
                     <field name="department_id" string="Department"/>
                     <field name="state" string="Current Stage" widget="badge"/>
@@ -971,9 +992,9 @@ action = model.action_open_disciplinary_cases()
                            decoration-warning="sla_status == 'warning'"
                            decoration-danger="sla_status == 'overdue'" optional="hide"/>
                     <field name="last_secretary_reminder_date" string="Last Reminder Sent" optional="show"/>
-                    <button name="action_secretary_remind_boss" string="Remind Boss" type="object" icon="fa-bell" class="btn-warning btn-sm"
+                    <button name="action_secretary_remind_boss" string="Remind Coach" type="object" icon="fa-bell" class="btn-warning btn-sm"
                             invisible="not is_my_executive_case"
-                            help="Send an urgent deadline reminder Discuss notification to your assigned executive/boss for this stage."/>
+                            help="Send an urgent deadline reminder notification to your HR Coach for this stage."/>
                 </list>
             </field>
         </record>
@@ -990,7 +1011,7 @@ action = model.action_open_disciplinary_cases()
                     <field name="operating_unit_id"/>
 
                     <!-- Executive & Role Scope Filters -->
-                    <filter string="⭐ Pending My Executive" name="filter_my_executive" domain="[('is_my_executive_case', '=', True)]"/>
+                    <filter string="⭐ Pending My Coach" name="filter_my_executive" domain="[('is_my_executive_case', '=', True)]"/>
                     <separator/>
                     <filter string="Pending CEO Approval" name="filter_pending_ceo" domain="[('state', 'in', ['ceo_review', 'pending_approval'])]"/>
                     <filter string="Pending Chief Review" name="filter_pending_chief" domain="[('state', 'in', ['chief_review', 'submitted_chief'])]"/>
@@ -1025,7 +1046,7 @@ action = model.action_open_disciplinary_cases()
                 <form string="Case Expiration Tracking &amp; Follow-up" create="false" edit="false" delete="false">
                     <header>
                         <field name="is_my_executive_case" invisible="1"/>
-                        <button name="action_secretary_remind_boss" string="Send Urgent Reminder to Boss" type="object" class="btn-warning" icon="fa-bell"
+                        <button name="action_secretary_remind_boss" string="Send Urgent Reminder to Coach" type="object" class="btn-warning" icon="fa-bell"
                                 invisible="not is_my_executive_case"/>
                         <field name="state" widget="statusbar" statusbar_visible="draft,initiated,submitted_director,submitted_chief,committee_review,pending_approval,enforced"/>
                     </header>
@@ -1035,11 +1056,14 @@ action = model.action_open_disciplinary_cases()
                             <h1 class="mb-2"><field name="name" readonly="1"/></h1>
                         </div>
                         <group>
-                            <group string="Subject Employee &amp; Work Unit">
-                                <field name="employee_id" string="Subject Employee" readonly="1" class="fw-bold fs-5 text-dark"/>
+                            <group string="Work Unit &amp; Follow-up Scope">
+                                <field name="is_discipline_secretary_only" invisible="1"/>
+                                <field name="employee_display_name" string="Subject Employee" readonly="1" class="fw-bold fs-5 text-dark"
+                                       groups="discipline_management.group_discipline_admin,discipline_management.group_discipline_pomd,discipline_management.group_discipline_ceo,discipline_management.group_discipline_cpco"/>
                                 <field name="operating_unit_id" readonly="1" class="fw-semibold"/>
                                 <field name="department_id" readonly="1"/>
-                                <field name="job_id" string="Job Position" readonly="1"/>
+                                <field name="job_id" string="Job Position" readonly="1"
+                                       groups="discipline_management.group_discipline_admin,discipline_management.group_discipline_pomd,discipline_management.group_discipline_ceo,discipline_management.group_discipline_cpco"/>
                             </group>
                             <group string="SLA Timelines &amp; Statutory Prescription">
                                 <field name="sla_countdown_display" widget="badge" readonly="1"
@@ -1062,8 +1086,8 @@ action = model.action_open_disciplinary_cases()
                             <field name="case_flow_stepper_html" widget="html" readonly="1" nolabel="1"/>
                         </div>
 
-                        <!-- In-Person Briefing Talking Points for Boss -->
-                        <div class="mb-3">
+                        <!-- In-Person Briefing Talking Points for Boss (hidden from secretaries for privacy) -->
+                        <div class="mb-3" invisible="is_discipline_secretary_only">
                             <field name="case_flow_verbal_briefing" widget="html" readonly="1" nolabel="1"/>
                         </div>
 
@@ -1071,7 +1095,7 @@ action = model.action_open_disciplinary_cases()
                         <group string="Case Flow Routing Details (From Who ➔ To Who)">
                             <group>
                                 <field name="case_flow_from_display" string="Escalated From (Originator)" readonly="1"/>
-                                <field name="current_stage_authority_name" string="Current Desk (Your Boss)" readonly="1" class="fw-bold text-primary"/>
+                                <field name="current_stage_authority_name" string="Current Desk (Your Coach)" readonly="1" class="fw-bold text-primary"/>
                             </group>
                             <group>
                                 <field name="case_flow_to_display" string="Routes Next To (Target Authority)" readonly="1"/>

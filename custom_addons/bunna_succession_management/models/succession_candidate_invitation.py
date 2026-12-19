@@ -307,6 +307,7 @@ class SuccessionCandidateInvitation(models.Model):
         """Nominate this candidate into succession.candidate."""
         if not self.env.su and not (
             self.env.user.has_group('bunna_succession_management.group_succession_ppdd')
+            or self.env.user.has_group('bunna_succession_management.group_succession_spmc')
             or self.env.user.has_group('bunna_succession_management.group_succession_admin')
         ):
             raise AccessError(_('Only PPDD or Succession Administrators can nominate candidates into the succession pipeline.'))

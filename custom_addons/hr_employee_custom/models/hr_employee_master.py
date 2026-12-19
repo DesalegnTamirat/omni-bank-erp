@@ -17,59 +17,27 @@ class HrEmployee(models.Model):
 
     def init(self):
         super().init()
-        # 1. Sync marital status from hr_version or default to single if hr_employee.marital is empty
+        # Only update age for records whose computed age year drifted; short lock_timeout avoids live contention
         try:
             with self.env.cr.savepoint(flush=False):
-                self.env.cr.execute("""
-                    UPDATE hr_employee e
-                    SET marital = v.marital
-                    FROM hr_version v
-                    WHERE v.employee_id = e.id
-                      AND (e.marital IS NULL OR e.marital = '')
-                      AND v.marital IS NOT NULL;
-
-                    UPDATE hr_employee
-                    SET marital = 'single'
-                    WHERE marital IS NULL OR marital = '';
-                """)
-        except Exception as e:
-            _logger.debug("Could not auto-sync marital status: %s", e)
-
-        # 2. Sync phone_num, personal_phone, private_phone bidirectionally if empty
-        try:
-            with self.env.cr.savepoint(flush=False):
-                self.env.cr.execute("""
-                    UPDATE hr_employee
-                    SET phone_num = COALESCE(phone_num, personal_phone, private_phone),
-                        personal_phone = COALESCE(personal_phone, phone_num, private_phone),
-                        private_phone = COALESCE(private_phone, phone_num, personal_phone)
-                    WHERE (phone_num IS NULL OR personal_phone IS NULL OR private_phone IS NULL)
-                      AND (phone_num IS NOT NULL OR personal_phone IS NOT NULL OR private_phone IS NOT NULL);
-                """)
-        except Exception as e:
-            _logger.debug("Could not auto-sync phone numbers: %s", e)
-
-        # 3. Sync private_email and personal_email bidirectionally if empty
-        try:
-            with self.env.cr.savepoint(flush=False):
-                self.env.cr.execute("""
-                    UPDATE hr_employee
-                    SET private_email = COALESCE(private_email, personal_email),
-                        personal_email = COALESCE(personal_email, private_email)
-                    WHERE (private_email IS NULL OR personal_email IS NULL)
-                      AND (private_email IS NOT NULL OR personal_email IS NOT NULL);
-                """)
-        except Exception as e:
-            _logger.debug("Could not auto-sync private_email: %s", e)
-
-        # 4. Populate age column in PostgreSQL for existing records with birthday
-        try:
-            with self.env.cr.savepoint(flush=False):
-                self.env.cr.execute("""
-                    UPDATE hr_employee
-                    SET age = EXTRACT(YEAR FROM age(CURRENT_DATE, birthday))::varchar
-                    WHERE birthday IS NOT NULL AND (age IS NULL OR age = '' OR age != EXTRACT(YEAR FROM age(CURRENT_DATE, birthday))::varchar);
-                """)
+                self.env.cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('hr_emp_master_init'))")
+                if not self.env.cr.fetchone()[0]:
+                    return
+                if tools.sql.column_exists(self.env.cr, 'hr_employee', 'age'):
+                    self.env.cr.execute("""
+                        SELECT 1 FROM hr_employee
+                        WHERE birthday IS NOT NULL
+                          AND (age IS NULL OR age = '' OR age != EXTRACT(YEAR FROM age(CURRENT_DATE, birthday))::varchar)
+                        LIMIT 1;
+                    """)
+                    if self.env.cr.fetchone():
+                        self.env.cr.execute("SET LOCAL lock_timeout = '3s';")
+                        self.env.cr.execute("""
+                            UPDATE hr_employee
+                            SET age = EXTRACT(YEAR FROM age(CURRENT_DATE, birthday))::varchar
+                            WHERE birthday IS NOT NULL
+                              AND (age IS NULL OR age = '' OR age != EXTRACT(YEAR FROM age(CURRENT_DATE, birthday))::varchar);
+                        """)
         except Exception as e:
             _logger.debug("Could not auto-compute age: %s", e)
 
@@ -366,6 +334,7 @@ class HrEmployee(models.Model):
         res = super()._auto_init()
         try:
             with self.env.cr.savepoint(flush=False):
+                self.env.cr.execute("SET LOCAL lock_timeout = '3s';")
                 # 1. Sync identification_id
                 self.env.cr.execute("""
                     UPDATE hr_employee
@@ -447,9 +416,13 @@ class HrEmployee(models.Model):
     nationality = fields.Many2one('res.country', string="Nationality")
     house_number = fields.Char(string="House Number", help="House Number")
     city = fields.Char(string="City", help="City")
+    city_amharic = fields.Char(string="City (Amharic / ከተማ)", help="City in Amharic")
     sub_city = fields.Char(string="Sub City", help="Sub City")
+    sub_city_amharic = fields.Char(string="Sub City (Amharic / ክፍለ ከተማ)", help="Sub City in Amharic")
     region = fields.Char(string="Region", help="Region")
+    region_amharic = fields.Char(string="Region (Amharic / ክልል)", help="Region in Amharic")
     woreda = fields.Char(string="Woreda", help="Woreda")
+    woreda_amharic = fields.Char(string="Woreda (Amharic / ወረዳ)", help="Woreda in Amharic")
     kebele = fields.Char(string="Kebele", help="Kebele")
 
     # Marital & Spouse Details
@@ -975,10 +948,14 @@ class HrEmployee(models.Model):
 
     @api.onchange('department_id')
     def _onchange_department_id_sync_manager(self):
-        if self.department_id:
+        # Only auto-fill manager from department when no manager/coach is set yet,
+        # so cascading department updates (e.g. from default_operating_unit_id)
+        # do not overwrite an already-assigned manager or coach.
+        if self.department_id and not self.parent_id and not self.coach_id:
             dept = self.department_id
             mgr = dept.manager_id or (dept.parent_id.manager_id if dept.parent_id else False)
-            if mgr and mgr.id != self.id:
+            emp_id = self._origin.id or self.id
+            if mgr and mgr.id != emp_id:
                 self.parent_id = mgr
                 self.coach_id = mgr
                 self.planning_parent_id = mgr
@@ -1025,60 +1002,62 @@ class HrEmployee(models.Model):
         # 2. Resolve Manager
         emp_id = employee.id if employee else (self.id if len(self) == 1 else False)
         mgr = False
+        is_unit_manager = bool(
+            emp_id
+            and getattr(operating_unit, 'manager_id', False)
+            and operating_unit.manager_id.id == emp_id
+        )
 
-        if getattr(operating_unit, 'manager_id', False) and operating_unit.manager_id.id != emp_id:
-            mgr = operating_unit.manager_id
+        if is_unit_manager:
+            # A unit manager reports to the parent operating unit's manager,
+            # never to subordinates within their own unit.
+            parent_ou = getattr(operating_unit, 'parent_unit', False)
+            if parent_ou and getattr(parent_ou, 'manager_id', False) and parent_ou.manager_id.id != emp_id:
+                mgr = parent_ou.manager_id
+        else:
+            if getattr(operating_unit, 'manager_id', False) and operating_unit.manager_id.id != emp_id:
+                mgr = operating_unit.manager_id
 
-        if not mgr:
-            domain = [('default_operating_unit_id', '=', operating_unit.id), ('active', '=', True)]
-            if emp_id:
-                domain.append(('id', '!=', emp_id))
-            ou_emps = self.env['hr.employee'].sudo().search(domain)
+            if not mgr:
+                domain = [('default_operating_unit_id', '=', operating_unit.id), ('active', '=', True)]
+                if emp_id:
+                    domain.append(('id', '!=', emp_id))
+                ou_emps = self.env['hr.employee'].sudo().search(domain)
 
-            directors = []
-            team_leads = []
-            for e in ou_emps:
-                j_name = (e.job_id.name or e.job_title or (e.job_position.name if getattr(e, 'job_position', False) else '') or '').lower()
-                if any(k in j_name for k in ('director', 'chief', 'district manager', 'branch manager')):
-                    directors.append(e)
-                elif any(k in j_name for k in ('team leader', 'team lead', 'division manager', 'head', 'supervisor', 'manager')):
-                    team_leads.append(e)
+                directors = []
+                team_leads = []
+                for e in ou_emps:
+                    j_name = (e.job_id.name or e.job_title or (e.job_position.name if getattr(e, 'job_position', False) else '') or '').lower()
+                    if any(k in j_name for k in ('director', 'chief', 'district manager', 'branch manager')):
+                        directors.append(e)
+                    elif any(k in j_name for k in ('team leader', 'team lead', 'division manager', 'head', 'supervisor', 'manager')):
+                        team_leads.append(e)
 
-            if job_position and team_leads:
-                jp_name = (getattr(job_position, 'name', '') or '').lower()
-                jp_tokens = set([w for w in jp_name.replace('-', ' ').replace(',', ' ').replace('(', ' ').replace(')', ' ').split()
-                                 if len(w) > 3 and w not in ('senior', 'principal', 'junior', 'officer', 'expert', 'lead', 'team', 'division')])
-                for tl in team_leads:
-                    tl_name = (tl.job_id.name or tl.job_title or (tl.job_position.name if getattr(tl, 'job_position', False) else '') or '').lower()
-                    tl_tokens = set([w for w in tl_name.replace('-', ' ').replace(',', ' ').replace('(', ' ').replace(')', ' ').split()
+                if job_position and team_leads:
+                    jp_name = (getattr(job_position, 'name', '') or '').lower()
+                    jp_tokens = set([w for w in jp_name.replace('-', ' ').replace(',', ' ').replace('(', ' ').replace(')', ' ').split()
                                      if len(w) > 3 and w not in ('senior', 'principal', 'junior', 'officer', 'expert', 'lead', 'team', 'division')])
-                    if jp_tokens.intersection(tl_tokens):
-                        mgr = tl
-                        break
+                    for tl in team_leads:
+                        tl_name = (tl.job_id.name or tl.job_title or (tl.job_position.name if getattr(tl, 'job_position', False) else '') or '').lower()
+                        tl_tokens = set([w for w in tl_name.replace('-', ' ').replace(',', ' ').replace('(', ' ').replace(')', ' ').split()
+                                         if len(w) > 3 and w not in ('senior', 'principal', 'junior', 'officer', 'expert', 'lead', 'team', 'division')])
+                        if jp_tokens.intersection(tl_tokens):
+                            mgr = tl
+                            break
 
-            if not mgr and directors:
-                mgr = directors[0]
-                if not operating_unit.manager_id:
-                    try:
-                        operating_unit.sudo().write({'manager_id': mgr.id})
-                    except Exception:
-                        pass
-            elif not mgr and team_leads:
-                mgr = team_leads[0]
-                if not operating_unit.manager_id:
-                    try:
-                        operating_unit.sudo().write({'manager_id': mgr.id})
-                    except Exception:
-                        pass
+                if not mgr and directors:
+                    mgr = directors[0]
+                elif not mgr and team_leads:
+                    mgr = team_leads[0]
 
-        if not mgr and dept and getattr(dept, 'manager_id', False) and dept.manager_id.id != emp_id:
+        if not mgr and not is_unit_manager and dept and getattr(dept, 'manager_id', False) and dept.manager_id.id != emp_id:
             mgr = dept.manager_id
 
         if not mgr and getattr(operating_unit, 'parent_unit', False):
             parent_ou = operating_unit.parent_unit
             if getattr(parent_ou, 'manager_id', False) and parent_ou.manager_id.id != emp_id:
                 mgr = parent_ou.manager_id
-            else:
+            elif not is_unit_manager:
                 p_domain = [('default_operating_unit_id', '=', parent_ou.id), ('active', '=', True)]
                 if emp_id:
                     p_domain.append(('id', '!=', emp_id))
@@ -1090,45 +1069,18 @@ class HrEmployee(models.Model):
 
     @api.onchange('default_operating_unit_id')
     def _onchange_default_operating_unit_sync_manager(self):
-        """When the employee's work unit changes, automatically update the
-        department and reporting manager (parent_id / coach_id / planning_parent_id)
-        to the appropriate department and leadership for the new operating unit.
+        """When the employee's work unit changes, automatically update only the
+        department while keeping manager/coach (parent_id / coach_id / planning_parent_id)
+        independent so unit managers' and cross-unit supervisors' hierarchy is preserved.
         """
         new_ou = self.default_operating_unit_id
         if not new_ou:
             return
         emp_origin = self._origin if self._origin else self
         job_pos = self.job_id or self.job_position
-        dept, mgr = self._resolve_workunit_manager_and_department(new_ou, job_pos, emp_origin)
+        dept, _mgr = self._resolve_workunit_manager_and_department(new_ou, job_pos, emp_origin)
         if dept:
             self.department_id = dept
-        if mgr and mgr.id != emp_origin.id:
-            self.parent_id = mgr
-            self.coach_id = mgr
-            if hasattr(self, 'planning_parent_id'):
-                self.planning_parent_id = mgr
-
-    @api.onchange('parent_id')
-    def _onchange_parent_sync_operating_unit(self):
-        """When the manager (parent_id) is changed directly, update
-        default_operating_unit_id to the operating unit that the new manager
-        manages — but only if the new manager is the registered manager_id of
-        exactly one operating unit AND the operating unit hasn't already been
-        set to match.  This avoids overwriting intentional unit selections when
-        the manager runs multiple units.
-        """
-        new_manager = self.parent_id
-        if not new_manager:
-            return
-        # Find operating units where this employee is the manager
-        managed_units = self.env['operating.unit'].search(
-            [('manager_id', '=', new_manager.id), ('active', '=', True)],
-            limit=2,
-        )
-        if len(managed_units) == 1:
-            # Only auto-assign when unambiguous (manager runs exactly one unit)
-            if self.default_operating_unit_id != managed_units:
-                self.default_operating_unit_id = managed_units[0]
 
     @api.depends('parent_id', 'coach_id')
     def _compute_planning_parent(self):
@@ -1228,30 +1180,28 @@ class HrEmployee(models.Model):
     def _sync_hierarchy_vals(self, vals):
         self._sync_identification_vals(vals)
         emp_ids = self.ids if self else []
+        no_explicit_manager = (
+            'parent_id' not in vals
+            and 'coach_id' not in vals
+            and 'planning_parent_id' not in vals
+        )
 
-        # 1. Operating Unit manager takes precedence
-        if 'default_operating_unit_id' in vals and vals.get('default_operating_unit_id'):
-            ou = self.env['operating.unit'].browse(vals['default_operating_unit_id'])
-            if ou.manager_id:
-                if ou.manager_id.id not in emp_ids:
-                    # Regular staff in this unit report to the unit manager
+        # Only auto-fill manager on record creation when no manager/coach was explicitly provided.
+        # Updating default_operating_unit_id on an existing employee must not overwrite their manager/coach.
+        if not emp_ids and no_explicit_manager:
+            if 'default_operating_unit_id' in vals and vals.get('default_operating_unit_id'):
+                ou = self.env['operating.unit'].browse(vals['default_operating_unit_id'])
+                if ou.manager_id:
                     vals['parent_id'] = ou.manager_id.id
                     vals['coach_id'] = ou.manager_id.id
                     vals['planning_parent_id'] = ou.manager_id.id
-                elif ou.parent_unit and ou.parent_unit.manager_id and ou.parent_unit.manager_id.id not in emp_ids:
-                    # Unit manager reports to parent unit manager
-                    vals['parent_id'] = ou.parent_unit.manager_id.id
-                    vals['coach_id'] = ou.parent_unit.manager_id.id
-                    vals['planning_parent_id'] = ou.parent_unit.manager_id.id
-
-        # 2. Fallback to department manager only if OU manager not set and parent_id not provided
-        elif 'department_id' in vals and vals['department_id'] and 'parent_id' not in vals and 'coach_id' not in vals and 'planning_parent_id' not in vals:
-            dept = self.env['hr.department'].browse(vals['department_id'])
-            mgr = dept.manager_id or (dept.parent_id.manager_id if dept.parent_id else False)
-            if mgr and mgr.id not in emp_ids:
-                vals['parent_id'] = mgr.id
-                vals['coach_id'] = mgr.id
-                vals['planning_parent_id'] = mgr.id
+            elif 'department_id' in vals and vals['department_id']:
+                dept = self.env['hr.department'].browse(vals['department_id'])
+                mgr = dept.manager_id or (dept.parent_id.manager_id if dept.parent_id else False)
+                if mgr:
+                    vals['parent_id'] = mgr.id
+                    vals['coach_id'] = mgr.id
+                    vals['planning_parent_id'] = mgr.id
 
         if 'parent_id' in vals and vals['parent_id']:
             vals['coach_id'] = vals['parent_id']
@@ -1455,7 +1405,8 @@ class HrEmployee(models.Model):
                 if old_ou and old_ou.id != new_ou_id and old_ou.manager_id.id == emp.id:
                     old_ou.with_context(ctx).write({'manager_id': False})
 
-        # When default_operating_unit_id changes, auto-resolve department and manager if not provided
+        # When default_operating_unit_id changes, auto-resolve department if not provided,
+        # without overwriting existing manager/coach (parent_id / coach_id / planning_parent_id).
         if 'default_operating_unit_id' in vals and not self.env.context.get('_in_ou_workunit_sync'):
             new_ou_id = vals.get('default_operating_unit_id')
             if new_ou_id and len(self) == 1:
@@ -1465,16 +1416,9 @@ class HrEmployee(models.Model):
                     job_pos = (self.env['hr.job'].browse(vals['job_id']) if 'job_id' in vals and vals['job_id']
                                else (self.env['hr.job'].browse(vals['job_position']) if 'job_position' in vals and vals['job_position']
                                else (emp.job_id or emp.job_position)))
-                    dept, mgr = self._resolve_workunit_manager_and_department(new_ou, job_pos, emp)
+                    dept, _mgr = self._resolve_workunit_manager_and_department(new_ou, job_pos, emp)
                     if dept and 'department_id' not in vals:
                         vals['department_id'] = dept.id
-                    if mgr and mgr.id != emp.id:
-                        if 'parent_id' not in vals:
-                            vals['parent_id'] = mgr.id
-                        if 'coach_id' not in vals:
-                            vals['coach_id'] = mgr.id
-                        if 'planning_parent_id' not in vals and hasattr(emp, 'planning_parent_id'):
-                            vals['planning_parent_id'] = mgr.id
 
         self._sync_hierarchy_vals(vals)
         if self.env.context.get('in_sync_criteria_from_job'):
@@ -1496,10 +1440,10 @@ class HrEmployee(models.Model):
                         cur_job = emp.job_id or emp.job_position
                         if emp.version_id.job_id != cur_job:
                             v_vals['job_id'] = cur_job.id
-                    if (emp.job_grade or emp.grade) and 'job_grade' in emp.version_id._fields:
-                        cur_grade = emp.job_grade or emp.grade
+                    cur_grade = emp.job_grade or getattr(emp, 'grade', False)
+                    if cur_grade and 'job_grade' in emp.version_id._fields:
                         if emp.version_id.job_grade != cur_grade:
-                            v_vals['job_grade'] = cur_grade.id
+                            v_vals['job_grade'] = cur_grade.id if hasattr(cur_grade, 'id') else cur_grade
                     if v_vals:
                         try:
                             emp.version_id.sudo().write(v_vals)
@@ -1541,6 +1485,40 @@ class HrEmployee(models.Model):
                         _logger.warning("Could not auto-enable AD user on employee unarchive for %s: %s", emp.name, ad_err)
 
         return res
+
+    @api.onchange('job_id')
+    def _onchange_job_id_sync_grade(self):
+        """Sync job_position, job_name, and job_grade whenever job_id changes."""
+        if self.job_id:
+            if self.job_position != self.job_id:
+                self.job_position = self.job_id
+            if 'job_name' in self._fields:
+                self.job_name = self.job_id.name
+            grade = self.env['hr.job.history']._resolve_position_grade(self.job_id, self.default_operating_unit_id)
+            if grade:
+                self.job_grade = grade
+        else:
+            self.job_position = False
+            self.job_grade = False
+            if 'job_name' in self._fields:
+                self.job_name = False
+
+    @api.onchange('job_position')
+    def _onchange_job_position_sync_grade(self):
+        """Sync job_id, job_name, and job_grade whenever job_position changes."""
+        if self.job_position:
+            if self.job_id != self.job_position:
+                self.job_id = self.job_position
+            if 'job_name' in self._fields:
+                self.job_name = self.job_position.name
+            grade = self.env['hr.job.history']._resolve_position_grade(self.job_position, self.default_operating_unit_id)
+            if grade:
+                self.job_grade = grade
+        else:
+            self.job_id = False
+            self.job_grade = False
+            if 'job_name' in self._fields:
+                self.job_name = False
 
     @api.onchange('job_id', 'job_position', 'edu_ids', 'education_detail_ids', 'previous_occupation_ids')
     def _onchange_job_position_sync_criteria(self):

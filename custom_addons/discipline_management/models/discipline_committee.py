@@ -23,7 +23,7 @@ class DisciplineCommitteeAttendance(models.Model):
         ('secretary', 'Committee Secretary (POMD)'),
         ('legal', 'Legal Directorate Member'),
         ('director', 'Respective Directorate Director'),
-        ('union', 'Labour Union Representative'),
+        ('union', 'Labor Union Representative'),
         ('ad_hoc', 'Ad-hoc / Designated Member'),
     ], string='Panel Role', required=True, default='ad_hoc')
     role_order = fields.Integer(string='Sort Order', default=10)
@@ -47,7 +47,7 @@ class DisciplineCommitteeAttendance(models.Model):
 class DisciplineCommitteeMeeting(models.Model):
     _name = 'discipline.committee.meeting'
     _description = 'Disciplinary Committee Meeting & Hearing'
-    _inherit = ['mail.thread', 'discipline.email.mixin']
+    _inherit = ['discipline.mail.sudo.mixin', 'mail.thread', 'discipline.email.mixin']
     _order = 'meeting_date desc, id desc'
 
     name = fields.Char(string='Meeting Reference', required=True, copy=False, readonly=True, default=lambda self: _('New'))
@@ -70,6 +70,13 @@ class DisciplineCommitteeMeeting(models.Model):
         help='Indicates whether the linked disciplinary case is already enforced.'
     )
     employee_id = fields.Many2one('hr.employee', string='Affected Employee', related='case_id.employee_id', store=True, readonly=True)
+    employee_display_name = fields.Char(string='Affected Employee Name', compute='_compute_employee_display_name', compute_sudo=True)
+
+    @api.depends('employee_id', 'case_id', 'case_id.employee_id')
+    def _compute_employee_display_name(self):
+        for rec in self:
+            emp = rec.sudo().employee_id or (rec.case_id.sudo().employee_id if rec.case_id else False)
+            rec.employee_display_name = emp.name if emp else ''
 
     @api.depends('case_id', 'case_id.state')
     def _compute_is_case_enforced(self):
@@ -164,13 +171,21 @@ class DisciplineCommitteeMeeting(models.Model):
     respective_director_id = fields.Many2one('res.users', string='Director of Respective Office', tracking=True)
     legal_director_id = fields.Many2one('res.users', string='Legal Directorate Member', tracking=True)
     pomd_secretary_id = fields.Many2one('res.users', string='Committee Secretary', default=_default_pomd_secretary_id, tracking=True)
+    can_upload_employee_statement = fields.Boolean(
+        string='Can Upload Employee Statement',
+        compute='_compute_can_upload_employee_statement',
+    )
+    can_edit_committee_verdict = fields.Boolean(
+        string='Can Edit Committee Verdict',
+        compute='_compute_can_edit_committee_verdict',
+    )
     include_labour_union = fields.Boolean(
-        string='Include Labour Union Representative',
+        string='Include Labor Union Representative',
         default=False,
         tracking=True,
-        help='Indicates whether a Labour Union Representative is included in this committee hearing. Defaults based on employee union membership, and can be toggled by the Secretary.'
+        help='Indicates whether a Labor Union Representative is included in this committee hearing. Defaults based on employee union membership, and can be toggled by the Secretary.'
     )
-    labour_union_rep_id = fields.Many2one('res.users', string='Labour Union Representative', tracking=True)
+    labour_union_rep_id = fields.Many2one('res.users', string='Labor Union Representative', tracking=True)
     member_ids = fields.Many2many('res.users', 'discipline_committee_members_rel', 'meeting_id', 'user_id', string='Committee Members', required=True)
 
     # Attendance & Quorum Requirements
@@ -371,7 +386,8 @@ class DisciplineCommitteeMeeting(models.Model):
     @api.depends('committee_chair_id', 'pomd_secretary_id')
     def _compute_can_begin_hearing(self):
         current_user = self.env.user
-        is_cpco = current_user.has_group('discipline_management.group_discipline_cpco')
+        is_ceo = current_user.has_group('discipline_management.group_discipline_ceo')
+        is_cpco = current_user.has_group('discipline_management.group_discipline_cpco') and not is_ceo
         is_admin = current_user.has_group('discipline_management.group_discipline_admin') or current_user.has_group('base.group_system') or self.env.su
         for rec in self:
             is_chair = bool(rec.committee_chair_id and rec.committee_chair_id == current_user)
@@ -440,7 +456,8 @@ class DisciplineCommitteeMeeting(models.Model):
     def _compute_can_submit_to_ceo(self):
         current_user = self.env.user
         is_admin = current_user.has_group('discipline_management.group_discipline_admin') or current_user.has_group('base.group_system') or self.env.su
-        is_cpco = current_user.has_group('discipline_management.group_discipline_cpco')
+        is_ceo = current_user.has_group('discipline_management.group_discipline_ceo')
+        is_cpco = current_user.has_group('discipline_management.group_discipline_cpco') and not is_ceo
         for rec in self:
             if rec.state != 'chair_review':
                 rec.can_submit_to_ceo = False
@@ -459,10 +476,106 @@ class DisciplineCommitteeMeeting(models.Model):
 
     @api.depends_context('uid')
     @api.depends('state', 'committee_chair_id', 'pomd_secretary_id')
+    def _compute_can_upload_employee_statement(self):
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system') or self.env.su
+        is_pomd = (
+            user.has_group('discipline_management.group_discipline_pomd') or
+            user.has_group('discipline_management.group_discipline_pomd_director')
+        )
+        for rec in self:
+            is_sec = bool(rec.pomd_secretary_id and rec.pomd_secretary_id == user)
+            is_chair = bool(rec.committee_chair_id and rec.committee_chair_id == user)
+            rec.can_upload_employee_statement = bool(is_admin or (not is_chair and (is_sec or is_pomd)))
+
+    @api.depends_context('uid')
+    @api.depends('state', 'committee_chair_id', 'pomd_secretary_id')
+    def _compute_can_edit_committee_verdict(self):
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system') or self.env.su
+        is_pomd = (
+            user.has_group('discipline_management.group_discipline_pomd') or
+            user.has_group('discipline_management.group_discipline_pomd_director')
+        )
+        is_cpco = user.has_group('discipline_management.group_discipline_cpco')
+        for rec in self:
+            if rec.state == 'completed':
+                rec.can_edit_committee_verdict = False
+                continue
+            if is_admin:
+                rec.can_edit_committee_verdict = True
+                continue
+            is_sec = bool(rec.pomd_secretary_id and rec.pomd_secretary_id == user)
+            is_chair = bool(rec.committee_chair_id and rec.committee_chair_id == user)
+            if rec.state in ('draft', 'scheduled', 'in_progress'):
+                rec.can_edit_committee_verdict = bool(not is_chair and (is_sec or is_pomd))
+            elif rec.state == 'chair_review':
+                rec.can_edit_committee_verdict = bool(is_chair or (is_cpco and not is_sec))
+            else:
+                rec.can_edit_committee_verdict = False
+
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('force_write'):
+            user = self.env.user
+            is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+            if not is_admin:
+                protected_routing = {
+                    'state', 'case_id', 'committee_chair_id', 'pomd_secretary_id',
+                    'respective_director_id', 'legal_director_id', 'labour_union_rep_id', 'member_ids',
+                }
+                if protected_routing.intersection(vals.keys()):
+                    raise UserError(_("Workflow Protection: Hearing state, case link, and designated panel officers can only be modified through authorized workflow actions."))
+                verdict_fields = {
+                    'recommended_penalty_type', 'recommended_warning_validity_days',
+                    'recommended_penalty_percentage', 'recommended_fine_days',
+                    'is_demotion_recommended', 'final_recommendation', 'demotion_target_job_id',
+                    'recommendation_rationale', 'agenda', 'employee_defense_summary',
+                    'meeting_minutes', 'vote_ids',
+                }
+                sec_logistics_fields = {'meeting_date', 'location', 'include_labour_union'}
+                if verdict_fields.intersection(vals.keys()):
+                    for rec in self:
+                        if not rec.can_edit_committee_verdict:
+                            raise UserError(_("Access Restriction: Only the designated Committee Secretary (during session) or Committee Chairperson (during Chairman Review) may modify the prescribed disciplinary measure or deliberations."))
+                if sec_logistics_fields.intersection(vals.keys()):
+                    for rec in self:
+                        if not rec.can_upload_employee_statement or rec.state != 'draft':
+                            raise UserError(_("Access Restriction: Hearing logistics can only be modified by the Committee Secretary in Draft stage."))
+                if 'employee_statement_file' in vals:
+                    for rec in self:
+                        if not rec.can_upload_employee_statement or rec.state == 'completed':
+                            raise UserError(_("Access Restriction: Only the Committee Secretary may upload the employee statement prior to completion."))
+                if 'signed_minutes_file' in vals:
+                    for rec in self:
+                        if not rec.can_upload_employee_statement or rec.state != 'in_progress':
+                            raise UserError(_("Access Restriction: Signed meeting minutes can only be uploaded by the Committee Secretary while the hearing is In Session."))
+                if 'chairman_review_notes' in vals or 'chair_signature' in vals:
+                    for rec in self:
+                        if not rec.can_submit_to_ceo or rec.state != 'chair_review':
+                            raise UserError(_("Access Restriction: Only the Committee Chairperson may record Chairperson endorsement notes or signature during Chairman Review."))
+        return super().write(vals)
+
+    def action_open_parent_case_for_ceo(self):
+        """Open the linked disciplinary case directly so the CEO can Approve & Enforce."""
+        self.ensure_one()
+        if not self.case_id:
+            return False
+        return {
+            'name': _('Disciplinary Case: %s') % self.case_id.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'discipline.case',
+            'res_id': self.case_id.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }
+
+    @api.depends_context('uid')
+    @api.depends('state', 'committee_chair_id', 'pomd_secretary_id')
     def _compute_can_return_to_secretary(self):
         current_user = self.env.user
         is_admin = current_user.has_group('discipline_management.group_discipline_admin') or current_user.has_group('base.group_system') or self.env.su
-        is_cpco = current_user.has_group('discipline_management.group_discipline_cpco')
+        is_ceo = current_user.has_group('discipline_management.group_discipline_ceo')
+        is_cpco = current_user.has_group('discipline_management.group_discipline_cpco') and not is_ceo
         for rec in self:
             if rec.state != 'chair_review':
                 rec.can_return_to_secretary = False
@@ -638,7 +751,7 @@ class DisciplineCommitteeMeeting(models.Model):
     def get_views(self, views, options=None):
         res = super().get_views(views, options)
         if not self._user_can_create_meetings(self.env.user):
-            import xml.etree.ElementTree as ET
+            import defusedxml.ElementTree as ET
             for vtype in ('list', 'form'):
                 if vtype in res.get('views', {}):
                     try:
@@ -653,7 +766,7 @@ class DisciplineCommitteeMeeting(models.Model):
     def get_view(self, view_id=None, view_type='form', **options):
         res = super().get_view(view_id=view_id, view_type=view_type, **options)
         if view_type in ('list', 'form') and not self._user_can_create_meetings(self.env.user):
-            import xml.etree.ElementTree as ET
+            import defusedxml.ElementTree as ET
             try:
                 root = ET.fromstring(res['arch'])
                 root.set('create', 'false')
@@ -796,6 +909,25 @@ class DisciplineCommitteeMeeting(models.Model):
                     'attendance_status': 'absent',
                 })
 
+    def _build_case_and_meeting_links_html(self, include_approve_label=False):
+        """Return dual Discuss DM action buttons linking to the Disciplinary Case and the Hearing."""
+        if not self.case_id:
+            return ''
+        case_url = f"/web#id={self.case_id.id}&model=discipline.case&view_type=form"
+        meeting_url = f"/web#id={self.id}&model=discipline.committee.meeting&view_type=form"
+        case_label = (
+            f"👉 Open Case {self.case_id.name} (Approve &amp; Enforce)"
+            if include_approve_label
+            else f"👉 Open Case {self.case_id.name}"
+        )
+        return (
+            "<p style='margin-top:8px;margin-bottom:2px;'>"
+            f"<a href='{case_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;margin-right:8px;'>"
+            f"{case_label}</a>"
+            f"<a href='{meeting_url}' style='display:inline-block;background-color:#6c757d;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+            f"📋 View Hearing {self.name}</a></p>"
+        )
+
     def _send_discuss_direct_message(self, sender_user, target_partner, msg_html):
         """Safely dispatch 1-on-1 Odoo Discuss direct chat message."""
         if not target_partner or not sender_user:
@@ -805,12 +937,37 @@ class DisciplineCommitteeMeeting(models.Model):
                 partners_to=[target_partner.id]
             )
             if channel:
+                member = self.env['discuss.channel.member'].sudo().search([
+                    ('channel_id', '=', channel.id),
+                    ('partner_id', '=', target_partner.id),
+                ], limit=1)
+                if member:
+                    m_vals = {'is_pinned': True, 'unpin_dt': False}
+                    if 'fold_state' in member._fields and member.fold_state in ('closed', False):
+                        m_vals['fold_state'] = 'folded'
+                    member.write(m_vals)
+                post_body = Markup(msg_html) if not isinstance(msg_html, Markup) else msg_html
+                if len(self) == 1 and self.id and 'href=' not in str(post_body):
+                    rec_name = getattr(self, 'name', False) or _('Hearing')
+                    action_url = f"/web#id={self.id}&model={self._name}&view_type=form"
+                    post_body = post_body + Markup(
+                        f"<p style='margin-top:8px;margin-bottom:2px;'>"
+                        f"<a href='{action_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+                        f"👉 Open {rec_name} &amp; Take Action</a></p>"
+                    )
                 channel.sudo().with_user(sender_user).message_post(
-                    body=Markup(msg_html),
+                    body=post_body,
                     message_type='comment',
                     subtype_xmlid='mail.mt_comment',
                     author_id=sender_user.partner_id.id,
                 )
+            if sender_user.partner_id and target_partner.id != sender_user.partner_id.id:
+                self.env['bus.bus'].sudo()._sendone(target_partner, 'simple_notification', {
+                    'title': _('Committee Hearing Alert (%s)') % (getattr(self, 'name', False) or _('Committee')),
+                    'message': _('New disciplinary committee update from %s.') % sender_user.name,
+                    'type': 'warning',
+                    'sticky': False,
+                })
         except Exception as e:
             _logger.warning("Failed to dispatch Discuss direct message to partner %s: %s", target_partner.id, str(e))
 
@@ -822,11 +979,13 @@ class DisciplineCommitteeMeeting(models.Model):
                     "Mandate Restriction: Scheduling the disciplinary committee hearing is the exclusive statutory "
                     "mandate of the Committee Secretary (People Operations Director). The Committee Chair Man does not possess this mandate."
                 ))
+            if rec.state != 'draft':
+                raise UserError(_('Hearing schedule can only be confirmed from Draft stage.'))
             if not rec.meeting_date:
                 raise UserError(_('Please specify the Meeting Date before confirming the schedule.'))
             if not rec.location:
                 raise UserError(_('Please specify the Hearing Room / In-Person Venue before confirming the schedule.'))
-            rec.write({'state': 'scheduled'})
+            rec.with_context(force_write=True).write({'state': 'scheduled'})
             
             # Collect recipient panel members (employee is not notified at this stage; they are notified after final decision)
             recipient_partners = []
@@ -941,6 +1100,8 @@ class DisciplineCommitteeMeeting(models.Model):
                 raise UserError(_(
                     "Mandate Restriction: Only the Committee Chair Man has the statutory mandate to call the disciplinary committee to order and begin the hearing session."
                 ))
+            if rec.state != 'scheduled':
+                raise UserError(_('The hearing session can only be started when the meeting is Scheduled.'))
 
             # Validate Meeting Date (Cannot commence prior to scheduled meeting date)
             today = fields.Date.context_today(rec)
@@ -955,7 +1116,7 @@ class DisciplineCommitteeMeeting(models.Model):
                     'today': format_date(rec.env, today),
                 })
 
-            rec.write({'state': 'in_progress'})
+            rec.with_context(force_write=True).write({'state': 'in_progress'})
             rec.message_post(body=_('Disciplinary Hearing session officially commenced by Committee Chair Man %s. Panel is now in session.') % user.name)
 
     def action_sync_panel_from_config(self):
@@ -965,6 +1126,10 @@ class DisciplineCommitteeMeeting(models.Model):
         ceo_user_id = ceo_user.id if ceo_user else False
 
         for rec in self:
+            if not self.env.su and not rec.can_schedule_hearing:
+                raise UserError(_('Authority Restriction: Only the Committee Secretary or HR Admin can sync panel members.'))
+            if rec.state not in ('draft', 'scheduled'):
+                raise UserError(_('Panel members can only be synchronized in Draft or Scheduled stage.'))
             case = rec.case_id.sudo() if rec.case_id else False
             emp = case.employee_id if case else False
 
@@ -1026,7 +1191,7 @@ class DisciplineCommitteeMeeting(models.Model):
                 ))
 
             # Reset state to draft and mark as rescheduled so the date and location become editable
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'draft',
                 'is_rescheduled': True,
             })
@@ -1041,18 +1206,28 @@ class DisciplineCommitteeMeeting(models.Model):
     def action_cancel_meeting(self):
         """Cancel the scheduled hearing."""
         for rec in self:
-            rec.write({'state': 'cancelled'})
+            if not self.env.su and not (rec.can_schedule_hearing or rec.can_submit_to_ceo):
+                raise UserError(_('Authority Restriction: Only the Committee Secretary, Chairperson, or HR Admin can cancel a hearing.'))
+            if rec.state not in ('draft', 'scheduled'):
+                raise UserError(_('Only Draft or Scheduled meetings can be cancelled.'))
+            rec.with_context(force_write=True).write({'state': 'cancelled'})
             rec.message_post(body=_('Disciplinary Committee Meeting cancelled by %s.') % self.env.user.name)
 
     def action_mark_all_present(self):
         """Quick action for Secretary to mark all designated panel members present."""
         for rec in self:
+            if not self.env.su and not rec.can_upload_employee_statement:
+                raise UserError(_('Authority Restriction: Only the Committee Secretary can mark panel attendance.'))
+            if rec.state not in ('scheduled', 'in_progress'):
+                raise UserError(_('Panel attendance can only be updated while the hearing is Scheduled or In Session.'))
             for att in rec.attendance_ids:
                 att.write({'is_present': True, 'attendance_status': 'present'})
 
     def action_submit_to_chairman(self):
         """Submit recorded hearing proceedings and minutes to Committee Chair Man for review (Secretary Mandate)."""
         for rec in self:
+            if rec.state != 'in_progress':
+                raise UserError(_('Hearing proceedings can only be submitted to the Chairperson from the In Session stage.'))
             user = self.env.user
             is_sec = bool(rec.pomd_secretary_id and rec.pomd_secretary_id == user)
             is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system') or self.env.su
@@ -1079,7 +1254,7 @@ class DisciplineCommitteeMeeting(models.Model):
             if not verdict:
                 raise UserError(_('Please select a Recommended Disciplinary Measure before submitting to the Chair Man.'))
 
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'chair_review',
                 'is_quorum_met': True,
             })
@@ -1101,6 +1276,8 @@ class DisciplineCommitteeMeeting(models.Model):
     def action_return_to_secretary(self):
         """Committee Chair Man returns the hearing proceedings to the Secretary for revision or amendment."""
         for rec in self:
+            if rec.state != 'chair_review':
+                raise UserError(_('Hearing proceedings can only be returned to the Secretary during Chairman Review.'))
             user = self.env.user
             is_chair = bool(rec.committee_chair_id and rec.committee_chair_id == user)
             is_cpco = user.has_group('discipline_management.group_discipline_cpco')
@@ -1111,7 +1288,7 @@ class DisciplineCommitteeMeeting(models.Model):
                     "Mandate Restriction: Only the Committee Chair Man has the statutory authority to return hearing proceedings for revision."
                 ))
 
-            rec.write({'state': 'in_progress'})
+            rec.with_context(force_write=True).write({'state': 'in_progress'})
             rec.message_post(body=_('Hearing proceedings returned to Committee Secretary by Committee Chair Man %s for revision.') % user.name)
 
             sec_user = rec.pomd_secretary_id
@@ -1147,6 +1324,8 @@ class DisciplineCommitteeMeeting(models.Model):
                 raise UserError(_(
                     "Mandate Restriction: Only the Committee Chair Man has the statutory mandate to review and submit the committee's recommendation to the CEO."
                 ))
+            if rec.state != 'chair_review':
+                raise UserError(_('Committee recommendation can only be concluded and submitted during Chairman Review.'))
 
             # 1. Mandatory Signed Minutes Check (Signatures on minutes confirm attendance & quorum)
             if not rec.signed_minutes_file:
@@ -1162,7 +1341,7 @@ class DisciplineCommitteeMeeting(models.Model):
 
             punish_val = recom_to_punishment.get(verdict, verdict)
 
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'completed',
                 'is_quorum_met': True,
                 'recommended_penalty_type': punish_val,
@@ -1218,7 +1397,7 @@ class DisciplineCommitteeMeeting(models.Model):
                     verdict_label,
                     target_name,
                     self.env.user.name,
-                )
+                ) + rec._build_case_and_meeting_links_html(include_approve_label=True)
 
                 # Strictly restrict pre-enforcement verdict notifications to CEO, CPCO, and POMD
                 partners_to_notify = []
@@ -1291,7 +1470,62 @@ class DisciplineCommitteeMeeting(models.Model):
             }
         }
 
+    def _validate_chair_action_prerequisites(self):
+        """Validate Chairperson/CPCO authority, signed minutes, and recommended verdict before opening sign-off."""
+        self.ensure_one()
+        user = self.env.user
+        is_chair = bool(self.committee_chair_id and self.committee_chair_id == user)
+        is_cpco = user.has_group('discipline_management.group_discipline_cpco')
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user._is_superuser()
+
+        if not (is_chair or is_cpco or is_admin):
+            raise UserError(_(
+                "Mandate Restriction: Only the Committee Chairperson (CPCO) or Administrator has the statutory mandate for this committee resolution."
+            ))
+        if self.state != 'chair_review':
+            raise UserError(_('Committee resolution can only be finalized during Chairman Review.'))
+        if not self.signed_minutes_file:
+            raise UserError(_(
+                "Official Signed Meeting Minutes (PDF) is required before proceeding.\n"
+                "The committee members' physical signatures on the minutes serve as statutory proof of panel attendance and quorum."
+            ))
+        verdict = self.recommended_penalty_type or self.final_recommendation
+        if not verdict:
+            raise UserError(_('Please select a Recommended Disciplinary Measure before proceeding.'))
+
+    def action_open_submit_to_ceo_wizard(self):
+        """Validate prerequisites and open the digital sign-off modal before submitting to CEO."""
+        self.ensure_one()
+        self._validate_chair_action_prerequisites()
+        return {
+            'name': _('Official Committee Sign-Off & Submission to CEO'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'discipline.signoff.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_committee_meeting_id': self.id,
+                'default_action_type': 'committee_submit',
+            }
+        }
+
     def action_chair_enforce_and_notify_ceo(self):
+        """Validate prerequisites and open the digital sign-off modal before enforcing committee resolution."""
+        self.ensure_one()
+        self._validate_chair_action_prerequisites()
+        return {
+            'name': _('Official Committee Digital Sign-Off & Enforcement'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'discipline.signoff.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_committee_meeting_id': self.id,
+                'default_action_type': 'committee_enforce',
+            }
+        }
+
+    def _execute_chair_enforce_and_notify_ceo(self):
         """Chairperson officially approves and enforces the Disciplinary Committee resolution directly and notifies the CEO."""
         recom_to_punishment = {
             'dismissal': 'dismissal',
@@ -1302,34 +1536,11 @@ class DisciplineCommitteeMeeting(models.Model):
             'exonerate': 'exonerate',
         }
         for rec in self:
+            rec._validate_chair_action_prerequisites()
             user = self.env.user
-            is_chair = bool(rec.committee_chair_id and rec.committee_chair_id == user)
-            is_cpco = user.has_group('discipline_management.group_discipline_cpco')
-            is_admin = user.has_group('discipline_management.group_discipline_admin') or user._is_superuser()
 
-            if not (is_chair or is_cpco or is_admin):
-                raise UserError(_(
-                    "Mandate Restriction: Only the Committee Chairperson (CPCO) or Administrator has the statutory mandate to approve and enforce the committee resolution."
-                ))
-
-            # 1. Mandatory Signed Minutes Check
-            if not rec.signed_minutes_file:
-                raise UserError(_(
-                    "Official Signed Meeting Minutes (PDF) is required before enforcing the decision.\n"
-                    "The committee members' physical signatures on the minutes serve as statutory proof of panel attendance and quorum."
-                ))
-
-            # 2. Mandatory Digital Signature Check
             if not rec.chair_signature or len(rec.chair_signature) < 50:
-                user_saved_sig = user.get_effective_digital_signature()
-                if user_saved_sig and len(user_saved_sig) >= 50:
-                    rec.chair_signature = user_saved_sig
-                else:
-                    raise UserError(_(
-                        "Mandatory Digital Signature Required:\n\n"
-                        "Enforcing without signature is prevented. As the Committee Chairperson approving and enforcing this "
-                        "disciplinary resolution, you must draw or load your digital signature under 'Chairperson Endorsement & Digital Sign-off' before enforcing the decision."
-                    ))
+                raise UserError(_("Mandatory Digital Signature Required before enforcing the committee resolution."))
 
             # Auto-persist signature to employee master & user profile
             if rec.chair_signature:
@@ -1346,7 +1557,7 @@ class DisciplineCommitteeMeeting(models.Model):
             punish_val = recom_to_punishment.get(verdict, verdict)
 
             # Mark meeting as completed
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'completed',
                 'is_quorum_met': True,
                 'recommended_penalty_type': punish_val,
@@ -1402,7 +1613,7 @@ class DisciplineCommitteeMeeting(models.Model):
                     rec.sudo().employee_id.name if rec.sudo().employee_id else _('Employee'),
                     verdict_label,
                     user.name,
-                )
+                ) + rec._build_case_and_meeting_links_html(include_approve_label=False)
 
                 ceo_partners = [ceo_user.partner_id.id] if ceo_user and ceo_user.partner_id else []
                 rec.message_post(

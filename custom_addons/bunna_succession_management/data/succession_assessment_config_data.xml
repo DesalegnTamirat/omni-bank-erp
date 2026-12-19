@@ -8,7 +8,7 @@
          Total = 100%. All can be weighted or waived per policy. -->
     <data noupdate="1">
         <record id="assessment_config_default" model="succession.assessment.config">
-            <field name="name">Global Assessment Configuration</field>
+            <field name="name">Assessment Configuration</field>
             <field name="scoring_method">average</field>
             <field name="pass_mark">65.0</field>
             <field name="enforce_pass_mark" eval="True"/>

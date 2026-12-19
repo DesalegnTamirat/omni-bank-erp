@@ -10,6 +10,7 @@ $bunna-terracotta: #C17540;
 $bunna-pine: #1E2917;
 
 .o_bunna_portal_bg {
+    font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
     background-color: #f7f9f6;
     min-height: 100vh;
     padding-top: 2rem;
@@ -34,11 +35,11 @@ $bunna-pine: #1E2917;
     gap: 1rem;
 
     .bunna-portal-logo {
-        height: 46px;
-        width: auto;
+        height: 48px;
+        width: 48px;
         background: #ffffff;
-        padding: 3px 8px;
-        border-radius: 6px;
+        padding: 2px;
+        border-radius: 10px;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
         object-fit: contain;
         flex-shrink: 0;

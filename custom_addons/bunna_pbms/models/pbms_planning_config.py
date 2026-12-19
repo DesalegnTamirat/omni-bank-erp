@@ -802,19 +802,20 @@ class PbmsPlanningConfig(models.Model):
             WHERE work_unit_type = 'branch' AND config_type = 'work_unit_type'
               AND enable_deposit IS NULL;
         """)
-        # 6. Ensure Head Office default config has all planning categories enabled
+        # 6. Ensure Head Office default config has planning categories initialized only if NULL (preserve admin toggles)
         self.env.cr.execute("""
             UPDATE pbms_planning_config
-            SET enable_deposit = TRUE,
-                enable_customer_base = TRUE,
-                enable_fx = TRUE,
-                enable_digital_banking = TRUE,
-                enable_expense = TRUE,
-                enable_manpower = TRUE,
-                enable_fixed_asset = TRUE,
-                enable_credit_portfolio = TRUE,
-                enable_initiative_budget = TRUE
-            WHERE work_unit_type = 'head_office' AND config_type = 'work_unit_type';
+            SET enable_deposit = COALESCE(enable_deposit, TRUE),
+                enable_customer_base = COALESCE(enable_customer_base, TRUE),
+                enable_fx = COALESCE(enable_fx, TRUE),
+                enable_digital_banking = COALESCE(enable_digital_banking, TRUE),
+                enable_expense = COALESCE(enable_expense, TRUE),
+                enable_manpower = COALESCE(enable_manpower, TRUE),
+                enable_fixed_asset = COALESCE(enable_fixed_asset, TRUE),
+                enable_credit_portfolio = COALESCE(enable_credit_portfolio, TRUE),
+                enable_initiative_budget = COALESCE(enable_initiative_budget, TRUE)
+            WHERE work_unit_type = 'head_office' AND config_type = 'work_unit_type'
+              AND enable_deposit IS NULL;
         """)
         # 7. Ensure customer_type_ids are linked for existing configs where missing
         try:
@@ -839,8 +840,8 @@ class PbmsPlanningConfig(models.Model):
                           )
                         ON CONFLICT DO NOTHING;
                     """)
-        except Exception:
-            pass
+        except Exception as err:
+            _logger.debug("Skipping customer_type config link backfill in init: %s", err)
 
         # 7b. Ensure loan_disbursement_collection_ids are linked for existing configs where missing
         try:
@@ -865,8 +866,8 @@ class PbmsPlanningConfig(models.Model):
                           )
                         ON CONFLICT DO NOTHING;
                     """)
-        except Exception:
-            pass
+        except Exception as err:
+            _logger.debug("Skipping loan_disbursement_collection config link backfill in init: %s", err)
 
         # 8. Ensure incremental toggles default appropriately where NULL
         self.env.cr.execute("""

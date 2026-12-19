@@ -12,16 +12,51 @@ Key changes from v14:
 """
 from datetime import timedelta
 from dateutil.relativedelta import relativedelta
-from odoo import api, fields, models, _, SUPERUSER_ID
+from odoo import api, fields, models, _
 from markupsafe import Markup
 from odoo.exceptions import ValidationError
 import logging
 
 _logger = logging.getLogger(__name__)
 
+# Repeated literals (SonarQube S1192)
+RESL_LOAN = 'resl.loan'
+HR_EMPLOYEE = 'hr.employee'
+RES_USERS = 'res.users'
+RESL_GUARANTEE = 'resl.loan.guarantee'
+OPERATING_UNIT = 'operating.unit'
+RESL_VALIDATIONS = 'resl.validations'
+RESL_REPLACEMENT_LOG = 'resl.loan.replacement.log'
+RESL_ROUTING_RULE = 'resl.routing.rule'
+NOT_IN = 'not in'
+ACT_WINDOW = 'ir.actions.act_window'
+ACT_CLIENT = 'ir.actions.client'
+JOB_NAME = 'job_id.name'
+GUARANTOR_ID_ID = 'guarantor_id.id'
+GL_STATE = 'guarantor_line_ids.state'
+GL_GUARANTOR = 'guarantor_line_ids.guarantor_id'
+GL_REPLACES = 'guarantor_line_ids.replaces_id'
+EMPLOYEE_USER = 'employee_id.user_id'
+ACTIVITY_TODO = 'mail.mail_activity_data_todo'
+MONEY_FMT = '{:,.2f}'
+ORDER_NAME_ID = 'name asc, id asc'
+ROLE_DISB_OFFICER = 'Disbursement Officer'
+ROLE_ACCOUNTANT_DISB = 'Accountant (Disbursement)'
+ROLE_RESL_DISTRICT = 'RESL District'
+ROLE_HO_APPROVER = 'HO Approver'
+ROLE_HR_AUDITOR = 'HR Auditor'
+GROUP_RESL_HR = 'resl.group_resl_hr'
+GROUP_RESL_MANAGER = 'resl.group_resl_manager'
+GROUP_RESL_HR_ACCOUNTANT = 'resl.group_resl_hr_accountant'
+GROUP_SYSTEM = 'base.group_system'
+GROUP_RESL_HR_AUDITOR = 'resl.group_resl_hr_auditor'
+GROUP_RESL_DISTRICT = 'resl.group_resl_district'
+GROUP_RESL_HO_APPROVER = 'resl.group_resl_ho_approver'
+GROUP_RESL_HR_SENIOR = 'resl.group_resl_hr_senior'
+
 
 class ReslLoan(models.Model):
-    _name = 'resl.loan'
+    _name = RESL_LOAN
     _description = 'Staff Loan Request'
     _inherit = ['mail.thread', 'mail.activity.mixin', 'resl.soft.delete.mixin']
 
@@ -36,12 +71,12 @@ class ReslLoan(models.Model):
     )
 
     def _default_employee(self):
-        return self.env['hr.employee'].search(
+        return self.env[HR_EMPLOYEE].search(
             [('user_id', '=', self.env.user.id)], limit=1
         )
 
     employee_id = fields.Many2one(
-        'hr.employee', string='Requester', required=True,
+        HR_EMPLOYEE, string='Requester', required=True,
         default=_default_employee, readonly=True,
     )
     employee_active = fields.Boolean(
@@ -52,28 +87,6 @@ class ReslLoan(models.Model):
              "separated employee can no longer perform."
     )
 
-    # Borrower's operating unit (branch). Computed defensively to avoid
-    # KeyError if third-party hr fields are missing during install.
-    # default_operating_unit_id = fields.Many2one(
-    #     'operating.unit',
-    #     string='Branch',
-    #     compute='_compute_default_operating_unit_id',
-    #     readonly=True,
-    #     store=False,
-    # )
-
-    # @api.depends('employee_id')
-    # def _compute_default_operating_unit_id(self):
-    #     for loan in self:
-    #         ou = False
-    #         try:
-    #             emp = loan.employee_id
-    #             if emp and hasattr(emp, 'default_operating_unit_id'):
-    #                 ou = emp.default_operating_unit_id
-    #         except Exception:
-    #             ou = False
-    #         loan.default_operating_unit_id = ou.id if ou else False
-
     currency_id = fields.Many2one(
         'res.currency', string='Currency', required=True,
         # Odoo 17: env.company is the preferred way; user.company_id still works
@@ -82,7 +95,7 @@ class ReslLoan(models.Model):
 
     request_date = fields.Date(default=fields.Date.context_today)
     approval_date = fields.Date()
-    approver_id = fields.Many2one('res.users', string='Approver')
+    approver_id = fields.Many2one(RES_USERS, string='Approver')
 
     loan_amount = fields.Monetary(
         string='Previous Loan Amount',
@@ -132,8 +145,8 @@ class ReslLoan(models.Model):
         currency_field='currency_id', readonly=True,
         help="Ceiling based on the employee's CURRENT basic salary and the "
              "single repayment term their current months of service require "
-             "(basic salary x6 from 6 months of service onward, basic "
-             "salary x3 before that). Recalculated live from today's salary, "
+             "(the longer multiplier from the configured months of service "
+             "onward, the shorter one before that). Recalculated live from today's salary, "
              "so a pay increase raises this ceiling immediately.",
     )
 
@@ -141,22 +154,36 @@ class ReslLoan(models.Model):
         string="Employee's Months of Service",
         compute='_compute_employee_months_of_service', store=True,
         help="Continuous months of service used to determine which single "
-             "repayment term this employee must use: under 6 months of "
-             "service -> 3-month term only; 6+ months of service -> "
-             "6-month term only. Once an employee reaches 6 months of "
-             "service, the 3-month term is no longer available to them.",
+             "repayment term this employee must use (see Configuration > "
+             "Settings). Once an employee reaches the longer term's months of "
+             "service, the shorter term is no longer available to them.",
     )
-    loan_term_months = fields.Selection([
-        ('3', '3 Months'),
-        ('6', '6 Months'),
-    ], string="Loan Term", tracking=True,
+    loan_term_months = fields.Selection(
+        '_selection_loan_term', string="Loan Term", tracking=True,
         compute='_compute_loan_term_months', store=True, readonly=True,
         help="Set automatically from the employee's months of continuous "
-             "service — not a free choice: under 6 months of service shows "
-             "3 Months only; 6+ months of service shows 6 Months only (a "
-             "3-month loan is no longer available once the employee reaches "
-             "6 months of service). The eligible loan ceiling is the "
-             "employee's basic salary multiplied by this term.")
+             "service (Configuration > Settings) — not a free choice. The "
+             "eligible loan ceiling is the employee's basic salary multiplied "
+             "by this term.")
+
+    @api.model
+    def _term_config(self):
+        """(low_min_months, low_multiplier, high_min_months, high_multiplier)
+        from Configuration > Settings (defaults 3, 3, 6, 6)."""
+        params = self.env['ir.config_parameter'].sudo()
+
+        def number(key, default):
+            try:
+                return max(int(params.get_param(key, default)), 1)
+            except (TypeError, ValueError):
+                return default
+        return (number('resl.low_min_months', 3), number('resl.low_multiplier', 3),
+                number('resl.high_min_months', 6), number('resl.high_multiplier', 6))
+
+    @api.model
+    def _selection_loan_term(self):
+        _low_min, low, _high_min, high = self._term_config()
+        return [(str(low), _("%s Months") % low), (str(high), _("%s Months") % high)]
 
     status = fields.Selection([
         ('draft', 'Draft'),
@@ -167,7 +194,7 @@ class ReslLoan(models.Model):
     ], string='Status', default='draft', tracking=True)
 
     guarantor_line_ids = fields.One2many(
-        'resl.loan.guarantee', 'loan_id',
+        RESL_GUARANTEE, 'loan_id',
         string='Guarantors', copy=True
     )
 
@@ -225,19 +252,19 @@ class ReslLoan(models.Model):
         compute="_compute_can_submit_manager", store=False
     )
     manager_user_id = fields.Many2one(
-        'res.users', compute='_compute_designated_approver', store=True
+        RES_USERS, compute='_compute_designated_approver', store=True
     )
     # Borrower's work unit (operating unit), STORED so record rules can filter
     # on it in SQL. Refreshed by _compute_designated_approver, which also runs
     # live whenever a loan is opened / approved and from the routing cron.
     operating_unit_id = fields.Many2one(
-        'operating.unit', string="Work Unit",
+        OPERATING_UNIT, string="Work Unit",
         compute='_compute_designated_approver', store=True, index=True,
         help="Operating unit of the borrower. Approvers / managers only see "
              "loans of their own work unit(s); Head Office roles see all.",
     )
     designated_approver_id = fields.Many2one(
-        'res.users', string="Designated Approver",
+        RES_USERS, string="Designated Approver",
         compute='_compute_designated_approver', store=True
     )
     designated_approver_role = fields.Char(
@@ -250,7 +277,7 @@ class ReslLoan(models.Model):
     # Empty for Head Office / other (those keep the HR Auditor -> HR
     # Accountant hand-off).
     disbursement_officer_id = fields.Many2one(
-        'res.users', string="Disbursement Officer",
+        RES_USERS, string=ROLE_DISB_OFFICER,
         compute='_compute_designated_approver', store=True,
         help="The person responsible for disbursing this loan after it is approved.",
     )
@@ -262,7 +289,7 @@ class ReslLoan(models.Model):
     # Disbursors lets several be chosen; any one of them can disburse without
     # the others). disbursement_officer_id above is the first of them.
     disbursement_officer_ids = fields.Many2many(
-        'res.users', 'resl_loan_disb_officer_rel', 'loan_id', 'user_id',
+        RES_USERS, 'resl_loan_disb_officer_rel', 'loan_id', 'user_id',
         string="Disbursement Officers",
         compute='_compute_designated_approver', store=True,
         help="Everybody who can disburse this loan.",
@@ -298,6 +325,10 @@ class ReslLoan(models.Model):
         compute='_compute_is_my_disbursement', search='_search_is_my_disbursement',
         help="Routed to me (or to someone who delegated to me) for disbursement.",
     )
+    is_my_review = fields.Boolean(
+        compute='_compute_is_my_review', search='_search_is_my_review',
+        help="Routed to me (or to someone who delegated to me) as the approver.",
+    )
     can_approve = fields.Boolean(
         compute='_compute_can_approve', store=False,
         help="True when the logged-in user is the designated approver for this loan (or holds Loan Manager/HR override).",
@@ -327,7 +358,7 @@ class ReslLoan(models.Model):
     ], string="Core Banking Status", default='pending', tracking=True)
     core_banking_ref = fields.Char(string="Core Banking Reference", tracking=True)
     disbursement_date = fields.Date(string="Disbursement Date", tracking=True)
-    disbursed_by_id = fields.Many2one('res.users', string="Disbursed By", tracking=True)
+    disbursed_by_id = fields.Many2one(RES_USERS, string="Disbursed By", tracking=True)
     cbs_limit_set = fields.Boolean(
         string="OD Limit Set At Account Opening",
         copy=False, readonly=True, default=False,
@@ -355,7 +386,7 @@ class ReslLoan(models.Model):
              "this approved loan on Core Banking.",
     )
     disbursement_requested_by_id = fields.Many2one(
-        'res.users', string="Disbursement Requested By",
+        RES_USERS, string="Disbursement Requested By",
         readonly=True, copy=False,
     )
     disbursement_requested_date = fields.Datetime(
@@ -403,7 +434,7 @@ class ReslLoan(models.Model):
     # rejection: approver, HR Auditor, HR Accountant, disbursement officer).
     # Guarantors may reject without a comment.
     rejection_reason = fields.Text(string="Last Rejection Comment", readonly=True, copy=False)
-    rejected_by_id = fields.Many2one('res.users', string="Last Rejected By", readonly=True, copy=False)
+    rejected_by_id = fields.Many2one(RES_USERS, string="Last Rejected By", readonly=True, copy=False)
     rejected_by_role = fields.Char(string="Last Rejected By (Role)", readonly=True, copy=False)
     rejected_on = fields.Datetime(string="Last Rejected On", readonly=True, copy=False)
 
@@ -411,6 +442,11 @@ class ReslLoan(models.Model):
         string="Needs Guarantor Replacement",
         default=False, copy=False,
         help="Set when a guarantor separates. Borrower must nominate replacement."
+    )
+    can_archive_request = fields.Boolean(
+        string='Can Archive Request',
+        compute='_compute_can_archive_request',
+        store=False,
     )
     can_nominate_replacement = fields.Boolean(
         string='Can Nominate Replacement',
@@ -422,8 +458,7 @@ class ReslLoan(models.Model):
         compute='_compute_is_employee_user',
         store=False,
     )
-    hr_officer_id = fields.Many2one('res.users', string="HR Officer")
-    tmd_user_id = fields.Many2one('res.users', string="TMD Responsible")
+    hr_officer_id = fields.Many2one(RES_USERS, string="HR Officer")
 
     replacement_log_count = fields.Integer(
         string="Replacement Logs",
@@ -481,7 +516,7 @@ class ReslLoan(models.Model):
 
     # ── Computes ──────────────────────────────────────────────────────────────
 
-    @api.depends('employee_id.user_id')
+    @api.depends(EMPLOYEE_USER)
     def _compute_is_employee_user(self):
         user = self.env.user
         for loan in self:
@@ -495,7 +530,7 @@ class ReslLoan(models.Model):
                 and loan.employee_id.id == current_emp_id
             )
 
-    @api.depends('needs_guarantor_replacement', 'employee_id.user_id')
+    @api.depends('needs_guarantor_replacement', EMPLOYEE_USER)
     def _compute_can_nominate_replacement(self):
         for loan in self:
             user = self.env.user
@@ -521,7 +556,7 @@ class ReslLoan(models.Model):
                 loan.is_eligible = False
                 loan.ineligibility_reasons = ""
                 continue
-            is_eligible, reasons = self.env['resl.validations'].check_borrower_eligibility(
+            is_eligible, reasons = self.env[RESL_VALIDATIONS].check_borrower_eligibility(
                 loan, loan.employee_id, raise_exception=False
             )
             reasons = list(reasons or [])
@@ -550,7 +585,7 @@ class ReslLoan(models.Model):
         """Previous Loan Amount: total of this employee's loans disbursed
         BEFORE this request (earlier records only, never this loan itself).
         0 on the first request; frozen once the request exists."""
-        Loan = self.env['resl.loan'].sudo()
+        loan_model = self.env[RESL_LOAN].sudo()
         for loan in self:
             if not loan.employee_id:
                 loan.loan_amount = 0.0
@@ -562,7 +597,7 @@ class ReslLoan(models.Model):
             own_id = loan._origin.id or (loan.id if isinstance(loan.id, int) else False)
             if own_id:
                 domain.append(('id', '<', own_id))
-            loan.loan_amount = sum(float(l.approved_amount or 0.0) for l in Loan.search(domain))
+            loan.loan_amount = sum(float(l.approved_amount or 0.0) for l in loan_model.search(domain))
 
     @api.depends('employee_id')
     def _compute_employee_months_of_service(self):
@@ -586,7 +621,7 @@ class ReslLoan(models.Model):
             # always computed server-side rather than editable/onchange-set,
             # so it is reliably present on create() regardless of the UI.
             required_term = loan._max_eligible_loan_term(emp) if emp else 0
-            loan.loan_term_months = str(required_term) if required_term else '3'
+            loan.loan_term_months = str(required_term or loan._term_config()[1])
 
     @api.constrains('loan_term_months', 'employee_id', 'employee_months_of_service')
     def _check_loan_term_eligibility(self):
@@ -600,6 +635,8 @@ class ReslLoan(models.Model):
         - <3 months: not eligible to apply at all (enforced separately by
           FR-RESL-002 minimum-service checks in resl.validations).
         """
+        if self.env.context.get('resl_cbs_import'):
+            return  # loans migrated from Core Banking are not re-judged
         for loan in self:
             if not loan.employee_id or not loan.loan_term_months:
                 continue
@@ -607,31 +644,31 @@ class ReslLoan(models.Model):
             if not required_term:
                 continue  # under 3 months: handled by the eligibility check elsewhere
             if int(loan.loan_term_months) != required_term:
-                if required_term == 6:
+                low_min, low, high_min, high = loan._term_config()
+                params = {
+                    'name': loan.employee_id.name,
+                    'months': loan.employee_months_of_service,
+                    'low': low, 'high': high, 'low_min': low_min, 'high_min': high_min,
+                }
+                if required_term == high:
                     raise ValidationError(
                         _(
                             "Repayment Term: %(name)s has %(months)s month(s) of service and has "
-                            "reached the 6-month service mark. Employees with 6+ months of service "
-                            "must take the 6-month repayment term; the 3-month term is no longer "
-                            "available to them."
-                        ) % {
-                            'name': loan.employee_id.name,
-                            'months': loan.employee_months_of_service,
-                        }
+                            "reached the %(high_min)s-month service mark. Employees with "
+                            "%(high_min)s+ months of service must take the %(high)s-month "
+                            "repayment term; the %(low)s-month term is no longer available to them."
+                        ) % params
                     )
                 raise ValidationError(
                     _(
                         "Repayment Term: %(name)s has %(months)s month(s) of service. "
-                        "Employees with fewer than 6 months of service must use the "
-                        "3-month repayment term; the 6-month term requires at least 6 "
-                        "months of continuous service."
-                    ) % {
-                        'name': loan.employee_id.name,
-                        'months': loan.employee_months_of_service,
-                    }
+                        "Employees with fewer than %(high_min)s months of service must use the "
+                        "%(low)s-month repayment term; the %(high)s-month term requires at least "
+                        "%(high_min)s months of continuous service."
+                    ) % params
                 )
 
-    @api.depends('guarantor_line_ids.guarantor_id.user_id', 'guarantor_line_ids.state',
+    @api.depends('guarantor_line_ids.guarantor_id.user_id', GL_STATE,
                  'guarantor_line_ids.replaced_by_id')
     def _compute_is_guarantor(self):
         for loan in self:
@@ -641,7 +678,7 @@ class ReslLoan(models.Model):
                 for g in loan.guarantor_line_ids
             )
 
-    @api.depends('guarantor_line_ids.state')
+    @api.depends(GL_STATE)
     def _compute_has_replaceable_guarantor(self):
         for loan in self:
             # sudo: a Branch Manager / District Director opens employees'
@@ -688,13 +725,13 @@ class ReslLoan(models.Model):
         whose guarantor has a release date."""
         dates = self._resignation_release_dates()
         if not dates:
-            return self.env['resl.loan.guarantee'], dates
-        lines = self.env['resl.loan.guarantee'].sudo().search([
+            return self.env[RESL_GUARANTEE], dates
+        lines = self.env[RESL_GUARANTEE].sudo().search([
             ('guarantor_id', 'in', list(dates)),
             ('state', 'in', ('draft', 'pending', 'accepted')),
-            ('del_flag', '!=', True),
+            ('archive_flag', '!=', True),
             ('loan_id.status', '!=', 'rejected'),
-            ('loan_id.del_flag', '!=', True),
+            ('loan_id.archive_flag', '!=', True),
         ])
         return lines, dates
 
@@ -703,18 +740,51 @@ class ReslLoan(models.Model):
         lines, _dates = self._resigning_guarantee_lines()
         return lines.mapped('loan_id').ids
 
-    def _search_guarantor_resigning(self, operator, value):
-        # Odoo 19 rewrites ('f', '=', True) into ('f', 'in', [True]), so every
-        # form of the operator has to be understood.
-        if operator in ('in', 'not in'):
-            values = value if isinstance(value, (list, tuple, set)) else [value]
-            positive = (True in values) == (operator == 'in')
+    @api.model
+    def _bool_search_domain(self, operator, value, true_ids):
+        """Domain for 'boolean field OPERATOR value' where the field is True
+        exactly for the loans in true_ids. Works for every operator form Odoo
+        may hand over (=, !=, in, not in, with a bool or a set of bools)."""
+        if operator in ('in', NOT_IN):
+            values = list(value) if isinstance(value, (list, tuple, set, frozenset)) \
+                or hasattr(value, '__iter__') and not isinstance(value, (str, bytes)) else [value]
+
+            def ok(b):
+                return (b in values) == (operator == 'in')
         elif operator == '!=':
-            positive = not value
+            def ok(b):
+                return b != bool(value)
         else:
-            positive = bool(value)
+            def ok(b):
+                return b == bool(value)
+        match_true, match_false = ok(True), ok(False)
+        if match_true and match_false:
+            return [(1, '=', 1)]
+        if match_true:
+            return [('id', 'in', list(true_ids))]
+        if match_false:
+            return [('id', NOT_IN, list(true_ids))] if true_ids else [(1, '=', 1)]
+        return [(0, '=', 1)]
+
+    def _search_guarantor_resigning(self, operator, value):
         ids = self._resigning_loan_ids()
-        return [('id', 'in' if positive else 'not in', ids)]
+        _logger.warning("RESL guarantor_resigning search: operator=%r value=%r (%s) -> %d loans",
+                        operator, value, type(value).__name__, len(ids))
+        return self._bool_search_domain(operator, value, ids)
+
+    @api.model
+    def action_open_replacement_loans(self):
+        """Loans Needing Replacement: loans flagged as needing a replacement
+        plus loans where a live guarantor has a release_date in hr_resignation.
+        The ids are worked out here (not through a field search), and the list
+        opens on exactly those loans, within what the user is allowed to see."""
+        wanted = set(self._resigning_loan_ids())
+        wanted |= set(self.search([('needs_guarantor_replacement', '=', True)]).ids)
+        ids = self.search([('id', 'in', list(wanted)), ('custom_saved', '=', True)]).ids \
+            if wanted else []
+        action = self.env[ACT_WINDOW]._for_xml_id('resl.action_resl_loans_replacement_needed')
+        action['domain'] = [('id', 'in', ids)]
+        return action
 
     def _compute_guarantor_resignation(self):
         lines, dates = self._resigning_guarantee_lines()
@@ -730,19 +800,19 @@ class ReslLoan(models.Model):
                 "%s - release date %s" % (l.guarantor_id.name, dates[l.guarantor_id.id])
                 for l in hits)
 
-    @api.depends('guarantor_line_ids.state', 'guarantor_line_ids.guarantor_id', 'employee_id',
-                 'guarantor_line_ids.replaces_id')
+    @api.depends(GL_STATE, GL_GUARANTOR, 'employee_id',
+                 GL_REPLACES)
     def _compute_has_active_guarantor(self):
         """True when no further guarantor can/needs to be added: either one
         guarantor whose salary covers the borrower, or two guarantors. While the
         only guarantor's salary is NOT enough ('needs_second'), this stays False
         so Find Guarantor remains available for the second one."""
-        Validations = self.env['resl.validations']
+        validations_model = self.env[RESL_VALIDATIONS]
         for loan in self:
             loan.has_active_guarantor = bool(loan.employee_id) and \
-                Validations.guarantor_slot_state(loan) == 'full'
+                validations_model.guarantor_slot_state(loan) == 'full'
 
-    @api.depends('guarantor_line_ids.state', 'guarantor_line_ids.guarantor_id')
+    @api.depends(GL_STATE, GL_GUARANTOR)
     def _compute_can_respond_as_guarantor(self):
         """Drives the header Accept/Reject buttons: true only when the
         logged-in user is themself the guarantor on one of this loan's
@@ -772,28 +842,28 @@ class ReslLoan(models.Model):
         role is defined by job position rather than by a fixed user.
         Returns an (possibly empty) hr.employee recordset, limit 1.
         """
-        Employee = self.env['hr.employee'].sudo()
+        employee_model = self.env[HR_EMPLOYEE].sudo()
         domain = [('user_id', '!=', False)]
         if ou:
             # match_any_ou: a role holder that COVERS several operating units
             # (e.g. a Division Manager over many districts) is listed under
             # "Operating Units" (operating_unit_ids), and their own default
             # OU is often a different one. Accept either.
-            if match_any_ou and 'operating_unit_ids' in Employee._fields:
+            if match_any_ou and 'operating_unit_ids' in employee_model._fields:
                 domain += ['|',
                            ('default_operating_unit_id', '=', ou.id),
                            ('operating_unit_ids', 'in', [ou.id])]
             else:
                 domain.append(('default_operating_unit_id', '=', ou.id))
         if exclude_employee_ids:
-            domain.append(('id', 'not in', list(exclude_employee_ids)))
+            domain.append(('id', NOT_IN, list(exclude_employee_ids)))
 
         # Match the Job Position name OR the free-text Job Title, so a role
         # holder is found whichever of the two HR filled in.
         leaves = []
         for kw in include_keywords:
-            leaves.append(('job_id.name', 'ilike', kw))
-            if 'job_title' in Employee._fields:
+            leaves.append((JOB_NAME, 'ilike', kw))
+            if 'job_title' in employee_model._fields:
                 leaves.append(('job_title', 'ilike', kw))
         if len(leaves) > 1:
             domain += ['|'] * (len(leaves) - 1) + leaves
@@ -801,9 +871,9 @@ class ReslLoan(models.Model):
             domain += leaves
 
         for kw in (exclude_keywords or []):
-            domain.append(('job_id.name', 'not ilike', kw))
+            domain.append((JOB_NAME, 'not ilike', kw))
 
-        return Employee.search(domain, order=order, limit=1)
+        return employee_model.search(domain, order=order, limit=1)
 
     def _find_role_employee_by_group(self, group_xmlid, ou=None, exclude_employee_ids=None,
                                      match_any_ou=False, order=None):
@@ -825,24 +895,24 @@ class ReslLoan(models.Model):
         try:
             group = self.env.ref(group_xmlid)
         except ValueError:
-            return self.env['hr.employee']
-        Employee = self.env['hr.employee'].sudo()
+            return self.env[HR_EMPLOYEE]
+        employee_model = self.env[HR_EMPLOYEE].sudo()
         # Odoo 19 renamed res.groups' "users" field to user_ids (direct
         # members) / all_user_ids (direct + via an implying group).
         domain = [('user_id', 'in', group.all_user_ids.ids)]
         if ou:
-            if match_any_ou and 'operating_unit_ids' in Employee._fields:
+            if match_any_ou and 'operating_unit_ids' in employee_model._fields:
                 domain += ['|',
                            ('default_operating_unit_id', '=', ou.id),
                            ('operating_unit_ids', 'in', [ou.id])]
             else:
                 domain.append(('default_operating_unit_id', '=', ou.id))
         if exclude_employee_ids:
-            domain.append(('id', 'not in', list(exclude_employee_ids)))
-        return Employee.search(domain, order=order, limit=1)
+            domain.append(('id', NOT_IN, list(exclude_employee_ids)))
+        return employee_model.search(domain, order=order, limit=1)
 
     @api.depends('employee_id', 'employee_id.default_operating_unit_id',
-                 'employee_id.job_id', 'employee_id.user_id',
+                 'employee_id.job_id', EMPLOYEE_USER,
                  'employee_id.department_id')
     def _compute_designated_approver(self):
         """
@@ -884,7 +954,7 @@ class ReslLoan(models.Model):
                 loan.approver_routing_source = False
                 continue
 
-            ou = self.env['resl.validations'].get_employee_operating_unit(emp)
+            ou = self.env[RESL_VALIDATIONS].get_employee_operating_unit(emp)
             work_unit_type = getattr(ou, 'work_unit_type', False) if ou else False
             loan.operating_unit_id = ou.id if ou else False
 
@@ -909,14 +979,14 @@ class ReslLoan(models.Model):
             #    of THAT work unit; if the borrower IS that Manager, the
             #    Accountant (Disbursement) of the same work unit approves.
             if approver_user:
-                pass
+                _logger.debug("Approver already resolved by a routing rule for loan %s", loan.id)
             elif work_unit_type in ('branch', 'sub_branch', 'service_center'):
                 manager_emp = self._find_role_employee(
                     ['manager'], ou=ou,
                     exclude_keywords=['accountant', self._BRANCH_ACCOUNTANT_TITLE]
                 )
                 if manager_emp and manager_emp.id == emp.id:
-                    approver_role = "Accountant (Disbursement)"
+                    approver_role = ROLE_ACCOUNTANT_DISB
                     # Branch Accountant = job title "Branch Sales and
                     # Service Supervisor-I" OR the "Branch Accountant"
                     # role assigned in Settings, scoped to this branch.
@@ -939,9 +1009,9 @@ class ReslLoan(models.Model):
             elif work_unit_type in ('district_office', 'regional_office'):
                 director_emp = self._find_role_employee(['director'], ou=ou)
                 if director_emp and director_emp.id == emp.id:
-                    approver_role = "RESL District"
+                    approver_role = ROLE_RESL_DISTRICT
                     dm_emp = self._find_role_employee_by_group(
-                        'resl.group_resl_district', ou=ou,
+                        GROUP_RESL_DISTRICT, ou=ou,
                         exclude_employee_ids=exclude_self, match_any_ou=True,
                     )
                     approver_user = dm_emp.user_id if dm_emp else False
@@ -956,7 +1026,7 @@ class ReslLoan(models.Model):
             #    borrower IS the HO Approver, HR Approver approves instead.
             elif work_unit_type in ('head_office', 'other') or not work_unit_type:
                 ho_scope = ou if work_unit_type == 'head_office' else None
-                ho_group = self.env.ref('resl.group_resl_ho_approver', raise_if_not_found=False)
+                ho_group = self.env.ref(GROUP_RESL_HO_APPROVER, raise_if_not_found=False)
                 borrower_is_ho = bool(
                     ho_group and emp.user_id and emp.user_id in ho_group.sudo().all_user_ids
                 )
@@ -966,30 +1036,30 @@ class ReslLoan(models.Model):
                     # Approvers exist. Only if no HR Approver can be found does
                     # it fall back to another HO Approver.
                     sr_emp = self._find_role_employee_by_group(
-                        'resl.group_resl_hr_senior', exclude_employee_ids=exclude_self,
+                        GROUP_RESL_HR_SENIOR, exclude_employee_ids=exclude_self,
                     )
                     if sr_emp:
                         approver_role = "HR Approver"
                         approver_user = sr_emp.user_id
                     else:
                         ho_emp = self._find_role_employee_by_group(
-                            'resl.group_resl_ho_approver', exclude_employee_ids=exclude_self,
+                            GROUP_RESL_HO_APPROVER, exclude_employee_ids=exclude_self,
                         )
-                        approver_role = "HO Approver" if ho_emp else "HR Approver"
+                        approver_role = ROLE_HO_APPROVER if ho_emp else "HR Approver"
                         approver_user = ho_emp.user_id if ho_emp else False
                 else:
                     # Normal Head Office request -> the HO Approver (never the
                     # borrower). Prefer one in the borrower's own OU, else any.
                     ho_emp = self._find_role_employee_by_group(
-                        'resl.group_resl_ho_approver', ou=ho_scope,
+                        GROUP_RESL_HO_APPROVER, ou=ho_scope,
                         exclude_employee_ids=exclude_self,
                     )
                     if not ho_emp and ho_scope:
                         ho_emp = self._find_role_employee_by_group(
-                            'resl.group_resl_ho_approver',
+                            GROUP_RESL_HO_APPROVER,
                             exclude_employee_ids=exclude_self,
                         )
-                    approver_role = "HO Approver"
+                    approver_role = ROLE_HO_APPROVER
                     approver_user = ho_emp.user_id if ho_emp else False
 
             # NOTE: there is intentionally NO reporting-line (parent_id)
@@ -1016,11 +1086,18 @@ class ReslLoan(models.Model):
     @api.model
     def _recompute_all_routing(self):
         """Re-resolve the STORED routing fields (work unit, designated
-        approver, disbursement officer) of every loan. Called on module
-        upgrade so old records that were routed to the reporting-line
-        manager stop being visible to that manager."""
+        approver, disbursement officer) of every loan once per database.
+
+        Open loans stay up-to-date dynamically and via routing rule updates;
+        recomputing all closed/historical loans on every module upgrade is slow
+        and only needed once.
+        """
+        ICP = self.env['ir.config_parameter'].sudo()
+        if ICP.get_param('resl.routing_recomputed_v1'):
+            return True
         loans = self.sudo().with_context(active_test=False).search([])
         loans._compute_designated_approver()
+        ICP.set_param('resl.routing_recomputed_v1', '1')
         return True
 
     def _resolve_rule_approver(self, emp, ou, work_unit_type):
@@ -1037,16 +1114,16 @@ class ReslLoan(models.Model):
           Head Office / other : "HO Approver"; when the borrower IS the HO
                      approver -> "HR Approver".
         """
-        Rule = self.env['resl.routing.rule']
+        rule_model = self.env[RESL_ROUTING_RULE]
         if work_unit_type in ('branch', 'sub_branch', 'service_center'):
             tier, main, second = 'branch', 'approver', 'manager_approver'
         elif work_unit_type in ('district_office', 'regional_office'):
             tier, main, second = 'district', 'approver', 'director_approver'
         else:
             tier, main, second = 'head_office', 'ho_approver', 'hr_approver'
-        if not (Rule.has_rules(tier, main) or Rule.has_rules(tier, second)):
+        if not (rule_model.has_rules(tier, main) or rule_model.has_rules(tier, second)):
             return False, False
-        labels = dict(self.env['resl.routing.rule']._fields['role'].selection)
+        labels = dict(self.env[RESL_ROUTING_RULE]._fields['role'].selection)
         # The borrower IS one of the approvers (e.g. any Branch Manager - I listed
         # on the Approver line): the request always goes to the Approver's
         # Approver, never to a colleague who holds the same position.
@@ -1056,8 +1133,8 @@ class ReslLoan(models.Model):
             and emp.sudo().user_id in ba_group.sudo().all_user_ids
             and (emp.sudo().default_operating_unit_id == ou
                  or ('operating_unit_ids' in emp._fields and ou in emp.sudo().operating_unit_ids)))
-        if is_branch_approver or emp in Rule.holders(tier, main, emp, ou):
-            above = Rule.resolve(tier, second, emp, ou, exclude_ids=[emp.id])
+        if is_branch_approver or emp in rule_model.holders(tier, main, emp, ou):
+            above = rule_model.resolve(tier, second, emp, ou, exclude_ids=[emp.id])
             if above:
                 return above[:1].user_id, labels[second]
             return False, False
@@ -1066,10 +1143,10 @@ class ReslLoan(models.Model):
             # the user assigned to this branch approves its requests.
             ba = self._find_role_employee_by_group(
                 'resl.group_resl_branch_approver', ou=ou, exclude_employee_ids=[emp.id],
-                match_any_ou=True, order='name asc, id asc')
+                match_any_ou=True, order=ORDER_NAME_ID)
             if ba:
                 return ba[:1].user_id, _("Branch Approver")
-        others = Rule.resolve(tier, main, emp, ou, exclude_ids=[emp.id])
+        others = rule_model.resolve(tier, main, emp, ou, exclude_ids=[emp.id])
         if others:
             return others[:1].user_id, labels[main]
         return False, False
@@ -1093,12 +1170,12 @@ class ReslLoan(models.Model):
 
         Returns (res.users recordset, role label or False).
         """
-        Users = self.env['res.users']
-        Rule = self.env['resl.routing.rule']
+        users_model = self.env[RES_USERS]
+        rule_model = self.env[RESL_ROUTING_RULE]
         try:
             with self.env.cr.savepoint():
                 if work_unit_type in ('branch', 'sub_branch', 'service_center'):
-                    tier, label = 'branch', "Accountant (Disbursement)"
+                    tier, label = 'branch', ROLE_ACCOUNTANT_DISB
                 elif work_unit_type in ('district_office', 'regional_office'):
                     tier, label = 'district', "RESL District (Disbursement)"
                 else:
@@ -1106,21 +1183,21 @@ class ReslLoan(models.Model):
                 disb_role = 'hr_accountant' if tier == 'head_office' else 'disbursor'
                 backup_role = disb_role + '_backup'
                 if tier:
-                    people = Rule.resolve(tier, disb_role, emp, ou, exclude_ids=[emp.id])
+                    people = rule_model.resolve(tier, disb_role, emp, ou, exclude_ids=[emp.id])
                     if people:
                         return people.mapped('user_id'), label
                     # The borrower IS the Disburser: the Disburser's Disburser
                     # (Configuration > Approvers & Disbursors) disburses the loan.
-                    if Rule.has_rules(tier, backup_role) and Rule.resolve(
+                    if rule_model.has_rules(tier, backup_role) and rule_model.resolve(
                             tier, disb_role, emp, ou):
-                        backup = Rule.resolve(tier, backup_role, emp, ou,
+                        backup = rule_model.resolve(tier, backup_role, emp, ou,
                                               exclude_ids=[emp.id])
                         if backup:
                             return backup.mapped('user_id'), label
         except Exception:
             _logger.exception("RESL: disbursor rule lookup failed")
         user, role = self._resolve_disbursement_officer_legacy(emp, ou, work_unit_type)
-        return (user or Users), role
+        return (user or users_model), role
 
     def _resolve_disbursement_officer(self, emp, ou, work_unit_type):
         """First disbursement officer only (kept for older callers)."""
@@ -1145,7 +1222,7 @@ class ReslLoan(models.Model):
 
         Returns (res.users record or False, role label or False).
         """
-        label_acct = "Accountant (Disbursement)"
+        label_acct = ROLE_ACCOUNTANT_DISB
         if work_unit_type in ('branch', 'sub_branch', 'service_center'):
             # The branch has exactly ONE Branch Accountant (first by name
             # when several qualify). If the borrower is that person they
@@ -1159,7 +1236,7 @@ class ReslLoan(models.Model):
             if self._is_resl_district_user(emp) and emp.user_id:
                 return emp.user_id, label
             dm = self._find_role_employee_by_group(
-                'resl.group_resl_district', ou=ou, match_any_ou=True,
+                GROUP_RESL_DISTRICT, ou=ou, match_any_ou=True,
             )
             return (dm.user_id if dm else False), label
         return False, False
@@ -1168,7 +1245,7 @@ class ReslLoan(models.Model):
     def _is_resl_district_user(self, employee):
         """True when the employee's user holds the RESL District role."""
         user = employee.sudo().user_id
-        group = self.env.ref('resl.group_resl_district', raise_if_not_found=False)
+        group = self.env.ref(GROUP_RESL_DISTRICT, raise_if_not_found=False)
         return bool(user and group and user in group.sudo().all_user_ids)
 
     # Job titles that act as the Branch Accountant. Level 1 is
@@ -1213,7 +1290,7 @@ class ReslLoan(models.Model):
         alphabetical order of employee name - so only that person is the
         approver / disbursement officer (notified, with access); the others
         get nothing. Returns an hr.employee recordset."""
-        Employee = self.env['hr.employee'].sudo()
+        employee_model = self.env[HR_EMPLOYEE].sudo()
         cands = self._find_role_employee_all(
             [self._BRANCH_ACCOUNTANT_TITLE], ou=ou,
             exclude_employee_ids=exclude_employee_ids,
@@ -1224,32 +1301,32 @@ class ReslLoan(models.Model):
         emp = self._find_role_employee_by_group(
             'resl.group_resl_branch_accountant', ou=ou,
             exclude_employee_ids=exclude_employee_ids,
-            order='name asc, id asc',
+            order=ORDER_NAME_ID,
         )
         if emp:
             return emp
         lvl2 = cands.filtered(lambda e: self._branch_accountant_level(e) == 2)
-        return lvl2[:1] if lvl2 else Employee
+        return lvl2[:1] if lvl2 else employee_model
 
     @api.model
     def _find_role_employee_all(self, include_keywords, ou=None, exclude_employee_ids=None):
         """Like _find_role_employee but returns ALL matches, ordered by name."""
-        Employee = self.env['hr.employee'].sudo()
+        employee_model = self.env[HR_EMPLOYEE].sudo()
         domain = [('user_id', '!=', False)]
         if ou:
             domain.append(('default_operating_unit_id', '=', ou.id))
         if exclude_employee_ids:
-            domain.append(('id', 'not in', list(exclude_employee_ids)))
+            domain.append(('id', NOT_IN, list(exclude_employee_ids)))
         leaves = []
         for kw in include_keywords:
-            leaves.append(('job_id.name', 'ilike', kw))
-            if 'job_title' in Employee._fields:
+            leaves.append((JOB_NAME, 'ilike', kw))
+            if 'job_title' in employee_model._fields:
                 leaves.append(('job_title', 'ilike', kw))
         if len(leaves) > 1:
             domain += ['|'] * (len(leaves) - 1) + leaves
         elif leaves:
             domain += leaves
-        return Employee.search(domain, order='name asc, id asc')
+        return employee_model.search(domain, order=ORDER_NAME_ID)
 
     @api.model
     def _is_branch_accountant_employee(self, employee):
@@ -1272,8 +1349,8 @@ class ReslLoan(models.Model):
         loan = self.sudo()
         emp = loan.employee_id
         if not emp:
-            return self.env['res.users']
-        ou = self.env['resl.validations'].get_employee_operating_unit(emp)
+            return self.env[RES_USERS]
+        ou = self.env[RESL_VALIDATIONS].get_employee_operating_unit(emp)
         wut = getattr(ou, 'work_unit_type', False) if ou else False
         officers, _role = loan._resolve_disbursement_officers(emp, ou, wut)
         return officers or loan.disbursement_officer_ids or loan.disbursement_officer_id
@@ -1293,7 +1370,7 @@ class ReslLoan(models.Model):
             return
         try:
             todo = users.sudo()
-            todo |= self.env['res.users'].sudo().browse(
+            todo |= self.env[RES_USERS].sudo().browse(
                 [u for user in todo for u in user._resl_delegate_users().ids])
             missing = todo - group.sudo().all_user_ids
             if missing:
@@ -1304,27 +1381,60 @@ class ReslLoan(models.Model):
 
     @api.model
     def _sync_reviewer_group(self):
+        """Never lets a failure here break an upgrade or leave the database
+        transaction aborted: it runs inside its own savepoint (no flush)."""
+        try:
+            with self.env.cr.savepoint(flush=False):
+                self._sync_reviewer_group_now()
+        except Exception:
+            _logger.exception('Could not synchronise the RESL approver group')
+        return True
+
+    @api.model
+    def _sync_reviewer_group_now(self):
         """Members of resl.group_resl_reviewer = every approver of a request
         (stored designated approver) and the people they delegate to."""
         group = self.env.ref('resl.group_resl_reviewer', raise_if_not_found=False)
         if not group:
-            return True
-        Users = self.env['res.users'].sudo()
-        Loan = self.sudo().with_context(active_test=False)
-        wanted = Users
-        for fname in ('designated_approver_id', 'manager_user_id'):
-            for res in Loan._read_group([('del_flag', '!=', True), (fname, '!=', False)],
+            return
+        users_model = self.env[RES_USERS].sudo()
+        loan_model = self.sudo().with_context(active_test=False)
+        wanted = users_model
+        # 1) people a request is routed to (approver / disbursement officer)
+        for fname in ('designated_approver_id', 'manager_user_id',
+                      'disbursement_officer_id', 'disbursement_officer_ids'):
+            if fname not in loan_model._fields:
+                continue
+            for res in loan_model._read_group([('archive_flag', '!=', True), (fname, '!=', False)],
                                         [fname], ['__count']):
                 wanted |= res[0]
+        # 2) people assigned as approver / disburser in the configuration
+        #    (Configuration > Approvers & Disbursors, branch / district / HO)
+        try:
+            employee_model = self.env[HR_EMPLOYEE].sudo()
+            for rule in self.env[RESL_ROUTING_RULE].sudo().search([]):
+                emps = rule.employee_ids
+                jobs = rule.job_line_ids.mapped('job_id')
+                if jobs:
+                    emps |= employee_model.search([('job_id', 'in', jobs.ids), ('user_id', '!=', False)])
+                wanted |= emps.mapped('user_id')
+        except Exception:
+            _logger.exception('Could not read the approvers / disbursors of the routing rules')
+        # 3) people given an approving / disbursing role in the settings
+        for xmlid in (GROUP_RESL_MANAGER, GROUP_RESL_HR,
+                      GROUP_RESL_HO_APPROVER, GROUP_RESL_HR_SENIOR,
+                      GROUP_RESL_HR_ACCOUNTANT, 'resl.group_resl_admin'):
+            role_group = self.env.ref(xmlid, raise_if_not_found=False)
+            if role_group:
+                wanted |= role_group.sudo().all_user_ids.filtered('active')
         for user in list(wanted):
             wanted |= user._resl_delegate_users()
         members = group.sudo().user_ids
-        writer = Users.with_context(resl_syncing_groups=True)
+        writer = users_model.with_context(resl_syncing_groups=True)
         if wanted - members:
             writer.browse((wanted - members).ids).write({'group_ids': [(4, group.id)]})
         if members - wanted:
             writer.browse((members - wanted).ids).write({'group_ids': [(3, group.id)]})
-        return True
 
     @api.model
     def _cron_refresh_disbursement_routing(self):
@@ -1334,7 +1444,7 @@ class ReslLoan(models.Model):
         while the role holder was not yet set up."""
         if not self.env.context.get('resl_syncing_groups'):
             try:
-                self.env['resl.routing.rule'].sync_role_groups()
+                self.env[RESL_ROUTING_RULE].sync_role_groups()
             except Exception:
                 _logger.exception('Failed to synchronise the RESL Head Office role groups')
         try:
@@ -1386,12 +1496,34 @@ class ReslLoan(models.Model):
             return True
         # The Odoo Administrator / RESL Admin see every request but approve
         # only the requests routed to them (as the approver or a delegate).
-        if user.has_group('base.group_system') or user._resl_is_admin():
+        if user.has_group(GROUP_SYSTEM) or user._resl_is_admin():
             return False
         return bool(
-            user._resl_has_group('resl.group_resl_manager')
-            or user._resl_has_group('resl.group_resl_hr')
+            user._resl_has_group(GROUP_RESL_MANAGER)
+            or user._resl_has_group(GROUP_RESL_HR)
         )
+
+    def _compute_is_my_review(self):
+        ids = self.env.user._resl_effective_user_ids()
+        for loan in self:
+            loan.is_my_review = bool(
+                loan.designated_approver_id.id in ids
+                or loan.manager_user_id.id in ids)
+
+    def _search_is_my_review(self, operator, value):
+        ids = self.env.user._resl_effective_user_ids()
+        if operator in ('in', NOT_IN):
+            values = list(value) if hasattr(value, '__iter__') and not isinstance(value, (str, bytes)) else [value]
+            positive = (True in values) == (operator == 'in')
+        elif operator == '!=':
+            positive = not value
+        else:
+            positive = bool(value)
+        if positive:
+            return ['|', ('designated_approver_id', 'in', ids),
+                    ('manager_user_id', 'in', ids)]
+        return ['&', ('designated_approver_id', NOT_IN, ids),
+                ('manager_user_id', NOT_IN, ids)]
 
     def _compute_is_my_disbursement(self):
         ids = self.env.user._resl_effective_user_ids()
@@ -1402,23 +1534,24 @@ class ReslLoan(models.Model):
 
     def _search_is_my_disbursement(self, operator, value):
         ids = self.env.user._resl_effective_user_ids()
-        # Odoo 19 turns ('f', '=', True) into ('f', 'in', [True]).
-        if operator in ('in', 'not in'):
-            values = value if isinstance(value, (list, tuple, set)) else [value]
+        if operator in ('in', NOT_IN):
+            values = list(value) if hasattr(value, '__iter__') and not isinstance(value, (str, bytes)) else [value]
             positive = (True in values) == (operator == 'in')
+        elif operator == '!=':
+            positive = not value
         else:
-            positive = (operator == '=') == bool(value)
+            positive = bool(value)
         if positive:
             return ['|', ('disbursement_officer_id', 'in', ids),
                     ('disbursement_officer_ids', 'in', ids)]
-        return ['&', ('disbursement_officer_id', 'not in', ids),
-                ('disbursement_officer_ids', 'not in', ids)]
+        return ['&', ('disbursement_officer_id', NOT_IN, ids),
+                ('disbursement_officer_ids', NOT_IN, ids)]
 
     def _compute_role_flags(self):
         user = self.env.user
         ho = user._resl_has_group  # delegation-aware
-        audit = ho('resl.group_resl_hr_auditor') or user._resl_is_admin()
-        hr_acct = ho('resl.group_resl_hr') or ho('resl.group_resl_hr_accountant')
+        audit = ho(GROUP_RESL_HR_AUDITOR) or user._resl_is_admin()
+        hr_acct = ho(GROUP_RESL_HR) or ho(GROUP_RESL_HR_ACCOUNTANT)
         for loan in self:
             loan.can_ho_replace = loan._user_can_replace_any_stage(user)
             loan.can_audit_request = audit
@@ -1465,23 +1598,23 @@ class ReslLoan(models.Model):
             # Disburser (or another HR Disburser) does it.
             if (not officers and loan.disbursement_requested and loan.approver_id
                     and loan.approver_id.id != user.id):
-                rules = self.env['resl.routing.rule'].sudo().search([
+                rules = self.env[RESL_ROUTING_RULE].sudo().search([
                     ('tier', '=', 'head_office'), ('role', '=', 'hr_accountant'),
                     ('allow_self_disburse', '=', True)])
                 for rule in rules:
                     if loan.employee_id in rule._pick(
-                            self.env['hr.employee'].browse(), False, None, all_matches=True):
+                            self.env[HR_EMPLOYEE].browse(), False, None, all_matches=True):
                         return True
             return False
         if officers:
             return bool(set(officers.ids) & set(user._resl_effective_user_ids()))
         # The Odoo Administrator / RESL Admin see every request but disburse
         # only as a real disburser (an officer above, or an HR Accountant).
-        if user.has_group('base.group_system') or user._resl_is_admin():
-            return bool(user._resl_has_group('resl.group_resl_hr_accountant'))
+        if user.has_group(GROUP_SYSTEM) or user._resl_is_admin():
+            return bool(user._resl_has_group(GROUP_RESL_HR_ACCOUNTANT))
         return bool(
-            user._resl_has_group('resl.group_resl_hr')
-            or user._resl_has_group('resl.group_resl_hr_accountant')
+            user._resl_has_group(GROUP_RESL_HR)
+            or user._resl_has_group(GROUP_RESL_HR_ACCOUNTANT)
         )
 
     @api.depends('disbursement_officer_id', 'status', 'core_banking_status', 'employee_id',
@@ -1495,29 +1628,45 @@ class ReslLoan(models.Model):
 
     @api.depends('disbursement_officer_role', 'disbursement_requested',
                  'disbursement_requested_by_id', 'disbursed_by_id', 'core_banking_status',
-                 'designated_approver_role')
+                 'designated_approver_role', 'disbursement_officer_id')
     def _compute_disbursement_roles(self):
         env = self.env
         def _users(xmlid):
             grp = env.ref(xmlid, raise_if_not_found=False)
-            return grp.sudo().all_user_ids if grp else env['res.users']
-        auditors = _users('resl.group_resl_hr_auditor')
-        hr_accountants = _users('resl.group_resl_hr_accountant')
+            return grp.sudo().all_user_ids if grp else env[RES_USERS]
+        auditors = _users(GROUP_RESL_HR_AUDITOR)
+        hr_accountants = _users(GROUP_RESL_HR_ACCOUNTANT)
         for loan in self:
             officer_role = loan.disbursement_officer_role or ''
             if officer_role.startswith('Accountant'):
                 level, disb_label = 'branch', 'Branch Accountant'
-            elif officer_role.startswith('RESL District'):
+            elif officer_role.startswith(ROLE_RESL_DISTRICT):
                 level, disb_label = 'district', 'District Officer (RESL District)'
             else:
                 level, disb_label = 'head_office', 'HO Disburser'
+            # The Level is the work unit of the DISBURSER: the person who
+            # disbursed the loan, otherwise the officer it is routed to. A
+            # Branch Accountant works in a branch, a district officer in a
+            # district office, an HO disburser in the head office. The role name
+            # above is only the fallback when that person has no work unit.
+            disburser = loan.disbursed_by_id if (
+                loan.disbursed_by_id and loan.core_banking_status == 'disbursed'
+            ) else (loan.disbursement_officer_id or loan.disbursement_officer_ids[:1])
+            employee = disburser.sudo().employee_ids[:1] if disburser else False
+            unit_type = employee.default_operating_unit_id.work_unit_type if employee else False
+            if unit_type in ('branch', 'sub_branch', 'service_center'):
+                level = 'branch'
+            elif unit_type in ('district_office', 'regional_office'):
+                level = 'district'
+            elif unit_type == 'head_office':
+                level = 'head_office'
             loan.disbursement_level = level
 
             req_user = loan.disbursement_requested_by_id
             if loan.disbursement_requested and req_user:
                 if level == 'head_office':
                     loan.disbursement_requested_by_role = (
-                        'HR Auditor' if req_user in auditors else 'HR Officer / Admin'
+                        ROLE_HR_AUDITOR if req_user in auditors else 'HR Officer / Admin'
                     )
                 else:
                     loan.disbursement_requested_by_role = (
@@ -1535,10 +1684,33 @@ class ReslLoan(models.Model):
             else:
                 loan.disbursed_by_role = False
 
-    @api.depends('guarantor_line_ids.state', 'guarantor_line_ids.guarantor_id',
-                 'guarantor_line_ids.replaced_by_id', 'guarantor_line_ids.replaces_id')
+    @api.model
+    def _refresh_disbursement_levels(self):
+        """Recompute the stored Level (and the roles that go with it) once per
+        database for historical records, and only for uncomputed loans on
+        subsequent upgrades."""
+        try:
+            with self.env.cr.savepoint(flush=False):
+                ICP = self.env['ir.config_parameter'].sudo()
+                already_done = bool(ICP.get_param('resl.disbursement_levels_refreshed_v1'))
+                domain = [('disbursement_level', '=', False)] if already_done else []
+                loans = self.sudo().with_context(
+                    active_test=False, resl_include_unsaved=True).search(domain)
+                if loans:
+                    for name in ('disbursement_level', 'disbursement_requested_by_role',
+                                 'disbursed_by_role'):
+                        self.env.add_to_compute(self._fields[name], loans)
+                    loans.flush_recordset()
+                if not already_done:
+                    ICP.set_param('resl.disbursement_levels_refreshed_v1', '1')
+        except Exception:
+            _logger.exception('Could not refresh the disbursement level of the requests')
+        return True
+
+    @api.depends(GL_STATE, GL_GUARANTOR,
+                 'guarantor_line_ids.replaced_by_id', GL_REPLACES)
     def _compute_guarantors_summary(self):
-        labels = dict(self.env['resl.loan.guarantee']._fields['state'].selection)
+        labels = dict(self.env[RESL_GUARANTEE]._fields['state'].selection)
         for loan in self:
             current, replaced = [], []
             for line in loan.sudo().guarantor_line_ids.sorted('id'):
@@ -1583,7 +1755,7 @@ class ReslLoan(models.Model):
         """Ask the approver for the (mandatory) justification before rejecting."""
         self.ensure_one()
         return {
-            'type': 'ir.actions.act_window',
+            'type': ACT_WINDOW,
             'name': _('Reject Request'),
             'res_model': 'resl.loan.reject.wizard',
             'view_mode': 'form',
@@ -1612,7 +1784,7 @@ class ReslLoan(models.Model):
         else:
             # Head Office without a configured HO Disburser: any HR Accountant
             # (or Admin) may send the approved loan back to the approver.
-            if user._resl_has_group('resl.group_resl_hr_accountant'):
+            if user._resl_has_group(GROUP_RESL_HR_ACCOUNTANT):
                 return 'officer'
         # (the Administrator only sees: no 'admin' role to reject here)
         return False
@@ -1685,8 +1857,8 @@ class ReslLoan(models.Model):
                 'disbursement_requested_date': False,
             }
             role_name = {
-                'accountant': 'HR Accountant', 'auditor': 'HR Auditor',
-                'officer': sloan.disbursement_officer_role or 'Disbursement Officer',
+                'accountant': 'HR Accountant', 'auditor': ROLE_HR_AUDITOR,
+                'officer': sloan.disbursement_officer_role or ROLE_DISB_OFFICER,
                 'admin': 'Admin',
             }[role]
             if role == 'accountant':
@@ -1696,13 +1868,13 @@ class ReslLoan(models.Model):
                     "Disbursement request rejected by %(user)s (HR Accountant) and returned "
                     "to the HR Auditor, who can request disbursement again."
                 ) % {'user': user.name}, reason))
-                auditor_group = self.env.ref('resl.group_resl_hr_auditor', raise_if_not_found=False)
-                auditors = auditor_group.sudo().all_user_ids.filtered('active') if auditor_group else self.env['res.users']
+                auditor_group = self.env.ref(GROUP_RESL_HR_AUDITOR, raise_if_not_found=False)
+                auditors = auditor_group.sudo().all_user_ids.filtered('active') if auditor_group else self.env[RES_USERS]
                 for auditor in auditors:
                     for notify_user in auditor._resl_notify_users():
                         try:
                             sloan.activity_schedule(
-                                'mail.mail_activity_data_todo',
+                                ACTIVITY_TODO,
                                 user_id=notify_user.id,
                                 summary=_("Disbursement rejected for loan %s") % sloan.name,
                                 note=self._text_with_reason(
@@ -1718,7 +1890,7 @@ class ReslLoan(models.Model):
                                  **sloan._rejection_vals(user, reason, role_name)))
                 sloan._compute_designated_approver()
                 role_label = {
-                    'auditor': _("HR Auditor"), 'officer': _("Disbursement Officer"), 'admin': _("Admin"),
+                    'auditor': _("HR Auditor"), 'officer': self._disb_officer_label(), 'admin': _("Admin"),
                 }[role]
                 sloan.message_post(body=self._text_with_reason(_(
                     "Request rejected by %(user)s (%(role)s) and returned to the approver for review."
@@ -1728,7 +1900,7 @@ class ReslLoan(models.Model):
                     for notify_user in target._resl_notify_users():
                         try:
                             sloan.activity_schedule(
-                                'mail.mail_activity_data_todo',
+                                ACTIVITY_TODO,
                                 user_id=notify_user.id,
                                 summary=_("Loan %s returned for review") % sloan.name,
                                 note=self._text_with_reason(
@@ -1739,9 +1911,9 @@ class ReslLoan(models.Model):
                         except Exception:
                             _logger.exception('Failed to notify approver for loan %s', loan.id)
                 try:
-                    ids = sloan.guarantor_line_ids.mapped('guarantor_id.id')
+                    ids = sloan.guarantor_line_ids.mapped(GUARANTOR_ID_ID)
                     if ids:
-                        self.env['hr.employee'].sudo().recompute_all_guarantee_counts(ids)
+                        self.env[HR_EMPLOYEE].sudo().recompute_all_guarantee_counts(ids)
                 except Exception:
                     _logger.exception('Failed to refresh guarantee counts for loan %s', loan.id)
 
@@ -1763,8 +1935,8 @@ class ReslLoan(models.Model):
         more.)"""
         self.ensure_one()
         loan = self.sudo()
-        group = self.env.ref('resl.group_resl_hr_accountant', raise_if_not_found=False)
-        accountants = group.sudo().all_user_ids.filtered('active') if group else self.env['res.users']
+        group = self.env.ref(GROUP_RESL_HR_ACCOUNTANT, raise_if_not_found=False)
+        accountants = group.sudo().all_user_ids.filtered('active') if group else self.env[RES_USERS]
         loan.write({
             'disbursement_requested': True,
             'disbursement_requested_by_id': approver.id,
@@ -1776,7 +1948,7 @@ class ReslLoan(models.Model):
         ) % {
             'loan': loan.name,
             'employee': loan.employee_id.name,
-            'amount': '{:,.2f}'.format(loan.approved_amount or 0.0),
+            'amount': MONEY_FMT.format(loan.approved_amount or 0.0),
             'currency': loan.currency_id.name or '',
             'approver': approver.name,
         }
@@ -1784,7 +1956,7 @@ class ReslLoan(models.Model):
             try:
                 for notify_user in acct._resl_notify_users():
                     loan.activity_schedule(
-                        'mail.mail_activity_data_todo',
+                        ACTIVITY_TODO,
                         user_id=notify_user.id,
                         summary=_("Disburse approved staff loan %s") % loan.name,
                         note=note,
@@ -1803,9 +1975,9 @@ class ReslLoan(models.Model):
         and HR Accountants (who request / do the disbursement) are used."""
         self.ensure_one()
         loan = self.sudo()
-        Users = self.env['res.users']
-        res = {'requester': loan.employee_id.user_id or Users,
-               'approver': Users, 'disbursor': Users}
+        users_model = self.env[RES_USERS]
+        res = {'requester': loan.employee_id.user_id or users_model,
+               'approver': users_model, 'disbursor': users_model}
         appr = loan.designated_approver_id or loan.manager_user_id
         if appr:
             res['approver'] = appr.sudo()._resl_notify_users()
@@ -1814,7 +1986,7 @@ class ReslLoan(models.Model):
             for officer in officers:
                 res['disbursor'] |= officer.sudo()._resl_notify_users()
         else:
-            for xmlid in ('resl.group_resl_hr_accountant',):
+            for xmlid in (GROUP_RESL_HR_ACCOUNTANT,):
                 grp = self.env.ref(xmlid, raise_if_not_found=False)
                 if grp:
                     res['disbursor'] |= grp.sudo().all_user_ids
@@ -1827,12 +1999,12 @@ class ReslLoan(models.Model):
         person who just acted never gets a notification about their own act."""
         self.ensure_one()
         loan = self.sudo()
-        Users = self.env['res.users']
+        users_model = self.env[RES_USERS]
         try:
             groups = loan._resl_stakeholder_users()
-            users = Users
+            users = users_model
             for role in roles:
-                users |= groups.get(role, Users)
+                users |= groups.get(role, users_model)
             users = users.sudo().filtered(lambda u: u.active and u.partner_id)
             users -= self.env.user
             if exclude_users:
@@ -1859,7 +2031,7 @@ class ReslLoan(models.Model):
         officers = loan.disbursement_officer_ids or loan.disbursement_officer_id
         if not officers:
             try:
-                ou = self.env['resl.validations'].get_employee_operating_unit(loan.employee_id)
+                ou = self.env[RESL_VALIDATIONS].get_employee_operating_unit(loan.employee_id)
                 wut = getattr(ou, 'work_unit_type', False) if ou else False
                 if wut in ('branch', 'sub_branch', 'service_center', 'district_office', 'regional_office'):
                     loan.message_post(body=_(
@@ -1882,20 +2054,20 @@ class ReslLoan(models.Model):
         ) % {
             'loan': loan.name,
             'employee': loan.employee_id.name,
-            'amount': '{:,.2f}'.format(loan.approved_amount or 0.0),
+            'amount': MONEY_FMT.format(loan.approved_amount or 0.0),
             'currency': loan.currency_id.name or '',
             'approver': approver.name,
-            'role': loan.disbursement_officer_role or _("Disbursement Officer"),
+            'role': loan.disbursement_officer_role or self._disb_officer_label(),
         }
         try:
             # EVERY officer AND whoever they currently delegate to: any one of
             # them can disburse without the others.
-            notify_users = self.env['res.users']
+            notify_users = self.env[RES_USERS]
             for officer in officers:
                 notify_users |= officer.sudo()._resl_notify_users()
             for notify_user in notify_users:
                 loan.activity_schedule(
-                    'mail.mail_activity_data_todo',
+                    ACTIVITY_TODO,
                     user_id=notify_user.id,
                     summary=_("Disburse staff loan %s") % loan.name,
                     note=note,
@@ -1912,32 +2084,32 @@ class ReslLoan(models.Model):
     def _compute_is_manager_reviewer(self):
         user = self.env.user
         is_group_manager = (
-            user._resl_has_group('resl.group_resl_manager')
-            or user._resl_has_group('resl.group_resl_hr')
+            user._resl_has_group(GROUP_RESL_MANAGER)
+            or user._resl_has_group(GROUP_RESL_HR)
         )
         for loan in self:
             loan.is_manager_reviewer = bool(
                 is_group_manager or (loan.manager_user_id.id in user._resl_effective_user_ids())
             )
 
-    @api.depends('guarantor_line_ids.state', 'guarantor_line_ids.guarantor_id', 'employee_id',
-                 'guarantor_line_ids.replaces_id')
+    @api.depends(GL_STATE, GL_GUARANTOR, 'employee_id',
+                 GL_REPLACES)
     def _compute_all_guarantors_accepted(self):
         """True only when EVERY active guarantor accepted AND their salaries
         (one guarantor alone, or the two combined) cover the borrower. With two
         guarantors the requester therefore waits for both to accept."""
-        Validations = self.env['resl.validations']
+        validations_model = self.env[RESL_VALIDATIONS]
         for loan in self:
             active_lines = loan.guarantor_line_ids.filtered(
                 lambda line: line.state in ('draft', 'pending', 'accepted')
             )
             loan.all_guarantors_accepted = bool(active_lines) and all(
                 line.state == 'accepted' for line in active_lines
-            ) and bool(Validations.guarantor_coverage(loan)['covered'])
+            ) and bool(validations_model.guarantor_coverage(loan)['covered'])
 
     @api.depends(
-        'employee_id.user_id', 'status',
-        'all_guarantors_accepted', 'guarantor_line_ids.state',
+        EMPLOYEE_USER, 'status',
+        'all_guarantors_accepted', GL_STATE,
         'needs_guarantor_replacement', 'agr_borrower_signed_on'
     )
     def _compute_can_submit_manager(self):
@@ -1979,11 +2151,11 @@ class ReslLoan(models.Model):
                 raise ValidationError(_(
                     "This request has already been submitted and can no longer be discarded."
                 ))
-        guarantor_ids = loans.mapped('guarantor_line_ids.guarantor_id').ids
+        guarantor_ids = loans.mapped(GL_GUARANTOR).ids
         loans.unlink()
         try:
             if guarantor_ids:
-                self.env['hr.employee'].sudo().recompute_all_guarantee_counts(guarantor_ids)
+                self.env[HR_EMPLOYEE].sudo().recompute_all_guarantee_counts(guarantor_ids)
         except Exception:
             _logger.exception("Failed to refresh guarantee counts after discarding a request")
         return True
@@ -2011,7 +2183,7 @@ class ReslLoan(models.Model):
             if own_id and loan.core_banking_status == 'disbursed':
                 domain.append(('id', '<=', own_id))
             loan.total_loans_taken = sum(
-                float(l.approved_amount or 0.0) for l in self.env['resl.loan'].sudo().search(domain)
+                float(l.approved_amount or 0.0) for l in self.env[RESL_LOAN].sudo().search(domain)
             )
 
     @api.depends('eligible_amount', 'total_loans_taken')
@@ -2033,7 +2205,7 @@ class ReslLoan(models.Model):
     # resl.loan row in the database.
     #
     # The create() override (see below) already handles this: it writes
-    #   requested_amount = net_eligible_amount
+    #   the requested amount from the net eligible amount
     # whenever requested_amount is empty at the moment the record is actually
     # saved (either via the Save button or via "Select as Guarantor" in the
     # wizard). That is the ONLY intended creation path.
@@ -2055,14 +2227,14 @@ class ReslLoan(models.Model):
 
     @api.depends('guarantor_line_ids')
     def _compute_replacement_log_count(self):
-        log_obj = self.env['resl.loan.replacement.log']
+        log_obj = self.env[RESL_REPLACEMENT_LOG]
         for loan in self:
             loan.replacement_log_count = log_obj.search_count(
                 [('loan_id', '=', loan.id)]
             )
 
     @api.depends(
-        'guarantor_line_ids.state', 'guarantor_line_ids.guarantor_id',
+        GL_STATE, GL_GUARANTOR,
         'is_employee_user',
     )
     def _compute_guarantor_rejected_notice(self):
@@ -2097,14 +2269,14 @@ class ReslLoan(models.Model):
             else:
                 loan.guarantor_rejected_notice = False
 
-    @api.depends('guarantor_line_ids.state', 'guarantor_line_ids.guarantor_id', 'employee_id', 'status',
-                 'guarantor_line_ids.replaces_id')
+    @api.depends(GL_STATE, GL_GUARANTOR, 'employee_id', 'status',
+                 GL_REPLACES)
     def _compute_guarantor_second_notice(self):
-        Validations = self.env['resl.validations']
+        validations_model = self.env[RESL_VALIDATIONS]
         for loan in self:
             notice = False
             if loan.employee_id and loan.status in ('draft', 'guarantor_pending'):
-                state = Validations.guarantor_slot_state(loan)
+                state = validations_model.guarantor_slot_state(loan)
                 all_live = loan.guarantor_line_ids.filtered(
                     lambda l: l.state in ('draft', 'pending', 'accepted')
                 )
@@ -2173,8 +2345,8 @@ class ReslLoan(models.Model):
                 and loan.employee_id.id == current_emp_id
             )
             is_privileged = (
-                user._resl_has_group('resl.group_resl_hr')
-                or user._resl_has_group('resl.group_resl_manager')
+                user._resl_has_group(GROUP_RESL_HR)
+                or user._resl_has_group(GROUP_RESL_MANAGER)
             )
             if loan.status == 'approved' and not is_privileged:
                 loan.can_edit_guarantors = False
@@ -2198,7 +2370,7 @@ class ReslLoan(models.Model):
         supposed to approve.
         """
         user = self.env.user
-        approver_emp = self.env['hr.employee'].search([('user_id', '=', user.id)], limit=1)
+        approver_emp = self.env[HR_EMPLOYEE].search([('user_id', '=', user.id)], limit=1)
         for loan in self:
             if loan.status != 'manager_review':
                 loan.show_approve_button = False
@@ -2218,7 +2390,7 @@ class ReslLoan(models.Model):
             if designated_user and designated_user.id in user._resl_effective_user_ids():
                 loan.show_approve_button = True
                 continue
-            if user.has_group('base.group_system') or user._resl_is_admin():
+            if user.has_group(GROUP_SYSTEM) or user._resl_is_admin():
                 # sees every request, approves only the ones routed to them
                 loan.show_approve_button = False
                 continue
@@ -2232,7 +2404,7 @@ class ReslLoan(models.Model):
             except Exception:
                 borrower_ou = approver_ou = False
             loan.show_approve_button = bool(
-                user._resl_has_group('resl.group_resl_manager')
+                user._resl_has_group(GROUP_RESL_MANAGER)
                 and borrower_ou and approver_ou
                 and borrower_ou.id == approver_ou.id
             )
@@ -2242,9 +2414,9 @@ class ReslLoan(models.Model):
     def action_open_replacement_logs(self):
         self.ensure_one()
         return {
-            'type': 'ir.actions.act_window',
+            'type': ACT_WINDOW,
             'name': _('Guarantor Replacement Logs'),
-            'res_model': 'resl.loan.replacement.log',
+            'res_model': RESL_REPLACEMENT_LOG,
             'view_mode': 'list,form',
             'domain': [('loan_id', '=', self.id)],
             'context': {'default_loan_id': self.id},
@@ -2258,7 +2430,7 @@ class ReslLoan(models.Model):
         if not separated_employee:
             return
         loans = self.search([
-            ('guarantor_line_ids.guarantor_id', '=', separated_employee.id)
+            (GL_GUARANTOR, '=', separated_employee.id)
         ])
         affected_guarantor_ids = set()
         for loan in loans:
@@ -2270,11 +2442,11 @@ class ReslLoan(models.Model):
                 try:
                     loan._notify_guarantor_separation(line)
                 except Exception:
-                    pass
+                    _logger.exception("Failed to notify the separation of guarantor line %s", line.id)
                 if line.guarantor_id:
                     affected_guarantor_ids.add(line.guarantor_id.id)
         if affected_guarantor_ids:
-            self.env['hr.employee'].sudo().recompute_all_guarantee_counts(
+            self.env[HR_EMPLOYEE].sudo().recompute_all_guarantee_counts(
                 list(affected_guarantor_ids)
             )
 
@@ -2290,7 +2462,7 @@ class ReslLoan(models.Model):
             borrower_emp = self.sudo().employee_id
             if borrower_emp and borrower_emp.user_id:
                 self.sudo().activity_schedule(
-                    'mail.mail_activity_data_todo',
+                    ACTIVITY_TODO,
                     user_id=borrower_emp.user_id.id,
                     note=(
                         "Guarantor %s separated. Please nominate a replacement for "
@@ -2309,8 +2481,8 @@ class ReslLoan(models.Model):
     # * NOT allowed any more: Branch Accountant (Branch Sales and Service
     #   Supervisor-I), HR Auditor, HR Accountant, HR Officer, RESL District.
     _HO_REPLACEMENT_GROUPS = (
-        'resl.group_resl_ho_approver',
-        'resl.group_resl_hr_senior',      # HR Approver
+        GROUP_RESL_HO_APPROVER,
+        GROUP_RESL_HR_SENIOR,      # HR Approver
     )
     _REQUESTER_REPLACE_STATUSES = ('draft', 'guarantor_pending', 'manager_review')
 
@@ -2334,7 +2506,7 @@ class ReslLoan(models.Model):
         emp = loan.employee_id
         if not emp:
             return False
-        ou = self.env['resl.validations'].get_employee_operating_unit(emp)
+        ou = self.env[RESL_VALIDATIONS].get_employee_operating_unit(emp)
         wut = getattr(ou, 'work_unit_type', False) if ou else False
         if not ou:
             return False
@@ -2344,7 +2516,7 @@ class ReslLoan(models.Model):
             keyword, excl = 'director', ()
         else:
             return False
-        heads = self.env['hr.employee'].sudo().search([
+        heads = self.env[HR_EMPLOYEE].sudo().search([
             ('user_id', 'in', list(user._resl_effective_user_ids())),
             ('default_operating_unit_id', '=', ou.id),
         ])
@@ -2360,7 +2532,7 @@ class ReslLoan(models.Model):
     def _user_can_replace_any_stage(self, user=None):
         self.ensure_one()
         user = user or self.env.user
-        if user.has_group('base.group_system') or user._resl_is_admin():
+        if user.has_group(GROUP_SYSTEM) or user._resl_is_admin():
             # The Odoo Administrator / RESL Admin may replace a guarantor only
             # when they are part of the setup for this request: a Head Office
             # person selected in HO Setup, the approver / disbursement officer
@@ -2380,21 +2552,15 @@ class ReslLoan(models.Model):
         self.ensure_one()
         emp = self.env.user.employee_id
         is_requester = bool(emp and self.employee_id and self.employee_id.id == emp.id)
-        # The requester can never replace a guarantor once the request is approved
-        # (even if he / she also holds a Head Office / unit-head role).
-        if (is_requester and not self.env.su
-                and self.status not in self._REQUESTER_REPLACE_STATUSES):
-            raise ValidationError(_(
-                "You can no longer replace the guarantor: the request has been approved."))
-        if self.env.su or self._user_can_replace_any_stage():
-            return True
-        if is_requester and (
-            self.status in self._REQUESTER_REPLACE_STATUSES or self.needs_guarantor_replacement
-        ):
+        # The requester can replace a guarantor at ANY step (before approval,
+        # after approval, even after disbursement) by nominating a new one.
+        # The new guarantor gets the request; the replacement only happens
+        # once he / she accepts and agrees (see _finalize_guarantor_replacements).
+        if self.env.su or is_requester or self._user_can_replace_any_stage():
             return True
         raise ValidationError(_(
             "You can no longer replace the guarantor on this request. "
-            "Only the requester (until approval), the Branch Manager / District "
+            "Only the requester, the Branch Manager / District "
             "Director or Head Office can do so."
         ))
 
@@ -2406,8 +2572,6 @@ class ReslLoan(models.Model):
     def action_request_replacement(self):
         self.ensure_one()
         self._check_can_replace_guarantor()
-        if not self.guarantor_line_ids:
-            pass  # validation disabled for migration; re-enable after data import
         ctx = dict(self.env.context or {})
         ctx['default_loan_id'] = self.id
 
@@ -2431,7 +2595,7 @@ class ReslLoan(models.Model):
             return action
         except Exception:
             return {
-                'type': 'ir.actions.act_window',
+                'type': ACT_WINDOW,
                 'name': _('Replace Guarantor'),
                 'res_model': 'resl.loan.replacement.wizard',
                 'view_mode': 'form',
@@ -2463,7 +2627,7 @@ class ReslLoan(models.Model):
             return action
         except Exception:
             return {
-                'type': 'ir.actions.act_window',
+                'type': ACT_WINDOW,
                 'name': 'Nominate Replacement Guarantor',
                 'res_model': 'resl.loan.replacement.wizard',
                 'view_mode': 'form',
@@ -2490,36 +2654,27 @@ class ReslLoan(models.Model):
         released immediately.
         """
         self.ensure_one()
-        Guarantee = self.env['resl.loan.guarantee']
-        Validations = self.env['resl.validations']
-        old_line = Guarantee.browse(old_guarantee_line_id)
-        if not old_line or old_line.loan_id.id != self.id:
-            pass  # validation disabled for migration
+        guarantee_model = self.env[RESL_GUARANTEE]
+        validations_model = self.env[RESL_VALIDATIONS]
+        old_line = guarantee_model.browse(old_guarantee_line_id)
 
         ctx = dict(self.env.context or {})
-        is_hr_action = ctx.get('default_is_hr_action', False) or ctx.get('is_hr_action', False)
         is_system_action = ctx.get('resl_allow_auto_replacement', False)
-        manual_request = ctx.get('default_manual_request', False)
 
-        if not (is_hr_action or manual_request or is_system_action) and old_line.state != 'separated':
-            pass  # validation disabled for migration
-
-        new_emp = self.env['hr.employee'].browse(new_guarantor_employee_id)
-        if not new_emp:
-            pass  # validation disabled for migration
+        new_emp = self.env[HR_EMPLOYEE].browse(new_guarantor_employee_id)
 
         # Judge everything as if the guarantor being replaced were already gone.
         replacing_ctx = {'resl_replacing_line_ids': old_line.ids}
         self.with_context(**replacing_ctx)._ensure_guarantor_is_eligible(
             new_emp, exclude_loan_id=self.id, strict=True
         )
-        Validations.with_context(**replacing_ctx).ensure_can_add_replacement(self, old_line)
+        validations_model.with_context(**replacing_ctx).ensure_can_add_replacement(self, old_line)
 
         # The same person cannot be nominated while still a current guarantor.
-        current_dupe = Guarantee.sudo().search([
+        current_dupe = guarantee_model.sudo().search([
             ('loan_id', '=', self.id),
             ('guarantor_id', '=', new_emp.id),
-            ('state', 'not in', ('replaced', 'rejected')),
+            ('state', NOT_IN, ('replaced', 'rejected')),
         ], limit=1)
         if current_dupe:
             raise ValidationError(_(
@@ -2528,7 +2683,7 @@ class ReslLoan(models.Model):
         # A guarantor who was rejected / replaced earlier may be nominated again.
         # The DB allows one live line per (loan, guarantor), so archive (soft
         # delete) the stale line first; the row and its chatter are kept.
-        Guarantee.sudo().search([
+        guarantee_model.sudo().search([
             ('loan_id', '=', self.id),
             ('guarantor_id', '=', new_emp.id),
             ('state', 'in', ('replaced', 'rejected')),
@@ -2536,7 +2691,7 @@ class ReslLoan(models.Model):
 
         # Created as a DRAFT: it is only sent to the guarantor (pending) below,
         # once the guarantor(s) chosen cover the borrower's salary.
-        new_line = Guarantee.with_context(
+        new_line = guarantee_model.with_context(
             resl_allow_replacement_create=True, **replacing_ctx
         ).create({
             'loan_id': self.id,
@@ -2562,7 +2717,7 @@ class ReslLoan(models.Model):
 
         # Two-guarantor rule: send only once the guarantor(s) chosen cover the
         # borrower. Otherwise the new line waits (draft) for the second one.
-        covered = Validations.guarantor_coverage(self)['covered']
+        covered = validations_model.guarantor_coverage(self)['covered']
         if covered:
             self._send_draft_guarantor_requests()
             note_msg = _(
@@ -2578,9 +2733,12 @@ class ReslLoan(models.Model):
 
         if not is_system_action:
             vals = {'needs_guarantor_replacement': False}
-            # Only a request still in progress goes back to "Waiting Guarantees".
-            # An approved / disbursed loan keeps its status when HO replaces a guarantor.
-            if self.status in ('draft', 'guarantor_pending', 'manager_review'):
+            # Only a request that has not been submitted to the approver yet goes
+            # back to "Waiting Guarantees". A request already with the approver
+            # (manager_review) or later (approved / disbursed) KEEPS its status
+            # and its approver: only the new guarantor has to agree, the
+            # borrower does not re-submit and the approver does not approve again.
+            if self.status in ('draft', 'guarantor_pending'):
                 vals['status'] = 'guarantor_pending'
             self.sudo().write(vals)
         else:
@@ -2605,7 +2763,7 @@ class ReslLoan(models.Model):
                 continue
             try:
                 loan.activity_schedule(
-                    'mail.mail_activity_data_todo',
+                    ACTIVITY_TODO,
                     user_id=guarantor_user.id,
                     note=_("You have been nominated as guarantor for loan %s. Please review.") % loan.name,
                 )
@@ -2646,8 +2804,8 @@ class ReslLoan(models.Model):
         borrower's salary. Until then the old guarantor stays on the request and
         the request keeps waiting for guarantees.
         """
-        Validations = self.env['resl.validations']
-        finished = self.env['resl.loan.guarantee']
+        validations_model = self.env[RESL_VALIDATIONS]
+        finished = self.env[RESL_GUARANTEE]
         for loan in self.sudo():
             lines = loan.guarantor_line_ids
             superseded = lines.filtered(
@@ -2660,7 +2818,7 @@ class ReslLoan(models.Model):
             )
             if not current or any(l.state != 'accepted' for l in current):
                 continue
-            if not Validations.guarantor_coverage(loan)['covered']:
+            if not validations_model.guarantor_coverage(loan)['covered']:
                 continue
             affected_ids = set(current.mapped('guarantor_id').ids)
             for old in superseded:
@@ -2682,106 +2840,11 @@ class ReslLoan(models.Model):
                 loan._cleanup_replaced_guarantor(old)
             finished |= superseded
             try:
-                self.env['hr.employee'].sudo().recompute_all_guarantee_counts(list(affected_ids))
+                self.env[HR_EMPLOYEE].sudo().recompute_all_guarantee_counts(list(affected_ids))
             except Exception:
                 _logger.exception('Failed to refresh guarantee counts for loan %s', loan.id)
             loan.invalidate_recordset(['guarantor_line_ids', 'all_guarantors_accepted', 'can_submit_manager'])
         return finished
-
-    # ── Automatic replacement ─────────────────────────────────────────────────
-
-    def _automatic_replacement_for_loan(self, loan, new_guarantor_ids):
-        """NO LONGER CALLED. Each request now keeps its own guarantor; a new
-        request must not swap the guarantors of the borrower's earlier
-        requests. The per-borrower limit (max 2 distinct guarantors) is
-        enforced in resl.validations instead. Kept only for reference."""
-        if not loan or not new_guarantor_ids:
-            return
-        prior_loans = self.search([
-            ('employee_id', '=', loan.employee_id.id),
-            ('status', '=', 'approved'),
-            ('id', '!=', loan.id),
-        ])
-        new_map = {
-            gl.guarantor_id.id: gl
-            for gl in loan.guarantor_line_ids
-            if gl.guarantor_id and gl.id
-        }
-        for prev in prior_loans:
-            old_lines = prev.guarantor_line_ids.filtered(lambda l: l.state == 'accepted')
-            old_lines_list = list(old_lines)
-            if not old_lines_list:
-                _logger.info('Skipping auto replacement for prior loan %s: no accepted lines', prev.id)
-                continue
-            old_ids = list(dict.fromkeys([l.guarantor_id.id for l in old_lines_list]))
-            if set(new_guarantor_ids) == set(old_ids):
-                continue
-            # FR-RESL-007/008: check each candidate replacement guarantor's
-            # eligibility (contract type/permanent status, active contract,
-            # service, retirement, disciplinary status, and the 2-active-
-            # guarantee limit). Ineligible candidates must NOT be linked in
-            # as replacements — previously this was wrapped in a bare
-            # except that only logged the ValidationError and let the
-            # replacement proceed anyway. Instead, drop ineligible
-            # candidates from this loan's new_map so they are skipped
-            # below, and keep going with whichever candidates did pass.
-            ineligible_gids = set()
-            for new_gid in new_guarantor_ids:
-                new_emp = self.env['hr.employee'].browse(new_gid)
-                try:
-                    prev._ensure_guarantor_is_eligible(new_emp, exclude_loan_id=prev.id, strict=True)
-                except ValidationError:
-                    _logger.warning(
-                        'Skipping ineligible auto-replacement guarantor %s for prior loan %s',
-                        new_gid, prev.id,
-                    )
-                    ineligible_gids.add(new_gid)
-                except Exception:
-                    _logger.exception('Eligibility check failed for prior loan %s', prev.id)
-                    ineligible_gids.add(new_gid)
-            if ineligible_gids:
-                new_map = {
-                    gid: gl for gid, gl in new_map.items() if gid not in ineligible_gids
-                }
-                new_guarantor_ids = [
-                    gid for gid in new_guarantor_ids if gid not in ineligible_gids
-                ]
-            if not new_guarantor_ids:
-                _logger.info(
-                    'No eligible replacement guarantors remain for prior loan %s; skipping.',
-                    prev.id,
-                )
-                continue
-            pair_count = min(len(old_lines_list), len(new_guarantor_ids))
-            try:
-                for i in range(pair_count):
-                    old_line = old_lines_list[i]
-                    new_gid = new_guarantor_ids[i]
-                    new_line = new_map.get(new_gid)
-                    if new_line:
-                        old_line.sudo().write({
-                            'replaced_by_id': new_line.id,
-                            'replaced_at': fields.Datetime.now()
-                        })
-                if len(new_guarantor_ids) > pair_count:
-                    anchor_old = old_lines_list[-1]
-                    for j in range(pair_count, len(new_guarantor_ids)):
-                        new_line = new_map.get(new_guarantor_ids[j])
-                        if new_line:
-                            anchor_old.sudo().write({
-                                'replaced_by_id': new_line.id,
-                                'replaced_at': fields.Datetime.now()
-                            })
-                if len(old_lines_list) > len(new_guarantor_ids) and new_guarantor_ids:
-                    target_new_line = new_map.get(new_guarantor_ids[0])
-                    if target_new_line:
-                        for k in range(len(new_guarantor_ids), len(old_lines_list)):
-                            old_lines_list[k].sudo().write({
-                                'replaced_by_id': target_new_line.id,
-                                'replaced_at': fields.Datetime.now()
-                            })
-            except Exception:
-                _logger.exception('Auto replacement failed for prior loan %s', prev.id)
 
     # ── Eligibility helpers ───────────────────────────────────────────────────
 
@@ -2899,20 +2962,21 @@ class ReslLoan(models.Model):
         """The single RSSA repayment term (in months) this employee must use,
         based on continuous months of service. The term is NOT a free
         choice between 3 and 6 months:
-        - 6+ months of service -> 6 (the 3-month term is no longer
-          available once this threshold is reached)
-        - 3-5 months of service -> 3 (the only term available)
-        - under 3 months -> 0 (not yet eligible to apply at all)
+        (months and multipliers are set in Configuration > Settings)
+        - high threshold reached -> the longer term (default 6)
+        - low threshold reached -> the shorter term (default 3)
+        - below the low threshold -> 0 (not yet eligible to apply at all)
         Combined with the employee's current basic salary, this term gives
         the employee's eligibility ceiling, used to work out how much
         eligibility remains after previous disbursements — see
         _compute_employee_remaining_eligibility.
         """
         months = self._months_of_service(employee) if employee else 0
-        if months >= 6:
-            return 6
-        if months >= 3:
-            return 3
+        low_min, low, high_min, high = self._term_config()
+        if months >= high_min:
+            return high
+        if months >= low_min:
+            return low
         return 0
 
     def _request_blockers(self, emp, exclude_loan_id=None):
@@ -2939,7 +3003,7 @@ class ReslLoan(models.Model):
         # the borrower's own operating unit has a recognised work_unit_type
         # (Branch/District/Head Office family). Nobody can request "out of"
         # their work unit — i.e. without a properly identified one.
-        wut_ok, wut_reason = self.env['resl.validations'].check_work_unit_type(emp)
+        wut_ok, wut_reason = self.env[RESL_VALIDATIONS].check_work_unit_type(emp)
         if not wut_ok:
             blockers.append(wut_reason)
 
@@ -3021,12 +3085,12 @@ class ReslLoan(models.Model):
         return 0.0
 
     def _ensure_guarantor_is_eligible(self, guarantor_employee, exclude_loan_id=None, strict=True):
-        return self.env['resl.validations'].ensure_guarantor_is_eligible(
+        return self.env[RESL_VALIDATIONS].ensure_guarantor_is_eligible(
             self, guarantor_employee, exclude_loan_id=exclude_loan_id, strict=strict
         )
 
     def _validate_guarantor_salaries(self, consider_states=('accepted', 'pending'), strict=False):
-        return self.env['resl.validations'].validate_guarantor_salaries(
+        return self.env[RESL_VALIDATIONS].validate_guarantor_salaries(
             self, consider_states=consider_states, strict=strict
         )
 
@@ -3039,7 +3103,7 @@ class ReslLoan(models.Model):
             return []
         emp = emp.sudo()
         virtual = self.new({'employee_id': emp.id})
-        _ok, reasons = self.env['resl.validations'].check_borrower_eligibility(
+        _ok, reasons = self.env[RESL_VALIDATIONS].check_borrower_eligibility(
             virtual, emp, raise_exception=False
         )
         reasons = list(reasons or []) + list(self._request_blockers(emp))
@@ -3068,7 +3132,7 @@ class ReslLoan(models.Model):
         # employee gets the validation message and the form never opens.
         if 'employee_id' in fields_list and res.get('employee_id'):
             self._raise_if_new_request_blocked(
-                self.env['hr.employee'].sudo().browse(res['employee_id'])
+                self.env[HR_EMPLOYEE].sudo().browse(res['employee_id'])
             )
         return res
 
@@ -3083,17 +3147,43 @@ class ReslLoan(models.Model):
 
     # ── Soft delete ───────────────────────────────────────────────────────────
 
+    # ── Archive (nobody can delete; only Admin / HO Approver may archive) ─────
+
+    def _disb_officer_label(self):
+        return _("Disbursement Officer")
+
+    def _user_can_archive_requests(self, user=None):
+        """Odoo Administrator, RESL Admin or Head Office Approver."""
+        user = user or self.env.user
+        return bool(user._resl_is_admin() or user._resl_has_group(GROUP_RESL_HO_APPROVER))
+
+    @api.depends_context('uid')
+    def _compute_can_archive_request(self):
+        allowed = self._user_can_archive_requests()
+        for loan in self:
+            loan.can_archive_request = bool(allowed and loan.id)
+
+    def action_archive_request(self):
+        """Archive button (form and list 'Action' menu). Archived requests
+        disappear from every list; they stay in the database."""
+        if not self._user_can_archive_requests():
+            raise ValidationError(_(
+                "Only the Administrator, a RESL Admin or a Head Office Approver can archive requests."))
+        for loan in self.sudo():
+            loan.message_post(body=_("Request archived by %s.") % self.env.user.name)
+        self.sudo().write({'active': False})
+        return self.env[ACT_WINDOW]._for_xml_id('resl.action_resl_loan_tree')
     def unlink(self):
-        """Deleting a request from the front end only FLAGS it (del_flag) and
+        """Deleting a request from the front end only FLAGS it (archive_flag) and
         its guarantor lines / replacement log; nothing is removed from the
         database. See resl.soft.delete.mixin."""
         if self.env.context.get('resl_hard_delete'):
             return super().unlink()
         # Only the Odoo Administrator may delete a request.
-        if not self.env.user.has_group('base.group_system'):
-            raise ValidationError(_("Only the Administrator can delete loan requests."))
+        if not self._user_can_archive_requests():
+            raise ValidationError(_("Requests cannot be deleted. Only the Administrator, a RESL Admin or a Head Office Approver can archive them."))
         lines = self.with_context(active_test=False).sudo().mapped('guarantor_line_ids')
-        logs = self.env['resl.loan.replacement.log'].with_context(active_test=False).sudo().search(
+        logs = self.env[RESL_REPLACEMENT_LOG].with_context(active_test=False).sudo().search(
             [('loan_id', 'in', self.ids)]
         )
         lines.filtered('active')._soft_delete()
@@ -3110,7 +3200,7 @@ class ReslLoan(models.Model):
         Odoo 17: override create with @api.model_create_multi for batch support.
         Single-record callers still work transparently.
         """
-        result = self.env['resl.loan']
+        result = self.env[RESL_LOAN]
         # Refreshing / leaving an unsaved New form makes the web client
         # auto-create a fresh draft each time. Drop this user's earlier
         # never-saved drafts so they do not pile up in the table.
@@ -3119,9 +3209,9 @@ class ReslLoan(models.Model):
         for vals in vals_list:
             guarantor_lines = vals.pop('guarantor_line_ids', False)
             emp = (
-                self.env['hr.employee'].browse(vals['employee_id'])
+                self.env[HR_EMPLOYEE].browse(vals['employee_id'])
                 if vals.get('employee_id')
-                else self.env['hr.employee'].search([('user_id', '=', self.env.user.id)], limit=1)
+                else self.env[HR_EMPLOYEE].search([('user_id', '=', self.env.user.id)], limit=1)
             )
             if not emp:
                 vals['employee_id'] = False
@@ -3132,12 +3222,12 @@ class ReslLoan(models.Model):
             # saved (Save button / Find Guarantor): an auto-saved New form
             # stays 'New' and burns no number. See _assign_loan_reference.
             if vals.get('name', 'New') == 'New' and vals.get('custom_saved'):
-                seq = self.env['ir.sequence'].sudo().search([('code', '=', 'resl.loan')], limit=1)
+                seq = self.env['ir.sequence'].sudo().search([('code', '=', RESL_LOAN)], limit=1)
                 vals['name'] = seq.next_by_id() if seq else 'LOAN/NEW'
 
             current_salary = self._employee_current_wage(emp)
 
-            if emp:
+            if emp and not self.env.context.get('resl_cbs_import'):
                 # Request-level rules (one pending request at a time, and the
                 # eligible ceiling not yet used up). The same rules are shown
                 # on the New form as soon as it opens — see
@@ -3161,7 +3251,7 @@ class ReslLoan(models.Model):
             loan._check_borrower_eligibility()
 
             if guarantor_lines:
-                g_model = self.env['resl.loan.guarantee']
+                g_model = self.env[RESL_GUARANTEE]
                 for item in guarantor_lines:
                     if isinstance(item, (list, tuple)) and item and item[0] == 0:
                         gvals = item[2] if len(item) > 2 else {}
@@ -3172,12 +3262,12 @@ class ReslLoan(models.Model):
                     gvals['loan_id'] = loan.id
                     if not gvals.get('guarantor_id'):
                         continue
-                    g_emp = self.env['hr.employee'].browse(gvals['guarantor_id'])
+                    g_emp = self.env[HR_EMPLOYEE].browse(gvals['guarantor_id'])
                     loan._ensure_guarantor_is_eligible(g_emp, exclude_loan_id=loan.id, strict=False)
                     g = g_model.with_context(resl_allow_guarantee_create=True).create(gvals)
                     if g.guarantor_id and g.guarantor_id.user_id:
                         loan.sudo().activity_schedule(
-                            'mail.mail_activity_data_todo',
+                            ACTIVITY_TODO,
                             user_id=g.guarantor_id.user_id.id,
                             note=f"Please approve/reject guarantee for loan {loan.name}"
                         )
@@ -3194,31 +3284,6 @@ class ReslLoan(models.Model):
 
     def write(self, vals):
         user = self.env.user
-        is_privileged = bool(
-            user._resl_has_group('resl.group_resl_manager')
-            or user._resl_has_group('resl.group_resl_hr')
-            or user.has_group('base.group_system')
-        )
-        is_system_action = bool(self.env.context.get('resl_allow_auto_replacement', False))
-        try:
-            current_emp_id = user.employee_id.id if user.employee_id else False
-        except Exception:
-            current_emp_id = False
-
-        if not is_privileged and not is_system_action:
-            for rec in self:
-                if rec.status == 'approved':
-                    pass  # validation disabled for migration
-                if not (rec.employee_id and rec.employee_id.id and current_emp_id
-                        and rec.employee_id.id == current_emp_id):
-                    pass  # validation disabled for migration
-
-        if vals.get('guarantor_line_ids') and self and any(rec.status == 'approved' for rec in self):
-            if (self.env.uid != SUPERUSER_ID
-                    and not bool(self.env.context.get('resl_allow_guarantee_write', False))
-                    and not is_system_action):
-                pass  # validation disabled for migration
-
         new_guarantor_tuples = []
         if vals.get('guarantor_line_ids'):
             for item in vals['guarantor_line_ids']:
@@ -3250,18 +3315,13 @@ class ReslLoan(models.Model):
                                 normalized.append(item)
                         vals['guarantor_line_ids'] = normalized
             except Exception:
-                pass
+                _logger.exception("Could not normalise guarantor_line_ids")
 
             for rec in self:
-                active_lines = rec.guarantor_line_ids.filtered(
-                    lambda l: l.state not in ('replaced', 'separated')
-                )
-                if len(active_lines) + len(new_guarantor_tuples) > 2:
-                    pass  # validation disabled for migration
                 for gvals in new_guarantor_tuples:
                     if not gvals:
                         continue
-                    g_emp = self.env['hr.employee'].browse(gvals.get('guarantor_id'))
+                    g_emp = self.env[HR_EMPLOYEE].browse(gvals.get('guarantor_id'))
                     rec._ensure_guarantor_is_eligible(g_emp, exclude_loan_id=rec.id, strict=False)
 
         res = super().write(vals)
@@ -3273,10 +3333,10 @@ class ReslLoan(models.Model):
 
     def _assign_loan_reference(self):
         """Give every saved request that still is 'New' its sequence number."""
-        Sequence = self.env['ir.sequence'].sudo()
+        sequence_model = self.env['ir.sequence'].sudo()
         for loan in self.sudo():
             if loan.custom_saved and (not loan.name or loan.name == 'New'):
-                seq = Sequence.search([('code', '=', 'resl.loan')], limit=1)
+                seq = sequence_model.search([('code', '=', RESL_LOAN)], limit=1)
                 loan.name = seq.next_by_id() if seq else 'LOAN/NEW'
 
     @api.model
@@ -3341,10 +3401,12 @@ class ReslLoan(models.Model):
 
     @api.constrains('employee_id')
     def _check_borrower_eligibility(self):
+        if self.env.context.get('resl_cbs_import'):
+            return  # loans migrated from Core Banking are not re-judged
         for loan in self:
             if loan.employee_id:
                 # BRD 18.2 & 18.3: Strict borrower validation (permanent status, active contract, >=3 months service, retirement age <58, disciplinary status)
-                self.env['resl.validations'].check_borrower_eligibility(
+                self.env[RESL_VALIDATIONS].check_borrower_eligibility(
                     loan, loan.employee_id, raise_exception=True
                 )
 
@@ -3371,7 +3433,7 @@ class ReslLoan(models.Model):
                 raise ValidationError(_("Loan is not in a valid state to request guarantors."))
 
             # FR-RESL-002, FR-RESL-003, FR-RESL-004: Validate borrower eligibility
-            self.env['resl.validations'].check_borrower_eligibility(loan, loan.employee_id, raise_exception=True)
+            self.env[RESL_VALIDATIONS].check_borrower_eligibility(loan, loan.employee_id, raise_exception=True)
 
             # FR-RESL-006: Every RSSA request shall have an eligible guarantor before request submission
             active_guarantor_lines = loan.guarantor_line_ids.filtered(
@@ -3389,7 +3451,7 @@ class ReslLoan(models.Model):
 
             # FR-RESL-007, FR-RESL-008: Validate guarantor eligibility
             for line in active_guarantor_lines:
-                self.env['resl.validations'].ensure_guarantor_is_eligible(
+                self.env[RESL_VALIDATIONS].ensure_guarantor_is_eligible(
                     loan, line.guarantor_id, exclude_loan_id=loan.id, strict=True
                 )
 
@@ -3403,7 +3465,7 @@ class ReslLoan(models.Model):
             # sent yet. The request waits as a draft until a second guarantor is
             # chosen and their COMBINED salaries are equal to or greater than
             # the borrower's; then BOTH are notified at once.
-            if not self.env['resl.validations'].guarantor_coverage(loan)['covered']:
+            if not self.env[RESL_VALIDATIONS].guarantor_coverage(loan)['covered']:
                 loan.sudo().message_post(body=_(
                     "Guarantor selected. Another guarantor is required before the "
                     "request is sent."
@@ -3416,7 +3478,7 @@ class ReslLoan(models.Model):
                 guarantor_user = line.guarantor_id.user_id if line.guarantor_id else False
                 if guarantor_user:
                     loan.sudo().activity_schedule(
-                        'mail.mail_activity_data_todo',
+                        ACTIVITY_TODO,
                         user_id=guarantor_user.id,
                         note=f"Please accept or reject your guarantee for loan {loan.name}."
                     )
@@ -3481,12 +3543,12 @@ class ReslLoan(models.Model):
                 raise ValidationError(_("Please nominate a replacement guarantor before submitting."))
 
             # FR-RESL-009: Borrower and guarantor contract status shall be verified automatically before approval
-            self.env['resl.validations'].check_borrower_eligibility(loan, loan.employee_id, raise_exception=True)
+            self.env[RESL_VALIDATIONS].check_borrower_eligibility(loan, loan.employee_id, raise_exception=True)
             for line in loan.guarantor_line_ids.filtered(lambda l: l.state == 'accepted'):
-                self.env['resl.validations'].ensure_guarantor_is_eligible(
+                self.env[RESL_VALIDATIONS].ensure_guarantor_is_eligible(
                     loan, line.guarantor_id, exclude_loan_id=loan.id, strict=True
                 )
-            self.env['resl.validations'].validate_guarantor_salaries(loan, consider_states=('accepted',), strict=False)
+            self.env[RESL_VALIDATIONS].validate_guarantor_salaries(loan, consider_states=('accepted',), strict=False)
 
             sloan = loan.sudo()
             sloan.write({'status': 'manager_review'})
@@ -3502,16 +3564,16 @@ class ReslLoan(models.Model):
             # Fallback discovery if exact job-title lookup was empty:
             if not approver_user:
                 emp = sloan.employee_id
-                ou = sloan.operating_unit_id or self.env['resl.validations'].get_employee_operating_unit(emp)
+                ou = sloan.operating_unit_id or self.env[RESL_VALIDATIONS].get_employee_operating_unit(emp)
                 work_unit_type = getattr(ou, 'work_unit_type', False) if ou else False
 
                 # 1. Branch fallback: find any manager in the same operating unit
                 if work_unit_type in ('branch', 'sub_branch', 'service_center') and ou:
-                    mgr_candidates = self.env['hr.employee'].sudo().search([
+                    mgr_candidates = self.env[HR_EMPLOYEE].sudo().search([
                         ('default_operating_unit_id', '=', ou.id),
                         ('user_id', '!=', False),
                         ('user_id', '!=', emp.user_id.id if emp.user_id else False),
-                        '|', ('job_id.name', 'ilike', 'manager'), ('job_title', 'ilike', 'manager'),
+                        '|', (JOB_NAME, 'ilike', 'manager'), ('job_title', 'ilike', 'manager'),
                     ], limit=1)
                     if mgr_candidates:
                         approver_user = mgr_candidates.user_id
@@ -3522,11 +3584,11 @@ class ReslLoan(models.Model):
 
                 # 2. District fallback: search for director or RESL District group in that district
                 elif work_unit_type in ('district_office', 'regional_office') and ou:
-                    dist_candidates = self.env['hr.employee'].sudo().search([
+                    dist_candidates = self.env[HR_EMPLOYEE].sudo().search([
                         ('default_operating_unit_id', '=', ou.id),
                         ('user_id', '!=', False),
                         ('user_id', '!=', emp.user_id.id if emp.user_id else False),
-                        '|', ('job_id.name', 'ilike', 'director'), ('job_title', 'ilike', 'director'),
+                        '|', (JOB_NAME, 'ilike', 'director'), ('job_title', 'ilike', 'director'),
                     ], limit=1)
                     if dist_candidates:
                         approver_user = dist_candidates.user_id
@@ -3535,24 +3597,24 @@ class ReslLoan(models.Model):
                             'designated_approver_role': 'Director',
                         })
                     else:
-                        dist_grp = self.env.ref('resl.group_resl_district', raise_if_not_found=False)
+                        dist_grp = self.env.ref(GROUP_RESL_DISTRICT, raise_if_not_found=False)
                         if dist_grp and dist_grp.all_user_ids:
-                            approver_user = dist_grp.all_user_ids.filtered(lambda u: u.id != emp.user_id.id)[:1]
+                            approver_user = dist_grp.all_user_ids.filtered(lambda u, own=emp.user_id.id: u.id != own)[:1]
                             if approver_user:
                                 sloan.write({
                                     'designated_approver_id': approver_user.id,
-                                    'designated_approver_role': 'RESL District',
+                                    'designated_approver_role': ROLE_RESL_DISTRICT,
                                 })
 
                 # 3. Head Office fallback: look for any HO Approver / HR Senior / HR Officer
                 if not approver_user:
-                    ho_group = self.env.ref('resl.group_resl_ho_approver', raise_if_not_found=False)
+                    ho_group = self.env.ref(GROUP_RESL_HO_APPROVER, raise_if_not_found=False)
                     if ho_group and ho_group.all_user_ids:
-                        approver_user = ho_group.all_user_ids.filtered(lambda u: u.id != emp.user_id.id)[:1]
+                        approver_user = ho_group.all_user_ids.filtered(lambda u, own=emp.user_id.id: u.id != own)[:1]
                         if approver_user:
                             sloan.write({
                                 'designated_approver_id': approver_user.id,
-                                'designated_approver_role': 'HO Approver',
+                                'designated_approver_role': ROLE_HO_APPROVER,
                             })
 
             approver_title = sloan.designated_approver_role or _("Manager")
@@ -3576,7 +3638,7 @@ class ReslLoan(models.Model):
                 for notify_user in notify_users:
                     try:
                         sloan.activity_schedule(
-                            'mail.mail_activity_data_todo',
+                            ACTIVITY_TODO,
                             user_id=notify_user.id,
                             summary=_("Staff Loan Review Required: %s") % sloan.name,
                             note=_("Loan %(loan)s submitted by %(borrower)s for your review as %(role)s. "
@@ -3584,7 +3646,7 @@ class ReslLoan(models.Model):
                                 'loan': sloan.name,
                                 'borrower': sloan.employee_id.name,
                                 'role': approver_title,
-                                'amount': '{:,.2f}'.format(sloan.requested_amount or 0.0),
+                                'amount': MONEY_FMT.format(sloan.requested_amount or 0.0),
                                 'currency': sloan.currency_id.name or '',
                             }
                         )
@@ -3630,8 +3692,8 @@ class ReslLoan(models.Model):
             is_designated = bool(designated_user and designated_user.id in user._resl_effective_user_ids())
             if not (
                 is_designated
-                or user._resl_has_group('resl.group_resl_manager')
-                or user._resl_has_group('resl.group_resl_hr')
+                or user._resl_has_group(GROUP_RESL_MANAGER)
+                or user._resl_has_group(GROUP_RESL_HR)
             ):
                 raise ValidationError("Only Loan Manager group members or HR can approve.")
 
@@ -3652,7 +3714,7 @@ class ReslLoan(models.Model):
                 borrower_emp = loan.sudo().employee_id
             except Exception:
                 borrower_emp = None
-            approver_emp = self.env['hr.employee'].search([('user_id', '=', user.id)], limit=1)
+            approver_emp = self.env[HR_EMPLOYEE].search([('user_id', '=', user.id)], limit=1)
             borrower_ou = getattr(borrower_emp, 'default_operating_unit_id', False) if borrower_emp else False
             approver_ou = getattr(approver_emp, 'default_operating_unit_id', False) if approver_emp else False
 
@@ -3670,7 +3732,7 @@ class ReslLoan(models.Model):
             designated_user = loan.designated_approver_id or loan.manager_user_id
             if not allow and designated_user and designated_user.id in user._resl_effective_user_ids():
                 allow = True
-            if not allow and (user.has_group('base.group_system') or user._resl_is_admin()):
+            if not allow and (user.has_group(GROUP_SYSTEM) or user._resl_is_admin()):
                 raise ValidationError(_(
                     "The Administrator can see every request, but only the approver this "
                     "request is routed to (or someone they delegated to) can approve or "
@@ -3702,9 +3764,10 @@ class ReslLoan(models.Model):
 
             if not allow:
                 approver_name = designated_user.name if designated_user else _("(not computed)")
-                approver_role = loan.designated_approver_role or _("(none)")
-                b_ou_name = borrower_ou.name if borrower_ou else _("(none)")
-                a_ou_name = approver_ou.name if approver_ou else _("(none)")
+                none_label = _("(none)")
+                approver_role = loan.designated_approver_role or none_label
+                b_ou_name = borrower_ou.name if borrower_ou else none_label
+                a_ou_name = approver_ou.name if approver_ou else none_label
                 raise ValidationError(
                     _(
                         "Approver and borrower must be in the same operating unit to approve.\n\n"
@@ -3727,8 +3790,8 @@ class ReslLoan(models.Model):
                 )
 
             override = bool(self.env.context.get('force_approve', False)) and (
-                user._resl_has_group('resl.group_resl_manager')
-                or user._resl_has_group('resl.group_resl_hr')
+                user._resl_has_group(GROUP_RESL_MANAGER)
+                or user._resl_has_group(GROUP_RESL_HR)
             )
             if not override:
                 loan._validate_guarantor_salaries(('accepted',))
@@ -3740,14 +3803,14 @@ class ReslLoan(models.Model):
             approved_amt = loan.requested_amount or 0.0
 
             # FR-RESL-009: Automated borrower and guarantor contract verification before approval
-            self.env['resl.validations'].check_borrower_eligibility(loan, loan.employee_id, raise_exception=True)
+            self.env[RESL_VALIDATIONS].check_borrower_eligibility(loan, loan.employee_id, raise_exception=True)
             for line in loan.guarantor_line_ids.filtered(lambda l: l.state == 'accepted'):
-                self.env['resl.validations'].ensure_guarantor_is_eligible(
+                self.env[RESL_VALIDATIONS].ensure_guarantor_is_eligible(
                     loan, line.guarantor_id, exclude_loan_id=loan.id, strict=True
                 )
 
             # The approver must pass the same employment checks as the requester.
-            self.env['resl.validations'].check_actor_eligibility(
+            self.env[RESL_VALIDATIONS].check_actor_eligibility(
                 loan, user, role=_("Approver"), raise_exception=True
             )
 
@@ -3788,9 +3851,9 @@ class ReslLoan(models.Model):
             # fixed disbursement officer, e.g. Head Office)
             try:
                 if (not routed_to_officer
-                        and user._resl_has_group('resl.group_resl_manager')
-                        and not user._resl_has_group('resl.group_resl_hr')):
-                    hr_group = self.env.ref('resl.group_resl_hr')
+                        and user._resl_has_group(GROUP_RESL_MANAGER)
+                        and not user._resl_has_group(GROUP_RESL_HR)):
+                    hr_group = self.env.ref(GROUP_RESL_HR)
                     if hr_group:
                         for u in hr_group.sudo().all_user_ids:
                             try:
@@ -3805,7 +3868,7 @@ class ReslLoan(models.Model):
                             ):
                                 try:
                                     loan.sudo().activity_schedule(
-                                        'mail.mail_activity_data_todo',
+                                        ACTIVITY_TODO,
                                         user_id=u.id,
                                         note=f"Loan {loan.name} approved by manager {user.name} — HR review required."
                                     )
@@ -3822,7 +3885,7 @@ class ReslLoan(models.Model):
                   "%(user)s.") % {
                     'loan': loan.name,
                     'employee': loan.sudo().employee_id.name,
-                    'amount': '{:,.2f}'.format(approved_amt or 0.0),
+                    'amount': MONEY_FMT.format(approved_amt or 0.0),
                     'currency': loan.currency_id.name or '',
                     'user': user.name},
             )
@@ -3832,12 +3895,12 @@ class ReslLoan(models.Model):
             try:
                 accepted_new_lines = loan.guarantor_line_ids.filtered(lambda l: l.state == 'accepted')
                 if accepted_new_lines:
-                    Guarantee = self.env['resl.loan.guarantee']
-                    old_lines = Guarantee.search([
+                    guarantee_model = self.env[RESL_GUARANTEE]
+                    old_lines = guarantee_model.search([
                         ('replaced_by_id', 'in', accepted_new_lines.ids),
-                        ('state', 'not in', ('replaced', 'separated')),
+                        ('state', NOT_IN, ('replaced', 'separated')),
                     ])
-                    old_guarantor_ids = old_lines.mapped('guarantor_id.id')
+                    old_guarantor_ids = old_lines.mapped(GUARANTOR_ID_ID)
                     if old_lines:
                         old_lines.sudo().write({
                             'state': 'replaced',
@@ -3846,12 +3909,12 @@ class ReslLoan(models.Model):
             except Exception:
                 _logger.exception('Failed to finalize replaced guarantor lines during approval')
 
-            guarantor_ids = loan.guarantor_line_ids.mapped('guarantor_id.id')
+            guarantor_ids = loan.guarantor_line_ids.mapped(GUARANTOR_ID_ID)
             ids_to_update = set(guarantor_ids or [])
             if old_guarantor_ids:
                 ids_to_update.update(old_guarantor_ids)
             if ids_to_update:
-                self.env['hr.employee'].sudo().recompute_all_guarantee_counts(list(ids_to_update))
+                self.env[HR_EMPLOYEE].sudo().recompute_all_guarantee_counts(list(ids_to_update))
 
     def action_manager_reject(self):
         """Button: opens the rejection dialog. A comment (justification) is
@@ -3876,8 +3939,8 @@ class ReslLoan(models.Model):
             is_designated = bool(designated_user and designated_user.id in user._resl_effective_user_ids())
             if not (
                 is_designated
-                or user._resl_has_group('resl.group_resl_manager')
-                or user._resl_has_group('resl.group_resl_hr')
+                or user._resl_has_group(GROUP_RESL_MANAGER)
+                or user._resl_has_group(GROUP_RESL_HR)
             ):
                 raise ValidationError("Only Loan Manager group members or HR can reject.")
 
@@ -3894,7 +3957,7 @@ class ReslLoan(models.Model):
                       "next-level approver instead.")
                 )
 
-            approver_emp = self.env['hr.employee'].search([('user_id', '=', user.id)], limit=1)
+            approver_emp = self.env[HR_EMPLOYEE].search([('user_id', '=', user.id)], limit=1)
             borrower_ou = getattr(borrower_emp, 'default_operating_unit_id', False) if borrower_emp else False
             approver_ou = getattr(approver_emp, 'default_operating_unit_id', False) if approver_emp else False
 
@@ -3907,7 +3970,7 @@ class ReslLoan(models.Model):
             designated_user = loan.designated_approver_id or loan.manager_user_id
             if designated_user and designated_user.id in user._resl_effective_user_ids():
                 allow = True
-            if not allow and (user.has_group('base.group_system') or user._resl_is_admin()):
+            if not allow and (user.has_group(GROUP_SYSTEM) or user._resl_is_admin()):
                 raise ValidationError(_(
                     "The Administrator can see every request, but only the approver this "
                     "request is routed to (or someone they delegated to) can approve or "
@@ -3969,85 +4032,15 @@ class ReslLoan(models.Model):
                 _logger.exception('Failed to notify the requester about the rejection of loan %s', loan.id)
 
     def action_request_disbursement(self):
-        """FR-RESL-020: HR Auditor forwards an approved, not-yet-disbursed
-        loan to HR Accountant for Core Banking disbursement.
-
-        HR Auditor is read-only everywhere else in this module (model
-        access + record rules both deny write/create/unlink for
-        group_resl_hr_auditor), so this action does NOT disburse anything
-        or touch core_banking_status itself — it only raises an activity
-        and a chatter note addressed to every HR Accountant, who remain
-        the only ones able to actually record the disbursement via
-        action_disburse_core_banking() / _do_disburse().
-        """
+        """No longer a step: once a loan is approved the disburser can
+        disburse it directly (the old HR Auditor -> HR Accountant request
+        was removed)."""
         self.ensure_one()
         raise ValidationError(_(
             "Requesting disbursement is no longer a step: once a loan is approved the "
             "disburser can disburse it directly."))
-        user = self.env.user
-        if self.status != 'approved':
-            raise ValidationError(_("Loan must be Approved before disbursement can be requested."))
-        if self.core_banking_status == 'disbursed':
-            raise ValidationError(_("This loan has already been disbursed on Core Banking."))
 
-        accountant_group = self.env.ref('resl.group_resl_hr_accountant', raise_if_not_found=False)
-        # Odoo 19: res.groups.all_user_ids replaces the old users/groups_id search.
-        accountants = (
-            accountant_group.sudo().all_user_ids.filtered('active')
-            if accountant_group else self.env['res.users']
-        )
 
-        self.sudo().write({
-            'disbursement_requested': True,
-            'disbursement_requested_by_id': user.id,
-            'disbursement_requested_date': fields.Datetime.now(),
-        })
-
-        note = _(
-            "%(auditor)s (HR Auditor) requested Core Banking disbursement for "
-            "loan %(loan)s — %(employee)s, %(amount)s %(currency)s."
-        ) % {
-            'auditor': user.name,
-            'loan': self.name,
-            'employee': self.sudo().employee_id.name,  # auditor has no hr.employee read access
-            'amount': '{:,.2f}'.format(self.approved_amount or 0.0),
-            'currency': self.currency_id.name or '',
-        }
-
-        for accountant in accountants:
-            try:
-                self.sudo().activity_schedule(
-                    'mail.mail_activity_data_todo',
-                    user_id=accountant.id,
-                    summary=_("Disburse staff loan %s") % self.name,
-                    note=note,
-                )
-            except Exception:
-                _logger.exception(
-                    'Failed to schedule disbursement-request activity for loan %s', self.id
-                )
-
-        try:
-            self.sudo().message_post(body=note)
-        except Exception:
-            _logger.exception('Failed to post disbursement-request message for loan %s', self.id)
-        self._resl_notify_progress(_("Disbursement requested: %s") % self.name, note)
-
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Disbursement Requested'),
-                'message': _('HR Accountant has been notified to disburse this loan.'),
-                'type': 'success',
-                'sticky': False,
-                # Reload the open form right away so the "Request
-                # Disbursement" button (invisible once
-                # disbursement_requested is True) disappears without a
-                # manual page refresh.
-                'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
-            },
-        }
 
     def action_disburse_core_banking(self):
         """FR-RESL-019: Open the account-number confirmation wizard before disbursing.
@@ -4066,10 +4059,10 @@ class ReslLoan(models.Model):
                 raise ValidationError(_(
                     "Only %(officer)s (%(role)s) can disburse this loan."
                 ) % {'officer': ', '.join(officers.mapped('name')),
-                     'role': self.disbursement_officer_role or _('Disbursement Officer')})
+                     'role': self.disbursement_officer_role or self._disb_officer_label()})
             raise ValidationError(_("Only POMD / HR / HR Accountant or Administrators can record Core Banking disbursement."))
         # The disburser must pass the same employment checks as the requester.
-        self.env['resl.validations'].check_actor_eligibility(
+        self.env[RESL_VALIDATIONS].check_actor_eligibility(
             self, user, role=_("Disburser"), raise_exception=True
         )
         if self.status != 'approved':
@@ -4088,7 +4081,7 @@ class ReslLoan(models.Model):
 
         # Open the wizard dialog; it will call _do_disburse() on confirmation.
         return {
-            'type': 'ir.actions.act_window',
+            'type': ACT_WINDOW,
             'name': _('Confirm Core Banking Disbursement'),
             'res_model': 'resl.loan.disbursement.wizard',
             'view_mode': 'form',
@@ -4111,7 +4104,7 @@ class ReslLoan(models.Model):
         user = self.env.user
         # Final gate (also reached from the wizard's Confirm button): the
         # disburser must pass the same employment checks as the requester.
-        self.env['resl.validations'].check_actor_eligibility(
+        self.env[RESL_VALIDATIONS].check_actor_eligibility(
             self, user, role=_("Disburser"), raise_exception=True
         )
         # The HR Accountant has no read access on hr.employee, but this flow
@@ -4155,21 +4148,21 @@ class ReslLoan(models.Model):
         ) % {
             'user': user.name,
             'account': account_info,
-            'amount': '{:,.2f}'.format(disbursed_amount),
+            'amount': MONEY_FMT.format(disbursed_amount),
             'currency': currency_name,
             'employee': self.employee_id.name,
-            'total': '{:,.2f}'.format(new_total),
+            'total': MONEY_FMT.format(new_total),
         })
 
         self._resl_notify_progress(
             _("Loan disbursed: %s") % self.name,
             _("Loan %(loan)s of %(employee)s was DISBURSED by %(user)s: %(amount)s %(currency)s.") % {
                 'loan': self.name, 'employee': self.employee_id.name, 'user': user.name,
-                'amount': '{:,.2f}'.format(disbursed_amount), 'currency': currency_name},
+                'amount': MONEY_FMT.format(disbursed_amount), 'currency': currency_name},
         )
 
         return {
-            'type': 'ir.actions.client',
+            'type': ACT_CLIENT,
             'tag': 'display_notification',
             'params': {
                 'title': _('Loan Disbursed'),
@@ -4177,10 +4170,10 @@ class ReslLoan(models.Model):
                     '%(amount)s %(currency)s disbursed to %(employee)s. '
                     'Total Loans Taken is now %(total)s %(currency)s.'
                 ) % {
-                    'amount': '{:,.2f}'.format(disbursed_amount),
+                    'amount': MONEY_FMT.format(disbursed_amount),
                     'currency': currency_name,
                     'employee': self.employee_id.name,
-                    'total': '{:,.2f}'.format(new_total),
+                    'total': MONEY_FMT.format(new_total),
                 },
                 'type': 'success',
                 'sticky': False,
@@ -4193,9 +4186,9 @@ class ReslLoan(models.Model):
         self.ensure_one()
         user = self.env.user
         if not (
-            user._resl_has_group('resl.group_resl_hr')
-            or user._resl_has_group('resl.group_resl_hr_accountant')
-            or user.has_group('base.group_system')
+            user._resl_has_group(GROUP_RESL_HR)
+            or user._resl_has_group(GROUP_RESL_HR_ACCOUNTANT)
+            or user.has_group(GROUP_SYSTEM)
         ):
             raise ValidationError(_("Only POMD / HR / HR Accountant or Administrators can update settlement status."))
         self.write({'settlement_status': 'settled'})
@@ -4207,10 +4200,10 @@ class ReslLoan(models.Model):
 
 
 class ResUsers(models.Model):
-    _inherit = 'res.users'
+    _inherit = RES_USERS
 
     resl_scope_operating_unit_ids = fields.Many2many(
-        'operating.unit', compute='_compute_resl_scope_operating_unit_ids',
+        OPERATING_UNIT, compute='_compute_resl_scope_operating_unit_ids',
         string="RESL Review Scope (Work Units)",
         help="Work units whose staff-loan requests this user may see because "
              "they hold a RESL role (Loan Manager / RESL District / Branch "
@@ -4237,9 +4230,9 @@ class ResUsers(models.Model):
           - the disbursement officer (disbursement-officer rule),
           - or hold a RESL role (this scope / the Head Office rules).
         """
-        OU = self.env['operating.unit'].sudo()
-        Employee = self.env['hr.employee'].sudo()
-        validations = self.env['resl.validations']
+        OU = self.env[OPERATING_UNIT].sudo()
+        employee_model = self.env[HR_EMPLOYEE].sudo()
+        validations = self.env[RESL_VALIDATIONS]
         for user in self:
             ous = OU
             if not user.id:
@@ -4250,12 +4243,12 @@ class ResUsers(models.Model):
             for actor in user._resl_effective_users():
                 actor = actor.sudo()
                 is_reviewer = bool(
-                    actor.has_group('resl.group_resl_manager')
-                    or actor.has_group('resl.group_resl_district')
+                    actor.has_group(GROUP_RESL_MANAGER)
+                    or actor.has_group(GROUP_RESL_DISTRICT)
                 )
                 if not is_reviewer:
                     continue
-                for emp in Employee.search([('user_id', '=', actor.id)]):
+                for emp in employee_model.search([('user_id', '=', actor.id)]):
                     own = validations.get_employee_operating_unit(emp)
                     if own:
                         ous |= own
@@ -4264,12 +4257,38 @@ class ResUsers(models.Model):
             user.resl_scope_operating_unit_ids = ous
 
     def write(self, vals):
+        should_check_resl = (
+            'group_ids' in vals
+            and bool(self.ids)
+            and not self.env.context.get('resl_syncing_groups')
+        )
+        resl_group_ids = set()
+        before_resl_groups = {}
+        if should_check_resl:
+            resl_group_ids = {
+                rec['res_id']
+                for rec in self.env['ir.model.data'].sudo().search_read(
+                    [('module', '=', 'resl'), ('model', '=', 'res.groups')],
+                    ['res_id'],
+                )
+                if rec.get('res_id')
+            }
+            if resl_group_ids:
+                for user in self.filtered('id'):
+                    before_resl_groups[user.id] = set(user.group_ids.ids) & resl_group_ids
+
         res = super().write(vals)
-        # Assigning / removing the RESL District (or any RESL) role changes who
-        # approves / disburses open loans: refresh their stored routing now.
-        if 'group_ids' in vals:
-            try:
-                self.env['resl.loan']._cron_refresh_disbursement_routing()
-            except Exception:
-                _logger.exception('RESL routing refresh after group change failed')
+
+        # Refresh stored loan routing only when real user records changed a RESL group,
+        # never on NewId onchange records, non-RESL category edits, or internal RESL syncs.
+        if should_check_resl and resl_group_ids:
+            resl_changed = any(
+                (set(user.group_ids.ids) & resl_group_ids) != before_resl_groups.get(user.id, set())
+                for user in self.filtered('id')
+            )
+            if resl_changed:
+                try:
+                    self.env[RESL_LOAN]._cron_refresh_disbursement_routing()
+                except Exception:
+                    _logger.exception('RESL routing refresh after group change failed')
         return res

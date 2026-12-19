@@ -72,7 +72,7 @@
             <field name="code">model.sync_all_attendance_managers()</field>
             <field name="interval_number">6</field>
             <field name="interval_type">hours</field>
-            <field name="active" eval="True"/>
+            <field name="active" eval="False"/>
         </record>
 
         <!-- Deactivate redundant standard Odoo core crons -->

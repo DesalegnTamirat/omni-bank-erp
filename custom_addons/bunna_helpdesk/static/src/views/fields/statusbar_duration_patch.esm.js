@@ -162,6 +162,84 @@ patch(StatusBarField.prototype, {
                 }
             }
 
+            // 4. New or unsaved tickets cannot transition directly to Closed or Review (prevents ticket number generation & unauthorized bypass)
+            const isCurrentlyNew = !record.resId || currentStageName === "new" || currentStageName.startsWith("new ");
+            if (isCurrentlyNew && item?.value && item.value !== currentStageId) {
+                if (label === "closed" || label === "close" || label.includes("closed")) {
+                    if (notification) {
+                        notification.add(
+                            "Direct transition from 'New' to 'Closed' is not allowed. Please accept and resolve the ticket before closing it.",
+                            { type: "warning", title: "Transition Not Allowed" }
+                        );
+                    }
+                    return;
+                }
+                if (label.includes("review")) {
+                    if (notification) {
+                        notification.add(
+                            "Direct or unauthorized transition from 'New' to 'Review' is not allowed. Please accept the ticket ('In Progress') and use 'Resolve' to submit for Review.",
+                            { type: "warning", title: "Transition Not Allowed" }
+                        );
+                    }
+                    return;
+                }
+
+                if (label.includes("in progress")) {
+                    if (!record.resId) {
+                        if (notification) {
+                            notification.add(
+                                "A new ticket cannot move directly to 'In Progress'. Save the ticket in 'New' first, then accept it.",
+                                { type: "warning", title: "Transition Not Allowed" }
+                            );
+                        }
+                        return;
+                    }
+                    if (!record.data?.can_accept_ticket) {
+                        if (notification) {
+                            const msg = record.data?.is_creator_viewing
+                                ? "The ticket creator is not allowed to move this ticket from 'New' to 'In Progress'."
+                                : "You are not authorized to move this ticket from 'New' to 'In Progress'.";
+                            notification.add(
+                                msg,
+                                { type: "warning", title: "Transition Not Allowed" }
+                            );
+                        }
+                        return;
+                    }
+                }
+
+                // 5. Cannot move from New to ANY stage without filling all mandatory fields
+                const data = record.data || {};
+                const mandatoryFields = [
+                    ["service_id", "Service"],
+                    ["category_id", "Category"],
+                    ["channel_type", "Communication Channel"],
+                    ["partner_phone", "Phone / Mobile"],
+                    ["partner_phone_secondary", "Caller Phone"],
+                    ["customer_name", "Customer Name"],
+                ];
+                const missing = [];
+                for (const [fname, flabel] of mandatoryFields) {
+                    const val = data[fname];
+                    const isFilled = typeof val === "string" ? Boolean(val.trim()) : Boolean(val);
+                    if (!isFilled) {
+                        missing.push(flabel);
+                    }
+                }
+                if (!record.resId && !data.cbs_searched) {
+                    missing.push("Finacle CBS Search");
+                }
+                if (missing.length > 0) {
+                    if (notification) {
+                        notification.add(
+                            "Cannot move from 'New' to '" + (item?.label || "selected stage") + "'. Please fill all mandatory fields first: " + missing.join(", ") + ".",
+                            { type: "danger", title: "Mandatory Fields Required" }
+                        );
+                    }
+                    return;
+                }
+            }
+
             if (label.includes("reject") && actionService) {
                 if (record.isDirty) {
                     await record.save();

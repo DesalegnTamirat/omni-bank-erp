@@ -18,26 +18,46 @@ class PmProjectRisk(models.Model):
     ], string='Risk Category', default='technical')
     
     probability = fields.Selection([
-        ('1', 'Low (1)'),
-        ('2', 'Medium (2)'),
-        ('3', 'High (3)'),
-        ('4', 'Critical (4)')
-    ], string='Probability', default='2', required=True)
+        ('1', 'Very Low (1)'),
+        ('2', 'Low (2)'),
+        ('3', 'Medium (3)'),
+        ('4', 'High (4)'),
+        ('5', 'Critical (5)')
+    ], string='Probability', default='3', required=True)
     
     impact = fields.Selection([
-        ('1', 'Low (1)'),
-        ('2', 'Medium (2)'),
-        ('3', 'High (3)'),
-        ('4', 'Critical (4)')
-    ], string='Impact', default='2', required=True)
+        ('1', 'Very Low (1)'),
+        ('2', 'Low (2)'),
+        ('3', 'Medium (3)'),
+        ('4', 'High (4)'),
+        ('5', 'Critical (5)')
+    ], string='Impact', default='3', required=True)
     
+    @api.model
+    def _get_work_unit_selection(self):
+        options = []
+        for po in self.env['pm.process.owner'].sudo().search([('active', '=', True)], order='name asc'):
+            label = f"[{po.code}] {po.name}" if po.code else po.name
+            options.append((f'po:{po.id}', label))
+        for lo in self.env['pm.lead.office'].sudo().search([('active', '=', True)], order='name asc'):
+            label = f"[{lo.code}] {lo.name}" if lo.code else lo.name
+            options.append((f'lo:{lo.id}', label))
+        return options
+
+    def _get_owner_display_name(self):
+        self.ensure_one()
+        if not self.owner_id:
+            return 'Unassigned'
+        return dict(self._get_work_unit_selection()).get(self.owner_id, 'Unassigned')
+
     severity = fields.Integer(string='Severity Score', compute='_compute_severity', store=True)
     mitigation = fields.Text(string='Mitigation Strategy')
-    owner_id = fields.Many2one('res.users', string='Risk Owner')
+    owner_id = fields.Selection(selection='_get_work_unit_selection', string='Risk Owner')
     status = fields.Selection([
-        ('open', 'Identified / Open'),
-        ('mitigated', 'Mitigated / Under Control'),
-        ('closed', 'Resolved / Closed')
+        ('open', 'Open'),
+        ('mitigating', 'Mitigating'),
+        ('watchlist', 'Watchlist'),
+        ('closed', 'Closed')
     ], string='Status', default='open')
     active = fields.Boolean(string='Active', default=True)
 
@@ -66,8 +86,12 @@ class PmProjectDependency(models.Model):
         ('external', 'External Third Party / Regulatory')
     ], string='Dependency Type', default='upstream', required=True)
     
+    @api.model
+    def _get_work_unit_selection(self):
+        return self.env['pm.project.risk']._get_work_unit_selection()
+
     dependent_project_id = fields.Many2one('pm.project', string='Related Project')
-    owner_id = fields.Many2one('res.users', string='Owner / Liaison')
+    owner_id = fields.Selection(selection='_get_work_unit_selection', string='Owner')
     impact_level = fields.Selection([
         ('low', 'Low'),
         ('medium', 'Medium'),

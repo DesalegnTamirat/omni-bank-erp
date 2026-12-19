@@ -365,7 +365,15 @@ class PerformanceObjective(models.Model):
 
     active = fields.Boolean(default=True)
 
+    def write(self, vals):
+        res = super().write(vals)
+        if 'perspective_id' in vals:
+            self.mapped('measure_ids')._sync_open_draft_records()
+        return res
+
     def unlink(self):
+        CorpLine = self.env['corporate.scorecard.line'].sudo()
+        CorpAppLine = self.env['corporate.appraisal.line'].sudo()
         T2Line = self.env['t2.scorecard.line'].sudo()
         T2AppraisalLine = self.env['t2.appraisal.line'].sudo()
         TemplateLine = self.env['performance.job.template.line'].sudo()
@@ -376,9 +384,11 @@ class PerformanceObjective(models.Model):
             is_used = False
             if measure_ids:
                 is_used = (
-                    T2Line.search_count([('measure_id', 'in', measure_ids)]) > 0
+                    CorpLine.search_count([('measure_id', 'in', measure_ids)]) > 0
+                    or CorpAppLine.search_count([('measure_id', 'in', measure_ids)]) > 0
+                    or T2Line.search_count([('measure_id', 'in', measure_ids)]) > 0
                     or T2AppraisalLine.search_count([('measure_id', 'in', measure_ids)]) > 0
-                    or TemplateLine.search_count([('measure_id', 'in', measure_ids)]) > 0
+                    or TemplateLine.search_count([('parent_measure_id', 'in', measure_ids)]) > 0
                 )
             if is_used:
                 rec.write({'active': False})

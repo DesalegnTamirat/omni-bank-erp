@@ -7,6 +7,7 @@
             <list string="Task Stages" editable="bottom">
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
+                <field name="description"/>
                 <field name="is_closed"/>
                 <field name="fold"/>
             </list>
@@ -28,6 +29,9 @@
                             <field name="is_closed"/>
                             <field name="fold"/>
                         </group>
+                    </group>
+                    <group>
+                        <field name="description"/>
                     </group>
                 </sheet>
             </form>

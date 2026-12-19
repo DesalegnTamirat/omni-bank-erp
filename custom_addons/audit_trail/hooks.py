@@ -11,6 +11,14 @@ _logger = logging.getLogger(__name__)
 def post_init_hook(env):
     """Called after the module is installed."""
     _assign_admin_to_audit_manager(env)
+    try:
+        env['audit.delete.policy'].sudo()._sync_modules_internal()
+    except Exception as e:
+        _logger.warning('audit_trail: Could not sync initial module deletion policies: %s', e)
+    try:
+        env['audit.module.access.policy'].sudo()._sync_modules_internal()
+    except Exception as e:
+        _logger.warning('audit_trail: Could not sync initial module access policies: %s', e)
 
 
 def uninstall_hook(env):

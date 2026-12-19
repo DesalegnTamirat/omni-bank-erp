@@ -27,9 +27,9 @@ class HrJobList(models.Model):
         generic name: "Director I - Bahir Dar District" -> "Director I"."""
         super()._compute_display_name()
         if self.env.context.get('resl_job_family'):
-            Rule = self.env['resl.routing.rule']
+            rule_model = self.env['resl.routing.rule']
             for job in self:
-                job.display_name = Rule._job_label(job.name) or job.display_name
+                job.display_name = rule_model._job_label(job.name) or job.display_name
 
     @api.model
     def _get_view(self, view_id=None, view_type='form', **options):
@@ -39,34 +39,35 @@ class HrJobList(models.Model):
         return arch, view
 
     @api.model
-    def _resl_slim_list(self, arch):
-        fields_map = self._fields
-        grade = next((n for n, f in fields_map.items()
-                      if f.store and 'grade' in n.lower()), None) or next(
-            (n for n, f in fields_map.items()
-             if f.store and 'grade' in (f.string or '').lower()), None)
-        count = next((n for n in ('no_of_employee', 'employee_count')
-                      if n in fields_map), None)
+    def _resl_grade_field(self):
+        """Stored grade field: by technical name first, then by label."""
+        stored = [(n, f) for n, f in self._fields.items() if f.store]
+        for name, _fld in stored:
+            if 'grade' in name.lower():
+                return name
+        for name, fld in stored:
+            if 'grade' in (fld.string or '').lower():
+                return name
+        return None
 
-        def label(node):
-            fld = fields_map.get(node.get('name'))
-            return (node.get('string') or (fld.string if fld else '') or '').strip().lower()
+    def _resl_column_label(self, node):
+        fld = self._fields.get(node.get('name'))
+        return (node.get('string') or (fld.string if fld else '') or '').strip().lower()
 
+    def _resl_remove_extra_columns(self, arch, keep):
         for node in list(arch.iter('field')):
-            name = node.get('name')
-            if name in (grade, count, 'name'):
+            if node.get('name') in keep:
                 continue
-            if name in _REMOVE_NAMES or label(node) in _REMOVE_LABELS:
+            if node.get('name') in _REMOVE_NAMES or self._resl_column_label(node) in _REMOVE_LABELS:
                 node.getparent().remove(node)
 
-        # first columns: Job Position, Grade, Number of employees
-        parent = None
-        for node in arch.iter('field'):
-            parent = node.getparent()
-            break
-        if parent is None:
+    @staticmethod
+    def _resl_move_columns_first(arch, wanted):
+        """Put the wanted columns first, in the given order."""
+        first = next(arch.iter('field'), None)
+        if first is None:
             return
-        wanted = [n for n in ('name', grade, count) if n]
+        parent = first.getparent()
         by_name = {n.get('name'): n for n in parent.findall('field')}
         position = 0
         for name in wanted:
@@ -74,8 +75,16 @@ class HrJobList(models.Model):
             if node is None:
                 continue
             for attr in ('optional', 'column_invisible', 'invisible'):
-                if attr in node.attrib:
-                    del node.attrib[attr]
+                node.attrib.pop(attr, None)
             parent.remove(node)
             parent.insert(position, node)
             position += 1
+
+    @api.model
+    def _resl_slim_list(self, arch):
+        grade = self._resl_grade_field()
+        count = next((n for n in ('no_of_employee', 'employee_count')
+                      if n in self._fields), None)
+        self._resl_remove_extra_columns(arch, (grade, count, 'name'))
+        # first columns: Job Position, Grade, Number of employees
+        self._resl_move_columns_first(arch, [n for n in ('name', grade, count) if n])

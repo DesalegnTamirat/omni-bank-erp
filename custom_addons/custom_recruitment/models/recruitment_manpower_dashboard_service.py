@@ -315,6 +315,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
 
             inflight = inflight_map.get(key, 0)
             exc_approved = exceptional_approved_map.get(key, 0)
+            exc_vacant = max(0, exc_approved - max(0, act - (base + plan)))
 
             lat = line.lateral_count or 0
             rep = line.replacement_count or 0
@@ -325,7 +326,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
             total_authorized += tot
             total_baseline += base
             total_approved_plan += plan
-            total_exceptional_approved += exc_approved
+            total_exceptional_approved += exc_vacant
             total_active += act
             if vac > 0:
                 total_vacant += vac
@@ -358,6 +359,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
                 "baseline_count": base,
                 "approved_plan_count": plan,
                 "exceptional_approved_count": exc_approved,
+                "exceptional_vacant_count": exc_vacant,
                 "total_headcount": tot,
                 "active_employee_count": act,
                 "vacant_position_count": vac,
@@ -408,8 +410,14 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
 
         uninitiated_gap = max(0, total_vacant - total_inflight)
 
+        exc_list_view = self.env.ref(
+            "custom_recruitment.view_operating_unit_job_position_exceptional_list",
+            raise_if_not_found=False,
+        )
+
         return {
             "matched_ou_ids": matched_ou_ids,
+            "exceptional_list_view_id": exc_list_view.id if exc_list_view else False,
             "summary": {
                 "total_authorized": total_authorized,
                 "total_baseline": total_baseline,
@@ -448,6 +456,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
     def _empty_dashboard_response(self):
         return {
             "matched_ou_ids": [],
+            "exceptional_list_view_id": False,
             "summary": {
                 "total_authorized": 0, "total_baseline": 0, "total_approved_plan": 0,
                 "total_exceptional_approved": 0,

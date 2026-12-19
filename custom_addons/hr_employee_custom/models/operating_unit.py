@@ -38,6 +38,12 @@ class OperatingUnit(models.Model):
         inverse_name='operating_unit_id',
         string='Job Positions',
     )
+    division_ids = fields.One2many(
+        comodel_name='operating.unit.division',
+        inverse_name='operating_unit_id',
+        string='Divisions',
+        readonly=True,
+    )
     sol_id = fields.Integer(
         string='Sol ID',
         required=True,

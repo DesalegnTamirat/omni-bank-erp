@@ -58,6 +58,13 @@ class AssessmentResultPublication(models.Model):
     withdrawn_by_user_id = fields.Many2one("res.users", string="Withdrawn By", readonly=True)
     withdrawn_date = fields.Datetime(string="Withdrawn Date", readonly=True)
 
+    share_peer_results = fields.Boolean(
+        string="Allow Same-Vacancy Peer Results",
+        default=False,
+        tracking=True,
+        help="When enabled by HR, employees who participated in this vacancy can view all candidates' results for this same vacancy only. Otherwise they see only their own result.",
+    )
+
     state = fields.Selection([
         ("draft", "Draft / Scheduled"),
         ("published", "Published Live on Portal"),
@@ -121,6 +128,30 @@ class AssessmentResultPublication(models.Model):
                 "publication_date": fields.Datetime.now(),
             })
             rec._notify_candidates_published()
+
+    _HR_VISIBILITY_GROUPS = (
+        "assessment_system.group_assessment_officer",
+        "assessment_system.group_assessment_manager",
+        "assessment_system.group_assessment_administrator",
+        "custom_recruitment.group_recruitment_officer",
+        "custom_recruitment.group_recruitment_manager",
+        "custom_recruitment.group_recruitment_administrator",
+        "hr.group_hr_user",
+        "hr.group_hr_manager",
+        "base.group_system",
+    )
+
+    @api.model
+    def _is_hr_team_user(self, user=None):
+        u = user or self.env.user
+        return bool(u and not u._is_public() and any(u.has_group(g) for g in self._HR_VISIBILITY_GROUPS))
+
+    def action_toggle_peer_visibility(self):
+        """HR-only button: toggle whether employees see all candidates' results in this same vacancy."""
+        if not self._is_hr_team_user():
+            raise UserError(_("Only HR / Assessment team members can change same-vacancy result visibility."))
+        for rec in self:
+            rec.sudo().write({"share_peer_results": not rec.share_peer_results})
 
     def action_sync_vacancy_results(self):
         """Manually refresh assessment portal rows from the linked vacancy's actual assessment records."""

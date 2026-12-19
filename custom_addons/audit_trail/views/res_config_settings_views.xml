@@ -7,22 +7,116 @@
         <field name="inherit_id" ref="base.res_config_settings_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//form" position="inside">
-                <app data-string="Audit Trail" string="Audit Trail" name="audit_trail">
-                    <block title="Audit Trail Configuration" name="audit_trail_setting_block">
+                <app data-string="Audit Trail" string="Audit Trail" name="audit_trail" groups="audit_trail.group_audit_manager">
+
+                    <!-- Master Audit Control -->
+                    <block title="Audit Trail Logging &amp; Model Sync" name="audit_trail_setting_block">
                         <setting id="audit_trail_master_toggle"
                                  title="Master Audit Trail Switch"
-                                 help="Enable or disable audit trail logging globally across all models to optimize system performance and manage resource usage.">
+                                 help="Enable or disable audit trail logging globally across all configured models.">
                             <field name="audit_trail_enabled"/>
                             <div class="content-group mt-2">
                                 <button name="action_sync_audit_models"
                                         type="object"
-                                        string="🔄 Sync Business Models Now"
+                                        string="Sync Business Models Now"
                                         class="btn-primary btn-sm"
                                         icon="fa-refresh"/>
-                                <span class="text-muted ms-2">Auto-discover and create audit rules for all business models.</span>
+                                <span class="text-muted ms-2">Auto-discover business models and create audit rules.</span>
                             </div>
                         </setting>
                     </block>
+
+                    <!-- Feature 1: Log Retention -->
+                    <block title="Log Retention &amp; Audit History Archival" name="audit_retention_block">
+                        <setting id="audit_retention_days_setting"
+                                 title="Retention Period (Days)"
+                                 help="Audit logs older than this number of days are archived into immutable Audit History (audit.log.archive).">
+                            <div class="o_setting_right_pane">
+                                <div class="d-flex align-items-center gap-2">
+                                    <field name="audit_retention_days" class="oe_inline" style="max-width:90px;"/>
+                                    <span>days (default: 365)</span>
+                                </div>
+                                <div class="content-group mt-2">
+                                    <button name="action_archive_expired_logs_now"
+                                            type="object"
+                                            string="Archive Expired Logs Now"
+                                            class="btn-primary btn-sm"
+                                            icon="fa-archive"/>
+                                    <span class="text-muted ms-2">Immediately archive expired logs in batches and log to Cron History.</span>
+                                </div>
+                            </div>
+                        </setting>
+                    </block>
+
+                    <!-- Feature 5: Privacy Policy Gate -->
+                    <block title="First-Login Privacy Policy Acceptance" name="audit_privacy_policy_block">
+                        <setting id="audit_privacy_policy_enabled_setting"
+                                 title="Enforce First-Login Privacy Policy"
+                                 help="Users must accept the Privacy Policy on first login or whenever the policy version changes before accessing the workspace.">
+                            <field name="audit_privacy_policy_enabled"/>
+                        </setting>
+                        <setting id="audit_privacy_policy_meta_setting"
+                                 title="Policy Title &amp; Version"
+                                 invisible="not audit_privacy_policy_enabled">
+                            <div class="content-group">
+                                <div class="row mt-1">
+                                    <label for="audit_privacy_policy_title" class="col-lg-3 o_light_label"/>
+                                    <field name="audit_privacy_policy_title" class="col-lg-9"/>
+                                </div>
+                                <div class="row mt-2">
+                                    <label for="audit_privacy_policy_version" class="col-lg-3 o_light_label"/>
+                                    <div class="col-lg-9 d-flex align-items-center gap-2">
+                                        <field name="audit_privacy_policy_version" style="max-width:120px;"/>
+                                        <button name="action_require_privacy_reacceptance"
+                                                type="object"
+                                                string="Require Re-acceptance"
+                                                class="btn-warning btn-sm"
+                                                icon="fa-repeat"
+                                                confirm="This will increment the Privacy Policy version and require all users to re-accept on their next login. Continue?"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </setting>
+                        <setting id="audit_privacy_policy_content_setting"
+                                 title="Policy Content (Rich Text)"
+                                 invisible="not audit_privacy_policy_enabled">
+                            <field name="audit_privacy_policy_content" nolabel="1"/>
+                        </setting>
+                    </block>
+
+                    <!-- Feature 6: Employee Profile Data Validation -->
+                    <block title="Employee Profile Data Validation &amp; Chat Notifications" name="audit_profile_validation_block">
+                        <setting id="audit_profile_validation_enabled_setting"
+                                 title="Enforce Employee Profile Confirmation"
+                                 help="After accepting the Privacy Policy, require employees to confirm their HR profile details or report discrepancies.">
+                            <field name="audit_profile_validation_enabled"/>
+                        </setting>
+                        <setting id="audit_profile_chat_push_setting"
+                                 title="Chat Push Notifications &amp; Validation Cycle"
+                                 help="Send direct Odoo Discuss chat reminders to unconfirmed employees and manage validation cycles.">
+                            <field name="audit_profile_chat_push_enabled"/>
+                            <div class="content-group mt-2">
+                                <div class="d-flex align-items-center gap-2 mb-2">
+                                    <span class="fw-bold">Active Cycle:</span>
+                                    <field name="audit_profile_validation_cycle" readonly="1" style="max-width:70px;"/>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button name="action_push_profile_chat_notifications"
+                                            type="object"
+                                            string="Push Chat Notifications Now"
+                                            class="btn-primary btn-sm"
+                                            icon="fa-comments"/>
+                                    <button name="action_reset_profile_confirmation_cycle"
+                                            type="object"
+                                            string="Reset Confirmation Cycle"
+                                            class="btn-secondary btn-sm"
+                                            icon="fa-refresh"
+                                            confirm="Start a new Profile Validation Cycle for all active employees?"/>
+                                </div>
+                            </div>
+                        </setting>
+                    </block>
+
                 </app>
             </xpath>
         </field>

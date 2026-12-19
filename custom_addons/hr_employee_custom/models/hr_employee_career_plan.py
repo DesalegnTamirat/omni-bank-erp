@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from markupsafe import Markup, escape
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
 
@@ -9,7 +10,7 @@ class HrEmployeeCareerPlan(models.Model):
     """
     _name = 'hr.employee.career.plan'
     _description = 'Employee Career Development Plan'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'hr.career.notification.mixin']
     _rec_name = 'employee_id'
 
     employee_id = fields.Many2one('hr.employee', string='Employee', required=True, tracking=True)
@@ -87,8 +88,90 @@ class HrEmployeeCareerPlan(models.Model):
             else:
                 plan.gap_analysis = "<p>Ready for promotion.</p>"
                 
+    def _notify_career_plan_event(
+        self,
+        title,
+        notify_users,
+        intro,
+        greeting_name=None,
+        highlight_label=None,
+        highlight_text=None,
+        highlight_tone='info',
+        toast_title=None,
+        toast_message=None,
+        toast_type='info',
+    ):
+        """Send short, general Employee Career Plan notification via Discuss DM, toast, and chatter."""
+        self.ensure_one()
+        html_body = self._build_career_notification_html(
+            title=title,
+            greeting_name=greeting_name,
+            intro=intro,
+            details=None,
+            highlight_label=highlight_label,
+            highlight_text=highlight_text,
+            highlight_tone=highlight_tone,
+            next_step=None,
+        )
+        self._send_career_notification(
+            html_body,
+            notify_users=notify_users,
+            button_label=_('Open Career Plan'),
+            toast_title=toast_title or title,
+            toast_message=toast_message,
+            toast_type=toast_type,
+            subject=title,
+        )
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        for rec in records:
+            # Do not send notifications while the record is in Draft.
+            if rec.state == 'draft':
+                continue
+            rec_sudo = rec.sudo()
+            emp_user = rec._get_career_employee_user()
+            path_name = rec_sudo.career_path_id.name if rec_sudo.career_path_id else _('Career Path')
+            state_label = dict(rec_sudo._fields['state'].selection).get(rec.state, rec.state)
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = (emp_user | mgr_users).filtered(lambda u: u != self.env.user)
+            rec._notify_career_plan_event(
+                title=_('Employee Career Plan Created (%s)') % state_label,
+                notify_users=recipients,
+                intro=Markup(
+                    _('An Employee Career Plan for "<b>%s</b>" has been created (%s). Please open the record below for details.')
+                ) % (escape(path_name), escape(state_label)),
+                toast_title=_('Career Plan Created'),
+                toast_message=_('An Employee Career Plan for "%s" has been created.') % path_name,
+                toast_type='info',
+            )
+        return records
+
     def action_activate(self):
         self.write({'state': 'active'})
+        for rec in self:
+            rec_sudo = rec.sudo()
+            emp_user = rec._get_career_employee_user()
+            path_name = rec_sudo.career_path_id.name if rec_sudo.career_path_id else _('Career Path')
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = emp_user | mgr_users
+            rec._notify_career_plan_event(
+                title=_('Employee Career Plan Activated'),
+                notify_users=recipients,
+                intro=Markup(
+                    _('An Employee Career Plan for "<b>%s</b>" has been activated and is now in progress. '
+                      'Please open it below to track progress.')
+                ) % escape(path_name),
+                toast_title=_('Career Plan Activated'),
+                toast_message=_('An Employee Career Plan for "%s" has been activated.') % path_name,
+                toast_type='success',
+            )
+            rec._schedule_career_activity(
+                emp_user,
+                summary=_('Career Plan Activated'),
+                note=_('Your Employee Career Plan for "%s" has been activated.') % path_name,
+            )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -100,37 +183,94 @@ class HrEmployeeCareerPlan(models.Model):
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }
-        
+
     def action_mark_ready(self):
         self.write({'state': 'ready'})
+        for rec in self:
+            rec._complete_career_activities(all_users=True)
+            rec_sudo = rec.sudo()
+            emp_user = rec._get_career_employee_user()
+            path_name = rec_sudo.career_path_id.name if rec_sudo.career_path_id else _('Career Path')
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = emp_user | mgr_users
+            rec._notify_career_plan_event(
+                title=_('Employee Career Plan Ready'),
+                notify_users=recipients,
+                intro=Markup(
+                    _('An Employee Career Plan for "<b>%s</b>" has been marked as ready for the next career step. '
+                      'Please open it below for details.')
+                ) % escape(path_name),
+                toast_title=_('Career Plan Ready'),
+                toast_message=_('An Employee Career Plan for "%s" has been marked as ready.') % path_name,
+                toast_type='success',
+            )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
                 'title': _('Marked Ready'),
-                'message': _('Employee is marked as ready for career succession.'),
+                'message': _('Employee career plan marked as ready.'),
                 'type': 'success',
                 'sticky': False,
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }
-        
+
     def action_promote(self):
         self.write({'state': 'promoted'})
+        for rec in self:
+            rec._complete_career_activities(all_users=True)
+            rec_sudo = rec.sudo()
+            emp_user = rec._get_career_employee_user()
+            path_name = rec_sudo.career_path_id.name if rec_sudo.career_path_id else _('Career Path')
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = emp_user | mgr_users
+            rec._notify_career_plan_event(
+                title=_('Employee Career Plan Completed'),
+                notify_users=recipients,
+                intro=Markup(
+                    _('An Employee Career Plan for "<b>%s</b>" has been completed and advanced to the next career step.')
+                ) % escape(path_name),
+                toast_title=_('Career Plan Completed'),
+                toast_message=_('An Employee Career Plan for "%s" has been completed.') % path_name,
+                toast_type='success',
+            )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': _('Promoted'),
-                'message': _('Employee career plan marked as Promoted.'),
+                'title': _('Completed'),
+                'message': _('Employee career plan has been completed.'),
                 'type': 'success',
                 'sticky': False,
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }
-        
+
     def action_cancel(self):
+        prev_states = {rec.id: rec.state for rec in self}
         self.write({'state': 'cancelled'})
+        for rec in self:
+            rec._complete_career_activities(all_users=True)
+            prev_state = prev_states.get(rec.id)
+            # Do not send notifications when cancelling a plan that was only in Draft.
+            if prev_state == 'draft':
+                continue
+            rec_sudo = rec.sudo()
+            emp_user = rec._get_career_employee_user()
+            path_name = rec_sudo.career_path_id.name if rec_sudo.career_path_id else _('Career Path')
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = emp_user | mgr_users
+            rec._notify_career_plan_event(
+                title=_('Employee Career Plan Cancelled'),
+                notify_users=recipients,
+                intro=Markup(
+                    _('An Employee Career Plan for "<b>%s</b>" has been cancelled. Please open the record below for details.')
+                ) % escape(path_name),
+                toast_title=_('Career Plan Cancelled'),
+                toast_message=_('An Employee Career Plan for "%s" has been cancelled.') % path_name,
+                toast_type='warning',
+            )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',

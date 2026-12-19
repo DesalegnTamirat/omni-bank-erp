@@ -22,7 +22,7 @@
         <field name="name">succession.candidate.invitation.list</field>
         <field name="model">succession.candidate.invitation</field>
         <field name="arch" type="xml">
-            <list string="Candidate Invitations" sample="1"
+            <list string="Candidate Invitations"
                   default_order="create_date desc, id desc"
                   decoration-success="state == 'accepted'"
                   decoration-info="state == 'invited'"
@@ -66,7 +66,7 @@
         <field name="name">succession.candidate.invitation.my.list</field>
         <field name="model">succession.candidate.invitation</field>
         <field name="arch" type="xml">
-            <list string="My Succession Invitations" sample="1"
+            <list string="My Succession Invitations"
                   create="0"
                   default_order="create_date desc, id desc"
                   decoration-success="state == 'accepted'"
@@ -105,7 +105,7 @@
         <field name="name">succession.candidate.invitation.accepted.list</field>
         <field name="model">succession.candidate.invitation</field>
         <field name="arch" type="xml">
-            <list string="Accepted Candidates for Succession Nomination" default_order="critical_position_id, response_date desc" sample="1">
+            <list string="Accepted Candidates for Succession Nomination" default_order="critical_position_id, response_date desc">
                 <header>
                     <button name="action_nominate_to_pipeline" type="object"
                             string="Nominate Selected to Pipeline" class="btn-primary"
@@ -333,14 +333,15 @@ if records:
         <field name="model">hr.employee</field>
         <field name="inherit_id" ref="hr.view_employee_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//div[@name='button_box']" position="inside">
-                <button name="action_view_succession_invitations"
-                        class="oe_stat_button"
-                        icon="fa-id-badge"
-                        type="object">
-                    <field name="succession_invitation_count" widget="statinfo" string="Succession Inv."/>
-                </button>
-            </xpath>
+<xpath expr="//div[@name='button_box']" position="inside">
+    <button name="action_view_succession_invitations"
+            class="oe_stat_button"
+            icon="fa-id-badge"
+            type="object"
+            invisible="1">
+        <field name="succession_invitation_count" widget="statinfo" string="Succession Inv."/>
+    </button>
+</xpath>
         </field>
     </record>
 </odoo>

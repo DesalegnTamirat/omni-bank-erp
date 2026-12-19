@@ -10,6 +10,8 @@
                 <field name="strategic_issue_id" string="Strategic Issue"/>
                 <field name="strategic_source_ids" string="Strategic Sources" widget="many2many_tags"/>
                 <field name="initiative_count" string="Aligned Initiatives"/>
+                <field name="progress_rate" widget="progressbar" string="Progress"/>
+                <field name="expected_progress_rate" widget="progressbar" string="Expected (%)"/>
                 <field name="active" string="Status" widget="boolean_toggle"/>
             </list>
         </field>
@@ -37,6 +39,8 @@
                         </group>
                         <group string="Status">
                             <field name="active" string="Active Status" widget="boolean_toggle"/>
+                            <field name="progress_rate" widget="progressbar" string="Objective Progress"/>
+                            <field name="expected_progress_rate" widget="progressbar" string="Expected Progress (%)"/>
                         </group>
                     </group>
                     <notebook>
@@ -50,6 +54,9 @@
                                     <field name="strategic_source_ids" widget="many2many_tags" string="Strategic Sources"/>
                                     <field name="date_start" string="Start Date"/>
                                     <field name="date_end" string="End Date"/>
+                                    <field name="objective_weight" string="Weight in Objective (%)"/>
+                                    <field name="progress_rate" widget="progressbar" string="Progress"/>
+                                    <field name="expected_progress_rate" widget="progressbar" string="Expected (%)"/>
                                     <field name="state" widget="badge" decoration-info="state == 'draft'" decoration-warning="state == 'in_progress'" decoration-success="state == 'achieved'"/>
                                 </list>
                             </field>

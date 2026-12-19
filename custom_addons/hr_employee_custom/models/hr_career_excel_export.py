@@ -115,12 +115,49 @@ def insert_centered_logo(worksheet, num_cols, col_widths):
             pass
 
 
-def export_aspiration_excel_file(env, domain=None):
+def _domain_has_status_filter(domain):
+    """Return True when domain explicitly filters records by a positive 'state' condition."""
+    if not domain or not isinstance(domain, (list, tuple)):
+        return False
+    for token in domain:
+        if isinstance(token, (list, tuple)):
+            if len(token) == 3 and isinstance(token[0], str) and isinstance(token[1], str):
+                if token[0] == 'state' and token[1] in ('=', 'in'):
+                    return True
+            elif _domain_has_status_filter(token):
+                return True
+    return False
+
+
+def _should_include_status_summary(domain=None, include_summary=None):
+    """Include 'SUMMARY BY STATUS' only when exporting the unfiltered-by-status ('All') view."""
+    if include_summary is False:
+        return False
+    return not _domain_has_status_filter(domain)
+
+
+def _write_status_summary_block(worksheet, current_row, styles, kpis, label_col=1, val_col=2, merge_end_col=3):
+    """Write the styled 'SUMMARY BY STATUS' KPI block onto an Excel worksheet."""
+    current_row += 2
+    if merge_end_col > label_col:
+        worksheet.merge_range(current_row, label_col, current_row, merge_end_col, "SUMMARY BY STATUS", styles['kpi_header'])
+    else:
+        worksheet.write(current_row, label_col, "SUMMARY BY STATUS", styles['kpi_header'])
+    current_row += 1
+    for label, val in kpis:
+        worksheet.write(current_row, label_col, label, styles['kpi_label'])
+        worksheet.write(current_row, val_col, val, styles['kpi_val'])
+        current_row += 1
+    return current_row
+
+
+def export_aspiration_excel_file(env, domain=None, include_summary=None):
     """
     Generates a professionally formatted Excel spreadsheet (.xlsx) for Career Aspirations.
     """
     if domain is None:
         domain = []
+    include_status_summary = _should_include_status_summary(domain=domain, include_summary=include_summary)
     records = env['hr.career.aspiration'].search(domain, order='submission_date desc, id desc')
 
     output = io.BytesIO()
@@ -226,23 +263,19 @@ def export_aspiration_excel_file(env, domain=None):
 
         current_row += 1
 
-    # Insert KPI Summary Block
-    current_row += 2
-    worksheet.merge_range(current_row, 1, current_row, 3, "SUMMARY BY STATUS", styles['kpi_header'])
-    current_row += 1
-
-    kpis = [
-        ("Total Career Aspirations", len(records)),
-        ("Draft", status_counts['draft']),
-        ("Pending Review / Submitted", status_counts['submitted']),
-        ("Approved / Active", status_counts['approved']),
-        ("Achieved", status_counts['achieved']),
-        ("Cancelled / Withdrawn", status_counts['cancelled'] + status_counts['withdrawn']),
-    ]
-    for label, val in kpis:
-        worksheet.write(current_row, 1, label, styles['kpi_label'])
-        worksheet.write(current_row, 2, val, styles['kpi_val'])
-        current_row += 1
+    # Insert KPI Summary Block only when printing unfiltered ('All') status view
+    if include_status_summary:
+        kpis = [
+            ("Total Career Aspirations", len(records)),
+            ("Draft", status_counts['draft']),
+            ("Pending Review / Submitted", status_counts['submitted']),
+            ("Approved / Active", status_counts['approved']),
+            ("Achieved", status_counts['achieved']),
+            ("Cancelled / Withdrawn", status_counts['cancelled'] + status_counts['withdrawn']),
+        ]
+        current_row = _write_status_summary_block(
+            worksheet, current_row, styles, kpis, label_col=1, val_col=2, merge_end_col=3
+        )
 
     # Apply column widths
     for c_idx, w in enumerate(col_widths):
@@ -273,13 +306,14 @@ def export_aspiration_excel_file(env, domain=None):
     }
 
 
-def export_idp_excel_file(env, domain=None, visible_fields=None):
+def export_idp_excel_file(env, domain=None, visible_fields=None, include_summary=None):
     """
     Generates a professionally formatted Excel spreadsheet (.xlsx) for Individual Development Plans (IDP).
     If visible_fields is provided, only columns currently visible/selected by the user are exported.
     """
     if domain is None:
         domain = []
+    include_status_summary = _should_include_status_summary(domain=domain, include_summary=include_summary)
     records = env['hr.career.idp'].search(domain, order='start_date desc, id desc')
 
     output = io.BytesIO()
@@ -462,28 +496,27 @@ def export_idp_excel_file(env, domain=None, visible_fields=None):
 
         current_row += 1
 
-    # Insert KPI Summary Block
-    current_row += 2
-    merge_end = min(2, last_col_idx)
-    if merge_end > 0:
-        worksheet.merge_range(current_row, 0, current_row, merge_end, "SUMMARY BY STATUS", styles['kpi_header'])
-    else:
-        worksheet.write(current_row, 0, "SUMMARY BY STATUS", styles['kpi_header'])
-    current_row += 1
-
-    kpis = [
-        ("Total Development Plans", len(records)),
-        ("Draft", status_counts.get('draft', 0)),
-        ("Submitted to Manager", status_counts.get('submitted', 0)),
-        ("Pending Approval", status_counts.get('ppdd_review', 0)),
-        ("Active / In Progress", status_counts.get('active', 0)),
-        ("Extension - Manager Review", status_counts.get('extension_requested', 0)),
-        ("Completed", status_counts.get('completed', 0)),
-    ]
-    for label, val in kpis:
-        worksheet.write(current_row, 0, label, styles['kpi_label'])
-        worksheet.write(current_row, 1 if last_col_idx >= 1 else 0, val, styles['kpi_val'])
-        current_row += 1
+    # Insert KPI Summary Block only when printing unfiltered ('All') status view
+    if include_status_summary:
+        merge_end = min(2, last_col_idx)
+        kpis = [
+            ("Total Development Plans", len(records)),
+            ("Draft", status_counts.get('draft', 0)),
+            ("Submitted to Manager", status_counts.get('submitted', 0)),
+            ("Pending Approval", status_counts.get('ppdd_review', 0)),
+            ("Active / In Progress", status_counts.get('active', 0)),
+            ("Extension - Manager Review", status_counts.get('extension_requested', 0)),
+            ("Completed", status_counts.get('completed', 0)),
+        ]
+        current_row = _write_status_summary_block(
+            worksheet,
+            current_row,
+            styles,
+            kpis,
+            label_col=0,
+            val_col=1 if last_col_idx >= 1 else 0,
+            merge_end_col=merge_end,
+        )
 
     for c_idx, w in enumerate(col_widths):
         worksheet.set_column(c_idx, c_idx, w)
@@ -621,12 +654,13 @@ def export_employees_without_idp_excel(env, domain=None, visible_fields=None):
     }
 
 
-def export_discussion_excel_file(env, domain=None):
+def export_discussion_excel_file(env, domain=None, include_summary=None):
     """
     Generates a professionally formatted Excel spreadsheet (.xlsx) for Career Discussions.
     """
     if domain is None:
         domain = []
+    include_status_summary = _should_include_status_summary(domain=domain, include_summary=include_summary)
     records = env['hr.career.discussion'].search(domain, order='discussion_date desc, id desc')
 
     output = io.BytesIO()
@@ -640,7 +674,7 @@ def export_discussion_excel_file(env, domain=None):
         'No.', 'Reference', 'Employee ID', 'Employee Name',
         'Department', 'Current Role', 'Job Grade',
         'Conducting Manager', 'Discussion Date', 'Discussion Type',
-        'Target Role (Aspiration)', 'Follow-Up Date', 'Agreed Actions', 'Status'
+        'Agreed Actions', 'Status'
     ]
     num_cols = len(headers)
     last_col_idx = num_cols - 1
@@ -670,11 +704,13 @@ def export_discussion_excel_file(env, domain=None):
     # Track counts for summary KPI
     status_counts = {
         'draft': 0,
+        'waiting_employee': 0,
+        'disagreed': 0,
         'confirmed': 0,
     }
 
     current_row = header_row + 1
-    col_widths = [6, 16, 14, 25, 25, 22, 14, 25, 16, 25, 25, 16, 15, 18]
+    col_widths = [6, 16, 14, 25, 25, 22, 14, 25, 16, 25, 15, 18]
 
     for idx, rec in enumerate(records, 1):
         is_alt = (idx % 2 == 0)
@@ -694,8 +730,6 @@ def export_discussion_excel_file(env, domain=None):
         manager_name = rec.manager_id.name or (emp.parent_id.name if emp.parent_id else '')
         disc_date = rec.discussion_date.strftime('%Y-%m-%d') if rec.discussion_date else ''
         disc_type = dict(rec._fields['discussion_type'].selection).get(rec.discussion_type, '') if rec.discussion_type else ''
-        target_role = rec.target_job_id.name or (rec.aspiration_id.target_job_id.name if rec.aspiration_id else '')
-        follow_up = rec.follow_up_date.strftime('%Y-%m-%d') if rec.follow_up_date else ''
         actions_cnt = len(rec.action_line_ids)
         status_label = dict(rec._fields['state'].selection).get(rec.state, rec.state or '')
 
@@ -713,8 +747,6 @@ def export_discussion_excel_file(env, domain=None):
             (manager_name, c_left),
             (disc_date, c_center),
             (disc_type, c_left),
-            (target_role, c_left),
-            (follow_up, c_center),
             (actions_cnt, c_center),
             (status_label, c_center),
         ]
@@ -725,20 +757,18 @@ def export_discussion_excel_file(env, domain=None):
 
         current_row += 1
 
-    # Insert KPI Summary Block
-    current_row += 2
-    worksheet.merge_range(current_row, 1, current_row, 3, "SUMMARY BY STATUS", styles['kpi_header'])
-    current_row += 1
-
-    kpis = [
-        ("Total Career Discussions", len(records)),
-        ("Draft", status_counts.get('draft', 0)),
-        ("Confirmed & Signed Off", status_counts.get('confirmed', 0)),
-    ]
-    for label, val in kpis:
-        worksheet.write(current_row, 1, label, styles['kpi_label'])
-        worksheet.write(current_row, 2, val, styles['kpi_val'])
-        current_row += 1
+    # Insert KPI Summary Block only when printing unfiltered ('All') status view
+    if include_status_summary:
+        kpis = [
+            ("Total Career Discussions", len(records)),
+            ("Draft", status_counts.get('draft', 0)),
+            ("Pending Employee Acknowledgment", status_counts.get('waiting_employee', 0)),
+            ("Clarification Requested", status_counts.get('disagreed', 0)),
+            ("Acknowledged & Confirmed", status_counts.get('confirmed', 0)),
+        ]
+        current_row = _write_status_summary_block(
+            worksheet, current_row, styles, kpis, label_col=1, val_col=2, merge_end_col=3
+        )
 
     for c_idx, w in enumerate(col_widths):
         worksheet.set_column(c_idx, c_idx, w)

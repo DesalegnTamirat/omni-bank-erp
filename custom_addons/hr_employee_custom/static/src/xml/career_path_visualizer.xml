@@ -182,139 +182,38 @@
                                                     <div class="cpv-bracket-svg-wrap" t-if="promoBracketLayout and displayedPromoBranches.length">
                                                         <svg class="cpv-bracket-svg" viewBox="0 0 40 100" preserveAspectRatio="none">
                                                             <!-- Horizontal inlet stem from left -->
-                                                            <line x1="0" y1="50" x2="16" y2="50" stroke="#701a2b" stroke-width="2"/>
+                                                            <line x1="0" y1="50" x2="16" y2="50" stroke="#701a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>
 
                                                             <!-- Vertical spine (when multiple branches) -->
                                                             <line t-if="promoBracketLayout.arm_positions.length > 1"
                                                                   x1="16" t-att-y1="promoBracketLayout.arm_min_y"
                                                                   x2="16" t-att-y2="promoBracketLayout.arm_max_y"
-                                                                  stroke="#701a2b" stroke-width="2"/>
+                                                                  stroke="#701a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>
 
                                                             <!-- Branch arms -->
                                                             <t t-foreach="promoBracketLayout.arm_positions" t-as="yPos" t-key="yPos_index">
-                                                                <line x1="16" t-att-y1="yPos" x2="34" t-att-y2="yPos" stroke="#701a2b" stroke-width="2"/>
-                                                                <polygon t-att-points="'34,' + (yPos - 4) + ' 40,' + yPos + ' 34,' + (yPos + 4)" fill="#701a2b"/>
+                                                                <line x1="16" t-att-y1="yPos" x2="34" t-att-y2="yPos" stroke="#701a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>
                                                             </t>
                                                         </svg>
+                                                        <t t-foreach="promoBracketLayout.arm_positions" t-as="yPos" t-key="'pa_' + yPos_index">
+                                                            <span class="cpv-arm-arrow cpv-arrow-promo" t-attf-style="top: {{ yPos }}%;"/>
+                                                        </t>
                                                     </div>
 
-                                                    <!-- Promotion Branches Column -->
+                                                    <!-- Promotion Branches Column (Nested Tree - zero duplicate roles) -->
                                                     <div class="cpv-branch-col-promo">
-                                                        <!-- Pattern 1: has_primary_pivot (Top branches + Main ladder) -->
-                                                        <t t-if="branchingPromotion.has_primary_pivot">
-                                                            <div class="cpv-top-branches-group" t-if="branchingPromotion.top_branches and branchingPromotion.top_branches.length">
-                                                                <button type="button"
-                                                                        class="cpv-collapse-pill cpv-cpill-p"
-                                                                        t-on-click="togglePromoTop">
-                                                                    <span t-if="!state.isPromoTopCollapsed">Collapse Additional Top Path ▾</span>
-                                                                    <span t-else="">+ Expand Additional Paths ▴</span>
-                                                                </button>
-
-                                                                <t t-if="!state.isPromoTopCollapsed">
-                                                                    <t t-foreach="branchingPromotion.top_branches" t-as="branchChain" t-key="branchChain_index">
-                                                                        <div class="cpv-chain-row">
-                                                                            <t t-foreach="branchChain" t-as="node" t-key="node.id + '_' + node_index">
-                                                                                <span class="cpv-chain-sep cpv-csep-promo" t-if="node_index > 0">→</span>
-                                                                                <button type="button"
-                                                                                        class="cpv-chip cpv-chip-p"
-                                                                                        t-att-title="'Select ' + node.name"
-                                                                                        t-on-click="() => this.selectQuickTarget(node)">
-                                                                                    <t t-esc="node.name"/>
-                                                                                </button>
-                                                                            </t>
-                                                                        </div>
-                                                                    </t>
-                                                                </t>
-                                                            </div>
-
-                                                            <div class="cpv-chain-row cpv-main-ladder-row" t-if="branchingPromotion.main_ladder and branchingPromotion.main_ladder.length">
-                                                                <t t-foreach="branchingPromotion.main_ladder" t-as="node" t-key="node.id + '_' + node_index">
-                                                                    <span class="cpv-chain-sep cpv-csep-promo" t-if="node_index > 0">→</span>
-                                                                    <button type="button"
-                                                                            t-attf-class="cpv-chip cpv-chip-p {{ (node_index === 0 or node_index === (branchingPromotion.main_ladder.length - 1)) ? 'cpv-chip-bold' : '' }}"
-                                                                            t-att-title="'Select ' + node.name"
-                                                                            t-on-click="() => this.selectQuickTarget(node)">
-                                                                        <t t-esc="node.name"/>
-                                                                    </button>
-                                                                </t>
-                                                            </div>
-                                                        </t>
-
-                                                        <!-- Pattern 2: Direct branches stemming from starting role -->
-                                                        <t t-else="">
-                                                            <t t-foreach="displayedPromoBranches" t-as="item" t-key="item.primary_role ? item.primary_role.id + '_' + item_index : item_index">
-                                                                <div class="cpv-branch-item">
-                                                                    <!-- Primary Role Chip -->
-                                                                    <button type="button"
-                                                                            class="cpv-chip cpv-chip-p cpv-chip-bold"
-                                                                            t-att-title="'Select ' + (item.primary_role ? item.primary_role.name : item[0].name)"
-                                                                            t-on-click="() => this.selectQuickTarget(item.primary_role || item[0])">
-                                                                        <t t-esc="item.primary_role ? item.primary_role.name : item[0].name"/>
-                                                                    </button>
-
-                                                                    <!-- Case A: Linear continuation (1 sub-chain) -->
-                                                                    <t t-if="item.is_single_chain">
-                                                                        <t t-foreach="item.sub_branches[0]" t-as="subNode" t-key="subNode.id + '_' + subNode_index">
-                                                                            <span class="cpv-chain-sep cpv-csep-promo">→</span>
-                                                                            <button type="button"
-                                                                                    class="cpv-chip cpv-chip-p"
-                                                                                    t-att-title="'Select ' + subNode.name"
-                                                                                    t-on-click="() => this.selectQuickTarget(subNode)">
-                                                                                <t t-esc="subNode.name"/>
-                                                                            </button>
-                                                                        </t>
-                                                                    </t>
-
-                                                                    <!-- Case B: Multi-branch fork (> 1 sub-branches) -->
-                                                                    <t t-if="item.has_sub_branches">
-                                                                        <!-- Sub-bracket SVG -->
-                                                                        <div class="cpv-sub-bracket-wrap">
-                                                                            <t t-set="currSubLayout" t-value="this.subBranchLayout(item)"/>
-                                                                            <svg class="cpv-sub-bracket-svg" viewBox="0 0 32 100" preserveAspectRatio="none">
-                                                                                <line x1="0" y1="50" x2="14" y2="50" stroke="#701a2b" stroke-width="2"/>
-                                                                                <line x1="14" t-att-y1="currSubLayout.arm_min_y"
-                                                                                      x2="14" t-att-y2="currSubLayout.arm_max_y"
-                                                                                      stroke="#701a2b" stroke-width="2"/>
-                                                                                <t t-foreach="currSubLayout.arm_positions" t-as="subY" t-key="subY_index">
-                                                                                    <line x1="14" t-att-y1="subY" x2="26" t-att-y2="subY" stroke="#701a2b" stroke-width="2"/>
-                                                                                    <polygon t-att-points="'26,' + (subY - 4) + ' 32,' + subY + ' 26,' + (subY + 4)" fill="#701a2b"/>
-                                                                                </t>
-                                                                            </svg>
-                                                                        </div>
-
-                                                                        <!-- Sub-branches column -->
-                                                                        <div class="cpv-sub-branches-col">
-                                                                            <t t-foreach="this.displayedSubBranches(item)" t-as="subChain" t-key="subChain_index">
-                                                                                <div class="cpv-sub-chain-row">
-                                                                                    <t t-foreach="subChain" t-as="subNode" t-key="subNode.id + '_' + subNode_index">
-                                                                                        <span class="cpv-chain-sep cpv-csep-promo" t-if="subNode_index > 0">→</span>
-                                                                                        <button type="button"
-                                                                                                class="cpv-chip cpv-chip-p"
-                                                                                                t-att-title="'Select ' + subNode.name"
-                                                                                                t-on-click="() => this.selectQuickTarget(subNode)">
-                                                                                            <t t-esc="subNode.name"/>
-                                                                                        </button>
-                                                                                    </t>
-                                                                                </div>
-                                                                            </t>
-                                                                            <div class="cpv-sub-branch-toggle-row" t-if="this.hiddenSubBranchesCount(item) > 0">
-                                                                                <button type="button"
-                                                                                        class="cpv-collapse-pill cpv-cpill-p"
-                                                                                        t-on-click="() => this.toggleSubBranches(item)">
-                                                                                    <span t-if="!this.isSubBranchesExpanded(item)">+ <t t-esc="this.hiddenSubBranchesCount(item)"/> More ▾</span>
-                                                                                    <span t-else="">Collapse ▴</span>
-                                                                                </button>
-                                                                            </div>
-                                                                        </div>
-                                                                    </t>
-                                                                </div>
+                                                        <t t-foreach="displayedPromoBranches" t-as="item" t-key="item.key || (item.primary_role ? item.primary_role.id + '_' + item_index : item_index)">
+                                                            <t t-call="hr_employee_custom.branch_tree_node">
+                                                                <t t-set="branchNode" t-value="item"/>
+                                                                <t t-set="isRootBranch" t-value="true"/>
+                                                                <t t-set="branchDepth" t-value="0"/>
                                                             </t>
                                                         </t>
                                                     </div>
                                                 </div>
 
-                                                <!-- Expandable Toggle Button (Pattern 2: when hidden branches > 0) -->
-                                                <div class="cpv-branch-toggle-row" t-if="!branchingPromotion.has_primary_pivot and hiddenPromoBranchesCount > 0">
+                                                <!-- Expandable Toggle Button (when hidden top-level branches > 0) -->
+                                                <div class="cpv-branch-toggle-row" t-if="hiddenPromoBranchesCount > 0">
                                                     <button type="button"
                                                             class="cpv-collapse-pill cpv-cpill-p"
                                                             t-on-click="togglePromoBranches">
@@ -341,20 +240,22 @@
                                                     <div class="cpv-bracket-svg-wrap" t-if="lateralBracketLayout and displayedLateralBranches.length">
                                                         <svg class="cpv-bracket-svg" viewBox="0 0 40 100" preserveAspectRatio="none">
                                                             <!-- Horizontal inlet stem from left -->
-                                                            <line x1="0" y1="50" x2="16" y2="50" stroke="#0284c7" stroke-width="2"/>
+                                                            <line x1="0" y1="50" x2="16" y2="50" stroke="#0284c7" stroke-width="2" vector-effect="non-scaling-stroke"/>
 
                                                             <!-- Vertical spine (when multiple branches) -->
                                                             <line t-if="lateralBracketLayout.arm_positions.length > 1"
                                                                   x1="16" t-att-y1="lateralBracketLayout.arm_min_y"
                                                                   x2="16" t-att-y2="lateralBracketLayout.arm_max_y"
-                                                                  stroke="#0284c7" stroke-width="2"/>
+                                                                  stroke="#0284c7" stroke-width="2" vector-effect="non-scaling-stroke"/>
 
                                                             <!-- Branch arms -->
                                                             <t t-foreach="lateralBracketLayout.arm_positions" t-as="yPos" t-key="yPos_index">
-                                                                <line x1="16" t-att-y1="yPos" x2="34" t-att-y2="yPos" stroke="#0284c7" stroke-width="2"/>
-                                                                <polygon t-att-points="'34,' + (yPos - 4) + ' 40,' + yPos + ' 34,' + (yPos + 4)" fill="#0284c7"/>
+                                                                <line x1="16" t-att-y1="yPos" x2="34" t-att-y2="yPos" stroke="#0284c7" stroke-width="2" vector-effect="non-scaling-stroke"/>
                                                             </t>
                                                         </svg>
+                                                        <t t-foreach="lateralBracketLayout.arm_positions" t-as="yPos" t-key="'la_' + yPos_index">
+                                                            <span class="cpv-arm-arrow cpv-arrow-lat" t-attf-style="top: {{ yPos }}%;"/>
+                                                        </t>
                                                     </div>
 
                                                     <!-- Lateral Branches Column (Direct Lateral Positions Only) -->
@@ -431,14 +332,8 @@
                     <div class="cpv-canvas-box shadow-sm full-width">
 
                         <!-- Canvas Header -->
-                        <div class="cpv-canvas-header">
+                        <div class="cpv-canvas-header" t-if="!hasNoCareerPath">
                             <div class="cpv-canvas-title-wrap">
-                                <h2 class="cpv-canvas-title">
-                                    <t t-if="isTargetSearched">
-                                        <t t-esc="employeeInfo.trackName"/> · Job Family Hierarchy
-                                    </t>
-                                    <t t-else=""><t t-esc="employeeInfo.trackName"/></t>
-                                </h2>
                                 <span class="cpv-steps-badge" t-if="isTargetSearched">
                                     <t t-esc="totalTargetSteps"/> Progression Step(s) to Target
                                 </span>
@@ -511,15 +406,19 @@
                                 <t t-elif="isInitialState">
                                     <div class="cpv-initial-center-stage">
                                         <div class="cpv-root-hero-card shadow-sm">
-                                            <div class="cpv-card-top-tag">YOU ARE HERE</div>
+                                            <div class="cpv-card-top-tag">
+                                                <t t-if="state.isAllCareerMap">BASE POSITION</t>
+                                                <t t-else="">YOU ARE HERE</t>
+                                            </div>
                                             <div class="cpv-card-body-row">
                                                 <div class="cpv-card-avatar"><t t-esc="employeeInfo.jobInitials"/></div>
                                                 <div class="cpv-card-info">
                                                     <div class="cpv-card-role-title"><t t-esc="employeeInfo.job"/></div>
                                                 </div>
                                             </div>
-                                            <div class="cpv-card-metrics-row">
-                                                <span class="cpv-metric-tag tag-green">Tenure <t t-esc="employeeInfo.tenure"/></span>
+                                            <div class="cpv-card-metrics-row" t-if="!state.isAllCareerMap or employeeInfo.subTitle">
+                                                <span class="cpv-metric-tag tag-green" t-if="!state.isAllCareerMap">Tenure <t t-esc="employeeInfo.tenure"/></span>
+                                                <span class="cpv-metric-tag tag-neutral" t-elif="employeeInfo.subTitle"><t t-esc="employeeInfo.subTitle"/></span>
                                             </div>
                                             <button type="button" class="cpv-expand-pill-btn" t-on-click="() => this.toggleCardExpand('root')">
                                                 <i class="fa fa-chevron-down"></i>
@@ -893,6 +792,127 @@
                 <t t-if="isRoot ? isCardExpanded('root') : isCardExpanded(cardNode.id)"><i class="fa fa-chevron-up"></i></t>
                 <t t-else=""><i class="fa fa-chevron-down"></i></t>
             </button>
+        </div>
+    </t>
+
+    <!-- BRANCH NODE TEMPLATE (shows 3 deduplicated horizontal rows per bracket, rest collapsed under + N More) -->
+    <t t-name="hr_employee_custom.branch_tree_node">
+        <div class="cpv-branch-item">
+            <button type="button"
+                    t-attf-class="cpv-chip cpv-chip-p {{ isRootBranch ? 'cpv-chip-bold' : '' }}"
+                    t-att-title="'Select ' + branchNode.primary_role.name"
+                    t-on-click="() => this.selectQuickTarget(branchNode.primary_role)">
+                <t t-esc="branchNode.primary_role.name"/>
+            </button>
+
+            <!-- Flat deduplicated horizontal chains (1 per unique next-level role) -->
+            <t t-if="branchNode.sub_branches and branchNode.sub_branches.length === 1">
+                <div class="cpv-sub-chain-row cpv-single-chain-inline">
+                    <t t-foreach="branchNode.sub_branches[0]" t-as="step" t-key="'sc_' + step.id + '_' + step_index">
+                        <span class="cpv-chain-sep cpv-csep-promo">→</span>
+                        <button type="button"
+                                class="cpv-chip cpv-chip-p"
+                                t-att-title="'Select ' + step.name"
+                                t-on-click="() => this.selectQuickTarget(step)">
+                            <t t-esc="step.name"/>
+                        </button>
+                    </t>
+                </div>
+            </t>
+
+            <t t-elif="branchNode.sub_branches and branchNode.sub_branches.length &gt; 1">
+                <div class="cpv-sub-branch-group">
+                    <div class="cpv-branch-bracket-row">
+                        <div class="cpv-sub-bracket-wrap">
+                            <t t-set="currSubLayout" t-value="this.subBranchLayout(branchNode)"/>
+                            <svg class="cpv-sub-bracket-svg" viewBox="0 0 32 100" preserveAspectRatio="none">
+                                <line x1="0" y1="50" x2="14" y2="50" stroke="#701a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                                <line t-if="currSubLayout.arm_positions.length &gt; 1"
+                                      x1="14" t-att-y1="currSubLayout.arm_min_y"
+                                      x2="14" t-att-y2="currSubLayout.arm_max_y"
+                                      stroke="#701a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                                <t t-foreach="currSubLayout.arm_positions" t-as="subY" t-key="subY_index">
+                                    <line x1="14" t-att-y1="subY" x2="26" t-att-y2="subY" stroke="#701a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                                </t>
+                            </svg>
+                            <t t-foreach="currSubLayout.arm_positions" t-as="subY" t-key="'sa_' + subY_index">
+                                <span class="cpv-arm-arrow cpv-arrow-promo" t-attf-style="top: {{ subY }}%;"/>
+                            </t>
+                        </div>
+
+                        <div class="cpv-sub-branches-col">
+                            <t t-foreach="this.displayedSubBranches(branchNode)" t-as="chain" t-key="branchNode.key + '_ch_' + chain_index">
+                                <div class="cpv-sub-chain-row">
+                                    <t t-foreach="chain" t-as="step" t-key="step.id + '_' + step_index">
+                                        <span t-if="step_index &gt; 0" class="cpv-chain-sep cpv-csep-promo">→</span>
+                                        <button type="button"
+                                                class="cpv-chip cpv-chip-p"
+                                                t-att-title="'Select ' + step.name"
+                                                t-on-click="() => this.selectQuickTarget(step)">
+                                            <t t-esc="step.name"/>
+                                        </button>
+                                    </t>
+                                </div>
+                            </t>
+                        </div>
+                    </div>
+
+                    <div class="cpv-sub-branch-toggle-row" t-if="this.hiddenSubBranchesCount(branchNode) &gt; 0">
+                        <button type="button"
+                                class="cpv-collapse-pill cpv-cpill-p"
+                                t-on-click="() => this.toggleSubBranches(branchNode)">
+                            <span t-if="!this.isSubBranchesExpanded(branchNode)">+ <t t-esc="this.hiddenSubBranchesCount(branchNode)"/> More ▾</span>
+                            <span t-else="">Collapse ▴</span>
+                        </button>
+                    </div>
+                </div>
+            </t>
+
+            <!-- Fallback single-child continuation if recursive children are provided -->
+            <t t-elif="branchNode.children and branchNode.children.length === 1">
+                <span class="cpv-chain-sep cpv-csep-promo">→</span>
+                <t t-call="hr_employee_custom.branch_tree_node">
+                    <t t-set="branchNode" t-value="branchNode.children[0]"/>
+                    <t t-set="isRootBranch" t-value="false"/>
+                </t>
+            </t>
+
+            <!-- Fallback multi-child nested fork if recursive children are provided -->
+            <t t-elif="branchNode.children and branchNode.children.length &gt; 1">
+                <div class="cpv-sub-bracket-wrap">
+                    <t t-set="currSubLayout" t-value="this.subBranchLayout(branchNode)"/>
+                    <svg class="cpv-sub-bracket-svg" viewBox="0 0 32 100" preserveAspectRatio="none">
+                        <line x1="0" y1="50" x2="14" y2="50" stroke="#701a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                        <line t-if="currSubLayout.arm_positions.length &gt; 1"
+                              x1="14" t-att-y1="currSubLayout.arm_min_y"
+                              x2="14" t-att-y2="currSubLayout.arm_max_y"
+                              stroke="#701a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                        <t t-foreach="currSubLayout.arm_positions" t-as="subY" t-key="subY_index">
+                            <line x1="14" t-att-y1="subY" x2="26" t-att-y2="subY" stroke="#701a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                        </t>
+                    </svg>
+                    <t t-foreach="currSubLayout.arm_positions" t-as="subY" t-key="'sa_' + subY_index">
+                        <span class="cpv-arm-arrow cpv-arrow-promo" t-attf-style="top: {{ subY }}%;"/>
+                    </t>
+                </div>
+
+                <div class="cpv-sub-branches-col">
+                    <t t-foreach="this.displayedSubBranches(branchNode)" t-as="childNode" t-key="childNode.key">
+                        <t t-call="hr_employee_custom.branch_tree_node">
+                            <t t-set="branchNode" t-value="childNode"/>
+                            <t t-set="isRootBranch" t-value="false"/>
+                        </t>
+                    </t>
+                    <div class="cpv-sub-branch-toggle-row" t-if="this.hiddenSubBranchesCount(branchNode) &gt; 0">
+                        <button type="button"
+                                class="cpv-collapse-pill cpv-cpill-p"
+                                t-on-click="() => this.toggleSubBranches(branchNode)">
+                            <span t-if="!this.isSubBranchesExpanded(branchNode)">+ <t t-esc="this.hiddenSubBranchesCount(branchNode)"/> More ▾</span>
+                            <span t-else="">Collapse ▴</span>
+                        </button>
+                    </div>
+                </div>
+            </t>
         </div>
     </t>
 </templates>

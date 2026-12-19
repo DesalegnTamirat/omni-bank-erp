@@ -55,12 +55,38 @@ class PmStrategicObjective(models.Model):
         'initiative_id',
         string='Aligned Initiatives'
     )
-    initiative_count = fields.Integer(string='Initiatives Count', compute='_compute_initiative_count', store=True)
+    initiative_count = fields.Integer(string='Initiatives Count', compute='_compute_initiative_stats', store=True)
+    progress_rate = fields.Float(string='Progress (%)', compute='_compute_initiative_stats', store=True)
+    expected_progress_rate = fields.Float(string='Expected Progress (%)', compute='_compute_expected_progress_rate', store=True)
 
-    @api.depends('initiative_ids')
-    def _compute_initiative_count(self):
+    @api.depends('initiative_ids', 'initiative_ids.state', 'initiative_ids.progress_rate', 'initiative_ids.objective_weight')
+    def _compute_initiative_stats(self):
         for rec in self:
             rec.initiative_count = len(rec.initiative_ids)
+            active_inits = rec.initiative_ids.filtered(lambda i: i.state != 'cancelled')
+            if active_inits:
+                total_weight = sum(i.objective_weight for i in active_inits)
+                if total_weight > 0.0:
+                    weighted = sum(i.progress_rate * i.objective_weight for i in active_inits) / 100.0
+                    rec.progress_rate = min(100.0, weighted)
+                else:
+                    rec.progress_rate = sum(i.progress_rate for i in active_inits) / len(active_inits)
+            else:
+                rec.progress_rate = 0.0
+
+    @api.depends('initiative_ids', 'initiative_ids.state', 'initiative_ids.expected_progress_rate', 'initiative_ids.objective_weight')
+    def _compute_expected_progress_rate(self):
+        for rec in self:
+            active_inits = rec.initiative_ids.filtered(lambda i: i.state != 'cancelled')
+            if active_inits:
+                total_weight = sum(i.objective_weight for i in active_inits)
+                if total_weight > 0.0:
+                    weighted = sum(i.expected_progress_rate * i.objective_weight for i in active_inits) / 100.0
+                    rec.expected_progress_rate = min(100.0, weighted)
+                else:
+                    rec.expected_progress_rate = sum(i.expected_progress_rate for i in active_inits) / len(active_inits)
+            else:
+                rec.expected_progress_rate = 0.0
 
     @api.model_create_multi
     def create(self, vals_list):

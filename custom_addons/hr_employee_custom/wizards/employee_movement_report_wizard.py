@@ -19,6 +19,7 @@ from odoo.exceptions import UserError
 
 class HrEmployeeMovementReportWizard(models.TransientModel):
     _name = 'hr.employee.movement.report.wizard'
+    _inherit = ['hr.bunna.excel.report.mixin']
     _description = 'Employee Movement & Recruitment Report Wizard'
 
     report_type = fields.Selection([
@@ -97,160 +98,7 @@ class HrEmployeeMovementReportWizard(models.TransientModel):
     excel_file = fields.Binary(string='Excel File', readonly=True)
     file_name = fields.Char(string='File Name', readonly=True)
 
-    def _get_bunna_logo_path(self):
-        """Returns path to the official Bunna Bank header logo matching user template."""
-        custom_logo = os.path.abspath(os.path.join(
-            os.path.dirname(__file__), '..', 'static', 'src', 'img', 'bunna_report_header_logo.png'
-        ))
-        if os.path.exists(custom_logo):
-            return custom_logo
-        fallback = os.path.abspath(os.path.join(
-            os.path.dirname(__file__), '..', '..', 'competency_management', 'static', 'src', 'img', 'bunna_bank_official_logo.png'
-        ))
-        return fallback if os.path.exists(fallback) else False
-
-    def _apply_header_banner(self, ws, main_title, sub_title, max_col):
-        """Builds centered header banner matching Bunna Bank report template."""
-        # Adjust height of top rows reserved for centered logo
-        ws.row_dimensions[1].height = 20
-        ws.row_dimensions[2].height = 20
-        ws.row_dimensions[3].height = 25
-        ws.row_dimensions[4].height = 15
-
-        # 1. Main Title (Row 5)
-        ws.row_dimensions[5].height = 24
-        ws.merge_cells(start_row=5, start_column=1, end_row=5, end_column=max_col)
-        cell_m = ws.cell(5, 1, main_title)
-        cell_m.font = Font(name='Arial', size=14, bold=True, color='000000')
-        cell_m.alignment = Alignment(horizontal='center', vertical='center')
-
-        # 2. Subtitle (Row 6)
-        ws.row_dimensions[6].height = 20
-        ws.merge_cells(start_row=6, start_column=1, end_row=6, end_column=max_col)
-        cell_s = ws.cell(6, 1, sub_title)
-        cell_s.font = Font(name='Arial', size=12, bold=True, color='000000')
-        cell_s.alignment = Alignment(horizontal='center', vertical='center')
-
-        # 3. Reporting Period (Row 7)
-        period_str = f"Reporting Period: {self.date_from} To {self.date_to}"
-        ws.row_dimensions[7].height = 18
-        ws.merge_cells(start_row=7, start_column=1, end_row=7, end_column=max_col)
-        cell_p = ws.cell(7, 1, period_str)
-        cell_p.font = Font(name='Arial', size=11, bold=False, color='222222')
-        cell_p.alignment = Alignment(horizontal='center', vertical='center')
-
-        # 4. Generated Date & Metadata (Row 8)
-        now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        meta_parts = [f"Generated on: {now_str}"]
-        if self.prepared_by:
-            meta_parts.append(f"Prepared By: {self.prepared_by}")
-        if self.department_id:
-            meta_parts.append(f"Directorate / Dept: {self.department_id.name}")
-        if self.operating_unit_id:
-            meta_parts.append(f"Branch / OU: {self.operating_unit_id.name}")
-
-        ws.row_dimensions[8].height = 18
-        ws.merge_cells(start_row=8, start_column=1, end_row=8, end_column=max_col)
-        cell_g = ws.cell(8, 1, " | ".join(meta_parts))
-        cell_g.font = Font(name='Arial', size=10, italic=True, color='444444')
-        cell_g.alignment = Alignment(horizontal='center', vertical='center')
-
-        # Row 9 is blank spacing before table headers
-        ws.row_dimensions[9].height = 10
-
-    def _add_centered_logo(self, ws, max_col, img_width=180, img_height=70):
-        """
-        Positions Bunna logo centered horizontally across columns 1 to max_col,
-        perfectly aligned with the centered header titles.
-        """
-        logo_path = self._get_bunna_logo_path()
-        if not logo_path or not os.path.exists(logo_path):
-            return
-
-        col_widths_px = []
-        for c in range(1, max_col + 1):
-            letter = get_column_letter(c)
-            dim = ws.column_dimensions.get(letter)
-            w = dim.width if (dim and dim.width) else 13
-            col_px = int(w * 7.5 + 5)
-            col_widths_px.append(col_px)
-
-        total_px = sum(col_widths_px)
-        center_px = total_px / 2.0
-        logo_left_px = max(0, center_px - (img_width / 2.0))
-
-        cum_px = 0
-        anchor_col = 0
-        anchor_col_off = 0
-        for idx, c_px in enumerate(col_widths_px):
-            if cum_px + c_px > logo_left_px:
-                anchor_col = idx
-                anchor_col_off = int(logo_left_px - cum_px)
-                break
-            cum_px += c_px
-
-        try:
-            marker = AnchorMarker(
-                col=anchor_col,
-                colOff=pixels_to_EMU(anchor_col_off),
-                row=0,
-                rowOff=pixels_to_EMU(6)
-            )
-            size = XDRPositiveSize2D(pixels_to_EMU(img_width), pixels_to_EMU(img_height))
-            img = OpenpyxlImage(logo_path)
-            img.anchor = OneCellAnchor(_from=marker, ext=size)
-            ws.add_image(img)
-        except Exception:
-            try:
-                img = OpenpyxlImage(logo_path)
-                img.width = img_width
-                img.height = img_height
-                center_letter = get_column_letter(max(1, (max_col + 1) // 2))
-                ws.add_image(img, f"{center_letter}1")
-            except Exception:
-                pass
-
-    def _get_table_styles(self):
-        """Returns standard fonts, borders, and fills matching Bunna Bank theme."""
-        # Bunna Coffee Maroon header fill (#6A1A24)
-        header_fill = PatternFill(start_color='6A1A24', end_color='6A1A24', fill_type='solid')
-        header_font = Font(name='Arial', size=10, bold=True, color='FFFFFF')
-        data_font = Font(name='Arial', size=10, color='000000')
-
-        thin_side = Side(border_style='thin', color='D3D3D3')
-        data_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
-
-        header_border_side = Side(border_style='thin', color='FFFFFF')
-        header_border = Border(left=header_border_side, right=header_border_side, top=header_border_side, bottom=header_border_side)
-
-        align_center = Alignment(horizontal='center', vertical='center', wrap_text=True)
-        align_left = Alignment(horizontal='left', vertical='center', wrap_text=True)
-        align_right = Alignment(horizontal='right', vertical='center')
-
-        return {
-            'header_fill': header_fill,
-            'header_font': header_font,
-            'data_font': data_font,
-            'data_border': data_border,
-            'header_border': header_border,
-            'align_center': align_center,
-            'align_left': align_left,
-            'align_right': align_right,
-        }
-
-    def _auto_fit_columns(self, ws, max_col=None, min_row=10):
-        """Auto fits column widths with comfortable padding and adds centered logo."""
-        for col in ws.columns:
-            max_len = 0
-            col_letter = get_column_letter(col[0].column)
-            for cell in col:
-                if cell.row >= min_row and cell.value:
-                    val_str = str(cell.value)
-                    max_len = max(max_len, len(val_str))
-            ws.column_dimensions[col_letter].width = max(max_len + 4, 13)
-
-        if max_col:
-            self._add_centered_logo(ws, max_col)
+    # Excel banner/logo/styling helpers are inherited from hr.bunna.excel.report.mixin.
 
     # ──────────────────────────────────────────────────────────────────────────
     # 1. PROMOTION REPORT
@@ -749,8 +597,11 @@ class HrEmployeeMovementReportWizard(models.TransientModel):
             c.border = styles['header_border']
 
         domain = [
-            ('start_date', '>=', self.date_from),
-            ('start_date', '<=', self.date_to),
+            ('job_history_start_date', '>=', self.date_from),
+            ('job_history_start_date', '<=', self.date_to),
+            '|',
+            ('reason_for_movement', 'in', ['transfer', 'lateral_transfer']),
+            ('reason_for_change', 'in', ['transfer', 'lateral_transfer']),
         ]
         if self.department_id:
             domain.append('|')
@@ -761,7 +612,7 @@ class HrEmployeeMovementReportWizard(models.TransientModel):
             domain.append(('to_operating_unit_id', '=', self.operating_unit_id.id))
             domain.append(('from_operating_unit_id', '=', self.operating_unit_id.id))
 
-        transfers = self.env['hr.employee.transfer.history'].search(domain, order='start_date desc, id desc') if 'hr.employee.transfer.history' in self.env else []
+        transfers = self.env['hr.job.history'].search(domain, order='job_history_start_date desc, id desc') if 'hr.job.history' in self.env else []
 
         female_count = 0
         male_count = 0
@@ -793,7 +644,7 @@ class HrEmployeeMovementReportWizard(models.TransientModel):
             new_grade = t.to_grade_id.grade_code or t.to_grade_id.grade_name if t.to_grade_id else ''
             new_dept = t.to_department_id.name if t.to_department_id else ''
             new_ou = t.to_operating_unit_id.name if t.to_operating_unit_id else ''
-            eff_date = str(t.start_date or t.date or '')
+            eff_date = str(t.job_history_start_date or '')
 
             init_type = getattr(t, 'transfer_initiation_type', False)
             if init_type == 'self_initiated':

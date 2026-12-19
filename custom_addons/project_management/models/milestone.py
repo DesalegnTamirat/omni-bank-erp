@@ -48,6 +48,7 @@ class PmMilestone(models.Model):
     task_count = fields.Integer(string='Total Tasks', compute='_compute_task_stats', store=True)
     closed_task_count = fields.Integer(string='Completed Tasks', compute='_compute_task_stats', store=True)
     progress_rate = fields.Float(string='Progress (%)', compute='_compute_task_stats', store=True)
+    expected_progress_rate = fields.Float(string='Expected Progress (%)', compute='_compute_expected_progress_rate', store=True)
 
     @api.constrains('date_start', 'date_deadline', 'project_id', 'deliverable_ids')
     def _check_milestone_dates(self):
@@ -126,6 +127,37 @@ class PmMilestone(models.Model):
                     rec.progress_rate = sum(t.progress_rate for t in rec.task_ids) / total_tasks
             else:
                 rec.progress_rate = 0.0
+
+    @api.depends(
+        'date_deadline',
+        'deliverable_ids', 'deliverable_ids.expected_progress_rate', 'deliverable_ids.weight',
+        'task_ids', 'task_ids.date_deadline', 'task_ids.weight',
+    )
+    def _compute_expected_progress_rate(self):
+        today = fields.Date.today()
+        for rec in self:
+            if rec.date_deadline and rec.date_deadline < today:
+                rec.expected_progress_rate = 100.0
+            elif rec.deliverable_ids:
+                total_d_weight = sum(d.weight for d in rec.deliverable_ids)
+                if total_d_weight > 0:
+                    rec.expected_progress_rate = sum(d.expected_progress_rate * d.weight for d in rec.deliverable_ids) / total_d_weight
+                else:
+                    rec.expected_progress_rate = sum(d.expected_progress_rate for d in rec.deliverable_ids) / len(rec.deliverable_ids)
+            elif rec.task_ids:
+                total_t_weight = sum(t.weight for t in rec.task_ids)
+                if total_t_weight > 0:
+                    rec.expected_progress_rate = sum(
+                        (100.0 if t.date_deadline and t.date_deadline < today else 0.0) * t.weight
+                        for t in rec.task_ids
+                    ) / total_t_weight
+                else:
+                    rec.expected_progress_rate = sum(
+                        (100.0 if t.date_deadline and t.date_deadline < today else 0.0)
+                        for t in rec.task_ids
+                    ) / len(rec.task_ids)
+            else:
+                rec.expected_progress_rate = 0.0
 
     @api.depends('task_count', 'closed_task_count', 'progress_rate', 'date_deadline', 'is_state_manual',
                  'deliverable_ids.state', 'task_ids.is_blocked', 'task_ids.is_closed')

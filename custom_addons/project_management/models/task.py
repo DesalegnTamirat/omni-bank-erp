@@ -132,11 +132,13 @@ class PmTask(models.Model):
                               group_expand='_read_group_stage_ids', tracking=True, index=True)
     is_closed = fields.Boolean(string='Completed', related='stage_id.is_closed', store=True)
     priority = fields.Selection([
-        ('0', 'Low'),
-        ('1', 'Normal'),
-        ('2', 'High'),
-        ('3', 'Urgent')
-    ], string='Priority', default='1', tracking=True)
+        ('0', 'None'),
+        ('1', 'Low'),
+        ('2', 'Normal'),
+        ('3', 'Medium'),
+        ('4', 'High'),
+        ('5', 'Urgent')
+    ], string='Priority', default='2', tracking=True)
     
     color = fields.Integer(default=0)
     active = fields.Boolean(string='Active', default=True)
@@ -490,4 +492,5 @@ class PmTask(models.Model):
 
     def unlink(self):
         """Soft delete: archive task instead of permanent deletion."""
+        self.check_access('unlink')
         return self.write({'active': False})

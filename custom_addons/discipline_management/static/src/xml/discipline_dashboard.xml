@@ -37,11 +37,11 @@
                             <p t-elif="state.is_employee_only">Personal Disciplinary Record &amp; Compliance Status</p>
                             <p t-elif="state.is_district_dir and state.user_district_name"><t t-esc="state.user_district_name"/> — District Caseload &amp; Branch Surveillance</p>
                             <p t-elif="state.is_governance_user">Bunna Bank S.C. — Bank-Wide Executive Compliance &amp; Case Surveillance Suite</p>
-                            <p t-elif="state.user_role == 'chief' and state.user_title"><t t-esc="state.user_title"/> — Supervised Caseload &amp; Compliance Overview</p>
-                            <p t-elif="state.user_role == 'director' and state.user_title"><t t-esc="state.user_title"/> — Directorate Caseload &amp; Surveillance</p>
-                            <p t-elif="state.user_role == 'manager' and state.operating_unit_name"><t t-esc="state.user_title"/> — <t t-esc="state.operating_unit_name"/> Caseload &amp; Surveillance</p>
-                            <p t-elif="state.user_role == 'manager' and state.user_department"><t t-esc="state.user_title"/> — <t t-esc="state.user_department"/> Caseload &amp; Compliance</p>
-                            <p t-elif="state.user_department"><t t-esc="state.user_department"/> — Team Caseload &amp; Compliance</p>
+                            <p t-elif="state.user_role == 'chief' and state.user_title"><t t-esc="state.user_title"/></p>
+                            <p t-elif="state.user_role == 'director' and state.user_title"><t t-esc="state.user_title"/></p>
+                            <p t-elif="state.user_role == 'manager' and state.user_title"><t t-esc="state.user_title"/></p>
+                            <p t-elif="state.user_role == 'manager'">Team Leader / Coach</p>
+                            <p t-elif="state.user_department"><t t-esc="state.user_department"/></p>
                             <p t-else="">Bunna Bank S.C. — Caseload &amp; Compliance Overview</p>
                         </div>
                     </div>
@@ -222,134 +222,6 @@
                     <span class="badge bg-danger">View Cases &gt;</span>
                 </div>
 
-                <!-- ── DEDICATED SECRETARY SUITE: Executive Office Case Tracking & Expiration Follow-up ── -->
-                <t t-if="state.is_secretary">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <div class="o_dashboard_section_title mb-0">
-                            <i class="fa fa-crosshairs text-primary me-2"/>Executive Office Case Tracking &amp; Expiration Follow-up
-                        </div>
-                        <span t-if="state.executive_boss_name" class="badge bg-light text-dark border px-3 py-2 fw-semibold">
-                            <i class="fa fa-user-circle me-1 text-primary"/>
-                            Executive: <strong class="text-dark"><t t-esc="state.executive_boss_name"/></strong>
-                            <t t-if="state.executive_boss_title"> (<t t-esc="state.executive_boss_title"/>)</t>
-                        </span>
-                    </div>
-
-                    <!-- 4 Quick Secretary KPI Cards -->
-                    <div class="row g-3 mb-4">
-                        <div class="col-6 col-md-3">
-                            <div class="o_stat_card o_stat_burgundy" t-on-click="() => this.openCaseTracker('boss_desk')" role="button" title="Cases currently awaiting action on your boss's desk">
-                                <div class="o_stat_label">PENDING ON BOSS DESK</div>
-                                <div class="o_stat_value text-burgundy"><t t-esc="state.secretary_followup ? state.secretary_followup.pending_boss_action : 0"/></div>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <div class="o_stat_card o_stat_secondary" t-on-click="() => this.openCaseTracker('active')" role="button" title="Total active cases under review across all stages">
-                                <div class="o_stat_label">ACTIVE UNDER REVIEW</div>
-                                <div class="o_stat_value text-secondary-dark"><t t-esc="state.secretary_followup ? state.secretary_followup.active_cases : 0"/></div>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <div class="o_stat_card o_stat_accent" t-on-click="() => this.openCaseTracker('warning')" role="button" title="Cases approaching statutory SLA deadline">
-                                <div class="o_stat_label">APPROACHING DEADLINE</div>
-                                <div class="o_stat_value text-accent"><t t-esc="state.secretary_followup ? state.secretary_followup.approaching_deadline : 0"/></div>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <div class="o_stat_card o_stat_total" t-on-click="() => this.openCaseTracker('overdue')" role="button" title="Cases that have exceeded statutory deadline">
-                                <div class="o_stat_label">OVERDUE / BREACHED</div>
-                                <div class="o_stat_value text-danger"><t t-esc="state.secretary_followup ? state.secretary_followup.overdue_cases : 0"/></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Secretary Live Follow-up Tracking Table -->
-                    <div class="row g-3 mb-4">
-                        <div class="col-12">
-                            <div class="o_chart_card p-3 shadow-sm">
-                                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
-                                    <div>
-                                        <h6 class="mb-0 fw-bold text-dark">
-                                            <i class="fa fa-list-alt me-2 text-primary"/>Live Executive Caseload Follow-up &amp; Prescription Tracker
-                                        </h6>
-                                        <small class="text-muted">Track progress, workflow actors, and SLA deadlines to brief your executive boss and prevent expiration.</small>
-                                    </div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="badge bg-light text-dark border"><t t-esc="(state.secretary_followup and state.secretary_followup.active_cases) || 0"/> Active Case(s)</span>
-                                        <button class="btn btn-sm btn-outline-primary fw-semibold" t-on-click="() => this.openCaseTracker('all')">
-                                            <i class="fa fa-external-link me-1"/>Open Full Follow-up List
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div t-if="state.secretary_followup and state.secretary_followup.cases_list and state.secretary_followup.cases_list.length" class="table-responsive">
-                                    <table class="table table-sm table-hover align-middle mb-0">
-                                        <thead class="table-light small">
-                                            <tr>
-                                                <th style="width: 120px;">Case Ref</th>
-                                                <th>Subject Employee</th>
-                                                <th>Operating Unit</th>
-                                                <th>Case Flow (Origin ➔ Current Reviewer)</th>
-                                                <th>Current Stage</th>
-                                                <th>Stage Deadline</th>
-                                                <th>SLA Countdown</th>
-                                                <th class="text-end" style="width: 90px;">Action</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody class="small">
-                                            <t t-foreach="state.secretary_followup.cases_list" t-as="c" t-key="c.id">
-                                                <tr>
-                                                    <td>
-                                                        <a href="javascript:void(0)" class="fw-bold text-primary text-decoration-none" t-on-click="() => this.openCaseTrackerRecord(c.id)">
-                                                            <t t-esc="c.name"/>
-                                                        </a>
-                                                    </td>
-                                                    <td>
-                                                        <strong class="text-dark"><t t-esc="c.employee_name"/></strong>
-                                                    </td>
-                                                    <td>
-                                                        <span class="text-muted"><t t-esc="c.operating_unit"/></span>
-                                                    </td>
-                                                    <td>
-                                                        <div class="small text-muted">
-                                                            <i class="fa fa-user me-1 text-secondary"/>From: <strong class="text-dark"><t t-esc="c.from_display"/></strong>
-                                                        </div>
-                                                        <div class="small text-primary mt-1">
-                                                            <i class="fa fa-long-arrow-right me-1"/>To: <strong class="text-dark"><t t-esc="c.to_display"/></strong>
-                                                        </div>
-                                                    </td>
-                                                    <td>
-                                                        <span class="badge bg-light text-dark border"><t t-esc="c.current_stage"/></span>
-                                                        <span t-if="c.is_boss_desk" class="badge bg-warning text-dark ms-1">On Boss Desk</span>
-                                                    </td>
-                                                    <td>
-                                                        <span><t t-esc="c.stage_deadline"/></span>
-                                                        <div class="text-muted" style="font-size: 0.75rem;"><t t-esc="c.days_in_stage"/> day(s) in stage</div>
-                                                    </td>
-                                                    <td>
-                                                        <span t-attf-class="badge {{ c.sla_status == 'overdue' ? 'bg-danger text-white' : (c.sla_status == 'warning' ? 'bg-warning text-dark' : 'bg-success text-white') }}">
-                                                            <t t-esc="c.sla_countdown"/>
-                                                        </span>
-                                                    </td>
-                                                    <td class="text-end">
-                                                        <button class="btn btn-sm btn-outline-primary py-0 px-2" t-on-click="() => this.openCaseTrackerRecord(c.id)" title="Open Case Follow-up Form">
-                                                            <i class="fa fa-eye me-1"/>Track
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            </t>
-                                        </tbody>
-                                    </table>
-                                </div>
-                                <div t-else="" class="text-center py-4 text-muted bg-light rounded">
-                                    <i class="fa fa-check-circle text-success fs-4 mb-2 d-block"/>
-                                    <div>All cases for your executive office are fully resolved or on schedule. No pending expiration risks.</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </t>
-
                 <!-- ── SECTION 1: Disciplinary Cases / Self-Service Records ── -->
                 <div class="o_dashboard_section_title mb-2">
                     <t t-if="state.is_secretary">My Personal Disciplinary Records</t>
@@ -358,8 +230,8 @@
                     <t t-else="">Disciplinary Cases</t>
                 </div>
 
-                <!-- Self-Service Employee View Cards (When Employee Only) -->
-                <div t-if="state.is_employee_only" class="row g-3 mb-4">
+                <!-- Self-Service Employee View Cards (When Employee Only or Secretary Personal View) -->
+                <div t-if="state.is_employee_only or state.is_secretary" class="row g-3 mb-4">
                     <div class="col-6 col-md-3">
                         <div class="o_stat_card o_stat_total" t-on-click="openAllCases">
                             <div class="o_stat_label">MY TOTAL CASES</div>
@@ -382,6 +254,40 @@
                         <div class="o_stat_card o_stat_navy" t-on-click="openAllAppeals">
                             <div class="o_stat_label">MY APPEALS</div>
                             <div class="o_stat_value text-navy"><t t-esc="state.appeal_stages.total"/></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Committee Sessions Cards (For Labor Union Rep / Committee Panel Members in Employee Scope) -->
+                <div t-if="state.is_employee_only and state.is_committee_panel_member" class="mb-4">
+                    <div class="o_dashboard_section_title mb-2 d-flex justify-content-between align-items-center">
+                        <span>Assigned Committee Sessions</span>
+                        <a href="javascript:void(0)" class="text-primary small fw-bold" t-on-click="openAllCommittees">View All Sessions &gt;</a>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6 col-md-3">
+                            <div class="o_stat_card o_stat_accent" t-on-click="openActiveCommittees">
+                                <div class="o_stat_label">ACTIVE HEARINGS</div>
+                                <div class="o_stat_value text-accent"><t t-esc="state.kpis.active_committee_meetings || 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="o_stat_card o_stat_secondary" t-on-click="openScheduledCommittees">
+                                <div class="o_stat_label">SCHEDULED</div>
+                                <div class="o_stat_value text-secondary-dark"><t t-esc="state.committee_stages.scheduled || 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="o_stat_card o_stat_navy" t-on-click="openInProgressCommittees">
+                                <div class="o_stat_label">IN SESSION / REVIEW</div>
+                                <div class="o_stat_value text-navy"><t t-esc="state.committee_stages.in_progress || 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="o_stat_card o_stat_total" t-on-click="openAllCommittees">
+                                <div class="o_stat_label">TOTAL SESSIONS</div>
+                                <div class="o_stat_value text-primary-dark"><t t-esc="state.committee_stages.total || 0"/></div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -451,7 +357,7 @@
                         </div>
                         <div class="col-6 col-sm-4 col-md">
                             <div class="o_stat_card o_stat_secondary" t-on-click="openDirectorReviewAttendance" role="button">
-                                <div class="o_stat_label">DIRECTOR REVIEW</div>
+                                <div class="o_stat_label">DISMISSAL REVIEW</div>
                                 <div class="o_stat_value text-secondary-dark"><t t-esc="(state.attendance_kpis and state.attendance_kpis.director_review_cases) || 0"/></div>
                             </div>
                         </div>
@@ -745,6 +651,133 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- ── DEDICATED SECRETARY FOLLOW-UP SECTION (Placed at Bottom of Dashboard, Anonymized) ── -->
+                <t t-if="state.is_secretary">
+                    <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
+                        <div class="o_dashboard_section_title mb-0">
+                            <i class="fa fa-crosshairs text-primary me-2"/>Executive Office Case Tracking &amp; Expiration Follow-up
+                        </div>
+                        <span t-if="state.executive_boss_name" class="badge bg-light text-dark border px-3 py-2 fw-semibold">
+                            <i class="fa fa-user-circle me-1 text-primary"/>
+                            Coach: <strong class="text-dark"><t t-esc="state.executive_boss_name"/></strong>
+                            <t t-if="state.executive_boss_title"> (<t t-esc="state.executive_boss_title"/>)</t>
+                        </span>
+                    </div>
+
+                    <!-- 4 Quick Secretary KPI Cards (Matches exact Disciplinary Cases/Appeals on Coach Desk) -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-6 col-md-3">
+                            <div class="o_stat_card o_stat_burgundy" t-on-click="() => this.openCaseTracker('boss_desk')" role="button" title="Disciplinary cases currently awaiting direct action from your Coach">
+                                <div class="o_stat_label">PENDING</div>
+                                <div class="o_stat_value text-burgundy"><t t-esc="state.secretary_followup ? state.secretary_followup.pending_boss_action : 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="o_stat_card o_stat_secondary" t-on-click="() => this.openCaseTracker('active')" role="button" title="Total active disciplinary cases awaiting your Coach's direct involvement">
+                                <div class="o_stat_label">ACTIVE</div>
+                                <div class="o_stat_value text-secondary-dark"><t t-esc="state.secretary_followup ? state.secretary_followup.active_cases : 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="o_stat_card o_stat_accent" t-on-click="() => this.openCaseTracker('warning')" role="button" title="Cases approaching statutory SLA deadline">
+                                <div class="o_stat_label">APPROACHING DEADLINE</div>
+                                <div class="o_stat_value text-accent"><t t-esc="state.secretary_followup ? state.secretary_followup.approaching_deadline : 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="o_stat_card o_stat_total" t-on-click="() => this.openCaseTracker('overdue')" role="button" title="Cases that have exceeded statutory deadline">
+                                <div class="o_stat_label">OVERDUE / BREACHED</div>
+                                <div class="o_stat_value text-danger"><t t-esc="state.secretary_followup ? state.secretary_followup.overdue_cases : 0"/></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <div class="o_chart_card p-3 shadow-sm">
+                                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                                    <div>
+                                        <h6 class="mb-0 fw-bold text-dark">
+                                            <i class="fa fa-list-alt me-2 text-primary"/>Live Executive Caseload Follow-up &amp; Prescription Tracker
+                                        </h6>
+                                        <small class="text-muted">Track stage progress and SLA deadlines for your Coach's direct-involvement items without accessing confidential employee details.</small>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="badge bg-light text-dark border"><t t-esc="(state.secretary_followup and state.secretary_followup.active_cases) || 0"/> Active Item(s)</span>
+                                        <button class="btn btn-sm btn-outline-primary fw-semibold" t-on-click="() => this.openCaseTracker('all')">
+                                            <i class="fa fa-external-link me-1"/>Open Full Follow-up List
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div t-if="state.secretary_followup and state.secretary_followup.cases_list and state.secretary_followup.cases_list.length" class="table-responsive">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="table-light small">
+                                            <tr>
+                                                <th style="width: 130px;">Case Ref</th>
+                                                <th>Operating Unit</th>
+                                                <th>Case Flow (Origin ➔ Current Reviewer)</th>
+                                                <th>Current Stage</th>
+                                                <th>Stage Deadline</th>
+                                                <th>SLA Countdown</th>
+                                                <th class="text-end" style="width: 130px;">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="small">
+                                            <t t-foreach="state.secretary_followup.cases_list" t-as="c" t-key="(c.res_model || 'discipline.case') + '_' + c.id">
+                                                <tr>
+                                                    <td>
+                                                        <a href="javascript:void(0)" class="fw-bold text-primary text-decoration-none" t-on-click="() => this.openCaseTrackerRecord(c.id, c.res_model)">
+                                                            <t t-esc="c.name"/>
+                                                        </a>
+                                                        <div t-if="c.item_type" class="text-muted" style="font-size: 0.72rem;"><t t-esc="c.item_type"/></div>
+                                                    </td>
+                                                    <td>
+                                                        <span class="text-muted"><t t-esc="c.operating_unit"/></span>
+                                                    </td>
+                                                    <td>
+                                                        <div class="small text-muted">
+                                                            <i class="fa fa-user me-1 text-secondary"/>From: <strong class="text-dark"><t t-esc="c.from_display"/></strong>
+                                                        </div>
+                                                        <div class="small text-primary mt-1">
+                                                            <i class="fa fa-long-arrow-right me-1"/>To: <strong class="text-dark"><t t-esc="c.to_display"/></strong>
+                                                        </div>
+                                                    </td>
+                                                    <td>
+                                                        <span class="badge bg-light text-dark border"><t t-esc="c.current_stage"/></span>
+                                                        <span t-if="c.is_boss_desk" class="badge bg-warning text-dark ms-1">On Coach Desk</span>
+                                                    </td>
+                                                    <td>
+                                                        <span><t t-esc="c.stage_deadline"/></span>
+                                                        <div t-if="c.days_in_stage" class="text-muted" style="font-size: 0.75rem;"><t t-esc="c.days_in_stage"/> day(s) in stage</div>
+                                                    </td>
+                                                    <td>
+                                                        <span t-attf-class="badge {{ c.sla_status == 'overdue' ? 'bg-danger text-white' : (c.sla_status == 'warning' ? 'bg-warning text-dark' : 'bg-success text-white') }}">
+                                                            <t t-esc="c.sla_countdown"/>
+                                                        </span>
+                                                    </td>
+                                                    <td class="text-end text-nowrap">
+                                                        <button t-if="c.can_remind" class="btn btn-sm btn-warning py-0 px-2 me-1" t-on-click="() => this.remindCoachFromDashboard(c.id)" title="Send Urgent Reminder to Coach">
+                                                            <i class="fa fa-bell me-1"/>Remind
+                                                        </button>
+                                                        <button class="btn btn-sm btn-outline-primary py-0 px-2" t-on-click="() => this.openCaseTrackerRecord(c.id, c.res_model)" title="Open Follow-up Form">
+                                                            <i class="fa fa-eye me-1"/>Track
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div t-else="" class="text-center py-4 text-muted bg-light rounded">
+                                    <i class="fa fa-check-circle text-success fs-4 mb-2 d-block"/>
+                                    <div>No pending direct-involvement items on your Coach's desk.</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
 
             </div>
         </div>

@@ -269,8 +269,10 @@ class OperatingUnitJobPosition(models.Model):
     def action_create_vacancy(self):
         self.ensure_one()
         context = dict(self.env.context or {})
+        ou_id = self.operating_unit_id.id if self.operating_unit_id else False
         context.update({
-            'default_operating_unit_id': self.operating_unit_id.id if self.operating_unit_id else False,
+            'default_operating_unit_id': ou_id,
+            'default_hiring_operating_unit_ids': [(6, 0, [ou_id])] if ou_id else False,
             'default_job_position': self.job_position_id.id if self.job_position_id else False,
         })
         if 'job.vacancy' not in self.env:

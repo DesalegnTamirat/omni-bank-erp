@@ -6,7 +6,7 @@ from odoo.exceptions import UserError
 class DisciplinePayrollPenalty(models.Model):
     _name = 'discipline.payroll.penalty'
     _description = 'Disciplinary Payroll Salary Penalty Deduction'
-    _inherit = ['mail.thread']
+    _inherit = ['discipline.mail.sudo.mixin', 'mail.thread']
     _order = 'effective_date desc, id desc'
 
     name = fields.Char(
@@ -130,18 +130,19 @@ class DisciplinePayrollPenalty(models.Model):
             rec.is_appeal_window_active = bool(active_appeals or is_window_open)
 
     def _get_employee_wage(self):
-        """Helper: return current active contract basic wage, or 0."""
+        """Helper: return current or archived contract/version basic wage, or 0."""
         self.ensure_one()
         emp = self.sudo().employee_id
-        ContractModel = self.env.get('hr.contract') or self.env.get('hr.version')
-        if ContractModel:
-            contract = ContractModel.sudo().search([
-                ('employee_id', '=', emp.id),
-            ], limit=1)
-            if contract:
-                wage = getattr(contract, 'wage', 0.0) or getattr(contract, 'basic_salary', 0.0) or getattr(contract, 'salary', 0.0)
-                if wage:
-                    return float(wage)
+        for model_name in ('hr.contract', 'hr.version'):
+            ContractModel = self.env.get(model_name)
+            if ContractModel is not None:
+                contract = ContractModel.sudo().with_context(active_test=False).search([
+                    ('employee_id', '=', emp.id),
+                ], order='id desc', limit=1)
+                if contract:
+                    wage = getattr(contract, 'wage', 0.0) or getattr(contract, 'basic_salary', 0.0) or getattr(contract, 'salary', 0.0)
+                    if wage:
+                        return float(wage)
         return getattr(emp, 'wage', 0.0) or getattr(emp, 'basic_salary', 0.0)
 
     @api.depends('employee_id', 'penalty_percentage', 'penalty_type', 'suspension_days', 'managerial_days')
@@ -191,11 +192,16 @@ class DisciplinePayrollPenalty(models.Model):
         for vals in vals_list:
             if vals.get('name', _('New')) == _('New'):
                 vals['name'] = self.env['ir.sequence'].sudo().next_by_code('discipline.payroll.penalty') or _('New')
-            if not vals.get('payroll_month') and vals.get('case_id'):
-                case = self.env['discipline.case'].browse(vals['case_id'])
-                if case.payroll_month:
-                    vals['payroll_month'] = case.payroll_month
-                else:
+            if not vals.get('payroll_month'):
+                if vals.get('case_id'):
+                    case = self.env['discipline.case'].browse(vals['case_id'])
+                    if case.payroll_month:
+                        vals['payroll_month'] = case.payroll_month
+                elif vals.get('attendance_case_id'):
+                    att_case = self.env['discipline.attendance.case'].browse(vals['attendance_case_id'])
+                    if getattr(att_case, 'payroll_month', False):
+                        vals['payroll_month'] = att_case.payroll_month
+                if not vals.get('payroll_month'):
                     eff_date = fields.Date.to_date(vals.get('effective_date')) if vals.get('effective_date') else fields.Date.context_today(self)
                     vals['payroll_month'] = str(eff_date.month)
             emp_id = vals.get('employee_id')
@@ -209,13 +215,14 @@ class DisciplinePayrollPenalty(models.Model):
                         case = self.env['discipline.case'].browse(case_id)
                         if case.severity_level != 'level_5':
                             vals['penalty_type'] = 'managerial'
-                            prior_cases_count = self.env['discipline.case'].search_count([
-                                ('employee_id', '=', emp.id),
-                                ('offense_category_id', '=', case.offense_category_id.id if case.offense_category_id else False),
-                                ('state', 'in', ['enforced', 'closed', 'appealed']),
-                                ('id', '!=', case.id)
-                            ])
-                            vals['managerial_days'] = min(prior_cases_count + 1, 3)
+                            if not vals.get('managerial_days'):
+                                prior_cases_count = self.env['discipline.case'].search_count([
+                                    ('employee_id', '=', emp.id),
+                                    ('offense_category_id', '=', case.offense_category_id.id if case.offense_category_id else False),
+                                    ('state', 'in', ['enforced', 'closed', 'appealed']),
+                                    ('id', '!=', case.id)
+                                ])
+                                vals['managerial_days'] = min(prior_cases_count + 1, 3)
         return super().create(vals_list)
 
     def action_transmit_to_payroll(self):

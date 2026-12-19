@@ -177,36 +177,6 @@ class MyShiftSchedule(models.TransientModel):
                     start_date = roster.start_date
                     end_date = roster.end_date
 
-                    # Build all weekly schedule lines for display
-                    for l in roster.line_ids.sorted(key=lambda r: r.date or fields.Date.today()):
-                        l_time_range = _("Day Off")
-                        l_duration = 0.0
-                        l_lunch = _("No Lunch Break")
-                        if l.schedule_type == 'shift' and l.shift_id:
-                            s_time = l.shift_id.start_time
-                            e_time = l.shift_id.end_time
-                            gross = e_time - s_time
-                            if gross < 0:
-                                gross += 24.0
-                            l_duration = max(0.0, round(gross - (l.shift_id.lunch_duration if l.shift_id.has_lunch_break else 0.0), 2))
-                            l_time_range = l.shift_id.time_range or f"{_fmt(s_time)} - {_fmt(e_time)}"
-                            if l.shift_id.has_lunch_break:
-                                l_end = l.shift_id.lunch_start_time + l.shift_id.lunch_duration
-                                l_lunch = f"{_fmt(l.shift_id.lunch_start_time)} - {_fmt(l_end)} ({l.shift_id.lunch_duration:.1f}h)"
-                            else:
-                                l_lunch = _("No Lunch Break")
-
-                        roster_lines_vals.append((0, 0, {
-                            'date': l.date,
-                            'day_name': l.day_name or (l.date.strftime('%A') if l.date else ''),
-                            'schedule_type': l.schedule_type,
-                            'shift_id': l.shift_id.id if l.shift_id else False,
-                            'time_range': l_time_range,
-                            'duration': l_duration,
-                            'lunch_time_range': l_lunch,
-                            'is_today': (l.date == today),
-                        }))
-
                 else:
                     # Priority 2: Job Position Exception (Static)
                     job_ex = self.env['job.position.exception'].sudo().search([
@@ -300,6 +270,47 @@ class MyShiftSchedule(models.TransientModel):
                 lunch_time_range = f"{_fmt(lunch_start_time)} - {_fmt(l_end)} ({lunch_duration:.1f}h)"
             else:
                 lunch_time_range = _("No Lunch Break")
+
+        if employee:
+            all_rosters = self.env['job.position.roster.exception'].sudo().search([
+                ('employee_id', '=', employee.id),
+                ('active', '=', True),
+                ('end_date', '>=', today),
+            ], order='start_date asc, id asc')
+            seen_dates = set()
+            for r_rec in all_rosters:
+                for l in r_rec.line_ids.sorted(key=lambda r: r.date or today):
+                    if l.date and l.date in seen_dates:
+                        continue
+                    if l.date:
+                        seen_dates.add(l.date)
+                    l_time_range = _("Day Off")
+                    l_duration = 0.0
+                    l_lunch = _("No Lunch Break")
+                    if l.schedule_type == 'shift' and l.shift_id:
+                        s_time = l.shift_id.start_time
+                        e_time = l.shift_id.end_time
+                        gross = e_time - s_time
+                        if gross < 0:
+                            gross += 24.0
+                        l_duration = max(0.0, round(gross - (l.shift_id.lunch_duration if l.shift_id.has_lunch_break else 0.0), 2))
+                        l_time_range = l.shift_id.time_range or f"{_fmt(s_time)} - {_fmt(e_time)}"
+                        if l.shift_id.has_lunch_break:
+                            l_end = l.shift_id.lunch_start_time + l.shift_id.lunch_duration
+                            l_lunch = f"{_fmt(l.shift_id.lunch_start_time)} - {_fmt(l_end)} ({l.shift_id.lunch_duration:.1f}h)"
+                        else:
+                            l_lunch = _("No Lunch Break")
+
+                    roster_lines_vals.append((0, 0, {
+                        'date': l.date,
+                        'day_name': l.day_name or (l.date.strftime('%A') if l.date else ''),
+                        'schedule_type': l.schedule_type,
+                        'shift_id': l.shift_id.id if l.shift_id else False,
+                        'time_range': l_time_range,
+                        'duration': l_duration,
+                        'lunch_time_range': l_lunch,
+                        'is_today': (l.date == today),
+                    }))
 
         rec = self.sudo().create({
             'employee_id': employee.id if employee else False,

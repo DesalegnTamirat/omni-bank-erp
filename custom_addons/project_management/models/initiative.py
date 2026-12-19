@@ -39,8 +39,11 @@ class PmInitiative(models.Model):
     date_start = fields.Date(string='Start Date', tracking=True)
     date_end = fields.Date(string='Target End Date', tracking=True)
 
-    # Feedback Line 41: Description
+    # Feedback Line 41: Description & Scope / Deliverables Notes
     description = fields.Html(string='Description', help='Context, scope, and objectives of this initiative.')
+    in_scope = fields.Html(string='In Scope', help='Activities, systems, and deliverables explicitly within the scope of this initiative.')
+    out_of_scope = fields.Html(string='Out of Scope', help='Items explicitly excluded from the scope of this initiative.')
+    key_deliverables_note = fields.Html(string='Key Deliverables', help='High-level strategic deliverables note for this initiative.')
     active = fields.Boolean(string='Active', default=True)
 
     # Feedback Line 46: Make editable: status, health in each menu
@@ -62,9 +65,27 @@ class PmInitiative(models.Model):
     # Feedback Line 42: Aligned Projects – list of projects – as is
     project_ids = fields.One2many('pm.project', 'initiative_id', string='Aligned Projects')
     project_count = fields.Integer(string='Total Projects', compute='_compute_project_stats', store=True)
+    objective_weight = fields.Float(
+        string='Weight in Objective (%)',
+        default=0.0,
+        tracking=True,
+        help='Percentage contribution of this initiative to its aligned Strategic Objective (total across all initiatives in one Objective cannot exceed 100%).',
+    )
     progress_rate = fields.Float(string='Progress (%)', compute='_compute_project_stats', store=True)
+    expected_progress_rate = fields.Float(string='Expected Progress (%)', compute='_compute_expected_progress_rate', store=True)
     owner_id = fields.Many2one('res.users', string='Initiative Lead', default=lambda self: self.env.user, tracking=True)
+    initiative_owner = fields.Selection(
+        selection='_get_work_unit_selection',
+        string='Initiative Owner',
+        tracking=True,
+        help='Work unit (Process Owner or Lead Office) owning this initiative.',
+    )
     kpi_ids = fields.One2many('pm.initiative.kpi', 'initiative_id', string='KPIs')
+    benefit_ids = fields.One2many('pm.initiative.benefit', 'initiative_id', string='Expected Benefits')
+
+    @api.model
+    def _get_work_unit_selection(self):
+        return self.env['pm.project.risk']._get_work_unit_selection()
 
     @api.onchange('strategic_issue_id')
     def _onchange_strategic_issue_id(self):
@@ -101,15 +122,53 @@ class PmInitiative(models.Model):
                     "Initiative '%s': End Date (%s) cannot be earlier than Start Date (%s)!"
                 ) % (rec.name, rec.date_end, rec.date_start))
 
-    @api.depends('project_ids', 'project_ids.status', 'project_ids.progress_rate')
+    @api.constrains('objective_weight', 'strategic_objective_ids', 'state')
+    def _check_objective_weight(self):
+        for rec in self:
+            if rec.objective_weight < 0.0:
+                raise ValidationError(_(
+                    "Initiative '%s': Weight in Objective (%.2f%%) cannot be negative."
+                ) % (rec.name, rec.objective_weight))
+            if rec.state != 'cancelled':
+                for obj in rec.strategic_objective_ids:
+                    active_inits = obj.initiative_ids.filtered(lambda i: i.state != 'cancelled')
+                    total_weight = sum(i.objective_weight for i in active_inits)
+                    if round(total_weight, 2) > 100.0:
+                        raise ValidationError(_(
+                            "Initiative '%s': Total initiative weight under Strategic Objective '%s' is %.2f%%, which exceeds 100%%!"
+                        ) % (rec.name, obj.name, total_weight))
+
+    @api.depends('project_ids', 'project_ids.status', 'project_ids.progress_rate', 'project_ids.initiative_weight')
     def _compute_project_stats(self):
         for rec in self:
             rec.project_count = len(rec.project_ids)
             active_projects = rec.project_ids.filtered(lambda p: p.status not in ('cancelled',))
             if active_projects:
-                rec.progress_rate = sum(p.progress_rate for p in active_projects) / len(active_projects)
+                total_weight = sum(p.initiative_weight for p in active_projects)
+                if total_weight > 0.0:
+                    weighted = sum(p.progress_rate * p.initiative_weight for p in active_projects) / 100.0
+                    rec.progress_rate = min(100.0, weighted)
+                else:
+                    rec.progress_rate = sum(p.progress_rate for p in active_projects) / len(active_projects)
             else:
                 rec.progress_rate = 0.0
+
+    @api.depends('date_end', 'project_ids', 'project_ids.status', 'project_ids.expected_progress_rate', 'project_ids.initiative_weight')
+    def _compute_expected_progress_rate(self):
+        today = fields.Date.today()
+        for rec in self:
+            active_projects = rec.project_ids.filtered(lambda p: p.status not in ('cancelled',))
+            if active_projects:
+                total_weight = sum(p.initiative_weight for p in active_projects)
+                if total_weight > 0.0:
+                    weighted = sum(p.expected_progress_rate * p.initiative_weight for p in active_projects) / 100.0
+                    rec.expected_progress_rate = min(100.0, weighted)
+                else:
+                    rec.expected_progress_rate = sum(p.expected_progress_rate for p in active_projects) / len(active_projects)
+            elif rec.date_end and rec.date_end < today:
+                rec.expected_progress_rate = 100.0
+            else:
+                rec.expected_progress_rate = 0.0
 
     def unlink(self):
         """Soft delete: archive instead of permanent deletion."""
@@ -125,5 +184,24 @@ class PmInitiativeKpi(models.Model):
     sequence = fields.Integer(string='Sequence', default=10)
     name = fields.Char(string='KPI Name', required=True)
     target = fields.Char(string='Target')
+    remark = fields.Text(string='Remark')
+
+
+class PmInitiativeBenefit(models.Model):
+    _name = 'pm.initiative.benefit'
+    _description = 'Initiative Expected Benefit'
+    _order = 'sequence, id asc'
+
+    initiative_id = fields.Many2one('pm.initiative', string='Initiative', required=True, ondelete='cascade', index=True)
+    sequence = fields.Integer(string='Sequence', default=10)
+    name = fields.Char(string='Expected Benefit', required=True)
+    benefit_type = fields.Selection([
+        ('capability', 'Capability'),
+        ('financial', 'Financial'),
+        ('customer', 'Customer'),
+    ], string='Type', default='capability', required=True)
+    baseline = fields.Char(string='Baseline')
+    target = fields.Char(string='Target')
+    realization_date = fields.Date(string='Realization Date')
     remark = fields.Text(string='Remark')
 

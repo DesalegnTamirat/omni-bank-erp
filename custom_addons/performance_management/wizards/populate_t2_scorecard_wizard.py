@@ -1,48 +1,25 @@
 # -*- coding: utf-8 -*-
 from collections import defaultdict
-from dateutil.relativedelta import relativedelta
 from odoo import fields, models
 from odoo.exceptions import UserError
+from .scorecard_history_helper import (
+    ACCEPTED_SCORECARD_STATES,
+    check_populate_role,
+    get_eligibility_rules,
+    get_employee_hire_date,
+    get_h1_context_for_fiscal_year,
+    get_h1_status_map,
+    is_employee_eligible_for_period,
+    resolve_employees_period_eligibility,
+)
+from ..models.t2_appraisal import detect_period_type
 
 
-def get_employee_hire_date(employee):
-    """Retrieve the hire date or service start date of an employee."""
-    if not employee:
-        return False
-    for field_name in ('service_hire_date', 'hire_date', 'service_start_date', 'first_contract_date', 'start_date'):
-        if hasattr(employee, field_name) and getattr(employee, field_name):
-            return getattr(employee, field_name)
-    if hasattr(employee, 'contract_ids') and employee.contract_ids:
-        contracts = employee.contract_ids.filtered('date_start').sorted('date_start')
-        if contracts and contracts[0].date_start:
-            return contracts[0].date_start
-    if hasattr(employee, 'contract_id') and employee.contract_id and employee.contract_id.date_start:
-        return employee.contract_id.date_start
-    if hasattr(employee, 'version_id') and employee.version_id:
-        v = employee.version_id
-        for field_name in ('service_hire_date', 'service_start_date', 'start_date', 'probation_start_date'):
-            if hasattr(v, field_name) and getattr(v, field_name):
-                return getattr(v, field_name)
-    if employee.create_date:
-        return employee.create_date.date()
-    return False
-
-
-def is_eligible_for_period(employee, period_start, period_end):
-    """
-    Check if employee has worked at least 3 months by the appraisal period end date.
-    Employees who have not completed 3 months of service by the period end are excluded.
-    """
-    hire_date = get_employee_hire_date(employee)
-    if not hire_date:
-        return True
-    if period_end:
-        if hire_date > period_end:
-            return False
-        min_service_date = hire_date + relativedelta(months=3)
-        if min_service_date > period_end:
-            return False
-    return True
+def is_eligible_for_period(employee, period_start, period_end, rules=None):
+    """Backward-compatible wrapper delegating to centralized eligibility configuration."""
+    return is_employee_eligible_for_period(
+        employee.env, employee, period_start, period_end, rules=rules
+    )
 
 
 class PopulateT2ScorecardWizard(models.TransientModel):
@@ -58,6 +35,7 @@ class PopulateT2ScorecardWizard(models.TransientModel):
 
     def action_populate(self):
         self.ensure_one()
+        check_populate_role(self.env, 'tier2')
 
         fyl = self.fiscal_year_id.line_ids.filtered(
             lambda l: l.appraisal_period == self.appraisal_period_id
@@ -65,6 +43,21 @@ class PopulateT2ScorecardWizard(models.TransientModel):
         if not fyl:
             raise UserError(
                 'No Fiscal Year Line found for the selected Fiscal Year and Appraisal Period.'
+            )
+
+        rules = get_eligibility_rules(self.env)
+        period_type = detect_period_type(
+            period_rec=self.appraisal_period_id,
+            start_date=fyl.date_start,
+            end_date=fyl.date_end,
+            fiscal_year=self.fiscal_year_id,
+        )
+        h1_periods, h1_start, h1_end = (None, False, False)
+        h1_sc_status_map = {}
+        if period_type == 'H2' and rules['require_h1_accepted_for_h2']:
+            h1_periods, h1_start, h1_end = get_h1_context_for_fiscal_year(self.fiscal_year_id)
+            h1_sc_status_map = get_h1_status_map(
+                self.env, 't2.scorecard', self.fiscal_year_id, h1_periods, ACCEPTED_SCORECARD_STATES
             )
 
         # 1. Fetch only ACTIVE objectives with parent objective (cascaded from CEO / coach)
@@ -199,7 +192,7 @@ class PopulateT2ScorecardWizard(models.TransientModel):
                     if mgr:
                         target_emp_map[mgr] = (ou, unit_measure_ids_map[ou_id])
 
-        target_employees = self.env['hr.employee'].concat(*target_emp_map.keys())
+        target_employees = self.env['hr.employee'].sudo().concat(*[k.sudo() for k in target_emp_map.keys()])
 
         if not target_employees:
             raise UserError(
@@ -207,18 +200,136 @@ class PopulateT2ScorecardWizard(models.TransientModel):
                 'Please ensure Managers are assigned to the Operating Units.'
             )
 
-        # 4. Filter managers by 3-Month Tenure requirement
-        eligible_target_employees = target_employees.filtered(
-            lambda emp: is_eligible_for_period(emp, fyl.date_start, fyl.date_end)
+        # 4. Evaluate managers using job history during [date_start, date_end]:
+        #    - Dominant operating unit (most days worked in period)
+        #    - Dominant position (most days worked in period)
+        #    - At least 90 days (~3 months) worked in that position during the period
+        manager_job_ids = {e.job_id.id for e in target_employees if e.job_id}
+        manager_title_keywords = ('manager', 'director', 'chief', 'head', 'supervisor', 'president')
+
+        current_info_map = {}
+        for emp in target_employees:
+            default_ou = target_emp_map[emp][0]
+            current_info_map[emp.id] = {
+                'ou_id': default_ou.id if default_ou else (
+                    emp.default_operating_unit_id.id
+                    if hasattr(emp, 'default_operating_unit_id') and emp.default_operating_unit_id
+                    else False
+                ),
+                'job_id': emp.job_id.id if emp.job_id else False,
+                'hire_date': get_employee_hire_date(emp),
+            }
+
+        history_resolution_map = resolve_employees_period_eligibility(
+            self.env,
+            target_employees.ids,
+            fyl.date_start,
+            fyl.date_end,
+            current_info_map,
+            rules=rules,
         )
-        if not eligible_target_employees:
+
+        h1_history_map = {}
+        if period_type == 'H2' and rules['require_h1_accepted_for_h2'] and h1_start and h1_end:
+            missing_h1_ids = [emp.id for emp in target_employees if emp.id not in h1_sc_status_map]
+            if missing_h1_ids:
+                h1_history_map = resolve_employees_period_eligibility(
+                    self.env,
+                    missing_h1_ids,
+                    h1_start,
+                    h1_end,
+                    current_info_map,
+                    rules=rules,
+                )
+
+        Job = self.env['hr.job'].sudo()
+
+        def _is_manager_job(job_id, emp_rec):
+            if not job_id or (emp_rec.job_id and job_id == emp_rec.job_id.id):
+                return True
+            dom_job_name = (Job.browse(job_id).name or '').lower()
+            return job_id in manager_job_ids or any(k in dom_job_name for k in manager_title_keywords)
+
+        def _has_t2_measures_for_ou(ou_id):
+            if not ou_id:
+                return False
+            if ou_id in unit_measure_ids_map:
+                return True
+            if ou_id in incomplete_unit_ids:
+                return False
+            ou_rec = OperatingUnit.browse(ou_id)
+            if ou_rec.work_unit_type in branch_types and branch_template_measure_ids:
+                return True
+            if _is_dist_area(ou_rec) and district_area_template_measure_ids:
+                return True
+            return False
+
+        eligible_assignments = []
+        for emp in target_employees:
+            if period_type == 'H2' and rules['require_h1_accepted_for_h2']:
+                if emp.id in h1_sc_status_map:
+                    if not h1_sc_status_map[emp.id]:
+                        continue
+                elif h1_start and h1_end:
+                    h1_res = h1_history_map.get(emp.id)
+                    if h1_res and h1_res['eligible']:
+                        h1_mgr_ok = (not h1_res['has_history']) or _is_manager_job(h1_res['job_id'], emp)
+                        if h1_mgr_ok and _has_t2_measures_for_ou(h1_res['ou_id']):
+                            continue
+
+            res = history_resolution_map.get(emp.id)
+            if not res or not res['eligible']:
+                continue
+
+            dom_ou_id = res['ou_id']
+            dom_job_id = res['job_id']
+
+            # If job history shows the employee spent most of the period in a non-managerial role
+            # (e.g. promoted to Manager < 90 days ago), exclude from Tier 2
+            if res['has_history'] and not _is_manager_job(dom_job_id, emp):
+                continue
+
+            default_op_unit, default_measure_ids = target_emp_map[emp]
+            if dom_ou_id and (not default_op_unit or dom_ou_id != default_op_unit.id):
+                dom_ou = OperatingUnit.browse(dom_ou_id)
+                if dom_ou_id in unit_measure_ids_map:
+                    resolved_op_unit = dom_ou
+                    resolved_measure_ids = unit_measure_ids_map[dom_ou_id]
+                elif dom_ou_id in incomplete_unit_ids:
+                    continue
+                elif dom_ou.work_unit_type in branch_types and branch_template_measure_ids:
+                    resolved_op_unit = dom_ou
+                    resolved_measure_ids = branch_template_measure_ids
+                elif _is_dist_area(dom_ou) and district_area_template_measure_ids:
+                    resolved_op_unit = dom_ou
+                    resolved_measure_ids = district_area_template_measure_ids
+                else:
+                    continue
+            else:
+                resolved_op_unit = default_op_unit
+                resolved_measure_ids = default_measure_ids
+
+            resolved_job_id = dom_job_id or (emp.job_id.id if emp.job_id else False)
+            eligible_assignments.append((emp, resolved_op_unit, resolved_job_id, resolved_measure_ids))
+
+        if not eligible_assignments:
+            min_m = rules['min_service_months'] if rules['enforce_min_service'] else 0
+            min_d = rules['min_days']
+            prob_txt = " and completed probation" if rules['exclude_probation'] else ""
+            if period_type == 'H2' and rules['require_h1_accepted_for_h2']:
+                raise UserError(
+                    f"No eligible Managers found for H2 Tier 2 Scorecards ({fyl.date_start} to {fyl.date_end}). "
+                    f"Managers must have an accepted H1 Scorecard and at least {min_m} month(s) ({min_d} days) in their position{prob_txt}."
+                )
             raise UserError(
-                f"No eligible Managers found with at least 3 months of service for the appraisal period "
+                f"No eligible Managers found with at least {min_m} month(s) ({min_d} days) in their position{prob_txt} during the appraisal period "
                 f"({fyl.date_start} to {fyl.date_end})."
             )
 
+        eligible_target_employees = self.env['hr.employee'].concat(*[item[0] for item in eligible_assignments])
+
         # 5. Handle Existing Scorecards (unlink draft, preserve locked)
-        existing = self.env['t2.scorecard'].search([
+        existing = self.env['t2.scorecard'].sudo().search([
             ('employee_id', 'in', eligible_target_employees.ids),
             ('appraisal_period_id', '=', self.appraisal_period_id.id),
             ('fiscal_year_id', '=', self.fiscal_year_id.id),
@@ -233,11 +344,10 @@ class PopulateT2ScorecardWizard(models.TransientModel):
 
         # 6. Build and create new Scorecards in batch with pre-embedded lines
         vals_list = []
-        for emp in eligible_target_employees:
+        for emp, op_unit, resolved_job_id, measure_ids in eligible_assignments:
             if emp.id in locked_employee_ids:
                 continue
 
-            op_unit, measure_ids = target_emp_map[emp]
             unit_name = op_unit.name if op_unit else emp.name
             planning_name = '%s Scorecard Plan %s %s' % (
                 unit_name, self.fiscal_year_id.name, self.appraisal_period_id.name
@@ -279,7 +389,7 @@ class PopulateT2ScorecardWizard(models.TransientModel):
                 'company_id': emp.company_id.id if emp.company_id else False,
                 'operating_unit_id': op_unit.id if op_unit else False,
                 'manager_id': mgr_id,
-                'job_id': emp.job_id.id if emp.job_id else False,
+                'job_id': resolved_job_id,
                 'line_ids': line_commands,
             })
 
@@ -287,7 +397,7 @@ class PopulateT2ScorecardWizard(models.TransientModel):
         if not vals_list:
             raise UserError('No new Tier 2 Scorecards were created — they may already exist or are locked.')
 
-        new_scorecards = self.env['t2.scorecard'].create(vals_list)
+        new_scorecards = self.env['t2.scorecard'].sudo().create(vals_list)
         new_scorecards._compute_total_weight()
 
         # 7. Strict validation: Ensure every created scorecard has exactly 100% total weight

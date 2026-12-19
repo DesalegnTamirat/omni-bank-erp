@@ -25,6 +25,10 @@ access_pm_initiative_kpi_user,pm.initiative.kpi.user,model_pm_initiative_kpi,gro
 access_pm_initiative_kpi_pm,pm.initiative.kpi.pm,model_pm_initiative_kpi,group_pm_project_manager,1,1,1,1
 access_pm_initiative_kpi_manager,pm.initiative.kpi.manager,model_pm_initiative_kpi,group_pm_manager,1,1,1,1
 access_pm_initiative_kpi_audit,pm.initiative.kpi.audit,model_pm_initiative_kpi,group_pm_audit,1,0,0,0
+access_pm_initiative_benefit_user,pm.initiative.benefit.user,model_pm_initiative_benefit,group_pm_user,1,0,0,0
+access_pm_initiative_benefit_pm,pm.initiative.benefit.pm,model_pm_initiative_benefit,group_pm_project_manager,1,1,1,1
+access_pm_initiative_benefit_manager,pm.initiative.benefit.manager,model_pm_initiative_benefit,group_pm_manager,1,1,1,1
+access_pm_initiative_benefit_audit,pm.initiative.benefit.audit,model_pm_initiative_benefit,group_pm_audit,1,0,0,0
 
 access_pm_project_user,pm.project.user,model_pm_project,group_pm_user,1,0,0,0
 access_pm_project_pm,pm.project.pm,model_pm_project,group_pm_project_manager,1,1,1,1
@@ -41,17 +45,17 @@ access_pm_deliverable_pm,pm.deliverable.pm,model_pm_deliverable,group_pm_project
 access_pm_deliverable_manager,pm.deliverable.manager,model_pm_deliverable,group_pm_manager,1,1,1,1
 access_pm_deliverable_audit,pm.deliverable.audit,model_pm_deliverable,group_pm_audit,1,0,0,0
 
-access_pm_task_user,pm.task.user,model_pm_task,group_pm_user,1,1,1,0
+access_pm_task_user,pm.task.user,model_pm_task,group_pm_user,1,1,1,1
 access_pm_task_pm,pm.task.pm,model_pm_task,group_pm_project_manager,1,1,1,1
 access_pm_task_manager,pm.task.manager,model_pm_task,group_pm_manager,1,1,1,1
 access_pm_task_audit,pm.task.audit,model_pm_task,group_pm_audit,1,0,0,0
 
-access_pm_subtask_user,pm.task.subtask.user,model_pm_task_subtask,group_pm_user,1,1,1,0
+access_pm_subtask_user,pm.task.subtask.user,model_pm_task_subtask,group_pm_user,1,1,1,1
 access_pm_subtask_pm,pm.task.subtask.pm,model_pm_task_subtask,group_pm_project_manager,1,1,1,1
 access_pm_subtask_manager,pm.task.subtask.manager,model_pm_task_subtask,group_pm_manager,1,1,1,1
 access_pm_subtask_audit,pm.task.subtask.audit,model_pm_task_subtask,group_pm_audit,1,0,0,0
 
-access_pm_progress_log_user,pm.task.progress.log.user,model_pm_task_progress_log,group_pm_user,1,1,1,0
+access_pm_progress_log_user,pm.task.progress.log.user,model_pm_task_progress_log,group_pm_user,1,1,1,1
 access_pm_progress_log_pm,pm.task.progress.log.pm,model_pm_task_progress_log,group_pm_project_manager,1,1,1,1
 access_pm_progress_log_manager,pm.task.progress.log.manager,model_pm_task_progress_log,group_pm_manager,1,1,1,1
 access_pm_progress_log_audit,pm.task.progress.log.audit,model_pm_task_progress_log,group_pm_audit,1,0,0,0
@@ -140,6 +144,42 @@ access_pm_update_issue_line_user,pm.project.update.issue.line.user,model_pm_proj
 access_pm_update_issue_line_pm,pm.project.update.issue.line.pm,model_pm_project_update_issue_line,group_pm_project_manager,1,1,1,1
 access_pm_update_issue_line_manager,pm.project.update.issue.line.manager,model_pm_project_update_issue_line,group_pm_manager,1,1,1,1
 access_pm_update_issue_line_audit,pm.project.update.issue.line.audit,model_pm_project_update_issue_line,group_pm_audit,1,0,0,0
+access_pm_init_progress_update_user,pm.initiative.progress.update.user,model_pm_initiative_progress_update,group_pm_user,1,0,0,0
+access_pm_init_progress_update_pm,pm.initiative.progress.update.pm,model_pm_initiative_progress_update,group_pm_project_manager,1,1,1,1
+access_pm_init_progress_update_manager,pm.initiative.progress.update.manager,model_pm_initiative_progress_update,group_pm_manager,1,1,1,1
+access_pm_init_progress_update_audit,pm.initiative.progress.update.audit,model_pm_initiative_progress_update,group_pm_audit,1,0,0,0
+access_pm_init_update_info_line_user,pm.initiative.update.info.line.user,model_pm_initiative_update_info_line,group_pm_user,1,1,1,1
+access_pm_init_update_info_line_pm,pm.initiative.update.info.line.pm,model_pm_initiative_update_info_line,group_pm_project_manager,1,1,1,1
+access_pm_init_update_info_line_manager,pm.initiative.update.info.line.manager,model_pm_initiative_update_info_line,group_pm_manager,1,1,1,1
+access_pm_init_update_info_line_audit,pm.initiative.update.info.line.audit,model_pm_initiative_update_info_line,group_pm_audit,1,0,0,0
+access_pm_init_update_status_line_user,pm.initiative.update.status.line.user,model_pm_initiative_update_status_line,group_pm_user,1,1,1,1
+access_pm_init_update_status_line_pm,pm.initiative.update.status.line.pm,model_pm_initiative_update_status_line,group_pm_project_manager,1,1,1,1
+access_pm_init_update_status_line_manager,pm.initiative.update.status.line.manager,model_pm_initiative_update_status_line,group_pm_manager,1,1,1,1
+access_pm_init_update_status_line_audit,pm.initiative.update.status.line.audit,model_pm_initiative_update_status_line,group_pm_audit,1,0,0,0
+access_pm_init_update_project_line_user,pm.initiative.update.project.line.user,model_pm_initiative_update_project_line,group_pm_user,1,1,1,1
+access_pm_init_update_project_line_pm,pm.initiative.update.project.line.pm,model_pm_initiative_update_project_line,group_pm_project_manager,1,1,1,1
+access_pm_init_update_project_line_manager,pm.initiative.update.project.line.manager,model_pm_initiative_update_project_line,group_pm_manager,1,1,1,1
+access_pm_init_update_project_line_audit,pm.initiative.update.project.line.audit,model_pm_initiative_update_project_line,group_pm_audit,1,0,0,0
+access_pm_init_update_kpi_line_user,pm.initiative.update.kpi.line.user,model_pm_initiative_update_kpi_line,group_pm_user,1,1,1,1
+access_pm_init_update_kpi_line_pm,pm.initiative.update.kpi.line.pm,model_pm_initiative_update_kpi_line,group_pm_project_manager,1,1,1,1
+access_pm_init_update_kpi_line_manager,pm.initiative.update.kpi.line.manager,model_pm_initiative_update_kpi_line,group_pm_manager,1,1,1,1
+access_pm_init_update_kpi_line_audit,pm.initiative.update.kpi.line.audit,model_pm_initiative_update_kpi_line,group_pm_audit,1,0,0,0
+access_pm_init_update_benefit_line_user,pm.initiative.update.benefit.line.user,model_pm_initiative_update_benefit_line,group_pm_user,1,1,1,1
+access_pm_init_update_benefit_line_pm,pm.initiative.update.benefit.line.pm,model_pm_initiative_update_benefit_line,group_pm_project_manager,1,1,1,1
+access_pm_init_update_benefit_line_manager,pm.initiative.update.benefit.line.manager,model_pm_initiative_update_benefit_line,group_pm_manager,1,1,1,1
+access_pm_init_update_benefit_line_audit,pm.initiative.update.benefit.line.audit,model_pm_initiative_update_benefit_line,group_pm_audit,1,0,0,0
+access_pm_init_update_risk_line_user,pm.initiative.update.risk.line.user,model_pm_initiative_update_risk_line,group_pm_user,1,1,1,1
+access_pm_init_update_risk_line_pm,pm.initiative.update.risk.line.pm,model_pm_initiative_update_risk_line,group_pm_project_manager,1,1,1,1
+access_pm_init_update_risk_line_manager,pm.initiative.update.risk.line.manager,model_pm_initiative_update_risk_line,group_pm_manager,1,1,1,1
+access_pm_init_update_risk_line_audit,pm.initiative.update.risk.line.audit,model_pm_initiative_update_risk_line,group_pm_audit,1,0,0,0
+access_pm_init_update_challenge_line_user,pm.initiative.update.challenge.line.user,model_pm_initiative_update_challenge_line,group_pm_user,1,1,1,1
+access_pm_init_update_challenge_line_pm,pm.initiative.update.challenge.line.pm,model_pm_initiative_update_challenge_line,group_pm_project_manager,1,1,1,1
+access_pm_init_update_challenge_line_manager,pm.initiative.update.challenge.line.manager,model_pm_initiative_update_challenge_line,group_pm_manager,1,1,1,1
+access_pm_init_update_challenge_line_audit,pm.initiative.update.challenge.line.audit,model_pm_initiative_update_challenge_line,group_pm_audit,1,0,0,0
+access_pm_init_update_issue_line_user,pm.initiative.update.issue.line.user,model_pm_initiative_update_issue_line,group_pm_user,1,1,1,1
+access_pm_init_update_issue_line_pm,pm.initiative.update.issue.line.pm,model_pm_initiative_update_issue_line,group_pm_project_manager,1,1,1,1
+access_pm_init_update_issue_line_manager,pm.initiative.update.issue.line.manager,model_pm_initiative_update_issue_line,group_pm_manager,1,1,1,1
+access_pm_init_update_issue_line_audit,pm.initiative.update.issue.line.audit,model_pm_initiative_update_issue_line,group_pm_audit,1,0,0,0
 
 access_pm_strategic_issue_user,pm.strategic.issue.user,model_pm_strategic_issue,group_pm_user,1,0,0,0
 access_pm_strategic_issue_pm,pm.strategic.issue.pm,model_pm_strategic_issue,group_pm_project_manager,1,0,0,0

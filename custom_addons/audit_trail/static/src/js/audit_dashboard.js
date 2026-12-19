@@ -18,6 +18,35 @@ class AuditDashboard extends Component {
             createPct: 0,
             writePct: 0,
             unlinkPct: 0,
+            archivedCount: 0,
+            expectedEmployees: 0,
+            privacyPolicyVersion: "1.0",
+            privacyAcceptedEmployees: 0,
+            privacyPendingEmployees: 0,
+            privacyPct: 0,
+            currentCycle: 1,
+            profileConfirmedEmployees: 0,
+            profilePendingEmployees: 0,
+            profileDiscrepancyEmployees: 0,
+            profileConfirmedPct: 0,
+            recentCrons: [],
+            cronWindowPreset: "15m",
+            cronCustomValue: 2,
+            cronCustomUnit: "hours",
+            cronSummaryLoading: false,
+            cronSummary: {
+                upcoming_minutes: 15,
+                upcoming_window_label: "15 Min",
+                active_cron_count: 0,
+                inactive_cron_count: 0,
+                failed_cron_count: 0,
+                failed_history_count: 0,
+                running_count: 0,
+                running_crons: [],
+                upcoming_count: 0,
+                upcoming_crons: [],
+                is_audit_manager: false,
+            },
             byModule: [],
             byUser: [],
             loading: true,
@@ -63,11 +92,30 @@ class AuditDashboard extends Component {
         const dateDomain = this._getDateFilter();
 
         try {
-            // ── counts ───────────────────────────────────────────────
-            const total   = await this.orm.searchCount("audit.log", dateDomain);
-            const creates = await this.orm.searchCount("audit.log", [...dateDomain, ["operation", "=", "create"]]);
-            const writes  = await this.orm.searchCount("audit.log", [...dateDomain, ["operation", "=", "write"]]);
-            const unlinks = await this.orm.searchCount("audit.log", [...dateDomain, ["operation", "=", "unlink"]]);
+            const [
+                total,
+                creates,
+                writes,
+                unlinks,
+                archivedCount,
+                complianceKpis,
+                recentCrons,
+                cronSummary,
+            ] = await Promise.all([
+                this.orm.searchCount("audit.log", dateDomain),
+                this.orm.searchCount("audit.log", [...dateDomain, ["operation", "=", "create"]]),
+                this.orm.searchCount("audit.log", [...dateDomain, ["operation", "=", "write"]]),
+                this.orm.searchCount("audit.log", [...dateDomain, ["operation", "=", "unlink"]]),
+                this.orm.searchCount("audit.log.archive", []),
+                this.orm.call("audit.profile.confirmation", "get_dashboard_compliance_kpis", []),
+                this.orm.searchRead(
+                    "audit.cron.history",
+                    [],
+                    ["name", "trigger_type", "status", "records_processed", "start_time", "duration_seconds"],
+                    { limit: 5, order: "start_time desc, id desc" }
+                ),
+                this.orm.call("audit.cron.history", "get_dashboard_cron_summary", [this._getCronWindowMinutes()]),
+            ]);
 
             this.state.total     = total;
             this.state.creates   = creates;
@@ -77,7 +125,24 @@ class AuditDashboard extends Component {
             this.state.writePct  = total ? Math.round(writes  / total * 100) : 0;
             this.state.unlinkPct = total ? Math.round(unlinks / total * 100) : 0;
 
-            // ── group by module ──────────────────────────────────────
+            this.state.archivedCount = archivedCount;
+            if (complianceKpis) {
+                this.state.expectedEmployees = complianceKpis.expected_employees || 0;
+                this.state.privacyPolicyVersion = complianceKpis.privacy_policy_version || "1.0";
+                this.state.privacyAcceptedEmployees = complianceKpis.privacy_accepted_employees || 0;
+                this.state.privacyPendingEmployees = complianceKpis.privacy_pending_employees || 0;
+                this.state.privacyPct = complianceKpis.privacy_pct || 0;
+                this.state.currentCycle = complianceKpis.current_cycle || 1;
+                this.state.profileConfirmedEmployees = complianceKpis.profile_confirmed_employees || 0;
+                this.state.profilePendingEmployees = complianceKpis.profile_pending_employees || 0;
+                this.state.profileDiscrepancyEmployees = complianceKpis.profile_discrepancy_employees || 0;
+                this.state.profileConfirmedPct = complianceKpis.profile_confirmed_pct || 0;
+            }
+            this.state.recentCrons = recentCrons || [];
+            if (cronSummary) {
+                this.state.cronSummary = cronSummary;
+            }
+
             const modRaw = await this.orm.webReadGroup(
                 "audit.log", dateDomain, ["module"], ["module:count"], { limit: 10 }
             );
@@ -92,11 +157,11 @@ class AuditDashboard extends Component {
             });
             this.state.byModule = byModule;
 
-            // ── group by user ────────────────────────────────────────
             const userRaw = await this.orm.webReadGroup(
                 "audit.log", dateDomain, ["user_id"], ["user_id:count"], { limit: 20 }
             );
             const byUser = (Array.isArray(userRaw) ? userRaw : (userRaw.groups || []))
+                .filter(u => u.user_id)
                 .sort((a, b) => b["user_id:count"] - a["user_id:count"])
                 .slice(0, 5);
 
@@ -116,16 +181,99 @@ class AuditDashboard extends Component {
         }
     }
 
+    _getCronWindowMinutes() {
+        const presetMap = {
+            "15m": 15,
+            "30m": 30,
+            "60m": 60,
+            "24h": 1440,
+            "7d": 10080,
+        };
+        if (this.state.cronWindowPreset !== "custom") {
+            return presetMap[this.state.cronWindowPreset] || 15;
+        }
+        const val = Math.max(parseInt(this.state.cronCustomValue, 10) || 1, 1);
+        const unit = this.state.cronCustomUnit;
+        const mult = unit === "days" ? 1440 : (unit === "hours" ? 60 : 1);
+        return Math.min(val * mult, 525600);
+    }
+
+    async setCronWindowPreset(preset) {
+        this.state.cronWindowPreset = preset;
+        if (preset !== "custom") {
+            await this.refreshCronSummary();
+        }
+    }
+
+    async applyCustomCronWindow() {
+        this.state.cronWindowPreset = "custom";
+        const parsed = parseInt(this.state.cronCustomValue, 10);
+        if (!parsed || parsed < 1) {
+            this.state.cronCustomValue = 1;
+        }
+        await this.refreshCronSummary();
+    }
+
+    onCustomCronKeydown(ev) {
+        if (ev.key === "Enter") {
+            ev.preventDefault();
+            this.applyCustomCronWindow();
+        }
+    }
+
+    async refreshCronSummary() {
+        this.state.cronSummaryLoading = true;
+        try {
+            const mins = this._getCronWindowMinutes();
+            const cronSummary = await this.orm.call(
+                "audit.cron.history",
+                "get_dashboard_cron_summary",
+                [mins]
+            );
+            if (cronSummary) {
+                this.state.cronSummary = cronSummary;
+            }
+        } catch (e) {
+            console.error("[AuditDashboard] Cron summary refresh error:", e);
+        } finally {
+            this.state.cronSummaryLoading = false;
+        }
+    }
+
     openLogs(domain, name) {
         this.action.doAction({
             type: "ir.actions.act_window",
-            name: name || "Audit Logs",
+            name: name || "Active Audit Logs",
             res_model: "audit.log",
-            view_mode: "list,form",
-            views: [[false, "list"], [false, "form"]],
+            view_mode: "list,pivot,graph,form",
+            views: [[false, "list"], [false, "pivot"], [false, "graph"], [false, "form"]],
             domain: domain || [],
             target: "current",
         });
+    }
+
+    openModelAction(resModel, name, domain, target = "current") {
+        this.action.doAction({
+            type: "ir.actions.act_window",
+            name: name,
+            res_model: resModel,
+            view_mode: target === "new" ? "form" : "list,form",
+            views: target === "new" ? [[false, "form"]] : [[false, "list"], [false, "form"]],
+            domain: domain || [],
+            target: target,
+        });
+    }
+
+    openReportWizard() {
+        this.action.doAction("audit_trail.action_open_audit_report_wizard");
+    }
+
+    openScheduledCrons() {
+        if (this.state.cronSummary?.is_audit_manager) {
+            this.action.doAction("audit_trail.action_audit_cron_jobs");
+        } else {
+            this.openModelAction("audit.cron.history", "Cron Execution History", []);
+        }
     }
 }
 

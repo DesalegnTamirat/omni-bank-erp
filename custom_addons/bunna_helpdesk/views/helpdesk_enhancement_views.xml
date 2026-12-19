@@ -1,0 +1,373 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <!-- ═══════════ 1. Responsible Operating Unit: hierarchy ═══════════ -->
+    <record id="view_helpdesk_ticket_team_search_hierarchy" model="ir.ui.view">
+        <field name="name">helpdesk.ticket.team.search.hierarchy</field>
+        <field name="model">helpdesk.ticket.team</field>
+        <field name="inherit_id" ref="bunna_helpdesk.view_helpdesk_ticket_team_search" />
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='inactive']" position="before">
+                <filter string="Head Office" name="level_head_office" domain="[('unit_level', '=', 'head_office')]" />
+                <filter string="District" name="level_district" domain="[('unit_level', '=', 'district')]" />
+                <filter string="Branch" name="level_branch" domain="[('unit_level', '=', 'branch')]" />
+                <separator />
+            </xpath>
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="parent_id" string="Parent Unit" />
+            </xpath>
+            <xpath expr="//filter[@name='group_operating_unit']" position="before">
+                <filter string="Unit Level" name="group_unit_level" context="{'group_by': 'unit_level'}" />
+                <filter string="Parent Unit" name="group_parent_unit" context="{'group_by': 'parent_id'}" />
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_helpdesk_team_form_hierarchy" model="ir.ui.view">
+        <field name="name">view.helpdesk_team.form.hierarchy</field>
+        <field name="model">helpdesk.ticket.team</field>
+        <field name="inherit_id" ref="bunna_helpdesk.view_helpdesk_team_form" />
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page name="sub_units" string="Sub Units &amp; Members">
+                    <field name="unit_level" readonly="1" />
+                    <field name="members_directory" readonly="1" />
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- ═══════════ 2. Report search view (ordered filters / group-bys) ═══════════ -->
+    <record id="helpdesk_ticket_report_search" model="ir.ui.view">
+        <field name="name">helpdesk.ticket.report.search</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="type">search</field>
+        <field name="arch" type="xml">
+            <search string="Ticket Reports">
+                <field name="customer_name" string="Customer Name" filter_domain="['|', ('customer_name', 'ilike', self), ('partner_name', 'ilike', self)]" />
+                <field name="account_number" string="Account Number" />
+                <filter string="My Ticket" name="my_ticket" domain="[('user_id', '=', uid)]" />
+                <field name="phone_number" string="Phone Number" filter_domain="['|', '|', ('phone_number', 'ilike', self), ('partner_phone', 'ilike', self), ('partner_phone_secondary', 'ilike', self)]" />
+                <field name="customer_type" string="Customer Type" />
+                <field name="customer_status" string="Customer Status" />
+                <filter string="My Activity" name="my_activity" domain="[('activity_ids.user_id', '=', uid)]" />
+                <filter string="Created On" name="created_on" date="create_date" />
+                <separator />
+                <filter string="Open" name="open" domain="[('closed', '=', False)]" />
+                <filter string="Resolved / Closed" name="done" domain="[('resolution_type', 'in', ('first', 'second'))]" />
+                <group name="group_by">
+                    <filter string="Service Provider" name="gb_service_provider" context="{'group_by': 'operating_unit_id'}" />
+                    <filter string="Sub-service Provider" name="gb_sub_service_provider" context="{'group_by': 'sub_service_provider_coach_id'}" />
+                    <filter string="Service" name="gb_service" context="{'group_by': 'service_id'}" />
+                    <filter string="Sub-service" name="gb_sub_service" context="{'group_by': 'service_sub_category_id'}" />
+                    <filter string="Channel" name="gb_channel" context="{'group_by': 'channel_type'}" />
+                    <filter string="Parent Service Provider" name="gb_parent_provider" context="{'group_by': 'parent_operating_unit_id'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- ═══════════ 3. Dashboard resolution KPI pivot ═══════════ -->
+    <record id="helpdesk_report_pivot_resolution" model="ir.ui.view">
+        <field name="name">helpdesk.report.pivot.resolution</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="arch" type="xml">
+            <pivot string="Resolution KPIs (First / Second / Pending)" sample="1">
+                <field name="create_date" interval="day" type="row" />
+                <field name="resolution_type" type="col" />
+            </pivot>
+        </field>
+    </record>
+
+    <!-- ═══════════ 4. The eight case reports ═══════════ -->
+    <record id="helpdesk_report_pivot_agent" model="ir.ui.view">
+        <field name="name">helpdesk.report.pivot.agent</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="arch" type="xml">
+            <pivot string="Agent Performance" sample="1">
+                <field name="user_id" type="row" />
+                <field name="channel_type" type="row" />
+                <field name="stage_id" type="col" />
+                <field name="report_reopened" type="measure" />
+            </pivot>
+        </field>
+    </record>
+    <record id="helpdesk_report_pivot_top_cases" model="ir.ui.view">
+        <field name="name">helpdesk.report.pivot.top.cases</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="arch" type="xml">
+            <pivot string="Top Case Handling" sample="1">
+                <field name="service_sub_category_id" type="row" />
+                <field name="stage_id" type="col" />
+            </pivot>
+        </field>
+    </record>
+    <record id="helpdesk_report_pivot_provider" model="ir.ui.view">
+        <field name="name">helpdesk.report.pivot.provider</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="arch" type="xml">
+            <pivot string="Case by Service Provider" sample="1">
+                <field name="operating_unit_id" type="row" />
+                <field name="service_id" type="row" />
+                <field name="stage_id" type="col" />
+            </pivot>
+        </field>
+    </record>
+    <record id="helpdesk_report_pivot_sub_provider" model="ir.ui.view">
+        <field name="name">helpdesk.report.pivot.sub.provider</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="arch" type="xml">
+            <pivot string="Case by Sub-service Provider" sample="1">
+                <field name="sub_service_provider_coach_id" type="row" />
+                <field name="service_id" type="row" />
+                <field name="stage_id" type="col" />
+            </pivot>
+        </field>
+    </record>
+    <record id="helpdesk_report_pivot_service" model="ir.ui.view">
+        <field name="name">helpdesk.report.pivot.service</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="arch" type="xml">
+            <pivot string="Case by Service" sample="1">
+                <field name="service_id" type="row" />
+                <field name="service_sub_category_id" type="row" />
+                <field name="stage_id" type="col" />
+            </pivot>
+        </field>
+    </record>
+    <record id="helpdesk_report_pivot_category" model="ir.ui.view">
+        <field name="name">helpdesk.report.pivot.category</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="arch" type="xml">
+            <pivot string="Classification by Case Category" sample="1">
+                <field name="case_type_id" type="row" />
+                <field name="stage_id" type="col" />
+            </pivot>
+        </field>
+    </record>
+    <record id="helpdesk_report_pivot_channel" model="ir.ui.view">
+        <field name="name">helpdesk.report.pivot.channel</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="arch" type="xml">
+            <pivot string="Case Handling by Channel" sample="1">
+                <field name="channel_type" type="row" />
+                <field name="stage_id" type="col" />
+            </pivot>
+        </field>
+    </record>
+    <record id="helpdesk_report_pivot_resolution_time" model="ir.ui.view">
+        <field name="name">helpdesk.report.pivot.resolution.time</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="arch" type="xml">
+            <pivot string="Case Resolution Time by Agent" sample="1">
+                <field name="user_id" type="row" />
+                <field name="resolution_hours" type="measure" />
+                <field name="resolution_hours_avg" type="measure" />
+            </pivot>
+        </field>
+    </record>
+
+    <!-- ═══════════ 5. Satisfaction reports ═══════════ -->
+    <record id="helpdesk_rating_pivot_service" model="ir.ui.view">
+        <field name="name">helpdesk.rating.pivot.service</field>
+        <field name="model">rating.rating</field>
+        <field name="arch" type="xml">
+            <pivot string="Customer Rating by Service" sample="1">
+                <field name="helpdesk_service_id" type="row" />
+                <field name="rating_level" type="col" />
+                <field name="rating_score" type="measure" />
+            </pivot>
+        </field>
+    </record>
+    <record id="helpdesk_rating_pivot_channel" model="ir.ui.view">
+        <field name="name">helpdesk.rating.pivot.channel</field>
+        <field name="model">rating.rating</field>
+        <field name="arch" type="xml">
+            <pivot string="Customer Rating by Channel" sample="1">
+                <field name="helpdesk_channel_type" type="row" />
+                <field name="rating_level" type="col" />
+                <field name="rating_score" type="measure" />
+            </pivot>
+        </field>
+    </record>
+    <record id="helpdesk_rating_pivot_provider" model="ir.ui.view">
+        <field name="name">helpdesk.rating.pivot.provider</field>
+        <field name="model">rating.rating</field>
+        <field name="arch" type="xml">
+            <pivot string="Customer Rating by Service Provider" sample="1">
+                <field name="helpdesk_provider_id" type="row" />
+                <field name="rating_level" type="col" />
+                <field name="rating_score" type="measure" />
+            </pivot>
+        </field>
+    </record>
+
+    <!-- Actions -->
+    <record id="helpdesk_report_action_resolution" model="ir.actions.act_window">
+        <field name="name">Resolution KPIs</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_resolution')})]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_ticket_report_search" />
+        <field name="path">helpdesk-report-resolution</field>
+    </record>
+    <record id="helpdesk_report_action_agent" model="ir.actions.act_window">
+        <field name="name">Agent Performance</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_agent')})]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_ticket_report_search" />
+        <field name="path">helpdesk-report-agent</field>
+    </record>
+    <record id="helpdesk_report_action_top_cases" model="ir.actions.act_window">
+        <field name="name">Top Case Handling</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_top_cases')})]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_ticket_report_search" />
+        <field name="path">helpdesk-report-top-cases</field>
+    </record>
+    <record id="helpdesk_report_action_provider" model="ir.actions.act_window">
+        <field name="name">Case by Service Provider</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_provider')})]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_ticket_report_search" />
+        <field name="path">helpdesk-report-provider</field>
+    </record>
+    <record id="helpdesk_report_action_sub_provider" model="ir.actions.act_window">
+        <field name="name">Case by Sub-service Provider</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_sub_provider')})]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_ticket_report_search" />
+        <field name="path">helpdesk-report-sub-provider</field>
+    </record>
+    <record id="helpdesk_report_action_service" model="ir.actions.act_window">
+        <field name="name">Case by Service</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_service')})]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_ticket_report_search" />
+        <field name="path">helpdesk-report-service</field>
+    </record>
+    <record id="helpdesk_report_action_category" model="ir.actions.act_window">
+        <field name="name">Classification by Case Category</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_category')})]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_ticket_report_search" />
+        <field name="path">helpdesk-report-category</field>
+    </record>
+    <record id="helpdesk_report_action_channel" model="ir.actions.act_window">
+        <field name="name">Case Handling by Channel</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_channel')})]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_ticket_report_search" />
+        <field name="path">helpdesk-report-channel</field>
+    </record>
+    <record id="helpdesk_report_action_resolution_time" model="ir.actions.act_window">
+        <field name="name">Case Resolution Time by Agent</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_resolution_time')})]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_ticket_report_search" />
+        <field name="domain">[('closed_date', '!=', False)]</field>
+        <field name="path">helpdesk-report-resolution-time</field>
+    </record>
+    <record id="helpdesk_rating_action_service" model="ir.actions.act_window">
+        <field name="name">Customer Rating by Service</field>
+        <field name="res_model">rating.rating</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_rating_pivot_service')})]" />
+        <field name="domain">[('res_model', '=', 'helpdesk.ticket'), ('consumed', '=', True)]</field>
+        <field name="path">helpdesk-rating-service</field>
+    </record>
+    <record id="helpdesk_rating_action_channel" model="ir.actions.act_window">
+        <field name="name">Customer Rating by Channel</field>
+        <field name="res_model">rating.rating</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_rating_pivot_channel')})]" />
+        <field name="domain">[('res_model', '=', 'helpdesk.ticket'), ('consumed', '=', True)]</field>
+        <field name="path">helpdesk-rating-channel</field>
+    </record>
+    <record id="helpdesk_rating_action_provider" model="ir.actions.act_window">
+        <field name="name">Customer Rating by Service Provider</field>
+        <field name="res_model">rating.rating</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_rating_pivot_provider')})]" />
+        <field name="domain">[('res_model', '=', 'helpdesk.ticket'), ('consumed', '=', True)]</field>
+        <field name="path">helpdesk-rating-provider</field>
+    </record>
+
+    <!-- Menus -->
+    <menuitem id="helpdesk_report_case_menu" name="Case Reports" parent="bunna_helpdesk.helpdesk_ticket_reporting_menu" sequence="30" />
+    <menuitem id="helpdesk_report_menu_resolution" name="Resolution KPIs" parent="helpdesk_report_case_menu" action="helpdesk_report_action_resolution" sequence="1" />
+    <menuitem id="helpdesk_report_menu_agent" name="Agent Performance" parent="helpdesk_report_case_menu" action="helpdesk_report_action_agent" sequence="2" />
+    <menuitem id="helpdesk_report_menu_top_cases" name="Top Case Handling" parent="helpdesk_report_case_menu" action="helpdesk_report_action_top_cases" sequence="3" />
+    <menuitem id="helpdesk_report_menu_provider" name="Case by Service Provider" parent="helpdesk_report_case_menu" action="helpdesk_report_action_provider" sequence="4" />
+    <menuitem id="helpdesk_report_menu_sub_provider" name="Case by Sub-service Provider" parent="helpdesk_report_case_menu" action="helpdesk_report_action_sub_provider" sequence="5" />
+    <menuitem id="helpdesk_report_menu_service" name="Case by Service" parent="helpdesk_report_case_menu" action="helpdesk_report_action_service" sequence="6" />
+    <menuitem id="helpdesk_report_menu_category" name="Classification by Case Category" parent="helpdesk_report_case_menu" action="helpdesk_report_action_category" sequence="7" />
+    <menuitem id="helpdesk_report_menu_channel" name="Case Handling by Channel" parent="helpdesk_report_case_menu" action="helpdesk_report_action_channel" sequence="8" />
+    <menuitem id="helpdesk_report_menu_resolution_time" name="Case Resolution Time by Agent" parent="helpdesk_report_case_menu" action="helpdesk_report_action_resolution_time" sequence="9" />
+    <menuitem id="helpdesk_rating_menu_service" name="Rating by Service" parent="bunna_helpdesk.helpdesk_ticket_reporting_menu" action="helpdesk_rating_action_service" sequence="1" />
+    <menuitem id="helpdesk_rating_menu_channel" name="Rating by Channel" parent="bunna_helpdesk.helpdesk_ticket_reporting_menu" action="helpdesk_rating_action_channel" sequence="2" />
+    <menuitem id="helpdesk_rating_menu_provider" name="Rating by Service Provider" parent="bunna_helpdesk.helpdesk_ticket_reporting_menu" action="helpdesk_rating_action_provider" sequence="3" />
+
+    <!-- ═══════════ 6. Knowledge base hierarchy ═══════════ -->
+    <record id="view_helpdesk_knowledge_article_tree_hierarchy" model="ir.ui.view">
+        <field name="name">helpdesk.knowledge.article.list.hierarchy</field>
+        <field name="model">helpdesk.knowledge.article</field>
+        <field name="inherit_id" ref="bunna_helpdesk.view_helpdesk_knowledge_article_tree" />
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='service_id']" position="before">
+                <field name="service_provider_id" />
+                <field name="sub_service_provider_id" />
+            </xpath>
+            <xpath expr="//field[@name='author_id']" position="before">
+                <field name="duplicate_count" string="Same Solution" optional="show" />
+            </xpath>
+        </field>
+    </record>
+    <record id="view_helpdesk_knowledge_article_form_hierarchy" model="ir.ui.view">
+        <field name="name">helpdesk.knowledge.article.form.hierarchy</field>
+        <field name="model">helpdesk.knowledge.article</field>
+        <field name="inherit_id" ref="bunna_helpdesk.view_helpdesk_knowledge_article_form" />
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_find_duplicates" type="object" string="Find Same Solution" invisible="duplicate_count == 0" />
+            </xpath>
+            <xpath expr="//field[@name='service_id']" position="before">
+                <field name="hierarchy_path" readonly="1" />
+                <field name="service_provider_id" readonly="1" />
+                <field name="sub_service_provider_id" readonly="1" />
+                <field name="duplicate_count" invisible="1" />
+            </xpath>
+        </field>
+    </record>
+    <record id="view_helpdesk_knowledge_article_search_hierarchy" model="ir.ui.view">
+        <field name="name">helpdesk.knowledge.article.search.hierarchy</field>
+        <field name="model">helpdesk.knowledge.article</field>
+        <field name="inherit_id" ref="bunna_helpdesk.view_helpdesk_knowledge_article_search" />
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='service_id']" position="before">
+                <field name="service_provider_id" />
+                <field name="sub_service_provider_id" />
+            </xpath>
+            <xpath expr="//group[@name='group_by']" position="inside">
+                <filter string="Service Provider" name="group_service_provider" context="{'group_by': 'service_provider_id'}" />
+                <filter string="Sub-Service Provider" name="group_sub_service_provider" context="{'group_by': 'sub_service_provider_id'}" />
+            </xpath>
+        </field>
+    </record>
+    <record id="helpdesk_knowledge_duplicate_action" model="ir.actions.server">
+        <field name="name">Duplicate Knowledge Articles</field>
+        <field name="model_id" ref="model_helpdesk_knowledge_article" />
+        <field name="state">code</field>
+        <field name="code">action = model.action_duplicate_report()</field>
+    </record>
+    <menuitem id="helpdesk_knowledge_duplicate_menu" name="Duplicate Articles"
+              parent="bunna_helpdesk.helpdesk_ticket_reporting_menu"
+              action="helpdesk_knowledge_duplicate_action" sequence="40" />
+</odoo>

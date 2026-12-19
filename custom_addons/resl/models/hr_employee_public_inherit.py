@@ -1,5 +1,7 @@
 from odoo import api, models
 
+_NOT_IN = 'not in'
+
 
 class HrEmployeePublic(models.Model):
     """The employee avatar widget searches hr.employee.public, not
@@ -20,9 +22,44 @@ class HrEmployeePublic(models.Model):
             return []
         lines = self.env['resl.loan.guarantee'].sudo().search([
             ('loan_id', '=', loan_id),
-            ('state', 'not in', ('replaced', 'rejected')),
+            ('state', _NOT_IN, ('replaced', 'rejected')),
         ])
         return lines.mapped('guarantor_id').ids
+
+    @staticmethod
+    def _resl_id_exclusions(term):
+        """ids excluded by an `id != x` / `id not in [..]` term; None for any
+        other term."""
+        field, op, value = term
+        if field != 'id':
+            return None
+        if op == '!=' and value:
+            return {int(value)}
+        if op == _NOT_IN:
+            return {int(v) for v in value}
+        return None
+
+    def _resl_clean_domain(self, domain):
+        """Move the id exclusions (and resl_exclude_loan_id) into one
+        `id not in` term and make sure only active employees are returned."""
+        excluded = set(self._resl_exclude_ids())
+        clean_domain = []
+        for term in (domain or []):
+            if isinstance(term, (list, tuple)) and len(term) == 3:
+                ids = self._resl_id_exclusions(term)
+                if ids is not None:
+                    excluded |= ids
+                    continue
+            clean_domain.append(term)
+        if excluded:
+            clean_domain.append(('id', _NOT_IN, list(excluded)))
+        # Ensure only active employees are returned
+        if not any(
+            isinstance(t, (list, tuple)) and len(t) == 3 and t[0] == 'active'
+            for t in clean_domain
+        ):
+            clean_domain.append(('active', '=', True))
+        return clean_domain
 
     @api.model
     def _resl_candidates(self, name, domain, operator, limit):
@@ -34,11 +71,9 @@ class HrEmployeePublic(models.Model):
         for term in domain or []:
             if not isinstance(term, (list, tuple)) or len(term) != 3:
                 continue
-            field, op, value = term
-            if field == 'id' and op == '!=' and value:
-                excluded.add(int(value))
-            elif field == 'id' and op == 'not in':
-                excluded.update(int(v) for v in value)
+            ids = self._resl_id_exclusions(term)
+            if ids:
+                excluded |= ids
         if excluded:
             where.append('e.id <> ALL(%s)')
             params.append(list(excluded))
@@ -77,27 +112,7 @@ class HrEmployeePublic(models.Model):
         if self.env.context.get('resl_sudo_search'):
             # Honour the resl_exclude_loan_id exclusion and the id != x domain
             # term (borrower exclusion) before handing off to the superuser ORM.
-            excluded = set(self._resl_exclude_ids())
-            clean_domain = []
-            for term in (domain or []):
-                if not isinstance(term, (list, tuple)) or len(term) != 3:
-                    clean_domain.append(term)
-                    continue
-                field, op, value = term
-                if field == 'id' and op == '!=' and value:
-                    excluded.add(int(value))
-                elif field == 'id' and op == 'not in':
-                    excluded.update(int(v) for v in value)
-                else:
-                    clean_domain.append(term)
-            if excluded:
-                clean_domain.append(('id', 'not in', list(excluded)))
-            # Ensure only active employees are returned
-            if not any(
-                isinstance(t, (list, tuple)) and len(t) == 3 and t[0] == 'active'
-                for t in clean_domain
-            ):
-                clean_domain.append(('active', '=', True))
+            clean_domain = self._resl_clean_domain(domain)
             return super(HrEmployeePublic, self.sudo()).web_search_read(
                 clean_domain, specification, offset=offset, limit=limit,
                 order=order, count_limit=count_limit,

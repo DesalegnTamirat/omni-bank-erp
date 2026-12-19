@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Bunna Bank">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6e2021"/>
+      <stop offset="1" stop-color="#3a0d0e"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="none" stroke="#C17540" stroke-width="6"/>
+  <!-- coffee bean (Bunna = coffee) -->
+  <g transform="rotate(-32 128 112)">
+    <ellipse cx="128" cy="112" rx="58" ry="78" fill="#C17540"/>
+    <path d="M128 36 C 100 76, 156 150, 128 188" fill="none" stroke="#541718" stroke-width="11" stroke-linecap="round"/>
+  </g>
+  <!-- bank base: columns line -->
+  <rect x="64" y="196" width="128" height="8" rx="4" fill="#ffffff"/>
+  <rect x="76" y="210" width="104" height="6" rx="3" fill="#f3d7c5"/>
+</svg>

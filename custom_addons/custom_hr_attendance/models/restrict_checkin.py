@@ -1153,8 +1153,6 @@ class HrEmployeePrivate(models.Model):
         target_date = fields.Date.to_date(target_date)
 
         checkin_buffer = self._get_param_float('hr_attendance.checkin_buffer', 0.50)
-        enable_checkin_restriction = self.env['ir.config_parameter'].sudo().get_param(
-            'hr_attendance.enable_checkin_restriction', 'True').lower() in ('true', '1')
 
         sched = self._resolve_employee_full_schedule(current_float=current_float, target_date=target_date)
         if sched.get('is_public_holiday') and sched.get('is_day_off'):
@@ -1185,7 +1183,7 @@ class HrEmployeePrivate(models.Model):
             afternoon_buffer_start = max(morning_e, afternoon_s - max_afternoon_buf)
 
             if current_float >= afternoon_e:
-                if enable_checkin_restriction and not is_manager:
+                if not is_manager:
                     raise UserError(_(
                         "Check-in is not available.\n\n"
                         "Your scheduled shift concluded at %s.\n"
@@ -1196,7 +1194,7 @@ class HrEmployeePrivate(models.Model):
             if current_float < morning_e:
                 # Morning Session
                 earliest_checkin = morning_s - checkin_buffer
-                if current_float >= earliest_checkin or not enable_checkin_restriction or is_manager:
+                if current_float >= earliest_checkin or is_manager:
                     _logger.info("Using Morning Shift Session: %.2f - %.2f", morning_s, morning_e)
                     return morning_s, morning_e
                 raise UserError(_(
@@ -1206,7 +1204,7 @@ class HrEmployeePrivate(models.Model):
                 ) % (_fmt_12h(morning_s), _fmt_12h(earliest_checkin)))
             elif current_float < afternoon_buffer_start:
                 # Lunch Break Window (e.g. 12:00 - 12:45)
-                if enable_checkin_restriction and not is_manager:
+                if not is_manager:
                     raise UserError(_(
                         "Lunch break is currently in progress.\n\n"
                         "Morning shift concluded at %s.\n"
@@ -1222,17 +1220,17 @@ class HrEmployeePrivate(models.Model):
             if sched['is_night_shift']:
                 earliest_checkin = sched['shift_start'] - checkin_buffer
                 if current_float >= sched['shift_end'] and current_float < earliest_checkin:
-                    if enable_checkin_restriction and not is_manager:
+                    if not is_manager:
                         raise UserError(_(
                             "Check-in is not available.\n\n"
                             "Your scheduled shift concluded at %s.\n"
                             "Please report to your direct coach if you worked during this shift."
                         ) % _fmt_12h(sched['shift_end']))
-                if current_float >= earliest_checkin or current_float <= sched['shift_end'] or not enable_checkin_restriction or is_manager:
+                if current_float >= earliest_checkin or current_float <= sched['shift_end'] or is_manager:
                     return sched['shift_start'], sched['shift_end']
             else:
                 if current_float >= sched['shift_end']:
-                    if enable_checkin_restriction and not is_manager:
+                    if not is_manager:
                         raise UserError(_(
                             "Check-in is not available.\n\n"
                             "Your scheduled shift concluded at %s.\n"
@@ -1240,7 +1238,7 @@ class HrEmployeePrivate(models.Model):
                         ) % _fmt_12h(sched['shift_end']))
 
                 earliest_checkin = sched['shift_start'] - checkin_buffer
-                if current_float >= earliest_checkin or not enable_checkin_restriction or is_manager:
+                if current_float >= earliest_checkin or is_manager:
                     return sched['shift_start'], sched['shift_end']
 
             raise UserError(_(
@@ -1257,11 +1255,17 @@ class HrEmployeePrivate(models.Model):
         late_time = 0.0
         pre_defined_lateness_hours = 0.0
         
+        enable_checkin_restriction = self.env['ir.config_parameter'].sudo().get_param(
+            'hr_attendance.enable_checkin_restriction', 'True').lower() in ('true', '1')
         enable_checkin_grace = self.env['ir.config_parameter'].sudo().get_param('hr_attendance.enable_checkin_grace', 'True').lower() in ('true', '1')
         checkin_grace_period = self._get_param_float('hr_attendance.checkin_grace_period', 0.25)
-        
-        # Rule: Afternoon check-in has ZERO grace time (any arrival past shift start is late)
-        if is_afternoon or not enable_checkin_grace:
+
+        # When Check-In Restriction is OFF: Grace = 0, Dead Time = 0, and no Very Late (Late only)
+        if not enable_checkin_restriction:
+            grace = 0.0
+            dead_time = 0.0
+        elif is_afternoon or not enable_checkin_grace:
+            # Rule: Afternoon check-in has ZERO grace time (any arrival past shift start is late)
             grace = 0.0
         else:
             grace = checkin_grace_period
@@ -1290,14 +1294,15 @@ class HrEmployeePrivate(models.Model):
         elif current_float <= normal_cutoff:
             status = 'Normal'
             late_time = 0.0
+        elif not enable_checkin_restriction:
+            status = 'Late'
+            late_time = max(0.0, round(current_float - shift_start, 4))
         elif current_float <= late_cutoff:
             status = 'Late'
             late_time = max(0.0, round(current_float - shift_start, 4))
         else:
             # Past dead-time cutoff
-            enable_checkin_restriction = self.env['ir.config_parameter'].sudo().get_param(
-                'hr_attendance.enable_checkin_restriction', 'True').lower() in ('true', '1')
-            if enable_checkin_restriction and not is_manager and not allow_late:
+            if not is_manager and not allow_late:
                 raise UserError(_(
                     "Self-check-in closed at %s.\n\n"
                     "The check-in window for this shift has passed.\n"
@@ -1723,9 +1728,20 @@ class HrEmployeePrivate(models.Model):
             shift_start, shift_end = self._select_applicable_shift(
                 current_float, morning_start, exit_time, target_date=today_date, is_manager=is_manager
             )
+            lunch_start_val = sched.get('lunch_start', 12.0)
+            if has_lunch_split and not sched.get('is_day_off') and not is_manager and shift_end <= (lunch_start_val + 0.1):
+                am_done = today_completed_atts.filtered(
+                    lambda a: (a.shift_end_float and a.shift_end_float <= (lunch_start_val + 0.1)) or
+                              (a.check_in and _att_in_h_val(a) < (lunch_start_val - 0.1))
+                )
+                if am_done:
+                    raise UserError(_(
+                        "Morning Session Completed.\n\n"
+                        "You have already completed your morning session today.\n"
+                        "Please wait for the afternoon session to open."
+                    ))
             is_night = (shift_end <= shift_start)
             shift_start_utc = self._float_to_utc_datetime(shift_start, local_dt)
-            lunch_start_val = sched.get('lunch_start', 12.0)
             lunch_end_val = sched.get('lunch_end', 13.0)
             lunch_gap = max(0.0, lunch_end_val - lunch_start_val)
             max_afternoon_buf = min(0.25, lunch_gap / 2.0 if lunch_gap > 0 else 0.0)

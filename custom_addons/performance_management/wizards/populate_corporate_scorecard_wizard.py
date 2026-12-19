@@ -1,47 +1,23 @@
 # -*- coding: utf-8 -*-
-from dateutil.relativedelta import relativedelta
 from odoo import fields, models
 from odoo.exceptions import UserError
+from ..models.t2_appraisal import detect_period_type
+from .scorecard_history_helper import (
+    ACCEPTED_SCORECARD_STATES,
+    check_populate_role,
+    get_eligibility_rules,
+    get_employee_hire_date,
+    get_h1_context_for_fiscal_year,
+    get_h1_status_map,
+    is_employee_eligible_for_period,
+)
 
 
-def get_employee_hire_date(employee):
-    """Retrieve the hire date or service start date of an employee."""
-    if not employee:
-        return False
-    for field_name in ('service_hire_date', 'hire_date', 'service_start_date', 'first_contract_date', 'start_date'):
-        if hasattr(employee, field_name) and getattr(employee, field_name):
-            return getattr(employee, field_name)
-    if hasattr(employee, 'contract_ids') and employee.contract_ids:
-        contracts = employee.contract_ids.filtered('date_start').sorted('date_start')
-        if contracts and contracts[0].date_start:
-            return contracts[0].date_start
-    if hasattr(employee, 'contract_id') and employee.contract_id and employee.contract_id.date_start:
-        return employee.contract_id.date_start
-    if hasattr(employee, 'version_id') and employee.version_id:
-        v = employee.version_id
-        for field_name in ('service_hire_date', 'service_start_date', 'start_date', 'probation_start_date'):
-            if hasattr(v, field_name) and getattr(v, field_name):
-                return getattr(v, field_name)
-    if employee.create_date:
-        return employee.create_date.date()
-    return False
-
-
-def is_eligible_for_period(employee, period_start, period_end):
-    """
-    Check if employee has worked at least 3 months by the appraisal period end date.
-    Employees who have not completed 3 months of service by the period end are excluded.
-    """
-    hire_date = get_employee_hire_date(employee)
-    if not hire_date:
-        return True
-    if period_end:
-        if hire_date > period_end:
-            return False
-        min_service_date = hire_date + relativedelta(months=3)
-        if min_service_date > period_end:
-            return False
-    return True
+def is_eligible_for_period(employee, period_start, period_end, rules=None):
+    """Backward-compatible wrapper delegating to centralized eligibility configuration."""
+    return is_employee_eligible_for_period(
+        employee.env, employee, period_start, period_end, rules=rules
+    )
 
 
 class PopulateCorporateScorecardWizard(models.TransientModel):
@@ -57,6 +33,7 @@ class PopulateCorporateScorecardWizard(models.TransientModel):
 
     def action_populate(self):
         self.ensure_one()
+        check_populate_role(self.env, 'tier1')
 
         fyl = self.fiscal_year_id.line_ids.filtered(
             lambda l: l.appraisal_period == self.appraisal_period_id
@@ -90,14 +67,40 @@ class PopulateCorporateScorecardWizard(models.TransientModel):
             )
         employee = employees[0]
 
-        # Check 3-month tenure rule
-        if not is_eligible_for_period(employee, fyl.date_start, fyl.date_end):
+        # Check configured minimum service & probation eligibility rules
+        rules = get_eligibility_rules(self.env)
+        if not is_employee_eligible_for_period(self.env, employee, fyl.date_start, fyl.date_end, rules=rules):
+            min_m = rules['min_service_months']
             raise UserError(
-                f"The executive '{employee.name}' does not meet the minimum 3 months service requirement "
+                f"The executive '{employee.name}' does not meet the configured eligibility requirements "
+                f"(minimum {min_m} month(s) service / probation completion) "
                 f"for the period ending {fyl.date_end}."
             )
 
-        existing = self.env['corporate.scorecard'].search([
+        period_type = detect_period_type(
+            period_rec=self.appraisal_period_id,
+            start_date=fyl.date_start,
+            end_date=fyl.date_end,
+            fiscal_year=self.fiscal_year_id,
+        )
+        if period_type == 'H2' and rules['require_h1_accepted_for_h2']:
+            h1_periods, h1_start, h1_end = get_h1_context_for_fiscal_year(self.fiscal_year_id)
+            h1_sc_status_map = get_h1_status_map(
+                self.env, 'corporate.scorecard', self.fiscal_year_id, h1_periods, ACCEPTED_SCORECARD_STATES
+            )
+            if employee.id in h1_sc_status_map:
+                if not h1_sc_status_map[employee.id]:
+                    raise UserError(
+                        f"Executive '{employee.name}' has not accepted the H1 Corporate Scorecard for Fiscal Year '{self.fiscal_year_id.name}'. "
+                        f"An accepted H1 Corporate Scorecard is required before generating H2."
+                    )
+            elif h1_start and h1_end and is_employee_eligible_for_period(self.env, employee, h1_start, h1_end, rules=rules):
+                raise UserError(
+                    f"Executive '{employee.name}' was eligible in H1 but does not have an accepted H1 Corporate Scorecard for Fiscal Year '{self.fiscal_year_id.name}'. "
+                    f"An accepted H1 Corporate Scorecard is required before generating H2."
+                )
+
+        existing = self.env['corporate.scorecard'].sudo().search([
             ('fiscal_year_id', '=', self.fiscal_year_id.id),
             ('appraisal_period_id', '=', self.appraisal_period_id.id),
         ], limit=1)
@@ -113,7 +116,7 @@ class PopulateCorporateScorecardWizard(models.TransientModel):
                 )
             existing.unlink()
 
-        scorecard = self.env['corporate.scorecard'].create({
+        scorecard = self.env['corporate.scorecard'].sudo().create({
             'name': 'Corporate Scorecard Plan %s %s' % (self.fiscal_year_id.name, self.appraisal_period_id.name),
             'fiscal_year_id': self.fiscal_year_id.id,
             'appraisal_period_id': self.appraisal_period_id.id,

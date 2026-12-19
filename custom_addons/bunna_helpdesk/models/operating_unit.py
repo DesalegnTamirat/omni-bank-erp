@@ -88,8 +88,8 @@ class OperatingUnit(models.Model):
         """Automatically create or update a corresponding helpdesk.ticket.team for each Operating Unit and link parent hierarchy."""
         try:
             Team = self.env["helpdesk.ticket.team"].sudo()
-        
-            # Pass 1: Ensure teams exist for all units in self and their parent units
+
+            # Pass 1: Collect units in self and their parent units
             all_units_to_sync = self.env["operating.unit"]
             for ou in self:
                 curr = ou
@@ -99,37 +99,57 @@ class OperatingUnit(models.Model):
                     all_units_to_sync |= curr
                     curr = curr.parent_unit if curr.parent_unit and curr.parent_unit != curr else False
 
-            for ou in all_units_to_sync:
-                if not ou.name:
-                    continue
-                team = Team.search([("operating_unit_id", "=", ou.id)], limit=1)
+            valid_units = all_units_to_sync.filtered(lambda o: bool(o.name))
+            if not valid_units:
+                return
+
+            # Prefetch all linked and name-matching unlinked teams in two bulk queries
+            team_by_ou = {}
+            for t in Team.search([("operating_unit_id", "in", valid_units.ids)], order="id asc"):
+                team_by_ou.setdefault(t.operating_unit_id.id, t)
+
+            missing_names = [ou.name for ou in valid_units if ou.id not in team_by_ou]
+            unlinked_by_name = {}
+            if missing_names:
+                for t in Team.search([("operating_unit_id", "=", False), ("name", "in", missing_names)], order="id asc"):
+                    unlinked_by_name.setdefault(t.name, t)
+
+            synced_teams = Team.browse()
+            to_create_vals = []
+            to_create_ous = []
+            default_company_id = self.env.company.id
+
+            for ou in valid_units:
+                team = team_by_ou.get(ou.id)
                 if not team:
-                    # Check if an unlinked team with matching name already exists
-                    team = Team.search([("operating_unit_id", "=", False), ("name", "=", ou.name)], limit=1)
+                    team = unlinked_by_name.pop(ou.name, False)
                     if team:
                         team.operating_unit_id = ou.id
+                        team_by_ou[ou.id] = team
 
                 tier = "level_2_backoffice"
                 work_type = getattr(ou, "work_unit_type", False)
+                ou_name_low = ou.name.lower()
                 if work_type in ("branch", "sub_branch"):
                     tier = "district_branch"
-                elif ou.name and any(kw in ou.name.lower() for kw in ("contact center", "call center", "cc")):
+                elif any(kw in ou_name_low for kw in ("contact center", "call center", "cc")):
                     tier = "level_1_cc"
-                elif ou.name and any(kw in ou.name.lower() for kw in ("ethics", "compliance", "nbe")):
+                elif any(kw in ou_name_low for kw in ("ethics", "compliance", "nbe")):
                     tier = "ethics_compliance"
-                elif ou.name and any(kw in ou.name.lower() for kw in ("ceo", "president", "vp", "executive")):
+                elif any(kw in ou_name_low for kw in ("ceo", "president", "vp", "executive")):
                     tier = "level_3_executive"
 
-                target_company_id = ou.company_id.id if ou.company_id else self.env.company.id
+                target_company_id = ou.company_id.id if ou.company_id else default_company_id
 
                 if not team:
-                    team = Team.create({
+                    to_create_vals.append({
                         "name": ou.name,
                         "operating_unit_id": ou.id,
                         "company_id": target_company_id,
                         "active": ou.active,
                         "team_tier": tier,
                     })
+                    to_create_ous.append(ou.id)
                 else:
                     vals = {}
                     if team.name != ou.name:
@@ -140,29 +160,53 @@ class OperatingUnit(models.Model):
                         vals["active"] = ou.active
                     if vals:
                         team.write(vals)
+                    synced_teams |= team
 
-                # Ensure members are synchronized from Operating Unit
-                team._compute_user_ids()
+            if to_create_vals:
+                created_teams = Team.create(to_create_vals)
+                for ou_id, team in zip(to_create_ous, created_teams):
+                    team_by_ou[ou_id] = team
+                synced_teams |= created_teams
 
-            # Pass 2: Link parent_id for each team matching ou.parent_unit
-            for ou in all_units_to_sync:
-                team = Team.search([("operating_unit_id", "=", ou.id)], limit=1)
+            if synced_teams:
+                synced_teams._compute_user_ids()
+
+            # Pass 2: Link parent_id for each team matching ou.parent_unit using prefetched map
+            missing_parent_ous = [
+                ou.parent_unit for ou in valid_units
+                if ou.parent_unit and ou.parent_unit.id not in team_by_ou
+            ]
+            if missing_parent_ous:
+                missing_parent_ids = list({p.id for p in missing_parent_ous})
+                for pt in Team.search([("operating_unit_id", "in", missing_parent_ids)], order="id asc"):
+                    team_by_ou.setdefault(pt.operating_unit_id.id, pt)
+                still_missing = {
+                    p.id: p for p in missing_parent_ous if p.id not in team_by_ou
+                }
+                if still_missing:
+                    parent_create_vals = [
+                        {
+                            "name": p.name,
+                            "operating_unit_id": p.id,
+                            "company_id": p.company_id.id if p.company_id else default_company_id,
+                            "active": p.active,
+                        }
+                        for p in still_missing.values()
+                    ]
+                    created_parents = Team.create(parent_create_vals)
+                    for p, pt in zip(still_missing.values(), created_parents):
+                        team_by_ou[p.id] = pt
+
+            for ou in valid_units:
+                team = team_by_ou.get(ou.id)
                 if not team:
                     continue
                 if ou.parent_unit:
-                    parent_team = Team.search([("operating_unit_id", "=", ou.parent_unit.id)], limit=1)
-                    if not parent_team:
-                        parent_team = Team.create({
-                            "name": ou.parent_unit.name,
-                            "operating_unit_id": ou.parent_unit.id,
-                            "company_id": ou.parent_unit.company_id.id if ou.parent_unit.company_id else self.env.company.id,
-                            "active": ou.parent_unit.active,
-                        })
-                    if team.parent_id != parent_team:
+                    parent_team = team_by_ou.get(ou.parent_unit.id)
+                    if parent_team and team.parent_id != parent_team:
                         team.parent_id = parent_team
-                else:
-                    if team.parent_id and team.parent_id.operating_unit_id:
-                        team.parent_id = False
+                elif team.parent_id and team.parent_id.operating_unit_id:
+                    team.parent_id = False
 
         except Exception as e:
             _logger.warning('Bunna Helpdesk: _sync_helpdesk_teams error (isolated): %s', e)
@@ -171,11 +215,12 @@ class OperatingUnit(models.Model):
     def sync_all_employee_operating_units(self):
         """Ensure all operating units assigned to HR employees, plus all their parent units, exist and have linked teams."""
         emp_model = self.env["hr.employee"].sudo()
-        emp_ous = emp_model.search([]).mapped("default_operating_unit_id")
+        emps = emp_model.search([])
+        emp_ous = emps.mapped("default_operating_unit_id")
         if hasattr(emp_model, "operating_unit_ids"):
-            emp_ous |= emp_model.search([]).mapped("operating_unit_ids")
+            emp_ous |= emps.mapped("operating_unit_ids")
         if hasattr(emp_model, "operating_unit_id"):
-            emp_ous |= emp_model.search([]).mapped("operating_unit_id")
+            emp_ous |= emps.mapped("operating_unit_id")
 
         all_units = self.env["operating.unit"]
         for ou in emp_ous.filtered(lambda o: o.active):

@@ -115,6 +115,8 @@ class SuccessionPlanCompletionWizard(models.TransientModel):
         })
 
         # Upgrade Candidate Readiness if requested
+        readiness_upgraded = False
+        readiness_name = ''
         if self.update_candidate_readiness and plan.candidate_id:
             ready_now = self.env['succession.readiness.level'].search([
                 ('is_ready_for_deployment', '=', True)
@@ -124,6 +126,8 @@ class SuccessionPlanCompletionWizard(models.TransientModel):
                     ('code', '=', 'ready_now')
                 ], limit=1)
             if ready_now:
+                readiness_upgraded = plan.candidate_id.readiness_level_id != ready_now
+                readiness_name = ready_now.name
                 plan.candidate_id.sudo().with_context(force_write=True).write({'readiness_level_id': ready_now.id})
                 plan.candidate_id.sudo().message_post(body=_(
                     'Readiness Level upgraded to "%s" following completion of Development Plan %s.'
@@ -157,6 +161,12 @@ class SuccessionPlanCompletionWizard(models.TransientModel):
                 'Development Plan %s completed on schedule. Achievement: %s. Evaluation: %s' % (
                     plan.name, achievement_label, self.completion_evaluation)
             )
+
+        plan._notify_plan_completed(
+            completion_label=_('Completed'),
+            readiness_upgraded=readiness_upgraded,
+            readiness_name=readiness_name,
+        )
 
         return {
             'type': 'ir.actions.client',

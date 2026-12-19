@@ -6,6 +6,7 @@ from datetime import timedelta
 from dateutil.relativedelta import relativedelta
 from markupsafe import Markup, escape
 from odoo.exceptions import ValidationError, UserError
+from odoo.tools.sql import table_exists
 
 _logger = logging.getLogger(__name__)
 
@@ -140,8 +141,17 @@ class ServiceRequestEmployee(models.Model):
         default=fields.Date.context_today,
         readonly=True,
     )
+    acting_duration = fields.Integer(
+        string="Duration (Days)",
+        default=0,
+        help="Inclusive calendar duration of the acting assignment in days.",
+    )
     acting_end_date = fields.Date(
         string="End Date",
+        compute="_compute_acting_end_date",
+        inverse="_inverse_acting_end_date",
+        store=True,
+        readonly=False,
     )
 
     sr_comments = fields.Text(string="Request Details")
@@ -237,6 +247,7 @@ class ServiceRequestEmployee(models.Model):
     acting_allowed_job_ids = fields.Many2many(
         "hr.job",
         compute="_compute_acting_allowed_job_ids",
+        readonly=True,
         string="Allowed Positions for Work Unit",
     )
     acting_vacant_position_id = fields.Many2one(
@@ -269,6 +280,7 @@ class ServiceRequestEmployee(models.Model):
     suggested_allowed_employee_ids = fields.Many2many(
         "hr.employee",
         compute="_compute_suggested_allowed_employee_ids",
+        readonly=True,
         string="Allowed Suggested Employees",
     )
     suggested_employee_id = fields.Many2one(
@@ -390,17 +402,14 @@ class ServiceRequestEmployee(models.Model):
             self.suggested_position_id = self.acting_vacant_position_id
 
         if not self.acting_vacant_position_id or self.letter_name != 'Acting Request':
-            self.suggested_allowed_employee_ids = [(6, 0, [])]
             return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
 
         target_grade = self._get_acting_target_grade(self.acting_vacant_position_id)
         if not target_grade:
-            self.suggested_allowed_employee_ids = [(6, 0, [])]
             return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
 
         eligible_grade_ids = self._get_eligible_acting_grade_ids(target_grade)
         if not eligible_grade_ids:
-            self.suggested_allowed_employee_ids = [(6, 0, [])]
             return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
 
         domain = [
@@ -411,7 +420,6 @@ class ServiceRequestEmployee(models.Model):
             domain.append(('id', '!=', self.replaced_employee_id.id))
 
         allowed_emps = self.env['hr.employee'].search(domain)
-        self.suggested_allowed_employee_ids = [(6, 0, allowed_emps.ids)]
         if self.suggested_employee_id and self.suggested_employee_id.id not in allowed_emps.ids:
             self.suggested_employee_id = False
 
@@ -427,17 +435,14 @@ class ServiceRequestEmployee(models.Model):
             self.suggested_employee_id = False
 
         if not self.acting_vacant_position_id or self.letter_name != 'Acting Request':
-            self.suggested_allowed_employee_ids = [(6, 0, [])]
             return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
 
         target_grade = self._get_acting_target_grade(self.acting_vacant_position_id)
         if not target_grade:
-            self.suggested_allowed_employee_ids = [(6, 0, [])]
             return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
 
         eligible_grade_ids = self._get_eligible_acting_grade_ids(target_grade)
         if not eligible_grade_ids:
-            self.suggested_allowed_employee_ids = [(6, 0, [])]
             return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
 
         domain = [
@@ -448,7 +453,6 @@ class ServiceRequestEmployee(models.Model):
             domain.append(('id', '!=', self.replaced_employee_id.id))
 
         allowed_emps = self.env['hr.employee'].search(domain)
-        self.suggested_allowed_employee_ids = [(6, 0, allowed_emps.ids)]
         return {
             'domain': {
                 'suggested_employee_id': [('id', 'in', allowed_emps.ids)],
@@ -463,11 +467,49 @@ class ServiceRequestEmployee(models.Model):
         domain = [('active', '=', True)]
         if self.suggested_employee_id:
             domain.append(('id', '!=', self.suggested_employee_id.id))
-        return {
+        res = {
             'domain': {
                 'replaced_employee_id': domain,
             }
         }
+        if self.letter_name == 'Acting Request' and self.suggested_employee_id and 'supplementary.role' in self.env:
+            SuppRole = self.env['supplementary.role']
+            exclude = [self.supplementary_role_id.id] if self.supplementary_role_id else []
+            existing = SuppRole._find_active_approved_acting(
+                self.suggested_employee_id,
+                exclude_ids=exclude,
+                start_date=self.expecting_date,
+                end_date=self.acting_end_date,
+            )
+            if existing:
+                res['warning'] = {
+                    'title': _("Already Has Active Acting Position"),
+                    'message': SuppRole._format_active_acting_message(self.suggested_employee_id, existing),
+                }
+        return res
+
+    @api.constrains('suggested_employee_id', 'expecting_date', 'acting_end_date', 'letter_name')
+    def _check_acting_suggested_not_already_active(self):
+        if 'supplementary.role' not in self.env:
+            return
+        SuppRole = self.env['supplementary.role']
+        for rec in self:
+            if (
+                rec.letter_name == 'Acting Request'
+                and rec.suggested_employee_id
+                and rec.status not in ('completed', 'rejected', 'cancelled')
+            ):
+                exclude = [rec.supplementary_role_id.id] if rec.supplementary_role_id else []
+                existing = SuppRole._find_active_approved_acting(
+                    rec.suggested_employee_id,
+                    exclude_ids=exclude,
+                    start_date=rec.expecting_date,
+                    end_date=rec.acting_end_date,
+                )
+                if existing:
+                    raise ValidationError(
+                        SuppRole._format_active_acting_message(rec.suggested_employee_id, existing)
+                    )
 
     @api.constrains('replaced_employee_id', 'suggested_employee_id', 'letter_name')
     def _check_acting_replaced_suggested_distinct(self):
@@ -495,10 +537,84 @@ class ServiceRequestEmployee(models.Model):
             if rec.letter_name in ('Guarantee Letter', 'Support Letter') and not rec.sr_comments:
                 raise ValidationError(_("Request Details is mandatory for %s.") % rec.letter_name)
 
-    @api.constrains('expecting_date', 'acting_end_date', 'letter_name')
+    def _auto_init(self):
+        res = super()._auto_init()
+        if table_exists(self.env.cr, 'employee_service_request'):
+            try:
+                with self.env.cr.savepoint(flush=False):
+                    self.env.cr.execute("""
+                        UPDATE employee_service_request
+                        SET acting_duration = (acting_end_date - expecting_date) + 1
+                        WHERE letter_name = 'Acting Request'
+                          AND expecting_date IS NOT NULL
+                          AND acting_end_date IS NOT NULL
+                          AND acting_end_date >= expecting_date
+                          AND (acting_duration IS NULL OR acting_duration = 0);
+                    """)
+            except Exception as e:
+                _logger.warning("Could not backfill acting_duration in _auto_init: %s", e)
+        return res
+
+    @staticmethod
+    def _compute_acting_end_date_from_duration(start_val, days):
+        """Return inclusive end date from start_date and day count."""
+        start_d = fields.Date.to_date(start_val)
+        return start_d + timedelta(days=int(days) - 1)
+
+    @staticmethod
+    def _compute_acting_duration_from_dates(start_val, end_val):
+        """Return inclusive calendar days between start_date and end_date."""
+        start_d = fields.Date.to_date(start_val)
+        end_d = fields.Date.to_date(end_val)
+        return (end_d - start_d).days + 1
+
+    @api.depends('expecting_date', 'acting_duration')
+    def _compute_acting_end_date(self):
+        for rec in self:
+            start_date = rec.expecting_date or fields.Date.context_today(rec)
+            if start_date and rec.acting_duration and rec.acting_duration >= 1:
+                rec.acting_end_date = self._compute_acting_end_date_from_duration(start_date, rec.acting_duration)
+
+    def _inverse_acting_end_date(self):
+        for rec in self:
+            start_date = rec.expecting_date or fields.Date.context_today(rec)
+            if start_date and rec.acting_end_date and rec.acting_end_date >= start_date:
+                days = self._compute_acting_duration_from_dates(start_date, rec.acting_end_date)
+                if rec.acting_duration != days:
+                    rec.acting_duration = days
+            elif not rec.acting_end_date and rec.acting_duration:
+                rec.acting_duration = 0
+
+    def _check_acting_max_duration_warning(self):
+        """Return a UI warning dict if acting_end_date violates acting date bounds."""
+        if self.letter_name == 'Acting Request' and self.acting_end_date:
+            start_date = self.expecting_date or fields.Date.context_today(self)
+            if self.acting_end_date < start_date:
+                return {
+                    'warning': {
+                        'title': _("Invalid End Date"),
+                        'message': _("End Date cannot be earlier than Application Date."),
+                    }
+                }
+            max_date = start_date + relativedelta(months=6)
+            if self.acting_end_date > max_date:
+                return {
+                    'warning': {
+                        'title': _("Exceeded Maximum Duration"),
+                        'message': _(
+                            "Acting duration cannot exceed a maximum of 6 months.\n"
+                            "The maximum allowable End Date for Application Date %s is %s."
+                        ) % (start_date, max_date),
+                    }
+                }
+        return {}
+
+    @api.constrains('expecting_date', 'acting_end_date', 'acting_duration', 'letter_name')
     def _check_acting_duration(self):
         for rec in self:
             if rec.letter_name == 'Acting Request':
+                if rec.acting_duration and rec.acting_duration < 0:
+                    raise ValidationError(_("Duration (Days) cannot be negative."))
                 if not rec.acting_end_date:
                     raise ValidationError(_("Please specify the End Date for the Acting Request."))
                 start_date = rec.expecting_date or fields.Date.today()
@@ -518,27 +634,49 @@ class ServiceRequestEmployee(models.Model):
                         'max_date': max_date,
                     })
 
-    @api.onchange('expecting_date', 'acting_end_date', 'letter_name')
+    @api.onchange('acting_duration')
+    def _onchange_acting_duration(self):
+        if self.acting_duration is not False and self.acting_duration < 0:
+            self.acting_duration = 0
+            self.acting_end_date = False
+            return {
+                'warning': {
+                    'title': _("Invalid Duration"),
+                    'message': _("Duration (Days) cannot be negative."),
+                }
+            }
+        if not self.acting_duration:
+            self.acting_end_date = False
+            return {}
+        start_date = self.expecting_date or fields.Date.context_today(self)
+        self.acting_end_date = self._compute_acting_end_date_from_duration(start_date, self.acting_duration)
+        return self._check_acting_max_duration_warning()
+
+    @api.onchange('expecting_date')
+    def _onchange_expecting_date_duration(self):
+        start_date = self.expecting_date or fields.Date.context_today(self)
+        if self.acting_duration and self.acting_duration >= 1:
+            self.acting_end_date = self._compute_acting_end_date_from_duration(start_date, self.acting_duration)
+            return self._check_acting_max_duration_warning()
+        if self.acting_end_date:
+            if self.acting_end_date >= start_date:
+                self.acting_duration = self._compute_acting_duration_from_dates(start_date, self.acting_end_date)
+                return self._check_acting_max_duration_warning()
+            self.acting_duration = 0
+            return self._check_acting_max_duration_warning()
+        return {}
+
+    @api.onchange('acting_end_date', 'letter_name')
     def _onchange_acting_dates(self):
-        if self.letter_name == 'Acting Request' and self.expecting_date and self.acting_end_date:
-            if self.acting_end_date < self.expecting_date:
-                return {
-                    'warning': {
-                        'title': _("Invalid End Date"),
-                        'message': _("End Date cannot be earlier than Application Date."),
-                    }
-                }
-            max_date = self.expecting_date + relativedelta(months=6)
-            if self.acting_end_date > max_date:
-                return {
-                    'warning': {
-                        'title': _("Exceeded Maximum Duration"),
-                        'message': _(
-                            "Acting duration cannot exceed a maximum of 6 months.\n"
-                            "The maximum allowable End Date for Application Date %s is %s."
-                        ) % (self.expecting_date, max_date),
-                    }
-                }
+        if not self.acting_end_date:
+            self.acting_duration = 0
+            return {}
+        start_date = self.expecting_date or fields.Date.context_today(self)
+        if self.acting_end_date < start_date:
+            self.acting_duration = 0
+            return self._check_acting_max_duration_warning()
+        self.acting_duration = self._compute_acting_duration_from_dates(start_date, self.acting_end_date)
+        return self._check_acting_max_duration_warning()
 
     def _get_requester_work_unit(self):
         self.ensure_one()
@@ -675,7 +813,8 @@ class ServiceRequestEmployee(models.Model):
             if rec.replaced_employee_id:
                 domain.append(('id', '!=', rec.replaced_employee_id.id))
 
-            allowed_emps = rec.env['hr.employee'].sudo().search(domain)
+            # Filter to employees readable by the current user so ir.rule never triggers AccessError
+            allowed_emps = rec.env['hr.employee'].search(domain)
             rec.suggested_allowed_employee_ids = [(6, 0, allowed_emps.ids)]
 
     @api.constrains('suggested_employee_id', 'acting_vacant_position_id', 'letter_name')
@@ -687,26 +826,10 @@ class ServiceRequestEmployee(models.Model):
                 emp_grade = emp.job_grade
                 if target_grade and emp_grade and hasattr(emp_grade, 'is_eligible_acting_grade'):
                     if not emp_grade.is_eligible_acting_grade(target_grade):
-                        curr_code = emp_grade.grade_name or emp_grade.grade_code
-                        tgt_code = target_grade.grade_name or target_grade.grade_code
-                        curr_num = emp_grade.get_grade_level_num() if hasattr(emp_grade, 'get_grade_level_num') else 0
-                        tgt_num = target_grade.get_grade_level_num() if hasattr(target_grade, 'get_grade_level_num') else 0
-                        raise ValidationError(_(
-                            "Invalid Acting Assignment Sequence!\n\n"
-                            "Employee '%(emp)s' has substantive Grade %(curr)s (Level %(cl)s), "
-                            "which cannot act in vacant position '%(pos)s' Grade %(tgt)s (Level %(tl)s).\n\n"
-                            "Under Supplementary / Acting Role policy, the Acting Sequence Rule permits upward progression "
-                            "to any higher job grade up to a maximum of 4 job grades difference "
-                            "(e.g., Grade VI can act in Grade VII, VIII, IX, or X). "
-                            "Assigning to equal, lower, or more than 4 grades higher is strictly prohibited."
-                        ) % {
-                            'emp': emp.name,
-                            'curr': curr_code,
-                            'cl': curr_num,
-                            'pos': rec.acting_vacant_position_id.display_name or rec.acting_vacant_position_id.name,
-                            'tgt': tgt_code,
-                            'tl': tgt_num,
-                        })
+                        pos_name = rec.acting_vacant_position_id.display_name or rec.acting_vacant_position_id.name
+                        raise ValidationError(
+                            emp_grade.format_acting_sequence_message(target_grade, emp.name, pos_name)
+                        )
 
     def _sync_sr_type_from_letter_name_vals(self, vals):
         letter_name = vals.get('letter_name') or (self.letter_name if self else False)
@@ -770,8 +893,9 @@ class ServiceRequestEmployee(models.Model):
         grade_id = employee.grade_id.id if employee.grade_id else False
 
         manager_partner_id = 0
-        if manager and manager.user_id and manager.user_id.partner_id:
-            manager_partner_id = manager.user_id.partner_id.id
+        manager_sudo = manager.sudo() if manager else False
+        if manager_sudo and manager_sudo.user_id and manager_sudo.user_id.partner_id:
+            manager_partner_id = manager_sudo.user_id.partner_id.id
 
         # Gender: read employee.gender (selection: male, female, other)
         gender_val = employee.gender or getattr(employee, 'sex', '') or ''
@@ -861,9 +985,6 @@ class ServiceRequestEmployee(models.Model):
 
         meta = self._extract_employee_meta(employee)
         res.update(meta)
-        if employee and hasattr(employee, 'default_operating_unit_id') and employee.default_operating_unit_id:
-            jobs = self._get_operating_unit_job_ids(employee.default_operating_unit_id)
-            res['acting_allowed_job_ids'] = [(6, 0, jobs.ids)]
         return res
 
     # =========================================================================
@@ -873,6 +994,8 @@ class ServiceRequestEmployee(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
+            vals.pop('suggested_allowed_employee_ids', None)
+            vals.pop('acting_allowed_job_ids', None)
             vals['reference'] = _('New')
             emp_id = vals.get('employee_id')
             if not emp_id:
@@ -891,10 +1014,14 @@ class ServiceRequestEmployee(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
+        if 'suggested_allowed_employee_ids' in vals or 'acting_allowed_job_ids' in vals:
+            vals = dict(vals)
+            vals.pop('suggested_allowed_employee_ids', None)
+            vals.pop('acting_allowed_job_ids', None)
         for record in self:
             record._sync_sr_type_from_letter_name_vals(vals)
         res = super().write(vals)
-        if 'acting_end_date' in vals and not self.env.context.get('syncing_end_date'):
+        if ('acting_end_date' in vals or 'acting_duration' in vals or 'expecting_date' in vals) and not self.env.context.get('syncing_end_date'):
             for rec in self:
                 if rec.supplementary_role_id and rec.supplementary_role_id.end_date != rec.acting_end_date:
                     rec.supplementary_role_id.sudo().with_context(syncing_end_date=True).write({'end_date': rec.acting_end_date})
@@ -1058,31 +1185,16 @@ class ServiceRequestEmployee(models.Model):
                     raise ValidationError(_("Please select the Suggested Employee for the Acting assignment."))
                 if self.replaced_employee_id and self.suggested_employee_id and self.replaced_employee_id.id == self.suggested_employee_id.id:
                     raise ValidationError(_("The Suggested Employee (Acting) cannot be the same person as the Replaced Employee."))
+                self._check_acting_suggested_not_already_active()
 
                 target_grade = self._get_acting_target_grade(self.acting_vacant_position_id)
                 emp = self.suggested_employee_id
                 if target_grade and emp and emp.job_grade and hasattr(emp.job_grade, 'is_eligible_acting_grade'):
                     if not emp.job_grade.is_eligible_acting_grade(target_grade):
-                        curr_code = emp.job_grade.grade_name or emp.job_grade.grade_code
-                        tgt_code = target_grade.grade_name or target_grade.grade_code
-                        curr_num = emp.job_grade.get_grade_level_num() if hasattr(emp.job_grade, 'get_grade_level_num') else 0
-                        tgt_num = target_grade.get_grade_level_num() if hasattr(target_grade, 'get_grade_level_num') else 0
-                        raise ValidationError(_(
-                            "Invalid Acting Assignment Sequence!\n\n"
-                            "Employee '%(emp)s' has substantive Grade %(curr)s (Level %(cl)s), "
-                            "which cannot act in vacant position '%(pos)s' Grade %(tgt)s (Level %(tl)s).\n\n"
-                            "Under Supplementary / Acting Role policy, the Acting Sequence Rule permits upward progression "
-                            "to any higher job grade up to a maximum of 4 job grades difference "
-                            "(e.g., Grade VI can act in Grade VII, VIII, IX, or X). "
-                            "Assigning to equal, lower, or more than 4 grades higher is strictly prohibited."
-                        ) % {
-                            'emp': emp.name,
-                            'curr': curr_code,
-                            'cl': curr_num,
-                            'pos': self.acting_vacant_position_id.display_name or self.acting_vacant_position_id.name,
-                            'tgt': tgt_code,
-                            'tl': tgt_num,
-                        })
+                        pos_name = self.acting_vacant_position_id.display_name or self.acting_vacant_position_id.name
+                        raise ValidationError(
+                            emp.job_grade.format_acting_sequence_message(target_grade, emp.name, pos_name)
+                        )
 
                 # Request Details is optional for Acting Request
                 if self.acting_request_details and not self.sr_comments:
@@ -1290,6 +1402,11 @@ class ServiceRequestEmployee(models.Model):
                     else (req_ou.name if req_ou else False)
                 )
 
+                target_grade = self._get_acting_target_grade(self.acting_vacant_position_id) if self.acting_vacant_position_id else False
+                target_grade_base = float(target_grade.base_salary or 0.0) if target_grade else 0.0
+                if not target_grade_base and self.replaced_salary:
+                    target_grade_base = float(self.replaced_salary)
+
                 supp_vals = {
                     'sr_ref': self.reference,
                     'requesting_operating_unit': req_ou.id if req_ou else False,
@@ -1303,8 +1420,11 @@ class ServiceRequestEmployee(models.Model):
                     'acting_work_unit': acting_ou_name,
                     'acting_reason': acting_reason_text,
                     'start_date': self.expecting_date or fields.Date.today(),
+                    'duration': self.acting_duration or 0,
                     'end_date': self.acting_end_date,
-                    'acting_basic': self.replaced_salary or 0.0,
+                    'assumed_grade_id': target_grade.id if target_grade else False,
+                    'assumed_grade_base_salary': target_grade_base,
+                    'acting_basic': target_grade_base,
                     'existing_basic': self.suggested_salary or 0.0,
                     'base_salary': self.suggested_salary or 0.0,
                     'state': 'submitted',
@@ -1317,6 +1437,14 @@ class ServiceRequestEmployee(models.Model):
                     supp_vals['job_grade1'] = self.suggested_employee_id.job_grade.id
                 if self.suggested_employee_id and self.suggested_employee_id.job_position and hasattr(self.suggested_employee_id.job_position, 'employee_category'):
                     supp_vals['job_category'] = self.suggested_employee_id.job_position.employee_category
+                vacant_pos = self.acting_vacant_position_id or self.suggested_position_id
+                if vacant_pos:
+                    v_cat = getattr(vacant_pos, 'employee_category', False)
+                    if not v_cat and getattr(vacant_pos, 'name', False):
+                        if any(k in vacant_pos.name.lower() for k in ('manager', 'director', 'chief', 'head', 'vice president', 'president')):
+                            v_cat = 'Managerial'
+                    if v_cat:
+                        supp_vals['job_category1'] = v_cat
 
                 if existing_supp:
                     existing_supp.sudo().write(supp_vals)
@@ -1412,7 +1540,7 @@ class ServiceRequestEmployee(models.Model):
                 record.supplementary_role_id.sudo().write({'state': 'under_review'})
 
             # Notify requestor that request has been accepted and is now in progress
-            emp = record.employee_id
+            emp = record.employee_id.sudo() if record.employee_id else False
             if emp and emp.user_id and emp.user_id.partner_id:
                 requestor_partner_id = emp.user_id.partner_id.id
                 sr_type_label = ""
@@ -1446,7 +1574,7 @@ class ServiceRequestEmployee(models.Model):
                     _logger.warning("Failed to send accept notification: %s", e)
                 try:
                     emp_partner = emp.user_id.partner_id
-                    self.env['bus.bus']._sendone(emp_partner, 'simple_notification', {
+                    self.env['bus.bus'].sudo()._sendone(emp_partner, 'simple_notification', {
                         'title': _('Service Request Accepted'),
                         'message': _('Your Service Request %s has been Accepted and is currently In Progress.') % record.reference,
                         'type': 'info',
@@ -1495,7 +1623,7 @@ class ServiceRequestEmployee(models.Model):
 
             # Normal completion flow for non-Guarantee Letters
             record.write({"status": "completed"})
-            emp = record.employee_id
+            emp = record.employee_id.sudo() if record.employee_id else False
             if (
                 emp
                 and emp.user_id
@@ -1533,7 +1661,7 @@ class ServiceRequestEmployee(models.Model):
                     pass
                 try:
                     emp_partner = emp.user_id.partner_id
-                    self.env['bus.bus']._sendone(emp_partner, 'simple_notification', {
+                    self.env['bus.bus'].sudo()._sendone(emp_partner, 'simple_notification', {
                         'title': _('Service Request Completed'),
                         'message': _('Your Service Request %s has been successfully Completed by HR.') % record.reference,
                         'type': 'success',

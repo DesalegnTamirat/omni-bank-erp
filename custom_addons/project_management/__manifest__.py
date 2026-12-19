@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Project Management',
-    'version': '19.0.2.0.0',
+    'version': '19.0.2.6.1',
     'category': 'Services/Project',
     'summary': 'Enterprise Initiative, Project, Milestone, Deliverable & Task Management',
     'description': """
@@ -35,12 +35,14 @@ Features:
         'data/ir_sequence_data.xml',
         'data/default_stages_data.xml',
         'data/default_roles_data.xml',
+        'data/ir_cron_data.xml',
         'views/dashboard_views.xml',
         'views/project_sponsor_views.xml',
         'views/process_owner_views.xml',
         'views/lead_office_views.xml',
         'views/project_team_views.xml',
         'views/progress_update_views.xml',
+        'views/initiative_progress_update_views.xml',
         'views/strategic_source_views.xml',
         'views/strategic_issue_views.xml',
         'views/strategic_objective_views.xml',

@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 from odoo import models, fields
 
+HR_EMPLOYEE_MODEL = 'hr.employee'
+
 
 class IrUiMenu(models.Model):
     _inherit = 'ir.ui.menu'
@@ -9,7 +11,7 @@ class IrUiMenu(models.Model):
         res = super()._load_menus_blacklist()
 
         user = self.env.user
-        emp = user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
+        emp = user.employee_id or self.env[HR_EMPLOYEE_MODEL].sudo().search([('user_id', '=', user.id)], limit=1)
 
         # A user is eligible to see "My Team's Resignations" if:
         # 1. They belong to the Coach / Supervisor security group (group_hr_coach), OR
@@ -19,7 +21,7 @@ class IrUiMenu(models.Model):
         if user.has_group('hr_employee_custom.group_hr_coach'):
             is_coach = True
         elif emp:
-            is_coach = bool(self.env['hr.employee'].sudo().search_count([
+            is_coach = bool(self.env[HR_EMPLOYEE_MODEL].sudo().search_count([
                 '|',
                 ('coach_id', '=', emp.id),
                 ('parent_id', '=', emp.id),
@@ -36,7 +38,7 @@ class IrUiMenu(models.Model):
             ])
             delegator_ids = delegations.mapped('employee_id.id')
             if delegator_ids:
-                is_coach = bool(self.env['hr.employee'].sudo().search_count([
+                is_coach = bool(self.env[HR_EMPLOYEE_MODEL].sudo().search_count([
                     '|',
                     ('coach_id', 'in', delegator_ids),
                     ('parent_id', 'in', delegator_ids),

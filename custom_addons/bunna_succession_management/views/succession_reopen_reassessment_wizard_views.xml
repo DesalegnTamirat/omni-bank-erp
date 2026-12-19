@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_succession_reopen_reassessment_wizard_form" model="ir.ui.view">
+        <field name="name">succession.reopen.reassessment.wizard.form</field>
+        <field name="model">succession.reopen.reassessment.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Reopen and Configure Reassessment">
+                <sheet>
+                    <div class="alert alert-info mb-3" role="alert">
+                        <strong>Reopen &amp; Configure Reassessment:</strong>
+                        Choose whether to retain the existing assessors or assign new assessors for this reassessment, then confirm to reopen the Assessment Plan.
+                    </div>
+                    <group>
+                        <field name="position_id" readonly="1"/>
+                        <field name="assessor_mode" widget="radio"/>
+                        <field name="existing_assessor_ids"
+                               widget="many2many_tags"
+                               invisible="assessor_mode != 'existing'"
+                               readonly="1"/>
+                        <field name="new_assessor_ids"
+                               widget="many2many_tags"
+                               options="{'no_create': True}"
+                               invisible="assessor_mode != 'new'"
+                               required="assessor_mode == 'new'"/>
+                        <field name="reason" placeholder="Optional reason or instructions for reassessment..."/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_confirm_reopen_reassessment"
+                            string="Confirm &amp; Reopen Plan"
+                            type="object"
+                            class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

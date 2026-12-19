@@ -72,8 +72,20 @@ class HrResignationDashboard(models.AbstractModel):
         approved_count = Resignation.search_count(res_date_domain + [('state', 'in', ['approved', 'release_date_set', 'handover_completed'])])
         clearance_in_progress = Resignation.search_count(res_date_domain + [('state', '=', 'clearance_in_progress')])
         cleared_awaiting_settlement = Resignation.search_count(res_date_domain + [('state', '=', 'cleared'), ('settlement_id', '=', False)])
-        payment_completed = Resignation.search_count(res_date_domain + [('state', '=', 'settled')])
-        completed_requests = Resignation.search_count(res_date_domain + [('state', '=', 'completed')])
+        settled_recs = Resignation.search(res_date_domain + [('state', '=', 'settled')])
+        liability_due_recs = settled_recs.filtered(
+            lambda r: r.settlement_id and (
+                r.settlement_id.state == 'liability_due'
+                or (not r.settlement_id.liability_subsequent_settled and (r.settlement_id.employee_liability_remaining or 0.0) >= 0.01)
+            )
+        )
+        payment_completed_recs = settled_recs - liability_due_recs
+        partial_od_recs = payment_completed_recs.filtered(lambda r: r.is_certificate_blocked_by_debt)
+        completed_recs = Resignation.search(res_date_domain + [('state', '=', 'completed')])
+        liability_due_count = len(liability_due_recs)
+        partial_od_count = len(partial_od_recs)
+        payment_completed = len(payment_completed_recs)
+        completed_requests = len(completed_recs)
 
         # Settlement metrics (settlement records filtered by linked resignation application_date)
         settlement_in_progress = Settlement.search_count(rel_date_domain + [('state', 'in', ['draft', 'waiting_audit'])])
@@ -142,14 +154,24 @@ class HrResignationDashboard(models.AbstractModel):
             clearance_pending = r.clearance_line_ids.filtered(lambda c: c.state == 'pending')
             if any(c.is_overdue for c in clearance_pending):
                 sla_status = 'overdue'
-            elif r.state in ['cleared', 'completed']:
+            elif r.is_certificate_blocked_by_debt:
+                sla_status = 'in_progress'
+            elif r.state == 'completed':
                 sla_status = 'completed'
-            elif r.state in ['clearance_in_progress']:
+            elif r.state in ['clearance_in_progress', 'cleared']:
                 sla_status = 'in_progress'
             else:
                 sla_status = 'normal'
 
             state_labels = dict(r._fields['state'].selection)
+            state_lbl = state_labels.get(r.state, r.state.title() if r.state else '')
+            if r.state in ('settled', 'completed') and r.settlement_id and (
+                r.settlement_id.state == 'liability_due'
+                or (not r.settlement_id.liability_subsequent_settled and (r.settlement_id.employee_liability_remaining or 0.0) >= 0.01)
+            ):
+                state_lbl = 'Liability Due (Employee Owes)'
+            elif r.state in ('settled', 'completed') and r.is_certificate_blocked_by_debt:
+                state_lbl = 'Partial Payment (OD Left)'
             emp_sudo = r.employee_id.sudo()
             recent_resignations.append({
                 'id': r.id,
@@ -160,7 +182,7 @@ class HrResignationDashboard(models.AbstractModel):
                 'resignation_type': r.resignation_type_id.name or 'Resignation',
                 'expected_date': str(r.release_date or r.expected_last_day) if r.release_date or r.expected_last_day else '',
                 'state': r.state,
-                'state_label': state_labels.get(r.state, r.state.title() if r.state else ''),
+                'state_label': state_lbl,
                 'sla_status': sla_status,
             })
 
@@ -180,8 +202,14 @@ class HrResignationDashboard(models.AbstractModel):
                 'clearance_in_progress': clearance_in_progress,
                 'cleared_awaiting_settlement': cleared_awaiting_settlement,
                 'settlement_in_progress': settlement_in_progress,
+                'liability_due_count': liability_due_count,
+                'partial_od_count': partial_od_count,
                 'payment_completed': payment_completed,
                 'completed_requests': completed_requests,
+                'liability_due_ids': liability_due_recs.ids,
+                'partial_od_ids': partial_od_recs.ids,
+                'payment_completed_ids': payment_completed_recs.ids,
+                'completed_ids': completed_recs.ids,
                 'waiting_payment': waiting_payment,
                 'overdue_clearances': overdue_clearances,
             },

@@ -110,6 +110,12 @@ class RecruitmentOfferLetter(models.Model):
         ('cancelled', 'Cancelled'),
     ], string='Status', default='draft', tracking=True)
     response_date = fields.Date(string='Response Date', readonly=True)
+    offer_sent_date = fields.Date(
+        string='Offer Sent Date',
+        copy=False,
+        readonly=True,
+        help='Official date the employment offer letter was dispatched to the candidate.',
+    )
 
     vacancy_id = fields.Many2one(
         'job.vacancy', string='Vacancy Reference', required=True, tracking=True,
@@ -608,6 +614,8 @@ class RecruitmentOfferLetter(models.Model):
         """Send offer letter to candidate, generate PDF attachment, and set deadline."""
         for rec in self:
             rec.write({'state': 'sent'})
+            if not rec.offer_sent_date:
+                rec.offer_sent_date = fields.Date.today()
             if not rec.offer_date:
                 rec.offer_date = fields.Date.today()
             if not rec.deadline_date:

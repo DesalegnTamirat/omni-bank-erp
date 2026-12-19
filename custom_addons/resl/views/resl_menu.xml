@@ -41,15 +41,32 @@ else:
             groups="resl.group_resl_reviewer"
             sequence="30"/>
 
-        <!-- Odoo only ADDS groups to an existing menu on upgrade, so the groups
-             this menu had before stay attached. Reset them: only approvers. -->
+        <!-- Only approvers / disbursers: the group is kept up to date by
+             resl.loan._sync_reviewer_group() (routed loans, configured
+             approvers / disbursors, approving roles in the settings). -->
         <record id="menu_resl_loans_reviews" model="ir.ui.menu">
             <field name="group_ids" eval="[(5, 0, 0), (4, ref('resl.group_resl_reviewer'))]"/>
         </record>
 
+        <record id="action_resl_open_replacement" model="ir.actions.server">
+            <field name="name">Loans Needing Replacement</field>
+            <field name="model_id" ref="model_resl_loan"/>
+            <field name="state">code</field>
+            <field name="code">action = model.action_open_replacement_loans()</field>
+        </record>
+
+        <record id="action_resl_archive_requests" model="ir.actions.server">
+            <field name="name">Archive</field>
+            <field name="model_id" ref="model_resl_loan"/>
+            <field name="binding_model_id" ref="model_resl_loan"/>
+            <field name="binding_view_types">list,form</field>
+            <field name="state">code</field>
+            <field name="code">action = records.action_archive_request()</field>
+        </record>
+
         <menuitem id="menu_resl_loans_replacement" name="Loans Needing Replacement"
             parent="menu_resl_loans_root"
-            action="resl.action_resl_loans_replacement_needed"
+            action="action_resl_open_replacement"
             groups="resl.group_resl_hr,resl.group_resl_ho_approver,resl.group_resl_hr_senior,resl.group_resl_hr_auditor,resl.group_resl_hr_accountant,base.group_system" sequence="40"/>
 
         <!-- FR-RESL-020: HR Accountant's queue of approved loans still to be

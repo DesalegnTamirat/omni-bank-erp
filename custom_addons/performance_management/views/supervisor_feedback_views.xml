@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ========================================================= -->
+    <!-- PMS - Supervisor Feedback Views                           -->
+    <!-- ========================================================= -->
+
+    <!-- List View (matches PMS - SUPERVISOR FEEDBACK TEMPLATE) -->
+    <record id="view_supervisor_feedback_list" model="ir.ui.view">
+        <field name="name">supervisor.feedback.list</field>
+        <field name="model">supervisor.feedback</field>
+        <field name="arch" type="xml">
+            <list string="PMS - Supervisor Feedback" decoration-muted="state == 'draft'">
+                <field name="sequence_no" string="No."/>
+                <field name="operating_unit_id" string="Work Unit"/>
+                <field name="employee_id" string="Employee Full Name"/>
+                <field name="employee_identification" string="Employee ID"/>
+                <field name="job_id" string="Current Job Position"/>
+                <field name="key_strengths" string="Key Strengths"/>
+                <field name="areas_for_improvement" string="Weaknesses / Areas for Improvement"/>
+                <field name="overall_recommendation" string="Overall Supervisor Recommendation"/>
+                <field name="strengths_reply" string="Reply: Strengths" optional="show"/>
+                <field name="weaknesses_reply" string="Reply: Weaknesses" optional="show"/>
+                <field name="recommendation_reply" string="Reply: Recommendations" optional="show"/>
+                <field name="employee_reply_date" string="Replied On" optional="show"/>
+                <field name="supervisor_id" string="Supervisor / Manager" optional="show"/>
+                <field name="fiscal_year_id" optional="show"/>
+                <field name="appraisal_period_id" optional="show"/>
+                <field name="feedback_date" optional="show"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'replied'"
+                       decoration-info="state == 'submitted'"
+                       decoration-warning="state == 'draft'"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form View -->
+    <record id="view_supervisor_feedback_form" model="ir.ui.view">
+        <field name="name">supervisor.feedback.form</field>
+        <field name="model">supervisor.feedback</field>
+        <field name="arch" type="xml">
+            <form string="Supervisor Feedback">
+                <header>
+                    <button name="action_submit"
+                            string="Submit Feedback"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'draft' or not can_edit"/>
+                    <button name="action_submit_reply"
+                            string="Submit Reply"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'submitted' or not can_reply"/>
+                    <button name="action_draft"
+                            string="Set to Draft"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state != 'submitted' or not can_edit"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,submitted,replied"/>
+                </header>
+                <sheet>
+                    <field name="can_edit" invisible="1"/>
+                    <field name="can_reply" invisible="1"/>
+                    <field name="is_target_employee" invisible="1"/>
+                    <field name="allowed_employee_ids" invisible="1"/>
+
+                    <div class="alert alert-info mb-3" role="alert" invisible="state != 'submitted' or not can_reply">
+                        <strong>Your Response Needed:</strong> Please review your supervisor's feedback on Strengths, Weaknesses, and Recommendations below, enter your reply in each section, and click <strong>Submit Reply</strong>.
+                    </div>
+
+                    <div class="oe_title">
+                        <label for="name" string="Feedback Reference"/>
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-lg-6">
+                            <div class="card border-0 shadow-sm h-100">
+                                <div class="card-body" style="border-left: 4px solid #425727; background-color:#f4f6f2;">
+                                    <h6 class="mb-3" style="color:#425727;">
+                                        <i class="fa fa-user me-2" title="Employee Details"/>Employee Details
+                                    </h6>
+                                    <group>
+                                        <field name="sequence_no" string="No." readonly="1"/>
+                                        <field name="employee_id"
+                                               string="Employee Full Name"
+                                               domain="[('id', 'in', allowed_employee_ids)]"
+                                               readonly="not can_edit"
+                                               options="{'no_create': True, 'no_open': False}"/>
+                                        <field name="employee_identification" string="Employee ID" readonly="1" force_save="1"/>
+                                        <field name="operating_unit_id"
+                                               string="Work Unit"
+                                               readonly="not can_edit"
+                                               force_save="1"
+                                               options="{'no_create': True}"/>
+                                        <field name="job_id"
+                                               string="Current Job Position"
+                                               readonly="not can_edit"
+                                               force_save="1"
+                                               options="{'no_create': True}"/>
+                                    </group>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-lg-6">
+                            <div class="card border-0 shadow-sm h-100">
+                                <div class="card-body" style="border-left: 4px solid #c17540; background-color:#fbf3ee;">
+                                    <h6 class="mb-3" style="color:#c17540;">
+                                        <i class="fa fa-calendar me-2" title="Supervisor and Period"/>Supervisor &amp; Appraisal Period
+                                    </h6>
+                                    <group>
+                                        <field name="supervisor_id" string="Supervisor / Manager" readonly="1" force_save="1"/>
+                                        <field name="feedback_date" readonly="not can_edit"/>
+                                        <field name="fiscal_year_id" readonly="not can_edit" options="{'no_create': True}"/>
+                                        <field name="appraisal_period_id" readonly="not can_edit" options="{'no_create': True}"/>
+                                        <field name="employee_reply_date" string="Employee Replied On" readonly="1" invisible="not employee_reply_date"/>
+                                    </group>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card border-0 shadow-sm mb-3">
+                        <div class="card-body" style="border-left: 4px solid #2e7d32; background-color:#f1f8f2;">
+                            <h6 class="mb-2" style="color:#2e7d32;">
+                                <i class="fa fa-thumbs-up me-2" title="Key Strengths"/>Key Strengths
+                            </h6>
+                            <field name="key_strengths"
+                                   nolabel="1"
+                                   readonly="not can_edit"
+                                   placeholder="Describe the employee's key strengths observed during the period..."/>
+                            <div class="mt-3 pt-3 border-top" invisible="state == 'draft'">
+                                <h6 class="mb-2" style="color:#1b5e20;">
+                                    <i class="fa fa-reply me-2" title="Employee Response on Strengths"/>Employee Response on Strengths
+                                </h6>
+                                <field name="strengths_reply"
+                                       nolabel="1"
+                                       readonly="not can_reply"
+                                       placeholder="Enter your response or reflection on your key strengths..."/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card border-0 shadow-sm mb-3">
+                        <div class="card-body" style="border-left: 4px solid #c17540; background-color:#fdf6f1;">
+                            <h6 class="mb-2" style="color:#c17540;">
+                                <i class="fa fa-line-chart me-2" title="Weaknesses / Areas for Improvement"/>Weaknesses / Areas for Improvement
+                            </h6>
+                            <field name="areas_for_improvement"
+                                   nolabel="1"
+                                   readonly="not can_edit"
+                                   placeholder="Specify weaknesses or areas where the employee needs improvement or development..."/>
+                            <div class="mt-3 pt-3 border-top" invisible="state == 'draft'">
+                                <h6 class="mb-2" style="color:#9a5528;">
+                                    <i class="fa fa-reply me-2" title="Employee Response on Weaknesses"/>Employee Response on Weaknesses
+                                </h6>
+                                <field name="weaknesses_reply"
+                                       nolabel="1"
+                                       readonly="not can_reply"
+                                       placeholder="Enter your response, clarification, or action plan for these improvement areas..."/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-body" style="border-left: 4px solid #1d2b32; background-color:#f2f4f5;">
+                            <h6 class="mb-2" style="color:#1d2b32;">
+                                <i class="fa fa-commenting me-2" title="Overall Supervisor Recommendation"/>Overall Supervisor Recommendation
+                            </h6>
+                            <field name="overall_recommendation"
+                                   nolabel="1"
+                                   readonly="not can_edit"
+                                   placeholder="Provide overall supervisor recommendation (training, coaching, recognition, placement, etc.)..."/>
+                            <div class="mt-3 pt-3 border-top" invisible="state == 'draft'">
+                                <h6 class="mb-2" style="color:#1d2b32;">
+                                    <i class="fa fa-reply me-2" title="Employee Response on Recommendations"/>Employee Response on Recommendations
+                                </h6>
+                                <field name="recommendation_reply"
+                                       nolabel="1"
+                                       readonly="not can_reply"
+                                       placeholder="Enter your acknowledgment or commitment regarding the supervisor's recommendations..."/>
+                            </div>
+                        </div>
+                    </div>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search View -->
+    <record id="view_supervisor_feedback_search" model="ir.ui.view">
+        <field name="name">supervisor.feedback.search</field>
+        <field name="model">supervisor.feedback</field>
+        <field name="arch" type="xml">
+            <search string="Search Supervisor Feedback">
+                <field name="name"/>
+                <field name="employee_id"/>
+                <field name="employee_identification"/>
+                <field name="operating_unit_id"/>
+                <field name="job_id"/>
+                <field name="supervisor_id"/>
+                <field name="fiscal_year_id"/>
+                <field name="appraisal_period_id"/>
+                <separator/>
+                <filter name="my_feedback" string="Feedback Given to Me"
+                        domain="['|', ('employee_id.user_id', '=', uid), ('employee_id.user_id.id', '=', uid)]"/>
+                <filter name="given_by_me" string="Given by Me"
+                        domain="[('supervisor_id.user_id', '=', uid)]"/>
+                <separator/>
+                <filter name="submitted" string="Awaiting Employee Reply" domain="[('state', '=', 'submitted')]"/>
+                <filter name="replied" string="Employee Replied" domain="[('state', '=', 'replied')]"/>
+                <filter name="draft" string="Draft" domain="[('state', '=', 'draft')]"/>
+                <group name="group_by">
+                    <filter name="group_operating_unit" string="Work Unit" context="{'group_by': 'operating_unit_id'}"/>
+                    <filter name="group_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                    <filter name="group_job" string="Current Job Position" context="{'group_by': 'job_id'}"/>
+                    <filter name="group_supervisor" string="Supervisor" context="{'group_by': 'supervisor_id'}"/>
+                    <filter name="group_fiscal_year" string="Fiscal Year" context="{'group_by': 'fiscal_year_id'}"/>
+                    <filter name="group_period" string="Appraisal Period" context="{'group_by': 'appraisal_period_id'}"/>
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Window Action -->
+    <record id="action_supervisor_feedback" model="ir.actions.act_window">
+        <field name="name">Supervisor Feedback</field>
+        <field name="res_model">supervisor.feedback</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_supervisor_feedback_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No Supervisor Feedback records found.
+            </p>
+            <p>
+                Managers can record structured PMS Supervisor Feedback for employees under their supervision.
+                Employees can review feedback submitted for them and reply to Strengths, Weaknesses, and Recommendations.
+            </p>
+        </field>
+    </record>
+</odoo>

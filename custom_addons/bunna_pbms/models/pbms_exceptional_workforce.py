@@ -1,6 +1,6 @@
 import base64
 import logging
-from markupsafe import Markup
+from markupsafe import Markup, escape
 from odoo import api, fields, models, tools, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -224,7 +224,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
     def _check_exceptional_attachments(self):
         import os
         allowed = (
-            ".pdf", ".doc", ".docx",
+            ".pdf", ".doc", ".docx", ".csv", ".xlsx",
             ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
         )
         for rec in self:
@@ -233,7 +233,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                     _b, ext = os.path.splitext(att.name.lower())
                     if ext not in allowed:
                         raise ValidationError(_(
-                            "Invalid file format for '%(filename)s'. Only Word documents (.doc, .docx), PDF (.pdf), and image files (.jpg, .jpeg, .png, .gif, .webp, .bmp, .tif, .tiff) are allowed.",
+                            "Invalid file format for '%(filename)s'. Only Word documents (.doc, .docx), PDF (.pdf), CSV (.csv), Excel (.xlsx), and image files (.jpg, .jpeg, .png, .gif, .webp, .bmp, .tif, .tiff) are allowed.",
                             filename=att.name,
                         ))
 
@@ -665,36 +665,39 @@ class PbmsExceptionalWorkforceRequest(models.Model):
 
         just_name = self.justification_category_id.name if self.justification_category_id else (self.justification or "N/A")
         just_display = f"{self.justification_category_id.name}: {self.justification}" if (self.justification_category_id and self.justification) else just_name
+        unit_display = self.operating_unit_id.display_name if self.operating_unit_id else "N/A"
+        job_display = self.job_id.name if self.job_id else "N/A"
+        init_display = self.initiator_id.name if self.initiator_id else "N/A"
 
         return (
             '<table style="width: 100%; border-collapse: collapse; margin: 16px 0; background-color: #FAFAFA; border-radius: 6px;">'
             f'<tr style="border-bottom: 1px solid #EEEEEE;">'
             f'<td style="padding: 10px; font-weight: bold; width: 35%; color: #555555;">Request Number:</td>'
-            f'<td style="padding: 10px; font-weight: bold; color: #541718;">{self.name or "N/A"}</td></tr>'
+            f'<td style="padding: 10px; font-weight: bold; color: #541718;">{escape(self.name or "N/A")}</td></tr>'
             f'<tr style="border-bottom: 1px solid #EEEEEE;">'
             f'<td style="padding: 10px; font-weight: bold; color: #555555;">Work Unit / Branch:</td>'
-            f'<td style="padding: 10px;">{self.operating_unit_id.display_name if self.operating_unit_id else "N/A"}</td></tr>'
+            f'<td style="padding: 10px;">{escape(unit_display)}</td></tr>'
             f'<tr style="border-bottom: 1px solid #EEEEEE;">'
             f'<td style="padding: 10px; font-weight: bold; color: #555555;">Department:</td>'
-            f'<td style="padding: 10px;">{dept_name}</td></tr>'
+            f'<td style="padding: 10px;">{escape(dept_name)}</td></tr>'
             f'<tr style="border-bottom: 1px solid #EEEEEE;">'
             f'<td style="padding: 10px; font-weight: bold; color: #555555;">Initiator:</td>'
-            f'<td style="padding: 10px;">{self.initiator_id.name} ({role_label})</td></tr>'
+            f'<td style="padding: 10px;">{escape(init_display)} ({escape(role_label)})</td></tr>'
             f'<tr style="border-bottom: 1px solid #EEEEEE;">'
             f'<td style="padding: 10px; font-weight: bold; color: #555555;">Position / Job Title:</td>'
-            f'<td style="padding: 10px; font-weight: bold; color: #425727;">{self.job_id.name if self.job_id else "N/A"}</td></tr>'
+            f'<td style="padding: 10px; font-weight: bold; color: #425727;">{escape(job_display)}</td></tr>'
             f'<tr style="border-bottom: 1px solid #EEEEEE;">'
             f'<td style="padding: 10px; font-weight: bold; color: #555555;">Job Grade:</td>'
-            f'<td style="padding: 10px;">{grade_name}</td></tr>'
+            f'<td style="padding: 10px;">{escape(grade_name)}</td></tr>'
             f'<tr style="border-bottom: 1px solid #EEEEEE;">'
             f'<td style="padding: 10px; font-weight: bold; color: #C17540;">Required Headcount:</td>'
-            f'<td style="padding: 10px; font-weight: bold; color: #C17540;">{self.headcount} Position(s)</td></tr>'
+            f'<td style="padding: 10px; font-weight: bold; color: #C17540;">{int(self.headcount or 0)} Position(s)</td></tr>'
             f'<tr style="border-bottom: 1px solid #EEEEEE;">'
             f'<td style="padding: 10px; font-weight: bold; color: #555555;">Employment / Sourcing:</td>'
-            f'<td style="padding: 10px;">{emp_type_label} / {sourcing_label}</td></tr>'
+            f'<td style="padding: 10px;">{escape(emp_type_label)} / {escape(sourcing_label)}</td></tr>'
             f'<tr style="border-bottom: 1px solid #EEEEEE;">'
             f'<td style="padding: 10px; font-weight: bold; color: #555555;">Business Justification:</td>'
-            f'<td style="padding: 10px; color: #333333;">{just_display}</td></tr>'
+            f'<td style="padding: 10px; color: #333333;">{escape(just_display)}</td></tr>'
             f'{extra_rows}'
             '</table>'
         )
@@ -702,8 +705,10 @@ class PbmsExceptionalWorkforceRequest(models.Model):
     def _get_exceptional_created_email_body(self):
         self.ensure_one()
         base_url = self.env["ir.config_parameter"].sudo().get_param("web.base.url", "")
-        action_url = f"{base_url}/web#id={self.id}&model={self._name}&view_type=form"
+        action_url = escape(f"{base_url}/web#id={self.id}&model={self._name}&view_type=form")
         summary_table = self._get_exceptional_summary_table_html()
+        req_name = escape(self.name or "")
+        unit_name = escape(self.operating_unit_id.display_name if self.operating_unit_id else "your work unit")
 
         return (
             f'<div style="margin: 0px; padding: 0px; font-family: \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; color: #333333;">'
@@ -716,7 +721,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             f'</td></tr>'
             f'<tr><td style="padding: 20px 0;">'
             f'<p>Dear Colleague / Unit Reviewer,</p>'
-            f'<p>A new <b>Exceptional Workforce Request</b> (<b>{self.name}</b>) has been created for <b>{self.operating_unit_id.display_name if self.operating_unit_id else "your work unit"}</b> and is currently in <b>Draft</b> status.</p>'
+            f'<p>A new <b>Exceptional Workforce Request</b> (<b>{req_name}</b>) has been created for <b>{unit_name}</b> and is currently in <b>Draft</b> status.</p>'
             f'{summary_table}'
             f'<div style="background-color: #FFFBF0; border-left: 4px solid #C17540; padding: 12px; margin: 16px 0; border-radius: 4px;">'
             f'<p style="margin: 0; color: #541718; font-weight: bold;">Next Step:</p>'
@@ -739,8 +744,9 @@ class PbmsExceptionalWorkforceRequest(models.Model):
     def _get_exceptional_submitted_email_body(self):
         self.ensure_one()
         base_url = self.env["ir.config_parameter"].sudo().get_param("web.base.url", "")
-        action_url = f"{base_url}/web#id={self.id}&model={self._name}&view_type=form"
+        action_url = escape(f"{base_url}/web#id={self.id}&model={self._name}&view_type=form")
         summary_table = self._get_exceptional_summary_table_html()
+        req_name = escape(self.name or "")
 
         return (
             f'<div style="margin: 0px; padding: 0px; font-family: \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; color: #333333;">'
@@ -753,7 +759,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             f'</td></tr>'
             f'<tr><td style="padding: 20px 0;">'
             f'<p>Dear Initiator / Unit Reviewer,</p>'
-            f'<p>Your <b>Exceptional Workforce Request</b> (<b>{self.name}</b>) has been successfully submitted and escalated to the <b>People Solutions Directorate</b> for assessment.</p>'
+            f'<p>Your <b>Exceptional Workforce Request</b> (<b>{req_name}</b>) has been successfully submitted and escalated to the <b>People Solutions Directorate</b> for assessment.</p>'
             f'{summary_table}'
             f'<div style="background-color: #F7FAF5; border-left: 4px solid #425727; padding: 12px; margin: 16px 0; border-radius: 4px;">'
             f'<p style="margin: 0; color: #425727; font-weight: bold;">Status: Under Assessment</p>'
@@ -814,22 +820,26 @@ class PbmsExceptionalWorkforceRequest(models.Model):
         else:
             just_display = just_name
 
+        unit_display = self.operating_unit_id.display_name if self.operating_unit_id else "N/A"
+        job_display = self.job_id.name if self.job_id else "N/A"
+        init_display = self.initiator_id.name if self.initiator_id else "N/A"
+
         lines = [
-            f"<b>Exceptional Workforce Request Status Update: {status_title}</b>",
-            f"<b>Exceptional Request:</b> {self.name or 'N/A'}",
-            f"<b>Work Unit / Branch:</b> {self.operating_unit_id.display_name if self.operating_unit_id else 'N/A'}",
-            f"<b>Department:</b> {dept_name}",
-            f"<b>Position / Job Title:</b> {self.job_id.name if self.job_id else 'N/A'} (Grade: {grade_name})",
-            f"<b>Required Headcount:</b> {self.headcount} Position(s)",
-            f"<b>Employment / Sourcing:</b> {emp_type_label} / {sourcing_label}",
-            f"<b>Initiator:</b> {self.initiator_id.name if self.initiator_id else 'N/A'} ({role_label})",
-            f"<b>Status:</b> {state_label}",
-            f"<b>Business Justification:</b> {just_display}",
+            f"<b>Exceptional Workforce Request Status Update: {escape(status_title)}</b>",
+            f"<b>Exceptional Request:</b> {escape(self.name or 'N/A')}",
+            f"<b>Work Unit / Branch:</b> {escape(unit_display)}",
+            f"<b>Department:</b> {escape(dept_name)}",
+            f"<b>Position / Job Title:</b> {escape(job_display)} (Grade: {escape(grade_name)})",
+            f"<b>Required Headcount:</b> {int(self.headcount or 0)} Position(s)",
+            f"<b>Employment / Sourcing:</b> {escape(emp_type_label)} / {escape(sourcing_label)}",
+            f"<b>Initiator:</b> {escape(init_display)} ({escape(role_label)})",
+            f"<b>Status:</b> {escape(state_label)}",
+            f"<b>Business Justification:</b> {escape(just_display)}",
         ]
         if extra_lines:
             lines.extend(extra_lines)
         if message:
-            lines.append(f"<p style='margin: 8px 0 0 0;'>{message}</p>")
+            lines.append(f"<p style='margin: 8px 0 0 0;'>{escape(message)}</p>")
 
         return "<br/>".join(lines)
 
@@ -865,21 +875,22 @@ class PbmsExceptionalWorkforceRequest(models.Model):
     def _get_exceptional_review_email_body(self, stage_name):
         self.ensure_one()
         base_url = self.env["ir.config_parameter"].sudo().get_param("web.base.url", "")
-        action_url = f"{base_url}/web#id={self.id}&model={self._name}&view_type=form"
+        action_url = escape(f"{base_url}/web#id={self.id}&model={self._name}&view_type=form")
         extra_rows = ""
         if self.people_solutions_assessment:
             extra_rows += (
                 '<tr style="border-bottom: 1px solid #EEEEEE; background-color: #F7FAF5;">'
                 '<td style="padding: 10px; font-weight: bold; color: #425727;">People Solutions Assessment:</td>'
-                f'<td style="padding: 10px; color: #222222;">{self.people_solutions_assessment}</td></tr>'
+                f'<td style="padding: 10px; color: #222222;">{escape(self.people_solutions_assessment)}</td></tr>'
             )
         if self.cpco_memo:
             extra_rows += (
                 '<tr style="border-bottom: 1px solid #EEEEEE; background-color: #FFFBF0;">'
                 '<td style="padding: 10px; font-weight: bold; color: #C17540;">CPCO Recommendation Memo:</td>'
-                f'<td style="padding: 10px; color: #222222;">{self.cpco_memo}</td></tr>'
+                f'<td style="padding: 10px; color: #222222;">{escape(self.cpco_memo)}</td></tr>'
             )
         summary_table = self._get_exceptional_summary_table_html(extra_rows=extra_rows)
+        stage_safe = escape(stage_name or "")
 
         return (
             f'<div style="margin: 0px; padding: 0px; font-family: \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; color: #333333;">'
@@ -888,11 +899,11 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             f'<table border="0" cellpadding="0" cellspacing="0" style="padding: 24px; background-color: #FFFFFF; width: 600px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">'
             f'<tr><td style="padding-bottom: 20px; border-bottom: 2.5px solid #C17540;">'
             f'<h2 style="color: #541718; margin: 0; font-weight: 700;">Bunna Bank - Plan &amp; Budget Management System</h2>'
-            f'<p style="color: #C17540; margin: 4px 0 0 0; font-size: 13px; font-weight: bold;">Action Required: Exceptional Workforce Request Pending Review ({stage_name})</p>'
+            f'<p style="color: #C17540; margin: 4px 0 0 0; font-size: 13px; font-weight: bold;">Action Required: Exceptional Workforce Request Pending Review ({stage_safe})</p>'
             f'</td></tr>'
             f'<tr><td style="padding: 20px 0;">'
             f'<p>Dear Reviewer,</p>'
-            f'<p>An <b>Exceptional Workforce Request</b> has progressed to stage <b>{stage_name}</b> and requires your review and action.</p>'
+            f'<p>An <b>Exceptional Workforce Request</b> has progressed to stage <b>{stage_safe}</b> and requires your review and action.</p>'
             f'{summary_table}'
             f'<div style="text-align: center; margin: 30px 0;">'
             f'<a href="{action_url}" '
@@ -911,19 +922,19 @@ class PbmsExceptionalWorkforceRequest(models.Model):
     def _get_exceptional_approved_email_body(self):
         self.ensure_one()
         base_url = self.env["ir.config_parameter"].sudo().get_param("web.base.url", "")
-        action_url = f"{base_url}/web#id={self.id}&model={self._name}&view_type=form"
+        action_url = escape(f"{base_url}/web#id={self.id}&model={self._name}&view_type=form")
         extra_rows = ""
         if self.ceo_decision_remarks:
             extra_rows += (
                 '<tr style="border-bottom: 1px solid #C8DCB8; background-color: #EDF3E8;">'
                 '<td style="padding: 10px; font-weight: bold; color: #425727;">CEO Approval Remarks:</td>'
-                f'<td style="padding: 10px; color: #222222; font-weight: bold;">{self.ceo_decision_remarks}</td></tr>'
+                f'<td style="padding: 10px; color: #222222; font-weight: bold;">{escape(self.ceo_decision_remarks)}</td></tr>'
             )
         if self.recruitment_request_reference:
             extra_rows += (
                 '<tr style="border-bottom: 1px solid #C8DCB8; background-color: #EDF3E8;">'
                 '<td style="padding: 10px; font-weight: bold; color: #425727;">Recruitment Reference:</td>'
-                f'<td style="padding: 10px; color: #541718; font-weight: bold;">{self.recruitment_request_reference}</td></tr>'
+                f'<td style="padding: 10px; color: #541718; font-weight: bold;">{escape(self.recruitment_request_reference)}</td></tr>'
             )
         summary_table = self._get_exceptional_summary_table_html(extra_rows=extra_rows)
 
@@ -961,8 +972,8 @@ class PbmsExceptionalWorkforceRequest(models.Model):
     def _get_exceptional_returned_email_body(self, reason):
         self.ensure_one()
         base_url = self.env["ir.config_parameter"].sudo().get_param("web.base.url", "")
-        action_url = f"{base_url}/web#id={self.id}&model={self._name}&view_type=form"
-        feedback_text = reason or self.return_reason or _("Please review feedback and make adjustments.")
+        action_url = escape(f"{base_url}/web#id={self.id}&model={self._name}&view_type=form")
+        feedback_text = escape(reason or self.return_reason or _("Please review feedback and make adjustments."))
         extra_rows = (
             '<tr style="border-bottom: 1px solid #EEEEEE; background-color: #FAF1EB;">'
             '<td style="padding: 10px; font-weight: bold; color: #C17540;">Return Reason / Feedback:</td>'
@@ -1005,8 +1016,8 @@ class PbmsExceptionalWorkforceRequest(models.Model):
     def _get_exceptional_rejected_email_body(self, reason):
         self.ensure_one()
         base_url = self.env["ir.config_parameter"].sudo().get_param("web.base.url", "")
-        action_url = f"{base_url}/web#id={self.id}&model={self._name}&view_type=form"
-        rej_reason = reason or self.rejection_reason or _("Request has been declined by reviewing authority.")
+        action_url = escape(f"{base_url}/web#id={self.id}&model={self._name}&view_type=form")
+        rej_reason = escape(reason or self.rejection_reason or _("Request has been declined by reviewing authority."))
         extra_rows = (
             '<tr style="border-bottom: 1px solid #EEEEEE; background-color: #FDE8E8;">'
             '<td style="padding: 10px; font-weight: bold; color: #A82020;">Rejection Reason:</td>'
@@ -1178,7 +1189,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                 cpco_body = rec._get_exceptional_review_email_body(_("CPCO Review"))
                 extra_lines = [f"<b>Direct Submission:</b> People Solutions Directorate"]
                 if rec.people_solutions_assessment:
-                    extra_lines.append(f"<b>People Solutions Assessment:</b> {rec.people_solutions_assessment}")
+                    extra_lines.append(f"<b>People Solutions Assessment:</b> {escape(rec.people_solutions_assessment)}")
                 cpco_discuss = rec._get_exceptional_discuss_body(
                     _("Pending CPCO Review (Direct Submission)"),
                     _("Action Required: People Solutions Directorate has submitted an exceptional workforce request directly for CPCO review. Please review justification, prepare recommendation memo, and submit to the CEO for final approval."),
@@ -1295,7 +1306,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             cpco_discuss = rec._get_exceptional_discuss_body(
                 _("Escalated to CPCO Review"),
                 _("Action Required: People Solutions has completed assessment. Please prepare and submit recommendation memo to the CEO."),
-                extra_lines=[f"<b>People Solutions Assessment:</b> {rec.people_solutions_assessment or 'Assessed as justified.'}"]
+                extra_lines=[f"<b>People Solutions Assessment:</b> {escape(rec.people_solutions_assessment or 'Assessed as justified.')}"]
             )
             rec._send_exceptional_notification(subject, body, users, discuss_body=cpco_discuss)
 
@@ -1340,7 +1351,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             ret_discuss = rec._get_exceptional_discuss_body(
                 _("Returned for Revision"),
                 _("Request returned by People Solutions for revision. Please review feedback, adjust, and resubmit."),
-                extra_lines=[f"<b>Return Feedback / Reason:</b> {feedback}"]
+                extra_lines=[f"<b>Return Feedback / Reason:</b> {escape(feedback)}"]
             )
             rec._send_exceptional_notification(subject, body, target_user, discuss_body=ret_discuss)
 
@@ -1367,7 +1378,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             rej_discuss = rec._get_exceptional_discuss_body(
                 _("Request Rejected"),
                 _("Exceptional workforce request rejected during People Solutions assessment."),
-                extra_lines=[f"<b>Rejection Reason:</b> {rej_reason}"]
+                extra_lines=[f"<b>Rejection Reason:</b> {escape(rej_reason)}"]
             )
             rec._send_exceptional_notification(subject, body, target_user, discuss_body=rej_discuss)
 
@@ -1400,9 +1411,9 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                 rec.name, rec.operating_unit_id.display_name if rec.operating_unit_id else ""
             )
             body = rec._get_exceptional_review_email_body(_("Pending CEO Approval"))
-            memo_extra = [f"<b>CPCO Recommendation Memo:</b> {rec.cpco_memo}"]
+            memo_extra = [f"<b>CPCO Recommendation Memo:</b> {escape(rec.cpco_memo or '')}"]
             if rec.people_solutions_assessment:
-                memo_extra.insert(0, f"<b>People Solutions Assessment:</b> {rec.people_solutions_assessment}")
+                memo_extra.insert(0, f"<b>People Solutions Assessment:</b> {escape(rec.people_solutions_assessment)}")
             ceo_discuss = rec._get_exceptional_discuss_body(
                 _("CPCO Endorsed: Recommendation Memo Submitted to CEO"),
                 _("Action Required: CPCO has reviewed, endorsed, and submitted recommendation memo for final approval. Please review and record CEO final decision."),
@@ -1468,7 +1479,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             ret_discuss = rec._get_exceptional_discuss_body(
                 _("Returned by CPCO for Revision"),
                 _("CPCO returned request for revision. Please review feedback, adjust proposal, and resubmit."),
-                extra_lines=[f"<b>Return Feedback / Reason:</b> {feedback}"]
+                extra_lines=[f"<b>Return Feedback / Reason:</b> {escape(feedback)}"]
             )
             rec._send_exceptional_notification(subject, body, users, discuss_body=ret_discuss)
 
@@ -1500,7 +1511,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             rej_discuss = rec._get_exceptional_discuss_body(
                 _("Request Rejected by CPCO"),
                 _("Exceptional workforce request was reviewed and rejected by CPCO."),
-                extra_lines=[f"<b>Rejection Reason:</b> {rej_reason}"]
+                extra_lines=[f"<b>Rejection Reason:</b> {escape(rej_reason)}"]
             )
             rec._send_exceptional_notification(subject, body, target_users, discuss_body=rej_discuss)
 
@@ -1557,9 +1568,9 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                 rec.name, rec.job_id.name if rec.job_id else "", rec.operating_unit_id.display_name if rec.operating_unit_id else ""
             )
             body = rec._get_exceptional_approved_email_body()
-            extra_lines = [f"<b>CEO Approval Remarks:</b> {approval_remarks}"]
+            extra_lines = [f"<b>CEO Approval Remarks:</b> {escape(approval_remarks or '')}"]
             if rec.recruitment_request_reference:
-                extra_lines.append(f"<b>Recruitment Reference:</b> {rec.recruitment_request_reference}")
+                extra_lines.append(f"<b>Recruitment Reference:</b> {escape(rec.recruitment_request_reference)}")
             appr_discuss = rec._get_exceptional_discuss_body(
                 _("Officially APPROVED by CEO"),
                 _("The Chief Executive Officer (CEO) has officially approved this Exceptional Workforce Request. Recruitment processing has been auto-initiated with People Operations."),
@@ -1628,7 +1639,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             rej_discuss = rec._get_exceptional_discuss_body(
                 _("Request Rejected by CEO"),
                 _("Exceptional workforce request was reviewed and rejected by the Chief Executive Officer (CEO)."),
-                extra_lines=[f"<b>Rejection Reason:</b> {rej_reason}"]
+                extra_lines=[f"<b>Rejection Reason:</b> {escape(rej_reason)}"]
             )
             rec._send_exceptional_notification(subject, body, stakeholder_users, discuss_body=rej_discuss)
 
@@ -1682,7 +1693,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             ret_discuss = rec._get_exceptional_discuss_body(
                 _("Returned by CEO for Revision"),
                 _("The CEO returned this request to CPCO for revision. Please review remarks and adjust proposal."),
-                extra_lines=[f"<b>Return Feedback / Reason:</b> {feedback}"]
+                extra_lines=[f"<b>Return Feedback / Reason:</b> {escape(feedback)}"]
             )
             rec._send_exceptional_notification(subject, body, target_users, discuss_body=ret_discuss)
 

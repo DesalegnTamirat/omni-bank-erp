@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_acting_policy_form" model="ir.ui.view">
+        <field name="name">hr.acting.policy.form</field>
+        <field name="model">hr.acting.policy</field>
+        <field name="arch" type="xml">
+            <form string="Acting &amp; Delegation Policy" create="0" delete="0">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Applicable Allowance Policy Rates">
+                            <field name="acting_first_month_rate" widget="percentage"/>
+                            <field name="acting_second_month_rate" widget="percentage"/>
+                            <field name="acting_third_month_rate" widget="percentage"/>
+                            <field name="acting_fourth_month_rate" widget="percentage"/>
+                        </group>
+                        <group string="Payroll Cycle &amp; Day-Count Convention">
+                            <field name="acting_payroll_payment_day"/>
+                            <field name="acting_standard_month_days"/>
+                            <field name="acting_payroll_cutoff_mode"/>
+                            <field name="company_id" options="{'no_open': True, 'no_create': True}" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info mt-3" role="status">
+                        <strong>Policy Behavior:</strong>
+                        <ul class="mb-0 mt-1">
+                            <li>These rates provide the default schedule for new <strong>Supplementary / Acting Role</strong> assignments (for example: Month 1 = 0%, Month 2 = 25%, Month 3 = 25%, Month 4+ = 50%).</li>
+                            <li><strong>Monthly Payroll Payment Day</strong> and <strong>Standard Monthly Day Count</strong> control how proportional acting allowance segments are divided across payroll periods.</li>
+                        </ul>
+                    </div>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_hr_acting_policy_list" model="ir.ui.view">
+        <field name="name">hr.acting.policy.list</field>
+        <field name="model">hr.acting.policy</field>
+        <field name="arch" type="xml">
+            <list string="Acting &amp; Delegation Policy" create="0" delete="0">
+                <field name="name"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="acting_first_month_rate" widget="percentage"/>
+                <field name="acting_second_month_rate" widget="percentage"/>
+                <field name="acting_third_month_rate" widget="percentage"/>
+                <field name="acting_fourth_month_rate" widget="percentage"/>
+                <field name="acting_payroll_payment_day"/>
+                <field name="acting_standard_month_days"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_hr_acting_policy" model="ir.actions.server">
+        <field name="name">Acting &amp; Delegation Policy</field>
+        <field name="model_id" ref="model_hr_acting_policy"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open_policy()</field>
+    </record>
+
+    <menuitem id="menu_hr_acting_policy"
+              name="Acting &amp; Delegation Policy"
+              parent="hr.menu_human_resources_configuration"
+              action="action_hr_acting_policy"
+              sequence="9"
+              groups="hr.group_hr_manager,hr.group_hr_user,base.group_system"/>
+</odoo>

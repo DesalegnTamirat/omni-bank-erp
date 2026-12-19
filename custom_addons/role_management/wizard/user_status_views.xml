@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_role_user_status_wizard_form" model="ir.ui.view">
+        <field name="name">hr.role.user.status.wizard.form</field>
+        <field name="model">hr.role.user.status.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Enable / Disable Employee User Accounts">
+                <div class="alert alert-info mb-3" role="alert">
+                    <h5 class="mb-1"><i class="fa fa-user-md me-1"/> Enable / Disable User Accounts</h5>
+                    Choose whether to disable or enable accounts, pick one or more employees, and confirm. All changes are recorded in Role Activity Logs.
+                </div>
+                <group>
+                    <group string="Action">
+                        <field name="action_mode" widget="radio"/>
+                        <field name="selected_count" readonly="1"/>
+                    </group>
+                    <group string="Selected Employees">
+                        <field name="employee_ids" string="Target Employee(s)"
+                               widget="many2many_tags"
+                               options="{'no_create': True}"
+                               context="{'active_test': False}"
+                               domain="action_mode == 'disable' and [('user_id', '!=', False), ('user_id.share', '=', False), ('user_id.active', '=', True)] or [('user_id', '!=', False), ('user_id.share', '=', False), ('user_id.active', '=', False)]"
+                               placeholder="Search &amp; select employees..."/>
+                    </group>
+                </group>
+                <notebook>
+                    <page string="Selected User Details" name="preview">
+                        <field name="preview_line_ids" readonly="1" nolabel="1">
+                            <list create="0" edit="0" delete="0" class="o_role_coffee_list">
+                                <field name="employee_id"/>
+                                <field name="employee_identification" string="Employee ID"/>
+                                <field name="user_login" string="User Login"/>
+                                <field name="operating_unit_id" optional="show"/>
+                                <field name="department_id" optional="show"/>
+                                <field name="job_id" optional="show"/>
+                                <field name="employee_status" string="Employee" widget="badge"
+                                       decoration-success="employee_status == 'active'"
+                                       decoration-warning="employee_status == 'archived'"/>
+                                <field name="user_status" string="Account" widget="badge"
+                                       decoration-success="user_status == 'enabled'"
+                                       decoration-danger="user_status == 'disabled'"/>
+                            </list>
+                        </field>
+                    </page>
+                    <page string="Reason / Audit Note" name="note">
+                        <group>
+                            <field name="note" string="Reason / Justification"
+                                   placeholder="Write reason for enabling or disabling these user accounts..."/>
+                        </group>
+                    </page>
+                </notebook>
+                <footer>
+                    <button name="action_apply_status" type="object"
+                            string="Disable User(s)" class="btn-danger" icon="fa-ban"
+                            invisible="action_mode != 'disable'"
+                            confirm="Are you sure you want to disable the selected employee user account(s)?"/>
+                    <button name="action_apply_status" type="object"
+                            string="Enable User(s)" class="btn-success" icon="fa-check-circle"
+                            invisible="action_mode != 'enable'"
+                            confirm="Are you sure you want to re-enable the selected employee user account(s)?"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_hr_role_user_status_wizard" model="ir.actions.act_window">
+        <field name="name">Enable / Disable Users</field>
+        <field name="res_model">hr.role.user.status.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

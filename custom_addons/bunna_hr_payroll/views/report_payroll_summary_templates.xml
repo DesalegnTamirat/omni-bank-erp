@@ -16,14 +16,14 @@
                                 background-color: #541718;
                                 color: white;
                                 border: 1px solid #3b1011;
-                                padding: 3px 2px;
+                                padding: 2px 1px;
                                 text-align: center;
-                                font-size: 7.5px;
+                                font-size: 6px;
                             }
                             .table-custom td {
                                 border: 1px solid #d3d3d3;
-                                padding: 2px;
-                                font-size: 7.5px;
+                                padding: 2px 1px;
+                                font-size: 6px;
                             }
                             .text-right { text-align: right; }
                             .text-center { text-align: center; }
@@ -57,9 +57,19 @@
                                     <th>Pay Type</th>
                                     <th>Branch / Unit</th>
                                     <th>Basic</th>
+                                    <th>Housing</th>
+                                    <th>Special Car</th>
+                                    <th>Fuel</th>
+                                    <th>Rep</th>
                                     <th>Transport</th>
                                     <th>Hardship</th>
                                     <th>CIA</th>
+                                    <th>Mobile</th>
+                                    <th>Acting</th>
+                                    <th>Disturb</th>
+                                    <th>Wrapping</th>
+                                    <th>No Acc</th>
+                                    <th>Overtime</th>
                                     <th>Other Alw</th>
                                     <th>Gross</th>
                                     <th>Taxable Inc</th>
@@ -67,6 +77,7 @@
                                     <th>Pension 7%</th>
                                     <th>Pension 11%</th>
                                     <th>Cost Share</th>
+                                    <th>OD Ded</th>
                                     <th>Other Ded</th>
                                     <th>Total Ded</th>
                                     <th>Net Salary</th>
@@ -93,9 +104,19 @@
                                         </td>
                                         <td><t t-esc="l.operating_unit_name"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.basic)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.house_rent)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.special_car)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.fuel)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.rep_alw)"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.transport)"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.hardship)"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.cia)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.mobile)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.acting)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.disturb)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.wrapping)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.no_accident)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.overtime)"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.other_alw)"/></td>
                                         <td class="text-right font-bold"><t t-esc="'{:,.2f}'.format(l.gross)"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.taxinc)"/></td>
@@ -103,6 +124,7 @@
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.pension_emp)"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.pension_bnk)"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.cost_sharing)"/></td>
+                                        <td class="text-right"><t t-esc="'{:,.2f}'.format(l.od)"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.other_ded)"/></td>
                                         <td class="text-right font-bold text-danger"><t t-esc="'{:,.2f}'.format(l.total_ded)"/></td>
                                         <td class="text-right font-bold" style="color: #541718;"><t t-esc="'{:,.2f}'.format(l.net)"/></td>
@@ -115,9 +137,19 @@
                                 <tr class="bg-light-gray font-bold">
                                     <td colspan="5" class="text-right font-bold">Grand Total (<t t-esc="wiz.total_employees"/> Employees):</td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('basic')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('house_rent')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('special_car')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('fuel')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('rep_alw')))"/></td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('transport')))"/></td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('hardship')))"/></td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('cia')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('mobile')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('acting')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('disturb')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('wrapping')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('no_accident')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('overtime')))"/></td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('other_alw')))"/></td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(wiz.total_gross)"/></td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('taxinc')))"/></td>
@@ -125,6 +157,7 @@
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(wiz.total_pension_emp)"/></td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(wiz.total_pension_bnk)"/></td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('cost_sharing')))"/></td>
+                                    <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('od')))"/></td>
                                     <td class="text-right"><t t-esc="'{:,.2f}'.format(sum(wiz.line_ids.mapped('other_ded')))"/></td>
                                     <td class="text-right text-danger"><t t-esc="'{:,.2f}'.format(wiz.total_deductions)"/></td>
                                     <td class="text-right" style="color: #541718;"><t t-esc="'{:,.2f}'.format(wiz.total_net)"/></td>

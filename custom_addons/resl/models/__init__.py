@@ -23,3 +23,5 @@ from . import resl_loan_notify
 from . import resl_mail_message
 from . import resl_config_settings
 from . import resl_dashboard
+from . import resl_cbs_import_wizard
+from . import resl_guarantor_import_wizard

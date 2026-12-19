@@ -530,9 +530,9 @@ class ActiveDirectoryService(models.AbstractModel):
                 try:
                     unicode_pwd = f'"{pwd}"'.encode('utf-16-le')
                     conn.modify_s(user_dn, [(ldap.MOD_REPLACE, 'unicodePwd', [unicode_pwd])])
-                    _logger.info("Initialized account credentials and pwdLastSet=0 for %s", user_dn)
+                    _logger.info("Completed initial AD account provisioning setup for %s", user_dn)
                 except Exception as pwd_err:
-                    _logger.warning("Could not initialize account credentials on %s (LDAPS required)", user_dn)
+                    _logger.warning("Skipped initial AD provisioning step on %s (LDAPS required)", user_dn)
 
             _logger.info("Successfully provisioned Active Directory user %s (%s)", display_name, upn)
             return {
@@ -715,7 +715,7 @@ class ActiveDirectoryService(models.AbstractModel):
                 ) % (user_dn, new_uac))
                 return {'success': True, 'error': None}
             except ldap.UNWILLING_TO_PERFORM as e:
-                _logger.warning("Active Directory requires credentials configured before enabling account %s", user_dn)
+                _logger.warning("Active Directory rejected enabling account %s until domain policy requirements are met", user_dn)
                 employee.message_post(body=_(
                     "Active Directory notice: Account <b>%s</b> is unarchived and ready to be re-enabled once password is set."
                 ) % user_dn)

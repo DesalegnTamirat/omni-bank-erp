@@ -4,8 +4,12 @@ import logging
 import math
 import re
 from dateutil.relativedelta import relativedelta
+from reportlab.lib.units import mm
+from reportlab.platypus import PageBreak, Spacer, Table, TableStyle
 from odoo import api, fields, models, _, SUPERUSER_ID
 from odoo.exceptions import ValidationError, UserError, AccessError
+
+from . import succession_pdf_utils as pdfu
 
 _logger = logging.getLogger(__name__)
 
@@ -22,7 +26,7 @@ class SuccessionCandidate(models.Model):
     """
     _name = 'succession.candidate'
     _description = 'Succession: Candidate'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'succession.notify.mixin']
     _order = 'create_date desc, id desc'
     _rec_name = 'display_name'
 
@@ -264,46 +268,13 @@ class SuccessionCandidate(models.Model):
     competency_eligible = fields.Boolean(
         string='Competency Eligible', compute='_compute_competency_summary', store=True)
 
-    # --- Career Discussions & Development Plans Linkages ---
-    career_discussion_ids = fields.One2many(
-        'succession.career.discussion', 'candidate_id',
-        string='Career Discussions')
-    career_discussion_count = fields.Integer(
-        string='Career Discussions Count',
-        compute='_compute_career_discussion_count')
-    has_confirmed_career_discussion = fields.Boolean(
-        string='Has Confirmed Career Discussion',
-        compute='_compute_has_confirmed_career_discussion')
-
-    @api.depends('career_discussion_ids.state', 'employee_id')
-    def _compute_has_confirmed_career_discussion(self):
-        for rec in self:
-            policy = self.env['succession.governance.policy'].sudo().get_policy()
-            if not policy.succ_career_discussion_mandatory:
-                rec.has_confirmed_career_discussion = True
-            elif not rec.employee_id:
-                rec.has_confirmed_career_discussion = False
-            else:
-                confirmed = self.env['succession.career.discussion'].sudo().search_count([
-                    ('employee_id', '=', rec.employee_id.id),
-                    ('state', '=', 'confirmed')
-                ])
-                rec.has_confirmed_career_discussion = bool(confirmed > 0)
-
-    def _check_confirmed_career_discussion(self, action_name="proceed"):
-        """Career discussions are held with the Succession Development Plan (after assessment)."""
-        return True
-
+    # --- Development Plans Linkage ---
     dev_plan_ids = fields.One2many(
         'succession.development.plan', 'candidate_id',
         string='Development Plans')
     dev_plan_count = fields.Integer(
         string='Development Plans Count',
         compute='_compute_dev_plan_count')
-
-    def _compute_career_discussion_count(self):
-        for rec in self:
-            rec.career_discussion_count = len(rec.sudo().career_discussion_ids)
 
     def _compute_dev_plan_count(self):
         for rec in self:
@@ -460,15 +431,15 @@ class SuccessionCandidate(models.Model):
                     "The file '%s' is not a valid PDF document (missing PDF file header). Please upload a genuine PDF file."
                 ) % (rec.spmc_assessment_document_filename or 'document'))
 
-    @api.depends('eval_line_ids.manager_score', 'eval_line_ids.score',
-                 'eval_line_ids.required_proficiency', 'eval_line_ids.weight')
+    @api.depends('eval_line_ids.manager_score', 'eval_line_ids.required_proficiency',
+                 'eval_line_ids.weight', 'plan_include_manager')
     def _compute_competency_eval_score(self):
         for rec in self:
             lines = rec.eval_line_ids
-            if not lines:
+            if not lines or not rec.plan_include_manager:
                 rec.competency_eval_score = 0.0
                 continue
-            scored_lines = lines.filtered(lambda l: l.manager_score or l.score)
+            scored_lines = lines.filtered(lambda l: l.manager_score)
             if not scored_lines:
                 rec.competency_eval_score = 0.0
                 continue
@@ -479,7 +450,7 @@ class SuccessionCandidate(models.Model):
             # Competency score is computed proportionally based on proficiency level achieved against required proficiency
             earned_weight = 0.0
             for l in scored_lines:
-                score_str = l.manager_score or l.score
+                score_str = l.manager_score
                 if not score_str:
                     continue
                 try:
@@ -592,10 +563,21 @@ class SuccessionCandidate(models.Model):
         SpmcEvalLine = self.env['succession.candidate.spmc.eval.line'].sudo()
         for rec in self:
             if not rec.plan_include_spmc:
+                if not rec.assessment_done:
+                    obsolete_evals = rec.spmc_eval_ids.filtered(lambda e: not e.submitted)
+                    if obsolete_evals:
+                        obsolete_evals.unlink()
                 continue
             assessors = rec.spmc_assessor_ids
             if not assessors and rec.spmc_assigned_user_id:
                 assessors = self.env['res.users'].sudo().browse([rec.spmc_assigned_user_id.id])
+            if not rec.assessment_done:
+                expected_ids = set(assessors.ids)
+                obsolete_evals = rec.spmc_eval_ids.filtered(
+                    lambda e: e.user_id.id not in expected_ids and not e.submitted
+                )
+                if obsolete_evals:
+                    obsolete_evals.unlink()
             for assessor in assessors:
                 eval_rec = SpmcEval.search([
                     ('candidate_id', '=', rec.id),
@@ -812,6 +794,8 @@ class SuccessionCandidate(models.Model):
                 'self_evaluation_submitted': False,
                 'self_evaluation_date': False,
             })
+            if rec.spmc_eval_ids:
+                rec.spmc_eval_ids.sudo().unlink()
             rec._compute_competency_eval_score()
             rec._compute_self_assessment_score()
             rec._compute_spmc_score()
@@ -907,8 +891,40 @@ class SuccessionCandidate(models.Model):
         help='User who synchronized evaluation criteria from the critical position plan.')
     assessment_date = fields.Datetime(string='Assessed On', readonly=True, copy=False, index=True)
     assessment_by_id = fields.Many2one('res.users', string='Assessed By', readonly=True, copy=False, index=True)
+    assessment_cycle = fields.Integer(
+        string='Assessment #', default=1, copy=False, tracking=True,
+        help='Tracks the active evaluation number (Assessment #1, Assessment #2, etc.) across re-assessments.')
+    assessment_cycle_display = fields.Char(
+        string='Assessment', compute='_compute_assessment_cycle_display')
+    assessment_history_ids = fields.One2many(
+        'succession.candidate.assessment.history', 'candidate_id',
+        string='Assessment History', readonly=True)
+    assessment_history_count = fields.Integer(
+        string='Past Assessments', compute='_compute_assessment_history_count')
+    can_reassess_candidate = fields.Boolean(
+        string='Can Re-Assess', compute='_compute_can_reassess_candidate')
     candidate_log_ids = fields.One2many(
         'succession.governance.log', 'candidate_id', string='Audit Trail', readonly=True)
+
+    @api.depends('assessment_cycle')
+    def _compute_assessment_cycle_display(self):
+        for rec in self:
+            rec.assessment_cycle_display = _('Assessment #%d') % (rec.assessment_cycle or 1)
+
+    @api.depends('assessment_history_ids')
+    def _compute_assessment_history_count(self):
+        for rec in self:
+            rec.assessment_history_count = len(rec.assessment_history_ids)
+
+    @api.depends('state', 'critical_position_id.reassessment_assessor_ids')
+    def _compute_can_reassess_candidate(self):
+        current_user = self.env.user
+        for rec in self:
+            pos = rec.critical_position_id
+            is_authorized = bool(pos and current_user in pos.reassessment_assessor_ids)
+            rec.can_reassess_candidate = (
+                is_authorized and rec.state in ('assessed', 'approved', 'rejected', 'waitlisted')
+            )
 
     assessment_scope = fields.Selection([
         ('manager_only', 'Manager Evaluation Only'),
@@ -1058,7 +1074,7 @@ class SuccessionCandidate(models.Model):
                 rec.spmc_eval_status_display = "No competencies mapped"
                 continue
 
-            mgr_scored = len(rec.eval_line_ids.filtered(lambda l: l.manager_score or l.score))
+            mgr_scored = len(rec.eval_line_ids.filtered(lambda l: l.manager_score))
             self_scored = len(rec.eval_line_ids.filtered(lambda l: l.self_score))
             spmc_scored = len(rec.eval_line_ids.filtered(lambda l: l.spmc_score))
 
@@ -1134,7 +1150,7 @@ class SuccessionCandidate(models.Model):
 
             # Direct Manager
             if rec.plan_include_manager:
-                mgr_scored = len(lines.filtered(lambda l: l.score or l.manager_score))
+                mgr_scored = len(lines.filtered(lambda l: l.manager_score))
                 if total_cnt and mgr_scored == total_cnt:
                     evaluators.append('Manager')
                     scores.append(rec.competency_eval_score or 0.0)
@@ -1548,6 +1564,28 @@ class SuccessionCandidate(models.Model):
             "</ul>"
         ) % (user.name, fields.Date.today(), self.competency_eval_score))
 
+        ppdd_users = self._get_group_users(
+            'bunna_succession_management.group_succession_ppdd',
+            'bunna_succession_management.group_succession_ppdd_manager',
+        )
+        self._send_succession_notification(
+            ppdd_users,
+            summary=_('Manager Evaluation Submitted: %s') % self.employee_id.name,
+            body_text=_(
+                'Line Manager %(mgr)s has submitted the competency evaluation for %(emp)s '
+                '(Position: %(pos)s, Manager Score: %(score).1f%%).'
+            ) % {
+                'mgr': user.name,
+                'emp': self.employee_id.name,
+                'pos': self.critical_position_id.display_name if self.critical_position_id else '',
+                'score': self.competency_eval_score,
+            },
+            button_label=_('Open Candidate Assessment'),
+            schedule_todo=False,
+            send_discuss=False,
+            send_inbox=True,
+        )
+
         return self._notify_and_reload(
             _('Manager Evaluation Submitted'),
             _('Direct Manager evaluation for %s successfully submitted (Score: %.1f%%).') % (self.employee_id.name, self.competency_eval_score),
@@ -1606,16 +1644,19 @@ class SuccessionCandidate(models.Model):
                 submitter_lines_by_eval_id = {l.eval_line_id.id: l.score for l in user_spmc_eval[0].line_ids if l.score}
                 other_evals = self.spmc_eval_ids.filtered(lambda e: e.id != user_spmc_eval[0].id)
                 if other_evals:
-                    other_evals.write({
+                    other_evals.with_context(skip_candidate_refresh=True).write({
                         'submitted': True,
                         'submitted_date': now,
                         'score': submitter_score,
                     })
-                    for oe in other_evals:
-                        for l in oe.line_ids:
-                            score_to_set = submitter_lines_by_eval_id.get(l.eval_line_id.id) or l.eval_line_id.spmc_score
-                            if score_to_set and l.score != score_to_set:
-                                l.write({'score': score_to_set})
+                    lines_by_score = {}
+                    for l in other_evals.mapped('line_ids'):
+                        score_to_set = submitter_lines_by_eval_id.get(l.eval_line_id.id) or l.eval_line_id.spmc_score
+                        if score_to_set and l.score != score_to_set:
+                            lines_by_score.setdefault(score_to_set, []).append(l.id)
+                    LineModel = self.env['succession.candidate.spmc.eval.line'].with_context(skip_candidate_refresh=True)
+                    for score_val, l_ids in lines_by_score.items():
+                        LineModel.browse(l_ids).write({'score': score_val})
                 all_submitted = True
             else:
                 all_submitted = all(e.submitted for e in self.spmc_eval_ids)
@@ -1658,7 +1699,7 @@ class SuccessionCandidate(models.Model):
 
         # Mark pending SPMC To-Do activity as completed
         try:
-            self.with_context(mail_notify_force_send=False, mail_post_autofollow=False).activity_feedback(['mail.mail_activity_data_todo'], user_id=user.id)
+            self.with_context(mail_notify_noemail=True, mail_notify_force_send=False, mail_post_autofollow=False).activity_feedback(['mail.mail_activity_data_todo'], user_id=user.id)
         except Exception:
             pass
 
@@ -1705,7 +1746,21 @@ class SuccessionCandidate(models.Model):
             ) % (user.name, fields.Date.today(), self.spmc_score, doc_info)
             notif_msg = _('SPMC committee evaluation for %s successfully submitted (Score: %.1f%%).') % (self.employee_id.name, self.spmc_score)
 
-        self.with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(body=body_msg)
+        self.with_context(mail_notify_noemail=True, mail_notify_force_send=False, mail_post_autofollow=False).message_post(body=body_msg)
+
+        ppdd_users = self._get_group_users(
+            'bunna_succession_management.group_succession_ppdd',
+            'bunna_succession_management.group_succession_ppdd_manager',
+        )
+        self._send_succession_notification(
+            ppdd_users,
+            summary=_('SPMC Evaluation Submitted: %s') % self.employee_id.name,
+            body_text=notif_msg,
+            button_label=_('Open Candidate Assessment'),
+            schedule_todo=False,
+            send_discuss=True,
+            send_inbox=True,
+        )
 
         return self._notify_and_reload(
             _('SPMC Evaluation Submitted'),
@@ -1848,107 +1903,6 @@ class SuccessionCandidate(models.Model):
         return self._notify_and_reload(
             _('Self-Assessment Submitted'),
             _('Your self-assessment for %s has been submitted successfully.') % (self.critical_position_id.job_id.name or 'Critical Role'),
-        )
-
-    def send_self_assessment_notification(self):
-        """Send notification (Discuss chat, to-do activity, email) to candidate requesting self-assessment."""
-        for rec in self:
-            emp = rec.sudo().employee_id
-            if not emp:
-                continue
-            user = emp.user_id
-            pos_title = (rec.critical_position_id.job_id and rec.critical_position_id.job_id.name) or rec.critical_position_id.display_name or _('Critical Position')
-            dept_name = rec.critical_position_id.department_id.name or ''
-
-            message = (
-                f"Dear {emp.name},\n\n"
-                f"You have been officially nominated as a candidate for the succession role '{pos_title}'"
-                + (f" in {dept_name}" if dept_name else "") + ".\n\n"
-                f"As part of the Bunna Bank succession readiness process, candidate self-assessment is required. "
-                f"Please log in and open 'Employees > My Succession Assessment' to review the required competencies "
-                f"and record your self-assessment ratings.\n\n"
-                f"Target Position: {pos_title}\n"
-                f"Department: {dept_name or 'N/A'}\n\n"
-                f"Best regards,\n"
-                f"Bunna Bank Succession Planning Team"
-            )
-
-            # 1. Discuss chat channel notification
-            if user and user.partner_id:
-                try:
-                    channel = self.env['discuss.channel'].sudo()._get_or_create_chat(partners_to=[user.partner_id.id])
-                    channel.message_post(
-                        body=message,
-                        message_type='comment',
-                        subtype_xmlid='mail.mt_comment',
-                    )
-                except Exception:
-                    pass
-
-                # 2. To-Do Activity
-                try:
-                    existing_act = self.env['mail.activity'].sudo().search([
-                        ('res_model', '=', 'succession.candidate'),
-                        ('res_id', '=', rec.id),
-                        ('user_id', '=', user.id),
-                        ('summary', '=', f'Succession Self-Assessment: {pos_title}')
-                    ], limit=1)
-                    if not existing_act:
-                        rec.sudo().activity_schedule(
-                            'mail.mail_activity_data_todo',
-                            user_id=user.id,
-                            summary=f'Succession Self-Assessment: {pos_title}',
-                            note=message,
-                            date_deadline=fields.Date.today(),
-                        )
-                except Exception:
-                    pass
-
-            # 3. Email notification
-            emp_email = emp.work_email or emp.private_email or (user.email if user else False)
-            if emp_email:
-                try:
-                    mail_vals = {
-                        'subject': _('Action Required: Succession Self-Assessment for %s') % pos_title,
-                        'body_html': f"""
-                            <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333; line-height: 1.5;">
-                                <p>Dear <b>{emp.name}</b>,</p>
-                                <p>You have been officially nominated as a candidate for the succession role <b>{pos_title}</b> at Bunna Bank.</p>
-                                <p>As part of the succession evaluation process, candidate self-assessment is mandatory. Please log in to Odoo and complete your self-assessment under <b>Employees &gt; My Succession Assessment</b>.</p>
-                                <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #541718; border-radius: 6px; padding: 12px 16px; margin: 15px 0;">
-                                    <b>Target Critical Position:</b> {pos_title}<br/>
-                                    <b>Department:</b> {dept_name or 'N/A'}<br/>
-                                    <b>Nomination Date:</b> {rec.nomination_date or fields.Date.today()}
-                                </div>
-                                <p>Best regards,<br/><b>Bunna Bank Succession Planning Team</b></p>
-                            </div>
-                        """,
-                        'email_to': emp_email,
-                    }
-                    self.env['mail.mail'].sudo().create(mail_vals)
-                except Exception:
-                    pass
-
-            # Chatter log
-            try:
-                rec.message_post(body=_("Self-assessment notification sent to candidate %s.") % emp.name)
-            except Exception:
-                pass
-
-    def action_send_self_assessment_notification(self):
-        """Manual trigger by PPDD/Admin to send or resend self-assessment notification."""
-        for rec in self:
-            if not rec.plan_include_self:
-                raise UserError(_("Self-assessment is not included in the assessment plan for candidate %s.") % rec.employee_id.name)
-            if not rec.eval_line_ids:
-                try:
-                    rec.action_populate_competency_eval_lines()
-                except Exception:
-                    pass
-            rec.send_self_assessment_notification()
-        return self._notify_and_reload(
-            _('Notification Sent'),
-            _('Self-assessment notification sent to candidate.'),
         )
 
 
@@ -2576,7 +2530,7 @@ class SuccessionCandidate(models.Model):
             pending_raters = []
             if self.plan_include_manager:
                 if not self.manager_evaluation_submitted:
-                    mgr_missing = self.eval_line_ids.filtered(lambda l: not (l.manager_score or l.score))
+                    mgr_missing = self.eval_line_ids.filtered(lambda l: not l.manager_score)
                     if mgr_missing:
                         pending_raters.append(
                             _("• Direct Manager Evaluation: %d competencies pending (%s)") % (
@@ -2861,6 +2815,7 @@ class SuccessionCandidate(models.Model):
         is_admin_or_ppdd = self.env.su or \
                            user.has_group('bunna_succession_management.group_succession_ppdd') or \
                            user.has_group('bunna_succession_management.group_succession_ppdd_manager') or \
+                           user.has_group('bunna_succession_management.group_succession_spmc') or \
                            user.has_group('bunna_succession_management.group_succession_admin') or \
                            user._is_admin() or user.id in (SUPERUSER_ID, 1)
         if not is_admin_or_ppdd and not self.env.context.get('force_write'):
@@ -3087,62 +3042,379 @@ class SuccessionCandidate(models.Model):
             if cand.plan_include_spmc and cand.eval_line_ids and cand.spmc_assessor_ids:
                 cand._sync_spmc_eval_records()
 
-    def action_reopen_assessment(self):
+    def action_view_assessment_history(self):
+        """Open archived assessment cycles for this candidate."""
         self.ensure_one()
         return {
             'type': 'ir.actions.act_window',
-            'name': _('Reopen Assessment'),
+            'name': _('Assessment History: %s') % (self.employee_id.name or self.display_name),
+            'res_model': 'succession.candidate.assessment.history',
+            'view_mode': 'list,form',
+            'domain': [('candidate_id', '=', self.id)],
+            'context': {'default_candidate_id': self.id, 'create': False, 'edit': False, 'delete': False},
+        }
+
+    def action_reopen_assessment(self):
+        self.ensure_one()
+        if self.state not in ('assessed', 'approved', 'rejected', 'waitlisted'):
+            raise UserError(_(
+                'Candidate "%s" cannot be re-assessed from status "%s". '
+                'Re-assessment is available after evaluation has been completed (Assessed, Approved, Rejected, or Waitlisted).'
+            ) % (
+                self.employee_id.name or self.display_name,
+                dict(self._fields['state'].selection).get(self.state, self.state),
+            ))
+        prev_spmc_ids = self.spmc_assessor_ids.ids or (
+            [self.spmc_assigned_user_id.id] if self.spmc_assigned_user_id else []
+        )
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Re-Assess Candidate: %s') % (self.employee_id.name or self.display_name),
             'res_model': 'succession.assessment.reopen.wizard',
             'view_mode': 'form',
             'views': [(False, 'form')],
             'target': 'new',
-            'context': {'default_candidate_id': self.id},
+            'context': {
+                'default_candidate_id': self.id,
+                'default_current_cycle': self.assessment_cycle or 1,
+                'default_current_state': self.state,
+                'default_previous_score': self.final_assessment_score or 0.0,
+                'default_previous_readiness_id': self.readiness_level_id.id if self.readiness_level_id else False,
+                'default_previous_manager_id': self.parent_id.id if self.parent_id else False,
+                'default_previous_spmc_assessor_ids': [(6, 0, prev_spmc_ids)],
+                'default_plan_include_manager': self.plan_include_manager,
+                'default_plan_include_spmc': self.plan_include_spmc,
+                'default_spmc_assessor_ids': [(6, 0, prev_spmc_ids)],
+            },
         }
 
-    def _reopen_assessment(self, reason):
-        if not self.env.user.has_group('bunna_succession_management.group_succession_spmc'):
-            raise AccessError(_('Only SPMC members can reopen an assessment.'))
+    def _reopen_assessment(
+        self,
+        reason,
+        reopen_mode='new_cycle',
+        reset_result_ids=None,
+        reopen_scope='all',
+        evaluator_assignment_mode='keep_previous',
+        plan_include_manager=None,
+        plan_include_spmc=None,
+        spmc_assessor_ids=None,
+        notify_evaluators=True,
+    ):
+        user = self.env.user
+        allowed = (
+            user.has_group('bunna_succession_management.group_succession_ppdd')
+            or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+            or user.has_group('bunna_succession_management.group_succession_spmc')
+            or user.has_group('bunna_succession_management.group_succession_admin')
+        )
+        if not allowed:
+            raise AccessError(_('Only PPDD Officers, PPDD Managers, SPMC members, or Succession Administrators can initiate a candidate re-assessment.'))
+
+        HistoryModel = self.env['succession.candidate.assessment.history'].sudo()
+        eval_map = dict(
+            self.env['succession.assessment.component']._fields['evaluation_type'].selection or []
+        )
+
         for rec in self:
-            if rec.state != 'assessed':
+            if rec.state not in ('assessed', 'approved', 'rejected', 'waitlisted'):
                 raise UserError(_(
-                    'Only candidates in "Assessed" status (before SPMC approval) '
-                    'can have their assessment reopened.'))
-            rec.with_context(force_write=True).write({
+                    'Only candidates in Assessed, SPMC Approved, Rejected, or Waitlisted status can be re-assessed. '
+                    'Deployed or exited candidates cannot be re-assessed.'
+                ))
+
+            current_num = rec.assessment_cycle or 1
+            prev_spmc_users = rec.spmc_assessor_ids or (
+                rec.spmc_assigned_user_id and self.env['res.users'].sudo().browse([rec.spmc_assigned_user_id.id])
+            )
+            prev_spmc_ids = prev_spmc_users.ids if prev_spmc_users else []
+
+            # Determine which components are reset for this re-assessment
+            if reopen_mode == 'new_cycle':
+                if reset_result_ids is not None:
+                    reset_results = rec.assessment_result_ids.filtered(lambda r: r.id in reset_result_ids)
+                elif reopen_scope == 'exams':
+                    reset_results = rec.assessment_result_ids.filtered(lambda r: r.component_id.source == 'manual' and not r.waived)
+                elif reopen_scope == 'competency':
+                    reset_results = rec.assessment_result_ids.filtered(lambda r: r.component_id.source == 'competency_eval' and not r.waived)
+                else:
+                    reset_results = rec.assessment_result_ids.filtered(lambda r: not r.waived and r.component_id.source != 'pms')
+                reset_manual_results = reset_results.filtered(lambda r: r.component_id.source == 'manual')
+                reset_competency = bool(reset_results.filtered(lambda r: r.component_id.source == 'competency_eval'))
+                reset_summary = ', '.join(reset_results.mapped('component_id.name')) or _('None')
+            else:
+                reset_manual_results = self.env['succession.candidate.assessment.result']
+                reset_competency = bool(rec.has_competency_assessment)
+                reset_summary = _('Score Revision (All Scores Retained)')
+
+            # 1. Capture immutable snapshot of current assessment BEFORE any resets or evaluator changes
+            history_lines = []
+            for res in rec.assessment_result_ids:
+                comp = res.component_id
+                history_lines.append((0, 0, {
+                    'sequence': res.sequence,
+                    'component_name': comp.name if comp else _('Component'),
+                    'evaluation_type_label': eval_map.get(comp.evaluation_type, comp.name) if comp else '',
+                    'component_source': comp.source if comp else 'manual',
+                    'weight': res.weight or 0.0,
+                    'max_score': res.max_score or 100.0,
+                    'applicability_status': res.applicability_status or ('not_applicable' if res.waived else 'applicable'),
+                    'score': res.display_score or 0.0,
+                    'contribution': res.contribution or 0.0,
+                    'waiver_reason': res.waiver_reason or False,
+                }))
+
+            archived = HistoryModel.create({
+                'candidate_id': rec.id,
+                'employee_id': rec.employee_id.id if rec.employee_id else False,
+                'critical_position_id': rec.critical_position_id.id if rec.critical_position_id else False,
+                'cycle_number': current_num,
+                'previous_state': rec.state,
+                'final_assessment_score': rec.final_assessment_score or 0.0,
+                'assessment_result': rec.assessment_result or False,
+                'readiness_level_id': rec.readiness_level_id.id if rec.readiness_level_id else False,
+                'competency_match_percent': rec.competency_match_percent or 0.0,
+                'latest_pms_score': rec.latest_pms_score or 0.0,
+                'competency_eval_score': rec.competency_eval_score or 0.0,
+                'spmc_score': rec.spmc_score or 0.0,
+                'succession_competency_score': rec.succession_competency_score or 0.0,
+                'assessed_by_id': rec.assessment_by_id.id if rec.assessment_by_id else False,
+                'assessed_date': rec.assessment_date or False,
+                'spmc_approved_by_id': rec.approved_by_id.id if rec.approved_by_id else False,
+                'spmc_approved_date': rec.approval_date or False,
+                'reopened_by_id': user.id,
+                'reopened_date': fields.Datetime.now(),
+                'reopen_mode': reopen_mode,
+                'reopen_scope': reopen_scope if (reopen_mode == 'new_cycle' and reset_result_ids is None) else False,
+                'reset_components_summary': reset_summary,
+                'evaluator_assignment_mode': evaluator_assignment_mode if (reopen_mode == 'revise' or reset_competency) else False,
+                'line_manager_id': rec.parent_id.id if rec.parent_id else False,
+                'spmc_assessor_ids': [(6, 0, prev_spmc_ids)],
+                'reason': reason,
+                'breakdown_summary': rec._assessment_breakdown_text(),
+                'line_ids': history_lines,
+            })
+
+            # 2. Reset active candidate fields cleanly (preserving criteria sync, dev plans, invitations)
+            cand_write_vals = {
                 'state': 'nominated',
                 'assessment_done': False,
                 'assessment_date': False,
                 'assessment_by_id': False,
-                'assessment_criteria_synced': False,
-                'assessment_criteria_synced_date': False,
-                'assessment_criteria_synced_by_id': False,
-                'spmc_evaluation_submitted': False,
-                'spmc_evaluation_date': False,
-                'manager_evaluation_submitted': False,
-                'manager_evaluation_date': False,
-            })
-            if rec.spmc_eval_ids:
-                rec.spmc_eval_ids.sudo().write({
-                    'submitted': False,
-                    'submitted_date': False,
-                })
-            rec._log_candidate_event('assessment_reopened', 'Assessment reopened. Reason: %s' % reason)
-            rec.message_post(body=_('Assessment reopened by %s. Reason: %s') % (self.env.user.name, reason))
+                'approved_by_id': False,
+                'approval_date': False,
+            }
 
-    def action_view_career_discussions(self):
-        self.ensure_one()
-        if self.state not in ('approved', 'placed'):
-            status_label = dict(self._fields['state'].selection).get(self.state, self.state)
-            raise UserError(_(
-                "Cannot Conduct Career Discussion: SPMC Approval Required!\n\n"
-                "Candidate '%s' is in status '%s'. Career Discussions can only be conducted after the SPMC Committee has approved the candidate's assessment."
-            ) % (self.employee_id.name or self.display_name, status_label))
-        action = self.env['ir.actions.act_window']._for_xml_id('bunna_succession_management.action_career_discussion')
-        action['domain'] = [('candidate_id', '=', self.id)]
-        action['context'] = {
-            'default_candidate_id': self.id,
-            'default_employee_id': self.employee_id.id,
-        }
-        return action
+            if (reopen_mode == 'revise' or reset_competency) and evaluator_assignment_mode == 'reassign':
+                inc_mgr = rec.plan_include_manager if plan_include_manager is None else bool(plan_include_manager)
+                inc_spmc = rec.plan_include_spmc if plan_include_spmc is None else bool(plan_include_spmc)
+                new_spmc_ids = list(spmc_assessor_ids or []) if inc_spmc else []
+                if rec.has_competency_assessment and not (inc_mgr or inc_spmc):
+                    raise UserError(_('At least one Competency Evaluator (Line Manager or SPMC Committee) must be selected.'))
+                if inc_spmc and not new_spmc_ids:
+                    raise UserError(_('Please select at least one SPMC Committee Assessor when SPMC Evaluation is enabled.'))
+                if inc_mgr and inc_spmc:
+                    new_scope = 'manager_spmc'
+                elif inc_mgr:
+                    new_scope = 'manager_only'
+                else:
+                    new_scope = 'custom'
+                cand_write_vals.update({
+                    'plan_include_manager': inc_mgr,
+                    'plan_include_self': False,
+                    'plan_include_spmc': inc_spmc,
+                    'assessment_scope': new_scope,
+                    'spmc_assessor_ids': [(6, 0, new_spmc_ids)],
+                    'spmc_assigned_user_id': new_spmc_ids[0] if new_spmc_ids else False,
+                    'assessment_plan_defined_by_id': user.id,
+                    'assessment_plan_defined_date': fields.Datetime.now(),
+                })
+
+            if reopen_mode == 'new_cycle':
+                cand_write_vals['assessment_cycle'] = current_num + 1
+                cand_write_vals['readiness_level_id'] = False
+
+                for res in reset_manual_results:
+                    res.sudo().with_context(force_write=True).write({
+                        'score': 0.0,
+                        'score_entered': False,
+                        'entered_by_id': False,
+                        'entered_date': False,
+                    })
+
+                if reset_competency:
+                    cand_write_vals.update({
+                        'spmc_evaluation_submitted': False,
+                        'spmc_evaluation_date': False,
+                        'spmc_recommendation': False,
+                        'spmc_deliberation_notes': False,
+                        'spmc_assessment_document': False,
+                        'spmc_assessment_document_filename': False,
+                        'manager_evaluation_submitted': False,
+                        'manager_evaluation_date': False,
+                    })
+                    if rec.eval_line_ids:
+                        rec.eval_line_ids.sudo().with_context(force_write=True, skip_candidate_refresh=True).write({
+                            'manager_score': False,
+                            'manager_evidence': False,
+                            'spmc_score': False,
+                            'spmc_evidence': False,
+                            'self_score': False,
+                            'self_evidence': False,
+                            'score': False,
+                            'evidence': False,
+                        })
+                    if rec.spmc_eval_ids:
+                        rec.spmc_eval_ids.sudo().write({
+                            'submitted': False,
+                            'submitted_date': False,
+                            'deliberation_notes': False,
+                        })
+                        spmc_lines = rec.spmc_eval_ids.mapped('line_ids')
+                        if spmc_lines:
+                            spmc_lines.sudo().write({'score': False, 'evidence': False})
+            else:
+                # Revise / Correct Existing Scores mode: unlock submissions while keeping all marks intact
+                cand_write_vals.update({
+                    'spmc_evaluation_submitted': False,
+                    'spmc_evaluation_date': False,
+                    'manager_evaluation_submitted': False,
+                    'manager_evaluation_date': False,
+                })
+                if rec.spmc_eval_ids:
+                    rec.spmc_eval_ids.sudo().write({
+                        'submitted': False,
+                        'submitted_date': False,
+                    })
+
+            rec.sudo().with_context(force_write=True, skip_apply_scope=True, skip_plan_validation=True).write(cand_write_vals)
+            if (reopen_mode == 'revise' or reset_competency) and evaluator_assignment_mode == 'reassign':
+                expected_spmc_ids = set(rec.spmc_assessor_ids.ids) if rec.plan_include_spmc else set()
+                stale_evals = rec.spmc_eval_ids.filtered(lambda e: e.user_id.id not in expected_spmc_ids)
+                if stale_evals:
+                    stale_evals.sudo().unlink()
+            if (reopen_mode == 'revise' or reset_competency) and rec.plan_include_spmc and rec.eval_line_ids:
+                rec.sudo()._sync_spmc_eval_records()
+
+            rec.sudo()._compute_competency_eval_score()
+            rec.sudo()._compute_self_assessment_score()
+            rec.sudo()._compute_spmc_score()
+            rec.sudo()._compute_succession_competency_score()
+            rec.sudo()._refresh_assessment_scores()
+            try:
+                rec.sudo().action_compute_gap_analysis()
+            except Exception:
+                pass
+
+            mode_label = _('New Re-Assessment (Assessment #%d)') % (rec.assessment_cycle or 1) if reopen_mode == 'new_cycle' else _('Score Revision')
+            archived_score = archived.final_assessment_score or 0.0
+            eval_info = _('Not Applicable (Competency Kept)')
+            if reopen_mode == 'revise' or reset_competency:
+                eval_parts = []
+                if rec.plan_include_manager and rec.parent_id:
+                    eval_parts.append(_('Line Manager: %s') % rec.parent_id.name)
+                if rec.plan_include_spmc:
+                    spmc_names = ', '.join(rec.spmc_assessor_ids.mapped('name')) or (
+                        rec.spmc_assigned_user_id.name if rec.spmc_assigned_user_id else _('Unassigned')
+                    )
+                    eval_parts.append(_('SPMC: %s') % spmc_names)
+                assign_label = _('Reassigned Evaluators') if evaluator_assignment_mode == 'reassign' else _('Kept Previous Evaluators')
+                eval_info = '%s (%s)' % (assign_label, ' | '.join(eval_parts) or _('None'))
+
+            rec._log_candidate_event(
+                'assessment_reopened',
+                _('Re-assessment initiated (%s). Previous Assessment #%d (Score: %.2f%%) archived. Re-assessed: %s. Competency Evaluators: %s. Reason: %s') % (
+                    mode_label, current_num, archived_score, reset_summary, eval_info, reason
+                ),
+            )
+            rec.with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(body=_(
+                "<b>🔄 Candidate Re-Assessment Initiated (%s)</b><br/>"
+                "Previous <b>Assessment #%d</b> (Final Score: %.2f%%) has been permanently archived under <b>Assessment History</b>.<br/>"
+                "<ul>"
+                "<li><b>Initiated By:</b> %s</li>"
+                "<li><b>Re-Assessed Components:</b> %s</li>"
+                "<li><b>Competency Evaluators:</b> %s</li>"
+                "<li><b>Reason:</b> %s</li>"
+                "</ul>"
+            ) % (
+                mode_label,
+                current_num,
+                archived_score,
+                user.name,
+                reset_summary,
+                eval_info,
+                reason,
+            ))
+
+            # 3. Notify Competency Evaluators & PPDD Oversight
+            pos_title = rec.critical_position_id.job_id.name if rec.critical_position_id.job_id else rec.critical_position_id.display_name
+            emp = rec.employee_id
+            emp_name = emp.name if emp else rec.display_name
+            assess_num = rec.assessment_cycle or 1
+            today = fields.Date.today()
+
+            if notify_evaluators and (reopen_mode == 'revise' or reset_competency) and rec.has_competency_assessment:
+                if rec.plan_include_manager:
+                    mgr_user = (emp.parent_id and emp.parent_id.user_id) or (rec.parent_id and rec.parent_id.user_id)
+                    if mgr_user and mgr_user.active and not mgr_user.share:
+                        rec._send_succession_notification(
+                            mgr_user,
+                            summary=_('Re-Evaluate Competencies (Assessment #%d): %s') % (assess_num, emp_name),
+                            body_text=_(
+                                'Competency re-assessment (Assessment #%(num)d) initiated for %(emp)s targeting %(pos)s by %(user)s. Reason: %(reason)s'
+                            ) % {'num': assess_num, 'emp': emp_name, 'pos': pos_title, 'user': user.name, 'reason': reason},
+                            button_label=_('Open Candidate'),
+                            date_deadline=today,
+                            schedule_todo=True,
+                            send_discuss=True,
+                            send_inbox=True,
+                        )
+                if rec.plan_include_spmc:
+                    spmc_users = rec.spmc_assessor_ids or (
+                        rec.spmc_assigned_user_id and self.env['res.users'].sudo().browse([rec.spmc_assigned_user_id.id])
+                    )
+                    if spmc_users:
+                        rec._send_succession_notification(
+                            spmc_users,
+                            summary=_('SPMC Competency Re-Evaluation (Assessment #%d): %s') % (assess_num, emp_name),
+                            body_text=_(
+                                'Competency re-assessment (Assessment #%(num)d) initiated for %(emp)s targeting %(pos)s by %(user)s. Reason: %(reason)s'
+                            ) % {'num': assess_num, 'emp': emp_name, 'pos': pos_title, 'user': user.name, 'reason': reason},
+                            button_label=_('Open Candidate'),
+                            date_deadline=today,
+                            schedule_todo=True,
+                            send_discuss=True,
+                            send_inbox=True,
+                        )
+
+            is_ppdd_initiator = bool(
+                user.has_group('bunna_succession_management.group_succession_ppdd')
+                or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+            )
+            ppdd_xmlids = ['bunna_succession_management.group_succession_ppdd_manager']
+            if not is_ppdd_initiator or reset_manual_results:
+                ppdd_xmlids.append('bunna_succession_management.group_succession_ppdd')
+            ppdd_targets = rec._get_group_users(*ppdd_xmlids) - user
+            if ppdd_targets:
+                rec._send_succession_notification(
+                    ppdd_targets,
+                    summary=_('Re-Assessment Initiated (Assessment #%d): %s') % (assess_num, emp_name),
+                    body_text=_(
+                        '%(user)s initiated a candidate re-assessment (%(mode)s) for %(emp)s targeting %(pos)s. '
+                        'Components: %(comps)s. Reason: %(reason)s'
+                    ) % {
+                        'user': user.name,
+                        'mode': mode_label,
+                        'emp': emp_name,
+                        'pos': pos_title,
+                        'comps': reset_summary,
+                        'reason': reason,
+                    },
+                    button_label=_('Open Candidate'),
+                    date_deadline=today,
+                    schedule_todo=bool(reset_manual_results),
+                    send_discuss=True,
+                    send_inbox=True,
+                )
 
     def action_view_development_plans(self):
         self.ensure_one()
@@ -3196,6 +3468,7 @@ class SuccessionCandidate(models.Model):
     def action_nominate(self):
         """Move candidate from Draft to Nominated."""
         if not (self.env.user.has_group('bunna_succession_management.group_succession_ppdd') or
+                self.env.user.has_group('bunna_succession_management.group_succession_spmc') or
                 self.env.user.has_group('bunna_succession_management.group_succession_admin')):
             raise AccessError(_('Only PPDD Officers or Succession Administrators can nominate candidates.'))
 
@@ -3245,13 +3518,6 @@ class SuccessionCandidate(models.Model):
                 'Candidate %s nominated for %s' % (
                     rec.employee_id.name, rec.critical_position_id.job_id.name)
             )
-
-            # Send self-assessment notification if candidate self-assessment is enabled
-            if rec.plan_include_self:
-                try:
-                    rec.send_self_assessment_notification()
-                except Exception:
-                    pass
 
         names = ", ".join(self.mapped('employee_id.name'))
         count = len(self)
@@ -3311,7 +3577,7 @@ class SuccessionCandidate(models.Model):
         self.ensure_one()
         user = self.env.user
         is_admin = bool(user.has_group('bunna_succession_management.group_succession_admin') or user._is_admin() or user.id in (SUPERUSER_ID, 1))
-        is_ppdd = bool(user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager'))
+        is_ppdd = bool(user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager') or user.has_group('bunna_succession_management.group_succession_spmc'))
 
         if not (is_admin or is_ppdd):
             if user.has_group('bunna_succession_management.group_succession_spmc'):
@@ -3339,6 +3605,28 @@ class SuccessionCandidate(models.Model):
             },
         }
 
+    def _notify_spmc_for_candidate_approval(self, score_val=None):
+        """Notify SPMC committee members (To-Do, Discuss) that a candidate awaits SPMC approval."""
+        spmc_users = self._get_group_users('bunna_succession_management.group_succession_spmc')
+        if not spmc_users:
+            return
+        for rec in self.sudo():
+            final_val = score_val if score_val is not None else (rec.final_assessment_score or 0.0)
+            emp_name = rec.employee_id.name or rec.display_name
+            pos_name = rec.critical_position_id.display_name if rec.critical_position_id else ''
+            rec._send_succession_notification(
+                spmc_users,
+                summary=_('SPMC Candidate Approval: %s') % emp_name,
+                body_text=_(
+                    'Candidate %(emp)s has been assessed for %(pos)s (Final Score: %(score).1f%%). '
+                    'Please review and grant SPMC approval.'
+                ) % {'emp': emp_name, 'pos': pos_name, 'score': final_val},
+                button_label=_('Review Candidate'),
+                schedule_todo=True,
+                send_discuss=True,
+                send_inbox=True,
+            )
+
     def action_assess(self):
         """
         PPDD marks candidate as Assessed.
@@ -3346,7 +3634,7 @@ class SuccessionCandidate(models.Model):
         """
         user = self.env.user
         is_admin = bool(user.has_group('bunna_succession_management.group_succession_admin') or user._is_admin() or user.id in (SUPERUSER_ID, 1))
-        is_ppdd = bool(user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager'))
+        is_ppdd = bool(user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager') or user.has_group('bunna_succession_management.group_succession_spmc'))
 
         if not (is_admin or is_ppdd):
             if user.has_group('bunna_succession_management.group_succession_spmc'):
@@ -3401,29 +3689,7 @@ class SuccessionCandidate(models.Model):
             else:
                 rec.with_context(force_write=True).write({'state': 'assessed'})
                 rec.message_post(body=_('Candidate assessed. Awaiting SPMC Approval.\n') + summary)
-                # Schedule To-Do activity for SPMC committee members
-                spmc_group = self.env.ref('bunna_succession_management.group_succession_spmc', raise_if_not_found=False)
-                if spmc_group:
-                    spmc_users = self.env['res.users'].sudo().search([('group_ids', 'in', spmc_group.id)])
-                    for spmc_usr in spmc_users:
-                        try:
-                            act_summary = f"SPMC Candidate Approval: {rec.employee_id.name}"
-                            existing_act = self.env['mail.activity'].sudo().search([
-                                ('res_model', '=', 'succession.candidate'),
-                                ('res_id', '=', rec.id),
-                                ('user_id', '=', spmc_usr.id),
-                                ('summary', '=', act_summary),
-                            ], limit=1)
-                            if not existing_act:
-                                rec.sudo().activity_schedule(
-                                    'mail.mail_activity_data_todo',
-                                    user_id=spmc_usr.id,
-                                    summary=act_summary,
-                                    note=f"Candidate {rec.employee_id.name} has been assessed for {rec.critical_position_id.display_name} (Score: {final:.1f}%). Please review and grant SPMC approval.",
-                                    date_deadline=fields.Date.today(),
-                                )
-                        except Exception:
-                            pass
+                rec._notify_spmc_for_candidate_approval(score_val=final)
 
             rec._log_candidate_event(
                 'candidate_assessed',
@@ -3492,27 +3758,30 @@ class SuccessionCandidate(models.Model):
                     if hasattr(rec.employee_id, 'is_high_potential'):
                         rec.employee_id.sudo().write({'is_high_potential': True})
 
-                # Prompt activity for line manager to initiate Succession Development Plan
+                # Notify line manager to initiate Succession Development Plan
                 mgr_user = (rec.employee_id.parent_id and rec.employee_id.parent_id.user_id) or (rec.parent_id and rec.parent_id.user_id)
-                if mgr_user:
-                    try:
-                        act_summary = f"Initiate Succession Development Plan: {rec.employee_id.name}"
-                        existing_act = self.env['mail.activity'].sudo().search([
-                            ('res_model', '=', 'succession.candidate'),
-                            ('res_id', '=', rec.id),
-                            ('user_id', '=', mgr_user.id),
-                            ('summary', '=', act_summary),
-                        ], limit=1)
-                        if not existing_act:
-                            rec.sudo().activity_schedule(
-                                'mail.mail_activity_data_todo',
-                                user_id=mgr_user.id,
-                                summary=act_summary,
-                                note=f"Candidate {rec.employee_id.name} has been officially approved by SPMC for {rec.critical_position_id.display_name}. Please initiate their Succession Development Plan.",
-                                date_deadline=fields.Date.today(),
-                            )
-                    except Exception:
-                        pass
+                if mgr_user and mgr_user.active and not mgr_user.share:
+                    act_summary = f"Initiate Succession Development Plan: {rec.employee_id.name}"
+                    existing_act = self.env['mail.activity'].sudo().search([
+                        ('res_model', '=', 'succession.candidate'),
+                        ('res_id', '=', rec.id),
+                        ('user_id', '=', mgr_user.id),
+                        ('summary', '=', act_summary),
+                    ], limit=1)
+                    if not existing_act:
+                        rec._send_succession_notification(
+                            mgr_user,
+                            summary=act_summary,
+                            body_text=_(
+                                'Candidate %(emp)s has been officially approved by SPMC for %(pos)s. '
+                                'Please initiate their Succession Development Plan.'
+                            ) % {'emp': rec.employee_id.name, 'pos': rec.critical_position_id.display_name},
+                            button_label=_('Open Candidate'),
+                            date_deadline=fields.Date.today(),
+                            schedule_todo=True,
+                            send_discuss=True,
+                            send_inbox=True,
+                        )
             else:
                 # Below pass mark: SPMC approved the assessment review, but candidate is excluded from talent pool & development plan
                 rec.sudo().with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(body=_(
@@ -3708,6 +3977,7 @@ class SuccessionCandidate(models.Model):
         """Deploy a Ready Now candidate from the Talent Pool (PPDD Manager, HR Manager, or Succession Administrator)."""
         if not (
             self.env.user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+            or self.env.user.has_group('bunna_succession_management.group_succession_spmc')
             or self.env.user.has_group('hr.group_hr_manager')
             or self.env.user.has_group('bunna_succession_management.group_succession_admin')
         ):
@@ -3768,6 +4038,10 @@ class SuccessionCandidate(models.Model):
                         "Active Pool Coverage: <b>%s</b> | Successors Needed: <b>%s</b>."
                     ) % (rec_sudo.employee_id.name or 'Candidate', self.env.user.name, pos.bench_strength, pos.bench_deficit)
                 )
+            rec_sudo._notify_pool_departure(
+                _('Deployed / Promoted'),
+                _('Deployed from active talent pool by %s.') % self.env.user.name,
+            )
 
         if len(self) == 1:
             rec_sudo = self.sudo()
@@ -3781,6 +4055,135 @@ class SuccessionCandidate(models.Model):
             _('Candidates Deployed'),
             _('%d candidate(s) status updated to Deployed.') % len(self),
         )
+
+    @api.model
+    def _get_pool_departure_notify_users(self):
+        """Return active internal PPDD Officers, PPDD Managers, and SPMC users."""
+        users = self.env['res.users'].sudo()
+        for xmlid in (
+            'bunna_succession_management.group_succession_ppdd',
+            'bunna_succession_management.group_succession_ppdd_manager',
+            'bunna_succession_management.group_succession_spmc',
+        ):
+            grp = self.env.ref(xmlid, raise_if_not_found=False)
+            if grp:
+                grp_users = grp.all_user_ids if hasattr(grp, 'all_user_ids') else grp.user_ids
+                users |= grp_users
+        return users.filtered(lambda u: u.active and not u.share)
+
+    def _notify_pool_departure(self, outcome_label, detail=''):
+        """Schedule To-Do alert on the Critical Position for PPDD Officers, PPDD Managers, and SPMC users."""
+        if self.env.context.get('skip_departure_notify'):
+            return
+        notify_users = self._get_pool_departure_notify_users()
+        if not notify_users:
+            return
+        Activity = self.env['mail.activity'].sudo()
+        pos_model_id = self.env['ir.model'].sudo()._get_id('succession.critical.position')
+        cand_model_id = self.env['ir.model'].sudo()._get_id('succession.candidate')
+        today = fields.Date.today()
+
+        for cand in self.sudo():
+            pos = cand.critical_position_id.sudo() if cand.critical_position_id else False
+            emp_name = cand.employee_id.name or cand.display_name or 'Candidate'
+            pos_name = pos.display_name if pos else _('Critical Position')
+            summary = _('Pool Departure (%(outcome)s): %(emp)s') % {
+                'outcome': outcome_label,
+                'emp': emp_name,
+            }
+            if pos:
+                pos._compute_succession_stats()
+                coverage_line = _('Remaining Active Pool Coverage: %s | Successors Needed: %s') % (
+                    pos.bench_strength, pos.bench_deficit,
+                )
+            else:
+                coverage_line = ''
+            note_parts = [
+                _('TALENT POOL DEPARTURE ALERT'),
+                _('Candidate: %s') % emp_name,
+                _('Critical Position: %s') % pos_name,
+                _('Departure Reason: %s') % outcome_label,
+            ]
+            if detail:
+                note_parts.append(detail)
+            if coverage_line:
+                note_parts.append(coverage_line)
+            note = '\n'.join(note_parts)
+
+            target_rec = pos or cand
+            target_rec._send_succession_notification(
+                notify_users,
+                summary=summary,
+                body_text=note,
+                button_label=_('Open Position') if pos else _('Open Candidate'),
+                date_deadline=today,
+                schedule_todo=True,
+                send_discuss=True,
+                send_inbox=True,
+                toast_type='warning',
+            )
+
+    @api.model
+    def _cron_check_readiness_review_overdue(self):
+        """
+        Daily Cron: Alert PPDD when an approved Talent Pool candidate's readiness
+        review exceeds the configured Readiness Review Cycle (months).
+        Guarded by succession policy: succ_alert_readiness_expiry.
+        """
+        from dateutil.relativedelta import relativedelta
+        policy = self.env['succession.governance.policy'].get_policy()
+        if not policy.succ_alert_readiness_expiry:
+            return
+        months = policy.succ_readiness_review_months or 6
+        cutoff_dt = fields.Datetime.now() - relativedelta(months=months)
+        ppdd_users = self._get_group_users(
+            'bunna_succession_management.group_succession_ppdd',
+            'bunna_succession_management.group_succession_ppdd_manager',
+        )
+        if not ppdd_users:
+            return
+
+        candidates = self.sudo().search([
+            ('active', '=', True),
+            ('state', '=', 'approved'),
+            ('assessment_result', '=', 'pass'),
+        ])
+        Activity = self.env['mail.activity'].sudo()
+        cand_model_id = self.env['ir.model'].sudo()._get_id('succession.candidate')
+        today = fields.Date.today()
+        for cand in candidates:
+            last_dt = cand.approval_date or cand.write_date
+            if not last_dt or last_dt > cutoff_dt:
+                continue
+            summary = _('Readiness Review Overdue: %s') % (cand.employee_id.name or cand.display_name)
+            note = _(
+                'Candidate %(emp)s (%(pos)s) has not had a readiness review in over %(m)d month(s). '
+                'Please review and update their readiness level.'
+            ) % {
+                'emp': cand.employee_id.name or cand.display_name,
+                'pos': cand.critical_position_id.display_name if cand.critical_position_id else '',
+                'm': months,
+            }
+            existing_uids = set(Activity.search([
+                ('res_model_id', '=', cand_model_id),
+                ('res_id', '=', cand.id),
+                ('user_id', 'in', ppdd_users.ids),
+                ('summary', '=', summary),
+            ]).mapped('user_id.id'))
+            pending_users = ppdd_users.filtered(lambda u: u.id not in existing_uids)
+            if pending_users:
+                cand._send_succession_notification(
+                    pending_users,
+                    summary=summary,
+                    body_text=note,
+                    button_label=_('Review Candidate'),
+                    date_deadline=today,
+                    schedule_todo=True,
+                    send_discuss=True,
+                    send_inbox=True,
+                    send_toast=False,
+                    sender_mode='system',
+                )
 
     @api.model
     def _cleanup_exited_candidates(self, candidates=None, cancel_invitations=True):
@@ -3972,6 +4375,7 @@ class SuccessionCandidate(models.Model):
                     _("Candidate Resigned: Active Pool Coverage %s, Successors Needed: %s")
                     % (pos.bench_strength, pos.bench_deficit),
                 )
+        candidates._notify_pool_departure(_('Employee Resigned'))
         return candidates
 
     @api.model
@@ -4014,6 +4418,7 @@ class SuccessionCandidate(models.Model):
                     _("Candidate Demoted: Active Pool Coverage %s, Successors Needed: %s")
                     % (pos.bench_strength, pos.bench_deficit),
                 )
+        candidates._notify_pool_departure(_('Employee Demoted'))
         return candidates
 
     @api.model
@@ -4089,6 +4494,10 @@ class SuccessionCandidate(models.Model):
                         "Status updated to <b>Deployed / Promoted</b> and archived from active pool."
                     ) % (emp_name, pos.display_name if pos else 'Target Position')
                 )
+                cand._notify_pool_departure(
+                    _('Deployed / Promoted'),
+                    _('Employee %s assumed target role %s.') % (emp_name, pos.display_name if pos else 'Target Position'),
+                )
             elif outcome == 'promoted_other':
                 new_job_rec = self.env['hr.job'].sudo().browse(target_job_id) if target_job_id else False
                 new_job_name = new_job_rec.name if new_job_rec and new_job_rec.exists() else (cand.employee_id.job_id.name if cand.employee_id.job_id else 'Another Position')
@@ -4105,6 +4514,10 @@ class SuccessionCandidate(models.Model):
                         "Employee <b>%s</b> has been promoted to <b>%s</b>. "
                         "Candidate removed from the active pipeline for <b>%s</b> and archived under <b>Promoted (Other Role)</b>."
                     ) % (emp_name, new_job_name, pos.display_name if pos else 'Target Position')
+                )
+                cand._notify_pool_departure(
+                    _('Promoted (Other Role)'),
+                    _('Promoted to: %s') % new_job_name,
                 )
             if pos:
                 affected_positions |= pos
@@ -4141,6 +4554,10 @@ class SuccessionCandidate(models.Model):
                 rec.critical_position_id.sudo()._compute_succession_stats()
             rec.sudo().with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(
                 body=_('Candidate %s status updated to Employee Demoted and removed from active pool.') % rec.employee_id.name)
+            rec.sudo()._notify_pool_departure(
+                _('Employee Demoted'),
+                _('Marked as demoted by %s.') % self.env.user.name,
+            )
         return self._notify_and_reload(
             _('Candidate Marked as Demoted'),
             _('Candidate %s marked as Demoted and removed from active talent pool.') % self.employee_id.name,
@@ -4165,6 +4582,10 @@ class SuccessionCandidate(models.Model):
                 rec.critical_position_id.sudo()._compute_succession_stats()
             rec.sudo().with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(
                 body=_('Candidate %s status updated to Employee Resigned and removed from active pool.') % rec.employee_id.name)
+            rec.sudo()._notify_pool_departure(
+                _('Employee Resigned'),
+                _('Marked as resigned by %s.') % self.env.user.name,
+            )
         return self._notify_and_reload(
             _('Candidate Marked as Resigned'),
             _('Candidate %s marked as Resigned and removed from active talent pool.') % self.employee_id.name,
@@ -4312,22 +4733,115 @@ class SuccessionCandidate(models.Model):
             notif_type='info',
         )
 
+    def _render_assessment_reportlab_pdf(self):
+        """Render Candidate Assessment & Re-Assessment History PDF directly via ReportLab."""
+        buf, doc, usable_w = pdfu.create_pdf_buffer(is_landscape=False)
+        styles = pdfu.make_styles()
+        logo_path = self.env['succession.report.wizard']._get_logo_path()
+        story = []
+
+        for idx, cand in enumerate(self.sudo()):
+            if idx > 0:
+                story.append(PageBreak())
+            story.extend(pdfu.build_corporate_banner(
+                logo_path,
+                'BUNNA BANK S.C. - PPDD SUCCESSION MANAGEMENT',
+                'Candidate Succession Assessment & Re-Assessment History',
+                '',
+                usable_w,
+                styles,
+            ))
+            meta_tbl = Table(
+                [
+                    [pdfu.p('Candidate', styles['td_bold']), pdfu.p(cand.employee_id.name or '', styles['td_left']),
+                     pdfu.p('Target Position', styles['td_bold']), pdfu.p(cand.critical_position_id.display_name or '', styles['td_left'])],
+                    [pdfu.p('Department', styles['td_bold']), pdfu.p(cand.department_id.name or '', styles['td_left']),
+                     pdfu.p('Current Assessment', styles['td_bold']), pdfu.p(cand.assessment_cycle_display or 'Assessment #1', styles['td_left'])],
+                    [pdfu.p('Final Score', styles['td_bold']), pdfu.p(f"{cand.final_assessment_score or 0.0:.2f}%", styles['sum_left']),
+                     pdfu.p('Readiness Level', styles['td_bold']), pdfu.p(cand.readiness_level_id.name or 'Pending', styles['td_left'])],
+                ],
+                colWidths=[usable_w * 0.18, usable_w * 0.32, usable_w * 0.18, usable_w * 0.32],
+            )
+            meta_tbl.setStyle(TableStyle([
+                ('GRID', (0, 0), (-1, -1), 0.4, pdfu.BORDER_GRAY),
+                ('BACKGROUND', (0, 0), (0, -1), pdfu.TINT_MAROON),
+                ('BACKGROUND', (2, 0), (2, -1), pdfu.TINT_MAROON),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ]))
+            story.extend([meta_tbl, Spacer(1, 5 * mm), pdfu.p('Current Assessment Scorecard', styles['section_title']), Spacer(1, 2 * mm)])
+
+            sc_rows = [[
+                pdfu.p('Component', styles['th_left']),
+                pdfu.p('Weight (%)', styles['th_right']),
+                pdfu.p('Applicability', styles['th_center']),
+                pdfu.p('Score (0-100)', styles['th_right']),
+                pdfu.p('Contribution', styles['th_right']),
+            ]]
+            for line in cand.assessment_result_ids:
+                sc_rows.append([
+                    pdfu.p(line.component_id.name or '', styles['td_left']),
+                    pdfu.p(f"{line.weight or 0.0:.2f}", styles['td_right']),
+                    pdfu.p('N/A' if line.waived else 'Applicable', styles['td_center']),
+                    pdfu.p(f"{line.display_score or 0.0:.2f}", styles['td_right']),
+                    pdfu.p(f"{line.contribution or 0.0:.2f}", styles['td_right']),
+                ])
+            story.append(pdfu.build_data_table(
+                sc_rows, [usable_w * 0.36, usable_w * 0.14, usable_w * 0.16, usable_w * 0.17, usable_w * 0.17],
+            ))
+
+            if cand.assessment_history_ids:
+                story.extend([Spacer(1, 5 * mm), pdfu.p('Archived Re-Assessment History', styles['section_title']), Spacer(1, 2 * mm)])
+                state_sel = dict(cand.assessment_history_ids._fields['previous_state'].selection)
+                h_rows = [[
+                    pdfu.p('Assessment', styles['th_left']),
+                    pdfu.p('Status', styles['th_left']),
+                    pdfu.p('Score (%)', styles['th_right']),
+                    pdfu.p('Readiness', styles['th_left']),
+                    pdfu.p('Archived On', styles['th_left']),
+                    pdfu.p('Reason', styles['th_left']),
+                ]]
+                for h in cand.assessment_history_ids:
+                    h_rows.append([
+                        pdfu.p(h.cycle_display or '', styles['td_left']),
+                        pdfu.p(state_sel.get(h.previous_state, h.previous_state or ''), styles['td_left']),
+                        pdfu.p(f"{h.final_assessment_score or 0.0:.2f}", styles['td_right']),
+                        pdfu.p(h.readiness_level_id.name or '-', styles['td_left']),
+                        pdfu.p(h.reopened_date.strftime('%Y-%m-%d %H:%M') if h.reopened_date else '', styles['td_left']),
+                        pdfu.p(h.reason or '', styles['td_left']),
+                    ])
+                story.append(pdfu.build_data_table(
+                    h_rows,
+                    [usable_w * 0.14, usable_w * 0.13, usable_w * 0.11, usable_w * 0.17, usable_w * 0.16, usable_w * 0.29],
+                    header_color=pdfu.NAVY,
+                ))
+
+        doc.build(story, canvasmaker=pdfu.NumberedPdfCanvas)
+        return buf.getvalue()
+
     def unlink(self):
-        is_admin = self.env.is_admin() or self.env.user.has_group('base.group_system') or self.env.user.has_group('bunna_succession_management.group_succession_admin')
+        can_delete = (
+            self.env.is_admin()
+            or self.env.user.has_group('base.group_system')
+            or self.env.user.has_group('bunna_succession_management.group_succession_admin')
+            or self.env.user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+            or self.env.user.has_group('bunna_succession_management.group_succession_spmc')
+        )
+        if not can_delete:
+            raise AccessError(_('Only PPDD Managers and Succession Administrators can delete candidate records.'))
+        draft_recs = self.env['succession.candidate']
+        archive_recs = self.env['succession.candidate']
         for rec in self:
-            rec_sudo = rec.sudo()
-            if rec_sudo.state == 'draft':
-                if not (rec_sudo.create_uid == self.env.user or is_admin):
-                    raise UserError(_(
-                        "Draft candidate record '%s' can only be deleted by its creator (%s) or a Succession Administrator."
-                    ) % (rec_sudo.display_name, rec_sudo.create_uid.name or 'unknown'))
+            if rec.sudo().state == 'draft':
+                draft_recs |= rec
             else:
-                state_label = dict(rec_sudo._fields['state'].selection).get(rec_sudo.state, rec_sudo.state)
-                raise UserError(_(
-                    "Candidate '%s' in state '%s' cannot be permanently deleted. "
-                    "Please archive this candidate record (Action > Archive) to preserve succession history and audit compliance."
-                ) % (rec_sudo.display_name, state_label))
-        res = super(SuccessionCandidate, self.sudo()).unlink()
+                archive_recs |= rec
+        res = True
+        if archive_recs:
+            archive_recs.sudo().write({'active': False})
+        if draft_recs:
+            res = super(SuccessionCandidate, draft_recs.sudo()).unlink()
         self.env.registry.clear_cache()
         return res
 

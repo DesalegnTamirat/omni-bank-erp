@@ -99,7 +99,7 @@ class TestManagerBasedEscalationHierarchy(common.TransactionCase):
             reason="Backline escalation test",
         )
         self.assertTrue(t.is_escalated)
-        self.assertEqual(t.escalation_level, 2)
+        self.assertEqual(t.escalation_level, 1)
 
     def test_02_primary_backline_to_teamlead(self):
         """Backline -> Team Leader: team leader = backline's direct manager."""
@@ -111,12 +111,13 @@ class TestManagerBasedEscalationHierarchy(common.TransactionCase):
             escalation_journey="primary_journey",
             reason="Team leader escalation test",
         )
-        self.assertEqual(t.escalation_level, 3)
+        self.assertEqual(t.escalation_level, 1)
 
     def test_03_primary_teamlead_to_director(self):
         """Team Leader -> Director: must be TL's actual manager (emp_teamlead.parent_id = emp_director)."""
         t = self.ticket
         t.user_id = self.user_teamlead
+        t.is_escalated = True
         t.escalation_level = 3
         t.with_user(self.env.user).action_perform_hierarchical_escalation(
             escalation_type="directorate",
@@ -143,6 +144,7 @@ class TestManagerBasedEscalationHierarchy(common.TransactionCase):
         """Director -> Chief: must be Director's actual manager."""
         t = self.ticket
         t.user_id = self.user_director
+        t.is_escalated = True
         t.escalation_level = 4
         t.with_user(self.env.user).action_perform_hierarchical_escalation(
             escalation_type="chief",
@@ -150,7 +152,7 @@ class TestManagerBasedEscalationHierarchy(common.TransactionCase):
             escalation_journey="primary_journey",
             reason="Chief escalation test",
         )
-        self.assertEqual(t.escalation_level, 6)
+        self.assertEqual(t.escalation_level, 5)
 
     def test_06_primary_self_escalation_blocked(self):
         """Self-escalation must be blocked at any level."""
@@ -169,20 +171,23 @@ class TestManagerBasedEscalationHierarchy(common.TransactionCase):
     # ===========================================================================
 
     def test_07_other_ou_teamlead_to_director(self):
-        """Other OU Journey: Team Leader -> Other Director via manager-based hierarchy."""
+        """Other OU Journey: entering resets to Level 1; same-OU escalation increments to Level 2."""
         t = self.ticket
         t.write({
             "operating_unit_id": self.ou_other.id,
             "user_id": self.user_other_tl.id,
-            "escalation_level": 3,
+            "is_escalated": True,
+            "escalation_journey": "other_work_journey",
+            "escalation_level": 1,
         })
         t.with_user(self.env.user).action_perform_hierarchical_escalation(
             escalation_type="other_directorate",
+            target_operating_unit_id=self.ou_other,
             target_user_id=self.user_other_dir,
             escalation_journey="other_work_journey",
             reason="Other OU director escalation test",
         )
-        self.assertEqual(t.escalation_level, 4)
+        self.assertEqual(t.escalation_level, 2)
 
     # ===========================================================================
     # TESTS — Escalation History / Audit Trail

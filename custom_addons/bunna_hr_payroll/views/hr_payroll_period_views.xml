@@ -205,6 +205,6 @@
               parent="menu_hr_payroll_configuration"
               action="action_hr_payroll_period"
               sequence="5"
-              groups="bunna_hr_payroll.group_hr_payroll_manager"/>
+              groups="bunna_hr_payroll.group_hr_payroll_user"/>
 
 </odoo>

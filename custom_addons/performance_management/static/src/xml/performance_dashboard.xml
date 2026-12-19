@@ -2,23 +2,72 @@
 <templates xml:space="preserve">
 
     <t t-name="performance_management.PerformanceDashboard">
-        <div class="o_action o_performance_dashboard_container p-3 p-md-4" style="background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+        <div class="o_action o_performance_dashboard_container p-3 p-md-4" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
 
-            <!-- Header and Filters -->
-            <div class="card border-0 shadow-sm rounded-3 mb-4 p-3" style="background: linear-gradient(135deg, #1d2b32 0%, #2c3e50 100%); color: #fff;">
-                <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
-                    <div class="d-flex align-items-center">
-                        <div class="p-2 rounded-3 me-3" style="background: rgba(255,255,255,0.12);">
-                            <i class="fa fa-tachometer fa-2x text-warning"/>
+            <!-- ==================== Bunna Executive Hero Banner ==================== -->
+            <div class="pms-dash-hero mb-3">
+                <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 position-relative" style="z-index: 1;">
+                    <!-- Left: Brand Identity & Title -->
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="pms-dash-hero-icon">
+                            <i class="fa fa-tachometer"/>
                         </div>
                         <div>
-                            <h3 class="fw-bold mb-0 text-white" style="font-size: 21px; letter-spacing: 0.5px;">Executive Performance Dashboard</h3>
-                            <p class="text-white-50 small mb-0"><t t-esc="state.data and state.data.filters ? state.data.filters.user_role_label : 'Cross-Tier Lifecycle &amp; Governance Monitoring (Planning &amp; HR)'"/></p>
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                <h3 class="pms-dash-hero-title">
+                                    <t t-if="state.data and state.data.is_employee_view">My Performance Hub</t>
+                                    <t t-else="">Executive Performance Dashboard</t>
+                                </h3>
+                                <span class="pms-dash-brand-pill">BUNNA BANK S.C.</span>
+                                <span class="pms-dash-role-pill">
+                                    <t t-esc="state.data and state.data.filters ? state.data.filters.user_role_label : 'Executive Oversight'"/>
+                                </span>
+                            </div>
+                            <p class="pms-dash-hero-sub">
+                                <t t-if="state.data and state.data.is_employee_view and state.data.employee_data">
+                                    <t t-esc="state.data.employee_data.employee_name"/> · <t t-esc="state.data.employee_data.job_title"/>
+                                    <t t-if="state.data.employee_data.operating_unit"> · <t t-esc="state.data.employee_data.operating_unit"/></t>
+                                </t>
+                                <t t-else="">
+                                    Cross-Tier Balanced Scorecard Alignment, Position Coverage &amp; Appraisal Governance
+                                </t>
+                            </p>
                         </div>
                     </div>
 
-                    <!-- Dynamic Filter Controls -->
-                    <div class="d-flex flex-wrap align-items-center gap-2" t-if="state.data and state.data.filters">
+                    <!-- Right: Cycle Health Pill & Executive Actions -->
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="pms-dash-health-pill" t-if="state.data and state.data.kpis"
+                             t-on-click="() => this.openRejectionsOrPending(state.data.kpis.rejected_count > 0 ? 'rejected' : 'notified')"
+                             title="Click to inspect pending or rejected items">
+                            <span t-att-class="'pms-health-dot ' + (state.data.kpis.rejected_count > 0 ? 'alert' : (state.data.kpis.pending_count > 0 ? 'warn' : 'ok'))"/>
+                            <span style="opacity: 0.8;">CYCLE HEALTH:</span>
+                            <t t-if="state.data.kpis.rejected_count == 0 and state.data.kpis.pending_count == 0">
+                                <span style="color: #d9f99d;">ALL ON TRACK</span>
+                            </t>
+                            <t t-else="">
+                                <span>
+                                    <t t-esc="state.data.kpis.pending_count"/> PENDING · <t t-esc="state.data.kpis.rejected_count"/> REJECTED
+                                </span>
+                            </t>
+                        </div>
+
+                        <button type="button" class="btn pms-dash-glass-btn" t-on-click="onRefreshClick">
+                            <i class="fa fa-refresh me-1" t-att-class="state.loading ? 'fa-spin' : ''"/> Refresh
+                        </button>
+
+                        <button type="button" class="btn pms-dash-gold-btn" t-if="state.data"
+                                t-on-click="() => state.data.is_employee_view ? this.openMyAppraisal() : this.openAppraisalsCard()">
+                            <i class="fa fa-trophy me-1"/> <t t-if="state.data.is_employee_view">My Appraisals</t><t t-else="">Appraisals</t>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==================== Clean Horizontal Context & Filter Strip ==================== -->
+            <div class="pms-dash-filter-bar mb-4" t-if="state.data and state.data.filters">
+                <div class="d-flex flex-wrap align-items-end justify-content-between gap-3">
+                    <div class="d-flex flex-wrap align-items-center gap-3 flex-grow-1">
                         <!-- Fiscal Year -->
                         <div class="d-flex flex-column">
                             <label class="pms-filter-label">Fiscal Year</label>
@@ -32,8 +81,8 @@
 
                         <!-- Appraisal Period -->
                         <div class="d-flex flex-column">
-                            <label class="pms-filter-label">Period</label>
-                            <select class="form-select form-select-sm pms-filter-select" style="min-width: 130px;"
+                            <label class="pms-filter-label">Appraisal Period</label>
+                            <select class="form-select form-select-sm pms-filter-select" style="min-width: 135px;"
                                     t-on-change="(ev) => this.onFilterChange('appraisal_period_id', ev)">
                                 <option value="all">All Periods</option>
                                 <t t-foreach="state.data.filters.appraisal_periods" t-as="p" t-key="p.id">
@@ -43,9 +92,12 @@
                         </div>
 
                         <!-- Tier Level -->
-                        <div class="d-flex flex-column">
-                            <label class="pms-filter-label">Tier Filter <t t-if="state.data.filters.tier_readonly"><i class="fa fa-lock ms-1 text-white-50" title="Locked for Managers"/></t></label>
-                            <select class="form-select form-select-sm pms-filter-select" style="min-width: 130px;"
+                        <div class="d-flex flex-column" t-if="!state.data.is_employee_view">
+                            <label class="pms-filter-label">
+                                Tier Scope
+                                <t t-if="state.data.filters.tier_readonly"><i class="fa fa-lock ms-1 text-muted" title="Locked for Managers"/></t>
+                            </label>
+                            <select class="form-select form-select-sm pms-filter-select" style="min-width: 145px;"
                                     t-att-disabled="state.data.filters.tier_readonly ? 'disabled' : undefined"
                                     t-on-change="(ev) => this.onFilterChange('tier', ev)">
                                 <option value="all" t-att-selected="state.filters.tier == 'all'" t-if="!state.data.filters.tier_readonly">All Tiers (1-3)</option>
@@ -56,9 +108,12 @@
                         </div>
 
                         <!-- Operating Unit -->
-                        <div class="d-flex flex-column" t-if="state.data.filters.operating_units and state.data.filters.operating_units.length">
-                            <label class="pms-filter-label">Operating Unit <t t-if="state.data.filters.operating_unit_readonly"><i class="fa fa-lock ms-1 text-white-50" title="Locked for Managers"/></t></label>
-                            <select class="form-select form-select-sm pms-filter-select" style="min-width: 140px;"
+                        <div class="d-flex flex-column" t-if="!state.data.is_employee_view and state.data.filters.operating_units and state.data.filters.operating_units.length">
+                            <label class="pms-filter-label">
+                                Operating Unit
+                                <t t-if="state.data.filters.operating_unit_readonly"><i class="fa fa-lock ms-1 text-muted" title="Locked for Managers"/></t>
+                            </label>
+                            <select class="form-select form-select-sm pms-filter-select" style="min-width: 155px;"
                                     t-att-disabled="state.data.filters.operating_unit_readonly ? 'disabled' : undefined"
                                     t-on-change="(ev) => this.onFilterChange('operating_unit_id', ev)">
                                 <option value="all" t-if="!state.data.filters.operating_unit_readonly">All Units</option>
@@ -71,7 +126,7 @@
                         <!-- Department -->
                         <div class="d-flex flex-column" t-if="state.data.filters.show_department_filter and state.data.filters.departments and state.data.filters.departments.length">
                             <label class="pms-filter-label">Department</label>
-                            <select class="form-select form-select-sm pms-filter-select" style="min-width: 140px;"
+                            <select class="form-select form-select-sm pms-filter-select" style="min-width: 155px;"
                                     t-on-change="(ev) => this.onFilterChange('department_id', ev)">
                                 <option value="all">All Depts</option>
                                 <t t-foreach="state.data.filters.departments" t-as="d" t-key="d.id">
@@ -79,45 +134,528 @@
                                 </t>
                             </select>
                         </div>
+                    </div>
 
-                        <!-- Refresh -->
-                        <div class="d-flex flex-column justify-content-end">
-                            <button class="btn btn-sm btn-light fw-bold shadow-sm" style="height: 32px; margin-top: 19px; border-radius: 6px;" t-on-click="onRefreshClick">
-                                <i class="fa fa-refresh me-1" t-att-class="state.loading ? 'fa-spin' : ''"/> Refresh
-                            </button>
-                        </div>
+                    <div class="d-none d-lg-flex align-items-center gap-2 text-muted" style="font-size: 11.5px;">
+                        <i class="fa fa-info-circle" style="color: #8f3b1e;"/>
+                        <span>Click any metric card or status pill to drill down</span>
                     </div>
                 </div>
             </div>
 
             <!-- Loading Spinner -->
             <div t-if="state.loading" class="text-center py-5">
-                <div class="spinner-border text-success" role="status" style="width: 3rem; height: 3rem;">
+                <div class="spinner-border" role="status" style="width: 3rem; height: 3rem; color: #7c321a;">
                     <span class="visually-hidden">Loading dashboard...</span>
                 </div>
                 <div class="text-muted mt-2 fw-semibold">Aggregating performance metrics...</div>
             </div>
 
+            <!-- Error State -->
+            <div t-if="!state.loading and state.error" class="alert alert-danger d-flex align-items-center justify-content-between gap-2 my-3">
+                <div>
+                    <i class="fa fa-exclamation-triangle me-2"/>
+                    <strong>Dashboard Error:</strong> <t t-esc="state.error"/>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-danger" t-on-click="onRefreshClick">Retry</button>
+            </div>
+
             <!-- Dashboard Content -->
             <div t-if="!state.loading and state.data">
 
-                <!-- KPI Metric Cards Row -->
+                <!-- ==================== Employee Personal "My Performance Hub" ==================== -->
+                <t t-if="state.data.is_employee_view and state.data.employee_data">
+                    <t t-set="empData" t-value="state.data.employee_data"/>
+
+                    <!-- Action Required Alerts -->
+                    <div class="mb-4" t-if="empData.alerts and empData.alerts.length">
+                        <div class="d-flex flex-column gap-2">
+                            <t t-foreach="empData.alerts" t-as="al" t-key="al.model + '_' + al.res_id">
+                                <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-0 shadow-sm"
+                                     style="border-left: 4px solid #c8922d; background: #fffbeb;">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <i class="fa fa-bell text-warning fs-5"/>
+                                        <div>
+                                            <div class="fw-bold text-dark"><t t-esc="al.title"/></div>
+                                            <div class="small text-muted"><t t-esc="al.subtitle"/></div>
+                                        </div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-primary"
+                                            t-on-click="() => this.openRecord(al.model, al.res_id)">
+                                        <t t-esc="al.btn_label"/> →
+                                    </button>
+                                </div>
+                            </t>
+                        </div>
+                    </div>
+
+                    <!-- 4 Personal KPI Cards -->
+                    <div class="row g-3 mb-4">
+                        <!-- Card 1: My Scorecard Status -->
+                        <div class="col-12 col-sm-6 col-xl-3">
+                            <div class="pms-kpi-card clickable d-flex flex-column justify-content-between"
+                                 t-on-click="() => this.openMyScorecard()">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div class="d-flex align-items-start gap-3">
+                                        <div class="pms-kpi-icon olive">
+                                            <i class="fa fa-list-alt"/>
+                                        </div>
+                                        <div>
+                                            <div class="pms-kpi-label">My Scorecard</div>
+                                            <div class="pms-kpi-value mt-1" style="font-size: 20px;">
+                                                <t t-esc="empData.scorecard.state_label"/>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <span class="pms-soft-badge olive">
+                                        <t t-esc="empData.scorecard.kpi_count"/> KPIs
+                                    </span>
+                                </div>
+                                <div class="mt-3 d-flex justify-content-between align-items-center">
+                                    <span class="pms-kpi-sub">Total Weight: <t t-esc="empData.scorecard.total_weight"/>%</span>
+                                    <span class="fw-bold" style="font-size: 11px; color: #425727;">Open →</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card 2: Own KPI Score -->
+                        <div class="col-12 col-sm-6 col-xl-3">
+                            <div class="pms-kpi-card clickable d-flex flex-column justify-content-between"
+                                 t-on-click="() => this.openMyAppraisal()">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div class="d-flex align-items-start gap-3">
+                                        <div class="pms-kpi-icon espresso">
+                                            <i class="fa fa-bullseye"/>
+                                        </div>
+                                        <div>
+                                            <div class="pms-kpi-label">Own KPI Score</div>
+                                            <div class="pms-kpi-value mt-1"><t t-esc="empData.appraisal.own_score"/>%</div>
+                                        </div>
+                                    </div>
+                                    <span class="pms-soft-badge espresso">
+                                        <t t-esc="empData.appraisal.state_label"/>
+                                    </span>
+                                </div>
+                                <div class="mt-3">
+                                    <div class="pms-progress-track">
+                                        <div class="pms-progress-fill espresso"
+                                             t-att-style="'width: ' + Math.min(100, empData.appraisal.own_score || 0) + '%;'"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card 3: Work Unit Allocation -->
+                        <div class="col-12 col-sm-6 col-xl-3">
+                            <div class="pms-kpi-card clickable d-flex flex-column justify-content-between"
+                                 t-on-click="() => this.openMyAppraisal()">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div class="d-flex align-items-start gap-3">
+                                        <div class="pms-kpi-icon gold">
+                                            <i class="fa fa-building-o"/>
+                                        </div>
+                                        <div>
+                                            <div class="pms-kpi-label">Work Unit Score</div>
+                                            <div class="pms-kpi-value mt-1"><t t-esc="empData.appraisal.ou_score"/>%</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="mt-3">
+                                    <span class="pms-kpi-sub"><t t-esc="empData.appraisal.alloc_label"/></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card 4: Final Average Score & Rating -->
+                        <div class="col-12 col-sm-6 col-xl-3">
+                            <div class="pms-kpi-card clickable d-flex flex-column justify-content-between"
+                                 t-on-click="() => this.openMyAppraisal()">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div class="d-flex align-items-start gap-3">
+                                        <div class="pms-kpi-icon olive">
+                                            <i class="fa fa-trophy"/>
+                                        </div>
+                                        <div>
+                                            <div class="pms-kpi-label">Final Average Score</div>
+                                            <div class="pms-kpi-value mt-1"><t t-esc="empData.appraisal.average_score"/>%</div>
+                                        </div>
+                                    </div>
+                                    <span class="pms-soft-badge olive">
+                                        <t t-esc="empData.appraisal.rating"/>
+                                    </span>
+                                </div>
+                                <div class="mt-3">
+                                    <div class="pms-progress-track">
+                                        <div class="pms-progress-fill olive"
+                                             t-att-style="'width: ' + Math.min(100, empData.appraisal.average_score || 0) + '%;'"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- My Scorecard & Appraisal Status Hub (Draft / Notified / Accepted / Confirmed / Rejected) -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-lg-6">
+                            <div class="pms-section-card h-100 d-flex flex-column">
+                                <div class="py-2 px-3 pms-hub-header-planning d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                              style="width: 26px; height: 26px; background: #eef3e8; color: #425727;">
+                                            <i class="fa fa-list-alt"/>
+                                        </span>
+                                        <span class="pms-section-label">My Scorecard Statuses</span>
+                                    </div>
+                                    <span class="pms-soft-badge olive" style="font-size: 10px;">
+                                        Total: <t t-esc="empData.sc_status_counts.total"/>
+                                    </span>
+                                </div>
+                                <div class="p-3 bg-white flex-grow-1">
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                                        <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openMyStatusList('t3.scorecard', 'notified', 'My Scorecards - Not Accepted (Pending)')">
+                                            Pending Accept <span class="pms-chip-count"><t t-esc="empData.sc_status_counts.notified"/></span>
+                                        </span>
+                                        <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openMyStatusList('t3.scorecard', 'accepted', 'My Scorecards - Accepted')">
+                                            Accepted <span class="pms-chip-count"><t t-esc="empData.sc_status_counts.accepted"/></span>
+                                        </span>
+                                        <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openMyStatusList('t3.scorecard', 'confirmed', 'My Scorecards - Confirmed')">
+                                            Confirmed <span class="pms-chip-count"><t t-esc="empData.sc_status_counts.confirmed"/></span>
+                                        </span>
+                                        <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openMyStatusList('t3.scorecard', 'rejected', 'My Scorecards - Rejected')">
+                                            Rejected <span class="pms-chip-count"><t t-esc="empData.sc_status_counts.rejected"/></span>
+                                        </span>
+                                    </div>
+                                    <div class="table-responsive" style="max-height: 220px;">
+                                        <table class="table table-hover align-middle mb-0" style="font-size: 12px;">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>Period</th>
+                                                    <th>Status</th>
+                                                    <th>Accept By</th>
+                                                    <th class="text-end">Action</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <t t-if="empData.scorecard_rows and empData.scorecard_rows.length">
+                                                    <t t-foreach="empData.scorecard_rows" t-as="sc" t-key="sc.id">
+                                                        <tr>
+                                                            <td>
+                                                                <div class="fw-semibold text-dark"><t t-esc="sc.period or sc.name"/></div>
+                                                                <div class="text-muted" style="font-size: 11px;"><t t-esc="sc.fiscal_year"/> · <t t-esc="sc.weight"/>%</div>
+                                                            </td>
+                                                            <td>
+                                                                <span t-att-class="'pms-soft-badge ' + (sc.needs_acceptance ? 'gold' : (sc.state == 'rejected' ? 'crimson' : (sc.is_accepted_or_done ? 'olive' : 'espresso')))">
+                                                                    <t t-esc="sc.state_label"/>
+                                                                </span>
+                                                            </td>
+                                                            <td class="text-muted"><t t-esc="sc.accept_by or '-'"/></td>
+                                                            <td class="text-end">
+                                                                <button type="button"
+                                                                        t-att-class="'btn btn-sm ' + (sc.needs_acceptance ? 'btn-warning fw-bold' : 'pms-action-link-btn')"
+                                                                        t-on-click="() => this.openRecord('t3.scorecard', sc.id)">
+                                                                    <t t-if="sc.needs_acceptance">Accept Now →</t>
+                                                                    <t t-else="">Open</t>
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    </t>
+                                                </t>
+                                                <t t-else="">
+                                                    <tr>
+                                                        <td colspan="4" class="text-center text-muted py-3">No scorecards found for this Fiscal Year.</td>
+                                                    </tr>
+                                                </t>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-6">
+                            <div class="pms-section-card h-100 d-flex flex-column">
+                                <div class="py-2 px-3 pms-hub-header-hr d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                              style="width: 26px; height: 26px; background: #f6ebe9; color: #7c321a;">
+                                            <i class="fa fa-trophy"/>
+                                        </span>
+                                        <span class="pms-section-label">My Appraisal Statuses</span>
+                                    </div>
+                                    <span class="pms-soft-badge espresso" style="font-size: 10px;">
+                                        Total: <t t-esc="empData.app_status_counts.total"/>
+                                    </span>
+                                </div>
+                                <div class="p-3 bg-white flex-grow-1">
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                                        <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openMyStatusList('t3.appraisal', 'notified', 'My Appraisals - Not Accepted (Pending)')">
+                                            Pending Accept <span class="pms-chip-count"><t t-esc="empData.app_status_counts.notified"/></span>
+                                        </span>
+                                        <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openMyStatusList('t3.appraisal', 'accepted', 'My Appraisals - Accepted')">
+                                            Accepted <span class="pms-chip-count"><t t-esc="empData.app_status_counts.accepted"/></span>
+                                        </span>
+                                        <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openMyStatusList('t3.appraisal', 'confirmed', 'My Appraisals - Confirmed')">
+                                            Confirmed <span class="pms-chip-count"><t t-esc="empData.app_status_counts.confirmed"/></span>
+                                        </span>
+                                        <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openMyStatusList('t3.appraisal', 'rejected', 'My Appraisals - Rejected')">
+                                            Rejected <span class="pms-chip-count"><t t-esc="empData.app_status_counts.rejected"/></span>
+                                        </span>
+                                    </div>
+                                    <div class="table-responsive" style="max-height: 220px;">
+                                        <table class="table table-hover align-middle mb-0" style="font-size: 12px;">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>Period</th>
+                                                    <th>Status</th>
+                                                    <th class="text-end">Final Score</th>
+                                                    <th class="text-end">Action</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <t t-if="empData.appraisal_rows and empData.appraisal_rows.length">
+                                                    <t t-foreach="empData.appraisal_rows" t-as="ap" t-key="ap.id">
+                                                        <tr>
+                                                            <td>
+                                                                <div class="fw-semibold text-dark"><t t-esc="ap.period or ap.name"/></div>
+                                                                <div class="text-muted" style="font-size: 11px;"><t t-esc="ap.fiscal_year"/> · <t t-esc="ap.rating"/></div>
+                                                            </td>
+                                                            <td>
+                                                                <span t-att-class="'pms-soft-badge ' + (ap.needs_acceptance ? 'gold' : (ap.state == 'rejected' ? 'crimson' : (ap.is_accepted_or_done ? 'olive' : 'espresso')))">
+                                                                    <t t-esc="ap.state_label"/>
+                                                                </span>
+                                                            </td>
+                                                            <td class="text-end fw-bold"><t t-esc="ap.avg_score"/>%</td>
+                                                            <td class="text-end">
+                                                                <button type="button"
+                                                                        t-att-class="'btn btn-sm ' + (ap.needs_acceptance ? 'btn-warning fw-bold' : 'pms-action-link-btn')"
+                                                                        t-on-click="() => this.openRecord('t3.appraisal', ap.id)">
+                                                                    <t t-if="ap.needs_acceptance">Accept Now →</t>
+                                                                    <t t-else="">Open</t>
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    </t>
+                                                </t>
+                                                <t t-else="">
+                                                    <tr>
+                                                        <td colspan="4" class="text-center text-muted py-3">No appraisals found for this Fiscal Year.</td>
+                                                    </tr>
+                                                </t>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Middle Row: Perspective Breakdown Chart & My KPI Table -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-lg-5">
+                            <div class="pms-section-card h-100 d-flex flex-column">
+                                <div class="pms-section-header">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                              style="width: 26px; height: 26px; background: #fbf5e6; color: #8c6316;">
+                                            <i class="fa fa-bar-chart"/>
+                                        </span>
+                                        <span class="pms-section-label">My Perspective Breakdown</span>
+                                    </div>
+                                    <span class="pms-soft-badge gold" style="font-size: 10px;">Weight vs Score</span>
+                                </div>
+                                <div class="pms-section-body flex-grow-1" style="min-height: 260px;">
+                                    <canvas t-ref="perspectiveChart"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-7">
+                            <div class="pms-section-card h-100 d-flex flex-column">
+                                <div class="pms-section-header">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                              style="width: 26px; height: 26px; background: #eef3e8; color: #425727;">
+                                            <i class="fa fa-tasks"/>
+                                        </span>
+                                        <span class="pms-section-label">My KPIs &amp; Measurements</span>
+                                    </div>
+                                    <span class="pms-soft-badge olive" style="font-size: 10px;">
+                                        <t t-esc="empData.kpi_lines.length"/> Measures
+                                    </span>
+                                </div>
+                                <div class="pms-section-body p-0 flex-grow-1 table-responsive" style="max-height: 300px;">
+                                    <table class="table table-hover align-middle mb-0" style="font-size: 12.5px;">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>Measurement</th>
+                                                <th>Perspective</th>
+                                                <th class="text-end">Weight</th>
+                                                <th class="text-end">Target</th>
+                                                <th class="text-end">Uploaded</th>
+                                                <th class="text-end">Score</th>
+                                                <th>Rating</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <t t-if="empData.kpi_lines and empData.kpi_lines.length">
+                                                <t t-foreach="empData.kpi_lines" t-as="kl" t-key="kl.id">
+                                                    <tr>
+                                                        <td class="fw-semibold text-dark"><t t-esc="kl.measure"/></td>
+                                                        <td><span class="pms-soft-badge olive"><t t-esc="kl.perspective"/></span></td>
+                                                        <td class="text-end"><t t-esc="kl.weight"/>%</td>
+                                                        <td class="text-end"><t t-esc="kl.target"/></td>
+                                                        <td class="text-end"><t t-esc="kl.uploaded_value"/></td>
+                                                        <td class="text-end fw-bold"><t t-esc="kl.score"/></td>
+                                                        <td><t t-esc="kl.rating"/></td>
+                                                    </tr>
+                                                </t>
+                                            </t>
+                                            <t t-else="">
+                                                <tr>
+                                                    <td colspan="7" class="text-center text-muted py-4">
+                                                        No scorecard or appraisal KPI lines found for this period.
+                                                    </td>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bottom Row: Latest Supervisor Feedback & Period-over-Period Trend -->
+                    <div class="row g-3">
+                        <div class="col-12 col-lg-5">
+                            <div class="pms-section-card h-100 d-flex flex-column">
+                                <div class="pms-section-header">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                              style="width: 26px; height: 26px; background: #f6ebe9; color: #7c321a;">
+                                            <i class="fa fa-comments"/>
+                                        </span>
+                                        <span class="pms-section-label">Supervisor Feedback &amp; Reply</span>
+                                    </div>
+                                    <button type="button" class="btn btn-sm pms-action-link-btn"
+                                            t-on-click="() => this.openMyFeedbacks()">
+                                        <t t-if="empData.feedback.state == 'submitted'">Reply Now →</t>
+                                        <t t-else="">View All (<t t-esc="empData.feedback.total_count"/>) →</t>
+                                    </button>
+                                </div>
+                                <div class="pms-section-body flex-grow-1">
+                                    <t t-if="empData.feedback.id">
+                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                            <strong class="text-dark"><t t-esc="empData.feedback.name"/></strong>
+                                            <span t-att-class="'pms-soft-badge ' + (empData.feedback.state == 'replied' ? 'olive' : 'gold')">
+                                                <t t-esc="empData.feedback.state_label"/>
+                                            </span>
+                                        </div>
+                                        <div class="small text-muted mb-3">
+                                            Supervisor: <strong class="text-dark"><t t-esc="empData.feedback.supervisor"/></strong>
+                                            <t t-if="empData.feedback.date"> · <t t-esc="empData.feedback.date"/></t>
+                                        </div>
+                                        <div class="d-flex flex-wrap gap-2">
+                                            <span t-att-class="'pms-soft-badge ' + (empData.feedback.strengths_replied ? 'olive' : 'gold')">
+                                                <i t-att-class="'fa me-1 ' + (empData.feedback.strengths_replied ? 'fa-check' : 'fa-clock-o')"/>Strengths Reply
+                                            </span>
+                                            <span t-att-class="'pms-soft-badge ' + (empData.feedback.weaknesses_replied ? 'olive' : 'gold')">
+                                                <i t-att-class="'fa me-1 ' + (empData.feedback.weaknesses_replied ? 'fa-check' : 'fa-clock-o')"/>Weaknesses Reply
+                                            </span>
+                                            <span t-att-class="'pms-soft-badge ' + (empData.feedback.recommendation_replied ? 'olive' : 'gold')">
+                                                <i t-att-class="'fa me-1 ' + (empData.feedback.recommendation_replied ? 'fa-check' : 'fa-clock-o')"/>Recommendation Reply
+                                            </span>
+                                        </div>
+                                    </t>
+                                    <t t-else="">
+                                        <div class="text-center text-muted py-4">
+                                            No supervisor feedback submitted for this period yet.
+                                        </div>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-7">
+                            <div class="pms-section-card h-100 d-flex flex-column">
+                                <div class="pms-section-header">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                              style="width: 26px; height: 26px; background: #eef3e8; color: #425727;">
+                                            <i class="fa fa-line-chart"/>
+                                        </span>
+                                        <span class="pms-section-label">My Appraisal History Across Periods</span>
+                                    </div>
+                                </div>
+                                <div class="pms-section-body p-0 flex-grow-1 table-responsive">
+                                    <table class="table table-hover align-middle mb-0" style="font-size: 12.5px;">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>Period</th>
+                                                <th class="text-end">Own Score</th>
+                                                <th class="text-end">Work Unit</th>
+                                                <th class="text-end">Final Avg</th>
+                                                <th>Rating</th>
+                                                <th>Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <t t-if="empData.trend and empData.trend.length">
+                                                <t t-foreach="empData.trend" t-as="tr" t-key="tr.id">
+                                                    <tr style="cursor: pointer;" t-on-click="() => this.openRecord('t3.appraisal', tr.id)">
+                                                        <td class="fw-semibold text-dark"><t t-esc="tr.label"/></td>
+                                                        <td class="text-end"><t t-esc="tr.own_score"/>%</td>
+                                                        <td class="text-end"><t t-esc="tr.ou_score"/>%</td>
+                                                        <td class="text-end fw-bold"><t t-esc="tr.avg_score"/>%</td>
+                                                        <td><span class="pms-soft-badge olive"><t t-esc="tr.rating"/></span></td>
+                                                        <td class="text-muted"><t t-esc="tr.state"/></td>
+                                                    </tr>
+                                                </t>
+                                            </t>
+                                            <t t-else="">
+                                                <tr>
+                                                    <td colspan="6" class="text-center text-muted py-4">
+                                                        No historical appraisals recorded yet.
+                                                    </td>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <t t-else="">
+
+                <!-- ==================== Executive KPI Metric Cards Row ==================== -->
                 <div class="row g-3 mb-4">
                     <!-- Card 1: Total Scorecards -->
                     <div class="col-12 col-sm-6 col-xl-3">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 p-3 position-relative overflow-hidden"
-                             style="border-left: 4px solid #425727 !important; cursor: pointer;"
+                        <div class="pms-kpi-card clickable d-flex flex-column justify-content-between"
                              t-on-click="() => this.openScorecardsCard()">
-                            <div class="d-flex justify-content-between align-items-start">
-                                <div>
-                                    <div class="text-muted small fw-bold text-uppercase" style="letter-spacing: 0.5px; font-size: 11px;">Total Scorecards</div>
-                                    <div class="fs-3 fw-bold text-dark mt-1"><t t-esc="state.data.kpis.total_scorecards"/></div>
-                                    <div class="small mt-1 text-muted">
-                                        <span class="badge bg-success" style="font-size: 10.5px;"><t t-esc="state.data.kpis.sc_completion_rate"/>%</span> Confirmed Rate
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div class="d-flex align-items-start gap-3">
+                                    <div class="pms-kpi-icon olive">
+                                        <i class="fa fa-list-alt"/>
+                                    </div>
+                                    <div>
+                                        <div class="pms-kpi-label">Total Scorecards</div>
+                                        <div class="pms-kpi-value mt-1"><t t-esc="state.data.kpis.total_scorecards"/></div>
                                     </div>
                                 </div>
-                                <div class="p-2 rounded-circle" style="background-color: #edf7ed; color: #425727;">
-                                    <i class="fa fa-list-alt fa-lg"/>
+                                <span class="pms-soft-badge olive">
+                                    <t t-esc="state.data.kpis.sc_completion_rate"/>%
+                                </span>
+                            </div>
+                            <div class="mt-3">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="pms-kpi-sub">Confirmed completion rate</span>
+                                    <span class="fw-bold" style="font-size: 11px; color: #425727;">View All →</span>
+                                </div>
+                                <div class="pms-progress-track">
+                                    <div class="pms-progress-fill olive"
+                                         t-att-style="'width: ' + Math.min(100, state.data.kpis.sc_completion_rate || 0) + '%;'"/>
                                 </div>
                             </div>
                         </div>
@@ -125,19 +663,30 @@
 
                     <!-- Card 2: Total Appraisals -->
                     <div class="col-12 col-sm-6 col-xl-3">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 p-3 position-relative overflow-hidden"
-                             style="border-left: 4px solid #541718 !important; cursor: pointer;"
+                        <div class="pms-kpi-card clickable d-flex flex-column justify-content-between"
                              t-on-click="() => this.openAppraisalsCard()">
-                            <div class="d-flex justify-content-between align-items-start">
-                                <div>
-                                    <div class="text-muted small fw-bold text-uppercase" style="letter-spacing: 0.5px; font-size: 11px;">Total Appraisals</div>
-                                    <div class="fs-3 fw-bold text-dark mt-1"><t t-esc="state.data.kpis.total_appraisals"/></div>
-                                    <div class="small mt-1 text-muted">
-                                        <span class="badge" style="background-color: #541718; font-size: 10.5px;"><t t-esc="state.data.kpis.app_completion_rate"/>%</span> Confirmed
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div class="d-flex align-items-start gap-3">
+                                    <div class="pms-kpi-icon espresso">
+                                        <i class="fa fa-trophy"/>
+                                    </div>
+                                    <div>
+                                        <div class="pms-kpi-label">Total Appraisals</div>
+                                        <div class="pms-kpi-value mt-1"><t t-esc="state.data.kpis.total_appraisals"/></div>
                                     </div>
                                 </div>
-                                <div class="p-2 rounded-circle" style="background-color: #fbf0f0; color: #541718;">
-                                    <i class="fa fa-trophy fa-lg"/>
+                                <span class="pms-soft-badge espresso">
+                                    <t t-esc="state.data.kpis.app_completion_rate"/>%
+                                </span>
+                            </div>
+                            <div class="mt-3">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="pms-kpi-sub">Confirmed &amp; finalized</span>
+                                    <span class="fw-bold" style="font-size: 11px; color: #6e231c;">View All →</span>
+                                </div>
+                                <div class="pms-progress-track">
+                                    <div class="pms-progress-fill espresso"
+                                         t-att-style="'width: ' + Math.min(100, state.data.kpis.app_completion_rate || 0) + '%;'"/>
                                 </div>
                             </div>
                         </div>
@@ -145,226 +694,637 @@
 
                     <!-- Card 3: Enterprise Average Score -->
                     <div class="col-12 col-sm-6 col-xl-3">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 p-3 position-relative overflow-hidden"
-                             style="border-left: 4px solid #0288d1 !important;">
-                            <div class="d-flex justify-content-between align-items-start">
-                                <div>
-                                    <div class="text-muted small fw-bold text-uppercase" style="letter-spacing: 0.5px; font-size: 11px;">Enterprise Average Score</div>
-                                    <div class="fs-3 fw-bold text-dark mt-1">
-                                        <t t-esc="state.data.kpis.average_score"/>%
+                        <div class="pms-kpi-card d-flex flex-column justify-content-between">
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div class="d-flex align-items-start gap-3">
+                                    <div class="pms-kpi-icon gold">
+                                        <i class="fa fa-line-chart"/>
                                     </div>
-                                    <div class="small mt-1 text-muted">
-                                        Overall Evaluated Average
+                                    <div>
+                                        <div class="pms-kpi-label">
+                                            <t t-if="state.filters.tier == 't1'">Corporate Avg Score</t>
+                                            <t t-elif="state.filters.tier == 't2'">Division Avg Score</t>
+                                            <t t-elif="state.filters.tier == 't3'">Employee Avg Score</t>
+                                            <t t-else="">Enterprise Avg Score</t>
+                                        </div>
+                                        <div class="pms-kpi-value mt-1">
+                                            <t t-esc="state.data.kpis.average_score"/><span style="font-size: 16px; font-weight: 700; color: #64748b; margin-left: 2px;">%</span>
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="p-2 rounded-circle" style="background-color: #e1f5fe; color: #0288d1;">
-                                    <i class="fa fa-line-chart fa-lg"/>
+                                <span class="pms-soft-badge gold">
+                                    <i class="fa fa-check-circle"/> <t t-esc="state.data.kpis.confirmed_appraisals || 0"/> Rated
+                                </span>
+                            </div>
+                            <div class="mt-3">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="pms-kpi-sub">Overall evaluated benchmark</span>
+                                    <span class="fw-bold" style="font-size: 11px; color: #9a640b;">
+                                        <t t-esc="state.data.kpis.average_score"/> / 100
+                                    </span>
+                                </div>
+                                <div class="pms-progress-track">
+                                    <div class="pms-progress-fill gold-olive"
+                                         t-att-style="'width: ' + Math.min(100, state.data.kpis.average_score || 0) + '%;'"/>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Card 4: Action Required (Pending & Rejected) -->
+                    <!-- Card 4: Attention Required (Pending & Rejected) -->
                     <div class="col-12 col-sm-6 col-xl-3">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 p-3 position-relative overflow-hidden"
-                             style="border-left: 4px solid #d32f2f !important;">
-                            <div class="d-flex justify-content-between align-items-start">
-                                <div class="w-100">
-                                    <div class="text-muted small fw-bold text-uppercase" style="letter-spacing: 0.5px; font-size: 11px;">Rejections &amp; Pending</div>
-                                    <div class="d-flex align-items-center gap-2 mt-1">
-                                        <span class="fs-5 fw-bold text-danger" style="cursor: pointer;"
-                                              t-on-click="() => this.openRejectionsOrPending('rejected')" title="Click to view rejected records">
-                                            <t t-esc="state.data.kpis.rejected_count"/> Rejected
-                                        </span>
-                                        <span class="text-muted">|</span>
-                                        <span class="fs-5 fw-bold text-warning" style="cursor: pointer;"
-                                              t-on-click="() => this.openRejectionsOrPending('notified')" title="Click to view pending records">
-                                            <t t-esc="state.data.kpis.pending_count"/> Pending
-                                        </span>
+                        <div class="pms-kpi-card d-flex flex-column justify-content-between">
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div class="d-flex align-items-start gap-3">
+                                    <div class="pms-kpi-icon crimson">
+                                        <i class="fa fa-exclamation-triangle"/>
                                     </div>
-                                    <div class="small mt-1 text-muted">
-                                        <a href="#" class="text-decoration-none text-danger fw-semibold" t-on-click.prevent="() => this.openRejectionsOrPending('rejected')">View Rejections</a>
-                                        <span class="mx-1 text-muted">•</span>
-                                        <a href="#" class="text-decoration-none text-warning fw-semibold" t-on-click.prevent="() => this.openRejectionsOrPending('notified')">View Pending</a>
+                                    <div>
+                                        <div class="pms-kpi-label">Attention Required</div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                                            <span class="pms-soft-badge gold" style="cursor: pointer; font-size: 12px; padding: 3px 10px;"
+                                                  t-on-click="() => this.openRejectionsOrPending('notified')"
+                                                  title="Click to view pending records">
+                                                <t t-esc="state.data.kpis.pending_count"/> Pending
+                                            </span>
+                                            <span class="pms-soft-badge crimson" style="cursor: pointer; font-size: 12px; padding: 3px 10px;"
+                                                  t-on-click="() => this.openRejectionsOrPending('rejected')"
+                                                  title="Click to view rejected records">
+                                                <t t-esc="state.data.kpis.rejected_count"/> Rejected
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="p-2 rounded-circle" style="background-color: #ffebee; color: #d32f2f;">
-                                    <i class="fa fa-exclamation-triangle fa-lg"/>
-                                </div>
+                            </div>
+                            <div class="mt-3 pt-2 border-top d-flex align-items-center justify-content-between" style="border-color: #f1f3f6 !important; font-size: 11.5px;">
+                                <a href="#" class="text-decoration-none fw-semibold" style="color: #9a640b;"
+                                   t-on-click.prevent="() => this.openRejectionsOrPending('notified')">
+                                    <i class="fa fa-clock-o me-1"/> Open Pending
+                                </a>
+                                <a href="#" class="text-decoration-none fw-semibold" style="color: #a83226;"
+                                   t-on-click.prevent="() => this.openRejectionsOrPending('rejected')">
+                                    <i class="fa fa-times-circle me-1"/> Resolve Rejections
+                                </a>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- ==================== Compact Scorecard Coverage Ribbon ==================== -->
-                <div class="mb-4" t-if="state.data.position_coverage">
-                    <div class="d-flex align-items-center justify-content-between mb-2">
-                        <div class="d-flex align-items-center gap-2">
-                            <i class="fa fa-shield text-success"/>
-                            <span class="fw-bold text-dark" style="font-size: 13.5px; letter-spacing: 0.2px;">Scorecard Position &amp; Unit Coverage</span>
+                <!-- ==================== MODE A: All Tiers View (3-Card Coverage Ribbon + Split Governance Hubs) ==================== -->
+                <t t-if="state.filters.tier == 'all'">
+                    <!-- Compact Scorecard Coverage Ribbon -->
+                    <div class="mb-4" t-if="state.data.position_coverage">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                      style="width: 24px; height: 24px; background: #eef3e8; color: #425727;">
+                                    <i class="fa fa-shield"/>
+                                </span>
+                                <span class="pms-section-label">Scorecard Position &amp; Unit Coverage</span>
+                            </div>
+                            <span class="text-muted" style="font-size: 11px;">Click any card or pill to inspect covered &amp; missing scorecards</span>
                         </div>
-                        <span class="text-muted small" style="font-size: 11px;">Click any card or pill to see which positions/units have or are missing scorecards</span>
+
+                        <div class="row g-3">
+                            <!-- Tier 1 Compact Card -->
+                            <div class="col-12 col-md-4">
+                                <div class="pms-coverage-compact-card pms-coverage-t1-border"
+                                     style="cursor: pointer;"
+                                     t-on-click="() => this.openCoverageModal('t1', 'all')">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="fa fa-building fa-sm" style="color: #541718;"/>
+                                            <span class="fw-bold text-dark" style="font-size: 12.5px;">Corporate (CEO)</span>
+                                        </div>
+                                        <span class="pms-soft-badge espresso" style="font-size: 9.5px; letter-spacing: 0.5px;">TIER 1</span>
+                                    </div>
+                                    <div class="d-flex align-items-center justify-content-between">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="pms-coverage-mini-ring">
+                                                <svg class="pms-coverage-mini-svg" width="46" height="46" viewBox="0 0 46 46">
+                                                    <circle class="pms-coverage-mini-ring-bg" cx="23" cy="23" r="17"/>
+                                                    <circle class="pms-coverage-mini-ring-fill"
+                                                            t-att-stroke="state.data.position_coverage.tier1.coverage_pct >= 100 ? '#425727' : '#a14b27'"
+                                                            cx="23" cy="23" r="17"
+                                                            t-att-stroke-dasharray="(state.data.position_coverage.tier1.coverage_pct / 100 * 106.8).toFixed(1) + ' 106.8'"/>
+                                                </svg>
+                                                <div class="pms-coverage-mini-pct">
+                                                    <t t-esc="state.data.position_coverage.tier1.coverage_pct"/>%
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div class="fw-bold text-dark" style="font-size: 13.5px;">
+                                                    <t t-esc="state.data.position_coverage.tier1.covered_count"/> / <t t-esc="state.data.position_coverage.tier1.total"/> Position
+                                                </div>
+                                                <div class="text-muted" style="font-size: 10.5px;">Chief Executive Officer</div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column align-items-end gap-1">
+                                            <span class="pms-cov-pill covered"
+                                                  t-on-click.stop="() => this.openCoverageModal('t1', 'covered')">
+                                                <i class="fa fa-check-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier1.covered_count"/> Covered
+                                            </span>
+                                            <span class="pms-cov-pill missing"
+                                                  t-on-click.stop="() => this.openCoverageModal('t1', 'missing')">
+                                                <i class="fa fa-times-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier1.uncovered_count"/> Missing
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Tier 2 Compact Card -->
+                            <div class="col-12 col-md-4">
+                                <div class="pms-coverage-compact-card pms-coverage-t2-border"
+                                     style="cursor: pointer;"
+                                     t-on-click="() => this.openCoverageModal('t2', 'all')">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="fa fa-sitemap fa-sm" style="color: #9a640b;"/>
+                                            <span class="fw-bold text-dark" style="font-size: 12.5px;">Operating Units</span>
+                                        </div>
+                                        <span class="pms-soft-badge gold" style="font-size: 9.5px; letter-spacing: 0.5px;">TIER 2</span>
+                                    </div>
+                                    <div class="d-flex align-items-center justify-content-between">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="pms-coverage-mini-ring">
+                                                <svg class="pms-coverage-mini-svg" width="46" height="46" viewBox="0 0 46 46">
+                                                    <circle class="pms-coverage-mini-ring-bg" cx="23" cy="23" r="17"/>
+                                                    <circle class="pms-coverage-mini-ring-fill"
+                                                            t-att-stroke="state.data.position_coverage.tier2.coverage_pct >= 80 ? '#425727' : (state.data.position_coverage.tier2.coverage_pct >= 50 ? '#c8922d' : '#a14b27')"
+                                                            cx="23" cy="23" r="17"
+                                                            t-att-stroke-dasharray="(state.data.position_coverage.tier2.coverage_pct / 100 * 106.8).toFixed(1) + ' 106.8'"/>
+                                                </svg>
+                                                <div class="pms-coverage-mini-pct">
+                                                    <t t-esc="state.data.position_coverage.tier2.coverage_pct"/>%
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div class="fw-bold text-dark" style="font-size: 13.5px;">
+                                                    <t t-esc="state.data.position_coverage.tier2.covered_count"/> / <t t-esc="state.data.position_coverage.tier2.total"/> Units
+                                                </div>
+                                                <div class="text-muted" style="font-size: 10.5px;">Active operating units</div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column align-items-end gap-1">
+                                            <span class="pms-cov-pill covered"
+                                                  t-on-click.stop="() => this.openCoverageModal('t2', 'covered')">
+                                                <i class="fa fa-check-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier2.covered_count"/> Covered
+                                            </span>
+                                            <span class="pms-cov-pill missing"
+                                                  t-on-click.stop="() => this.openCoverageModal('t2', 'missing')">
+                                                <i class="fa fa-times-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier2.uncovered_count"/> Missing
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Tier 3 Compact Card -->
+                            <div class="col-12 col-md-4">
+                                <div class="pms-coverage-compact-card pms-coverage-t3-border"
+                                     style="cursor: pointer;"
+                                     t-on-click="() => this.openCoverageModal('t3', 'all')">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="fa fa-users fa-sm" style="color: #425727;"/>
+                                            <span class="fw-bold text-dark" style="font-size: 12.5px;">Job Positions</span>
+                                        </div>
+                                        <span class="pms-soft-badge olive" style="font-size: 9.5px; letter-spacing: 0.5px;">TIER 3</span>
+                                    </div>
+                                    <div class="d-flex align-items-center justify-content-between">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="pms-coverage-mini-ring">
+                                                <svg class="pms-coverage-mini-svg" width="46" height="46" viewBox="0 0 46 46">
+                                                    <circle class="pms-coverage-mini-ring-bg" cx="23" cy="23" r="17"/>
+                                                    <circle class="pms-coverage-mini-ring-fill"
+                                                            t-att-stroke="state.data.position_coverage.tier3.coverage_pct >= 80 ? '#425727' : (state.data.position_coverage.tier3.coverage_pct >= 50 ? '#c8922d' : '#a14b27')"
+                                                            cx="23" cy="23" r="17"
+                                                            t-att-stroke-dasharray="(state.data.position_coverage.tier3.coverage_pct / 100 * 106.8).toFixed(1) + ' 106.8'"/>
+                                                </svg>
+                                                <div class="pms-coverage-mini-pct">
+                                                    <t t-esc="state.data.position_coverage.tier3.coverage_pct"/>%
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div class="fw-bold text-dark" style="font-size: 13.5px;">
+                                                    <t t-esc="state.data.position_coverage.tier3.covered_count"/> / <t t-esc="state.data.position_coverage.tier3.total"/> Positions
+                                                </div>
+                                                <div class="text-muted" style="font-size: 10.5px;">Distinct positions</div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column align-items-end gap-1">
+                                            <span class="pms-cov-pill covered"
+                                                  t-on-click.stop="() => this.openCoverageModal('t3', 'covered')">
+                                                <i class="fa fa-check-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier3.covered_count"/> Covered
+                                            </span>
+                                            <span class="pms-cov-pill missing"
+                                                  t-on-click.stop="() => this.openCoverageModal('t3', 'missing')">
+                                                <i class="fa fa-times-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier3.uncovered_count"/> Missing
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="row g-3">
-                        <!-- Tier 1 Compact Card -->
-                        <div class="col-12 col-md-4"
-                             t-if="state.filters.tier == 'all' or state.filters.tier == 't1'">
-                            <div class="pms-coverage-compact-card pms-coverage-t1-border"
-                                 style="cursor: pointer;"
-                                 t-on-click="() => this.openCoverageModal('t1', 'all')">
-                                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <!-- Tier Lifecycle &amp; Governance Breakdown (Planning vs HR Directorate) -->
+                    <div class="row g-3 mb-4" t-if="state.data.tier_governance">
+                        <!-- Planning Directorate Hub: Tier 1 & Tier 2 -->
+                        <div class="col-12 col-xl-7">
+                            <div class="pms-section-card h-100">
+                                <div class="py-2 px-3 pms-hub-header-planning d-flex align-items-center justify-content-between">
                                     <div class="d-flex align-items-center gap-2">
-                                        <i class="fa fa-building text-dark fa-sm"/>
-                                        <span class="fw-bold text-dark" style="font-size: 12.5px;">Corporate (CEO)</span>
+                                        <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                              style="width: 26px; height: 26px; background: #eef3e8; color: #425727;">
+                                            <i class="fa fa-line-chart"/>
+                                        </span>
+                                        <span class="pms-section-label">Planning Directorate Monitoring Hub</span>
                                     </div>
-                                    <span class="badge bg-dark" style="font-size: 9.5px; letter-spacing: 0.5px;">TIER 1</span>
+                                    <span class="pms-soft-badge olive" style="font-size: 10px;">Tier 1 &amp; Tier 2 Follow-Up</span>
                                 </div>
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <!-- Mini Ring -->
-                                        <div class="pms-coverage-mini-ring">
-                                            <svg class="pms-coverage-mini-svg" width="44" height="44" viewBox="0 0 44 44">
-                                                <circle class="pms-coverage-mini-ring-bg" cx="22" cy="22" r="17"/>
-                                                <circle class="pms-coverage-mini-ring-fill"
-                                                        t-att-stroke="state.data.position_coverage.tier1.coverage_pct >= 100 ? '#166534' : '#ea580c'"
-                                                        cx="22" cy="22" r="17"
-                                                        t-att-stroke-dasharray="(state.data.position_coverage.tier1.coverage_pct / 100 * 106.8).toFixed(1) + ' 106.8'"/>
-                                            </svg>
-                                            <div class="pms-coverage-mini-pct">
-                                                <t t-esc="state.data.position_coverage.tier1.coverage_pct"/>%
+                                <div class="p-3 bg-white">
+                                    <!-- Tier 1 Corporate -->
+                                    <div class="mb-3 pb-3 border-bottom" style="border-color: #f1f3f6 !important;">
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="pms-soft-badge espresso" style="font-size: 10px;">TIER 1</span>
+                                                <strong class="text-dark" style="font-size: 13px;">Corporate Scorecard &amp; Appraisal</strong>
+                                            </div>
+                                            <div class="small text-muted">
+                                                Scorecards: <strong class="text-dark"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.total"/></strong>
+                                                <span class="mx-1">·</span>
+                                                Appraisals: <strong class="text-dark"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.total"/></strong>
                                             </div>
                                         </div>
-                                        <div>
-                                            <div class="fw-bold text-dark" style="font-size: 13.5px;">
-                                                <t t-esc="state.data.position_coverage.tier1.covered_count"/> / <t t-esc="state.data.position_coverage.tier1.total"/> Position
-                                            </div>
-                                            <div class="text-muted" style="font-size: 10.5px;">Chief Executive Officer</div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                            <span class="text-muted fw-bold text-uppercase" style="font-size: 10px; width: 78px; letter-spacing: 0.4px;">Scorecards:</span>
+                                            <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'draft', 'T1 Corporate Scorecards - Draft')">
+                                                Draft <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.draft"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'notified', 'T1 Corporate Scorecards - Notified')">
+                                                Notified <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.notified"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'accepted', 'T1 Corporate Scorecards - Accepted')">
+                                                Accepted <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.accepted"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'confirmed', 'T1 Corporate Scorecards - Confirmed')">
+                                                Confirmed <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.confirmed"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'rejected', 'T1 Corporate Scorecards - Rejected')">
+                                                Rejected <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.rejected"/></span>
+                                            </span>
+                                        </div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <span class="text-muted fw-bold text-uppercase" style="font-size: 10px; width: 78px; letter-spacing: 0.4px;">Appraisals:</span>
+                                            <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'draft', 'T1 Corporate Appraisals - Draft')">
+                                                Draft <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.draft"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'notified', 'T1 Corporate Appraisals - Notified')">
+                                                Notified <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.notified"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'accepted', 'T1 Corporate Appraisals - Accepted')">
+                                                Accepted <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.accepted"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'confirmed', 'T1 Corporate Appraisals - Confirmed')">
+                                                Confirmed <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.confirmed"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'rejected', 'T1 Corporate Appraisals - Rejected')">
+                                                Rejected <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.rejected"/></span>
+                                            </span>
                                         </div>
                                     </div>
-                                    <div class="d-flex flex-column align-items-end gap-1">
-                                        <span class="pms-cov-pill covered"
-                                              t-on-click.stop="() => this.openCoverageModal('t1', 'covered')">
-                                            <i class="fa fa-check-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier1.covered_count"/> Covered
-                                        </span>
-                                        <span class="pms-cov-pill missing"
-                                              t-on-click.stop="() => this.openCoverageModal('t1', 'missing')">
-                                            <i class="fa fa-times-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier1.uncovered_count"/> Missing
-                                        </span>
+
+                                    <!-- Tier 2 Division & Unit -->
+                                    <div>
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="pms-soft-badge gold" style="font-size: 10px;">TIER 2</span>
+                                                <strong class="text-dark" style="font-size: 13px;">Division &amp; Work Unit Cascades</strong>
+                                            </div>
+                                            <div class="small text-muted">
+                                                Scorecards: <strong class="text-dark"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.total"/></strong>
+                                                <span class="mx-1">·</span>
+                                                Appraisals: <strong class="text-dark"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.total"/></strong>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                            <span class="text-muted fw-bold text-uppercase" style="font-size: 10px; width: 78px; letter-spacing: 0.4px;">Scorecards:</span>
+                                            <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('t2.scorecard', 'draft', 'T2 Division Scorecards - Draft')">
+                                                Draft <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.draft"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('t2.scorecard', 'notified', 'T2 Division Scorecards - Notified')">
+                                                Notified <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.notified"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('t2.scorecard', 'accepted', 'T2 Division Scorecards - Accepted')">
+                                                Accepted <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.accepted"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('t2.scorecard', 'confirmed', 'T2 Division Scorecards - Confirmed')">
+                                                Confirmed <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.confirmed"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('t2.scorecard', 'rejected', 'T2 Division Scorecards - Rejected')">
+                                                Rejected <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.rejected"/></span>
+                                            </span>
+                                        </div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <span class="text-muted fw-bold text-uppercase" style="font-size: 10px; width: 78px; letter-spacing: 0.4px;">Appraisals:</span>
+                                            <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('t2.appraisal', 'draft', 'T2 Division Appraisals - Draft')">
+                                                Draft <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.draft"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('t2.appraisal', 'notified', 'T2 Division Appraisals - Notified')">
+                                                Notified <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.notified"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('t2.appraisal', 'accepted', 'T2 Division Appraisals - Accepted')">
+                                                Accepted <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.accepted"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('t2.appraisal', 'confirmed', 'T2 Division Appraisals - Confirmed')">
+                                                Confirmed <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.confirmed"/></span>
+                                            </span>
+                                            <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('t2.appraisal', 'rejected', 'T2 Division Appraisals - Rejected')">
+                                                Rejected <span class="pms-chip-count"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.rejected"/></span>
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- Tier 2 Compact Card -->
-                        <div class="col-12 col-md-4"
-                             t-if="state.filters.tier == 'all' or state.filters.tier == 't2'">
-                            <div class="pms-coverage-compact-card pms-coverage-t2-border"
-                                 style="cursor: pointer;"
-                                 t-on-click="() => this.openCoverageModal('t2', 'all')">
-                                <div class="d-flex justify-content-between align-items-center mb-2">
+                        <!-- HR Directorate Monitoring Hub: Tier 3 -->
+                        <div class="col-12 col-xl-5">
+                            <div class="pms-section-card h-100 d-flex flex-column">
+                                <div class="py-2 px-3 pms-hub-header-hr d-flex align-items-center justify-content-between">
                                     <div class="d-flex align-items-center gap-2">
-                                        <i class="fa fa-sitemap fa-sm" style="color: #425727;"/>
-                                        <span class="fw-bold text-dark" style="font-size: 12.5px;">Operating Units</span>
+                                        <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                              style="width: 26px; height: 26px; background: #f6ebe9; color: #7c321a;">
+                                            <i class="fa fa-users"/>
+                                        </span>
+                                        <span class="pms-section-label">People Performance and Development Directorate Monitoring Hub</span>
                                     </div>
-                                    <span class="badge" style="background-color: #425727; font-size: 9.5px; letter-spacing: 0.5px;">TIER 2</span>
+                                    <span class="pms-soft-badge espresso" style="font-size: 10px;">Tier 3 Follow-Up</span>
                                 </div>
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <!-- Mini Ring -->
-                                        <div class="pms-coverage-mini-ring">
-                                            <svg class="pms-coverage-mini-svg" width="44" height="44" viewBox="0 0 44 44">
-                                                <circle class="pms-coverage-mini-ring-bg" cx="22" cy="22" r="17"/>
-                                                <circle class="pms-coverage-mini-ring-fill"
-                                                        t-att-stroke="state.data.position_coverage.tier2.coverage_pct >= 80 ? '#166534' : (state.data.position_coverage.tier2.coverage_pct >= 50 ? '#d97706' : '#ea580c')"
-                                                        cx="22" cy="22" r="17"
-                                                        t-att-stroke-dasharray="(state.data.position_coverage.tier2.coverage_pct / 100 * 106.8).toFixed(1) + ' 106.8'"/>
-                                            </svg>
-                                            <div class="pms-coverage-mini-pct">
-                                                <t t-esc="state.data.position_coverage.tier2.coverage_pct"/>%
+                                <div class="p-3 bg-white d-flex flex-column justify-content-between flex-grow-1">
+                                    <div>
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="pms-soft-badge olive" style="font-size: 10px;">TIER 3</span>
+                                                <strong class="text-dark" style="font-size: 13px;">Individual Staff Goals &amp; Appraisals</strong>
+                                            </div>
+                                            <div class="small text-muted">
+                                                Scorecards: <strong class="text-dark"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.total"/></strong>
+                                                <span class="mx-1">·</span>
+                                                Appraisals: <strong class="text-dark"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.total"/></strong>
                                             </div>
                                         </div>
-                                        <div>
-                                            <div class="fw-bold text-dark" style="font-size: 13.5px;">
-                                                <t t-esc="state.data.position_coverage.tier2.covered_count"/> / <t t-esc="state.data.position_coverage.tier2.total"/> Units
-                                            </div>
-                                            <div class="text-muted" style="font-size: 10.5px;">Active operating units</div>
-                                        </div>
-                                    </div>
-                                    <div class="d-flex flex-column align-items-end gap-1">
-                                        <span class="pms-cov-pill covered"
-                                              t-on-click.stop="() => this.openCoverageModal('t2', 'covered')">
-                                            <i class="fa fa-check-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier2.covered_count"/> Covered
-                                        </span>
-                                        <span class="pms-cov-pill missing"
-                                              t-on-click.stop="() => this.openCoverageModal('t2', 'missing')">
-                                            <i class="fa fa-times-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier2.uncovered_count"/> Missing
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
 
-                        <!-- Tier 3 Compact Card -->
-                        <div class="col-12 col-md-4"
-                             t-if="state.filters.tier == 'all' or state.filters.tier == 't3'">
-                            <div class="pms-coverage-compact-card pms-coverage-t3-border"
-                                 style="cursor: pointer;"
-                                 t-on-click="() => this.openCoverageModal('t3', 'all')">
-                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <i class="fa fa-users fa-sm" style="color: #541718;"/>
-                                        <span class="fw-bold text-dark" style="font-size: 12.5px;">Job Positions</span>
-                                    </div>
-                                    <span class="badge" style="background-color: #541718; font-size: 9.5px; letter-spacing: 0.5px;">TIER 3</span>
-                                </div>
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <!-- Mini Ring -->
-                                        <div class="pms-coverage-mini-ring">
-                                            <svg class="pms-coverage-mini-svg" width="44" height="44" viewBox="0 0 44 44">
-                                                <circle class="pms-coverage-mini-ring-bg" cx="22" cy="22" r="17"/>
-                                                <circle class="pms-coverage-mini-ring-fill"
-                                                        t-att-stroke="state.data.position_coverage.tier3.coverage_pct >= 80 ? '#166534' : (state.data.position_coverage.tier3.coverage_pct >= 50 ? '#d97706' : '#ea580c')"
-                                                        cx="22" cy="22" r="17"
-                                                        t-att-stroke-dasharray="(state.data.position_coverage.tier3.coverage_pct / 100 * 106.8).toFixed(1) + ' 106.8'"/>
-                                            </svg>
-                                            <div class="pms-coverage-mini-pct">
-                                                <t t-esc="state.data.position_coverage.tier3.coverage_pct"/>%
+                                        <div class="mb-3 pb-3 border-bottom" style="border-color: #f1f3f6 !important;">
+                                            <div class="text-muted fw-bold text-uppercase mb-2" style="font-size: 10px; letter-spacing: 0.4px;">Staff Scorecards:</div>
+                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('t3.scorecard', 'draft', 'T3 Employee Scorecards - Draft')">
+                                                    Draft <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.draft"/></span>
+                                                </span>
+                                                <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('t3.scorecard', 'notified', 'T3 Employee Scorecards - Notified')">
+                                                    Notified <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.notified"/></span>
+                                                </span>
+                                                <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('t3.scorecard', 'accepted', 'T3 Employee Scorecards - Accepted')">
+                                                    Accepted <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.accepted"/></span>
+                                                </span>
+                                                <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('t3.scorecard', 'confirmed', 'T3 Employee Scorecards - Confirmed')">
+                                                    Confirmed <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.confirmed"/></span>
+                                                </span>
+                                                <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('t3.scorecard', 'rejected', 'T3 Employee Scorecards - Rejected')">
+                                                    Rejected <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.rejected"/></span>
+                                                </span>
                                             </div>
                                         </div>
+
                                         <div>
-                                            <div class="fw-bold text-dark" style="font-size: 13.5px;">
-                                                <t t-esc="state.data.position_coverage.tier3.covered_count"/> / <t t-esc="state.data.position_coverage.tier3.total"/> Positions
+                                            <div class="text-muted fw-bold text-uppercase mb-2" style="font-size: 10px; letter-spacing: 0.4px;">Staff Appraisals:</div>
+                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('t3.appraisal', 'draft', 'T3 Employee Appraisals - Draft')">
+                                                    Draft <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.draft"/></span>
+                                                </span>
+                                                <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('t3.appraisal', 'notified', 'T3 Employee Appraisals - Notified')">
+                                                    Notified <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.notified"/></span>
+                                                </span>
+                                                <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('t3.appraisal', 'accepted', 'T3 Employee Appraisals - Accepted')">
+                                                    Accepted <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.accepted"/></span>
+                                                </span>
+                                                <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('t3.appraisal', 'confirmed', 'T3 Employee Appraisals - Confirmed')">
+                                                    Confirmed <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.confirmed"/></span>
+                                                </span>
+                                                <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('t3.appraisal', 'rejected', 'T3 Employee Appraisals - Rejected')">
+                                                    Rejected <span class="pms-chip-count"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.rejected"/></span>
+                                                </span>
                                             </div>
-                                            <div class="text-muted" style="font-size: 10.5px;">Distinct positions</div>
                                         </div>
-                                    </div>
-                                    <div class="d-flex flex-column align-items-end gap-1">
-                                        <span class="pms-cov-pill covered"
-                                              t-on-click.stop="() => this.openCoverageModal('t3', 'covered')">
-                                            <i class="fa fa-check-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier3.covered_count"/> Covered
-                                        </span>
-                                        <span class="pms-cov-pill missing"
-                                              t-on-click.stop="() => this.openCoverageModal('t3', 'missing')">
-                                            <i class="fa fa-times-circle fa-xs"/> <t t-esc="state.data.position_coverage.tier3.uncovered_count"/> Missing
-                                        </span>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
-                </div>
-                <!-- ==================== End Compact Coverage Ribbon ==================== -->
+                </t>
 
-                <!-- ==================== Coverage Detail Modal Dialog ==================== -->
+                <!-- ==================== MODE B: Single-Tier Filtered View (Balanced Side-by-Side 12-Column Row) ==================== -->
+                <t t-else="">
+                    <t t-set="activeTierKey" t-value="state.filters.tier == 't1' ? 'tier1' : (state.filters.tier == 't2' ? 'tier2' : 'tier3')"/>
+                    <t t-set="activeCov" t-value="state.data.position_coverage and state.data.position_coverage[activeTierKey]"/>
+                    <t t-set="activeGov" t-value="state.data.tier_governance and (state.filters.tier == 't1' ? state.data.tier_governance.planning.tier1 : (state.filters.tier == 't2' ? state.data.tier_governance.planning.tier2 : state.data.tier_governance.hr.tier3))"/>
+                    <t t-set="activeScModel" t-value="state.filters.tier == 't1' ? 'corporate.scorecard' : (state.filters.tier == 't2' ? 't2.scorecard' : 't3.scorecard')"/>
+                    <t t-set="activeAppModel" t-value="state.filters.tier == 't1' ? 'corporate.appraisal' : (state.filters.tier == 't2' ? 't2.appraisal' : 't3.appraisal')"/>
+                    <t t-set="activeTierPrefix" t-value="state.filters.tier == 't1' ? 'T1 Corporate' : (state.filters.tier == 't2' ? 'T2 Division' : 'T3 Employee')"/>
+
+                    <div class="row g-3 mb-4" t-if="activeCov or activeGov">
+                        <!-- Left (4 cols): Focused Tier Coverage Card filling full card height -->
+                        <div class="col-12 col-lg-4" t-if="activeCov">
+                            <div t-att-class="'pms-coverage-compact-card h-100 d-flex flex-column justify-content-between ' + (state.filters.tier == 't1' ? 'pms-coverage-t1-border' : (state.filters.tier == 't2' ? 'pms-coverage-t2-border' : 'pms-coverage-t3-border'))"
+                                 style="cursor: pointer;"
+                                 t-on-click="() => this.openCoverageModal(state.filters.tier, 'all')">
+                                <div>
+                                    <div class="d-flex justify-content-between align-items-center mb-3">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                                  t-att-style="state.filters.tier == 't1' ? 'width: 26px; height: 26px; background: #f6ebe9; color: #541718;' : (state.filters.tier == 't2' ? 'width: 26px; height: 26px; background: #fdf5e4; color: #9a640b;' : 'width: 26px; height: 26px; background: #eef3e8; color: #425727;')">
+                                                <i t-att-class="state.filters.tier == 't1' ? 'fa fa-building' : (state.filters.tier == 't2' ? 'fa fa-sitemap' : 'fa fa-users')"/>
+                                            </span>
+                                            <div>
+                                                <div class="pms-section-label">
+                                                    <t t-if="state.filters.tier == 't1'">Corporate Coverage</t>
+                                                    <t t-elif="state.filters.tier == 't2'">Operating Unit Coverage</t>
+                                                    <t t-else="">Job Position Coverage</t>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <span t-att-class="'pms-soft-badge ' + (state.filters.tier == 't1' ? 'espresso' : (state.filters.tier == 't2' ? 'gold' : 'olive'))"
+                                              style="font-size: 9.5px; letter-spacing: 0.5px;">
+                                            <t t-if="state.filters.tier == 't1'">TIER 1</t>
+                                            <t t-elif="state.filters.tier == 't2'">TIER 2</t>
+                                            <t t-else="">TIER 3</t>
+                                        </span>
+                                    </div>
+
+                                    <div class="d-flex align-items-center justify-content-between gap-3 py-2">
+                                        <div class="d-flex align-items-center gap-3">
+                                            <div class="pms-coverage-mini-ring" style="width: 56px; height: 56px;">
+                                                <svg class="pms-coverage-mini-svg" width="56" height="56" viewBox="0 0 46 46">
+                                                    <circle class="pms-coverage-mini-ring-bg" cx="23" cy="23" r="17"/>
+                                                    <circle class="pms-coverage-mini-ring-fill"
+                                                            t-att-stroke="activeCov.coverage_pct >= 80 ? '#425727' : (activeCov.coverage_pct >= 50 ? '#c8922d' : '#a14b27')"
+                                                            cx="23" cy="23" r="17"
+                                                            t-att-stroke-dasharray="(activeCov.coverage_pct / 100 * 106.8).toFixed(1) + ' 106.8'"/>
+                                                </svg>
+                                                <div class="pms-coverage-mini-pct" style="font-size: 12px;">
+                                                    <t t-esc="activeCov.coverage_pct"/>%
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div class="fw-bold text-dark" style="font-size: 18px; line-height: 1.2;">
+                                                    <t t-esc="activeCov.covered_count"/> / <t t-esc="activeCov.total"/>
+                                                </div>
+                                                <div class="text-muted" style="font-size: 11.5px;">
+                                                    <t t-if="state.filters.tier == 't1'">Chief Executive Officer</t>
+                                                    <t t-elif="state.filters.tier == 't2'">Active operating units</t>
+                                                    <t t-else="">Distinct job positions</t>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="d-flex flex-column align-items-end gap-1">
+                                            <span class="pms-cov-pill covered"
+                                                  t-on-click.stop="() => this.openCoverageModal(state.filters.tier, 'covered')">
+                                                <i class="fa fa-check-circle fa-xs"/> <t t-esc="activeCov.covered_count"/> Covered
+                                            </span>
+                                            <span class="pms-cov-pill missing"
+                                                  t-on-click.stop="() => this.openCoverageModal(state.filters.tier, 'missing')">
+                                                <i class="fa fa-times-circle fa-xs"/> <t t-esc="activeCov.uncovered_count"/> Missing
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="mt-3 pt-2 border-top" style="border-color: #f1f3f6 !important;">
+                                    <div class="pms-progress-track mb-2">
+                                        <div t-att-class="'pms-progress-fill ' + (state.filters.tier == 't1' ? 'espresso' : (state.filters.tier == 't2' ? 'gold-olive' : 'olive'))"
+                                             t-att-style="'width: ' + Math.min(100, activeCov.coverage_pct || 0) + '%;'"/>
+                                    </div>
+                                    <div class="d-flex justify-content-between align-items-center" style="font-size: 11px;">
+                                        <span class="text-muted">Scorecard coverage rate</span>
+                                        <span class="fw-bold" style="color: #6e231c;">Inspect List →</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right (8 cols): Active Directorate Governance Hub spanning full remaining width -->
+                        <div t-att-class="activeCov ? 'col-12 col-lg-8' : 'col-12'" t-if="activeGov">
+                            <div class="pms-section-card h-100 d-flex flex-column">
+                                <div t-att-class="'py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2 ' + (state.filters.tier == 't3' ? 'pms-hub-header-hr' : 'pms-hub-header-planning')">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                              t-att-style="state.filters.tier == 't3' ? 'width: 26px; height: 26px; background: #f6ebe9; color: #7c321a;' : 'width: 26px; height: 26px; background: #eef3e8; color: #425727;'">
+                                            <i t-att-class="state.filters.tier == 't3' ? 'fa fa-users' : 'fa fa-line-chart'"/>
+                                        </span>
+                                        <span class="pms-section-label">
+                                            <t t-if="state.filters.tier == 't3'">People Performance and Development Directorate Monitoring Hub — Individual Staff Lifecycle</t>
+                                            <t t-elif="state.filters.tier == 't2'">Planning Directorate Monitoring Hub — Division &amp; Work Unit Lifecycle</t>
+                                            <t t-else="">Planning Directorate Monitoring Hub — Corporate Lifecycle</t>
+                                        </span>
+                                    </div>
+                                    <span t-att-class="'pms-soft-badge ' + (state.filters.tier == 't3' ? 'espresso' : 'olive')" style="font-size: 10px;">
+                                        <t t-if="state.filters.tier == 't1'">Tier 1 Follow-Up</t>
+                                        <t t-elif="state.filters.tier == 't2'">Tier 2 Follow-Up</t>
+                                        <t t-else="">Tier 3 Follow-Up</t>
+                                    </span>
+                                </div>
+
+                                <div class="p-3 bg-white flex-grow-1 d-flex align-items-stretch">
+                                    <div class="row g-3 w-100 m-0">
+                                        <!-- Scorecards Stage Box -->
+                                        <div class="col-12 col-md-6 px-0 pe-md-2">
+                                            <div class="pms-stage-box">
+                                                <div class="pms-stage-box-header">
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <i class="fa fa-list-alt" style="color: #425727;"/>
+                                                        <span class="fw-bold text-dark" style="font-size: 12.5px;">
+                                                            <t t-if="state.filters.tier == 't3'">Staff Scorecards</t>
+                                                            <t t-elif="state.filters.tier == 't2'">Division Scorecards</t>
+                                                            <t t-else="">Corporate Scorecards</t>
+                                                        </span>
+                                                    </div>
+                                                    <span class="pms-soft-badge neutral">
+                                                        Total: <strong class="ms-1 text-dark"><t t-esc="activeGov.scorecards.total"/></strong>
+                                                    </span>
+                                                </div>
+                                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                                    <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList(activeScModel, 'draft', activeTierPrefix + ' Scorecards - Draft')">
+                                                        Draft <span class="pms-chip-count"><t t-esc="activeGov.scorecards.draft"/></span>
+                                                    </span>
+                                                    <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList(activeScModel, 'notified', activeTierPrefix + ' Scorecards - Notified')">
+                                                        Notified <span class="pms-chip-count"><t t-esc="activeGov.scorecards.notified"/></span>
+                                                    </span>
+                                                    <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList(activeScModel, 'accepted', activeTierPrefix + ' Scorecards - Accepted')">
+                                                        Accepted <span class="pms-chip-count"><t t-esc="activeGov.scorecards.accepted"/></span>
+                                                    </span>
+                                                    <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList(activeScModel, 'confirmed', activeTierPrefix + ' Scorecards - Confirmed')">
+                                                        Confirmed <span class="pms-chip-count"><t t-esc="activeGov.scorecards.confirmed"/></span>
+                                                    </span>
+                                                    <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList(activeScModel, 'rejected', activeTierPrefix + ' Scorecards - Rejected')">
+                                                        Rejected <span class="pms-chip-count"><t t-esc="activeGov.scorecards.rejected"/></span>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Appraisals Stage Box -->
+                                        <div class="col-12 col-md-6 px-0 ps-md-2">
+                                            <div class="pms-stage-box">
+                                                <div class="pms-stage-box-header">
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <i class="fa fa-trophy" style="color: #7c321a;"/>
+                                                        <span class="fw-bold text-dark" style="font-size: 12.5px;">
+                                                            <t t-if="state.filters.tier == 't3'">Staff Appraisals</t>
+                                                            <t t-elif="state.filters.tier == 't2'">Division Appraisals</t>
+                                                            <t t-else="">Corporate Appraisals</t>
+                                                        </span>
+                                                    </div>
+                                                    <span class="pms-soft-badge neutral">
+                                                        Total: <strong class="ms-1 text-dark"><t t-esc="activeGov.appraisals.total"/></strong>
+                                                    </span>
+                                                </div>
+                                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                                    <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList(activeAppModel, 'draft', activeTierPrefix + ' Appraisals - Draft')">
+                                                        Draft <span class="pms-chip-count"><t t-esc="activeGov.appraisals.draft"/></span>
+                                                    </span>
+                                                    <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList(activeAppModel, 'notified', activeTierPrefix + ' Appraisals - Notified')">
+                                                        Notified <span class="pms-chip-count"><t t-esc="activeGov.appraisals.notified"/></span>
+                                                    </span>
+                                                    <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList(activeAppModel, 'accepted', activeTierPrefix + ' Appraisals - Accepted')">
+                                                        Accepted <span class="pms-chip-count"><t t-esc="activeGov.appraisals.accepted"/></span>
+                                                    </span>
+                                                    <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList(activeAppModel, 'confirmed', activeTierPrefix + ' Appraisals - Confirmed')">
+                                                        Confirmed <span class="pms-chip-count"><t t-esc="activeGov.appraisals.confirmed"/></span>
+                                                    </span>
+                                                    <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList(activeAppModel, 'rejected', activeTierPrefix + ' Appraisals - Rejected')">
+                                                        Rejected <span class="pms-chip-count"><t t-esc="activeGov.appraisals.rejected"/></span>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- ==================== Coverage Detail Modal Dialog (Shared across All / Single Tier modes) ==================== -->
                 <t t-if="state.coverageModal and state.coverageModal.isOpen and state.data.position_coverage">
                     <div class="pms-modal-backdrop" t-on-click.self="() => this.closeCoverageModal()">
-                        <div class="pms-modal-window shadow-lg">
+                        <div class="pms-modal-window">
                             <!-- Modal Header -->
-                            <div class="pms-modal-header" t-att-style="state.coverageModal.tier == 't1' ? 'background: linear-gradient(135deg, #1d2b32, #2c3e50);' : (state.coverageModal.tier == 't2' ? 'background: linear-gradient(135deg, #425727, #2f3e1b);' : 'background: linear-gradient(135deg, #541718, #3b1011);')">
-                                <div class="d-flex align-items-center gap-2">
-                                    <div class="p-2 rounded-3 bg-white bg-opacity-20 text-white">
+                            <div class="pms-modal-header" t-att-style="state.coverageModal.tier == 't1' ? 'background: linear-gradient(115deg, #4b1815, #7c321a);' : (state.coverageModal.tier == 't2' ? 'background: linear-gradient(115deg, #8a5b14, #c8922d);' : 'background: linear-gradient(115deg, #32441d, #425727);')">
+                                <div class="d-flex align-items-center gap-3">
+                                    <div class="p-2 rounded-3 text-white" style="background: rgba(255,255,255,0.16); width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;">
                                         <i t-att-class="state.coverageModal.tier == 't1' ? 'fa fa-building' : (state.coverageModal.tier == 't2' ? 'fa fa-sitemap' : 'fa fa-users')"/>
                                     </div>
                                     <div>
@@ -373,7 +1333,7 @@
                                             <t t-elif="state.coverageModal.tier == 't2'">Tier 2 Operating Units Scorecard Coverage</t>
                                             <t t-else="">Tier 3 Job Positions Scorecard Coverage</t>
                                         </h6>
-                                        <div class="small text-white-50" style="font-size: 11px;">
+                                        <div class="small" style="font-size: 11px; color: rgba(255,255,255,0.8);">
                                             Follow up on positions &amp; units with or without active scorecards
                                         </div>
                                     </div>
@@ -384,7 +1344,7 @@
                             </div>
 
                             <!-- Filter & Search Bar -->
-                            <div class="p-3 bg-light border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div class="p-3 bg-white border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
                                 <div class="d-flex align-items-center gap-2">
                                     <span t-att-class="'pms-tab-pill ' + (state.coverageModal.filter == 'all' ? 'active' : '')"
                                           t-on-click="() => this.setCoverageModalFilter('all')">
@@ -392,15 +1352,15 @@
                                     </span>
                                     <span t-att-class="'pms-tab-pill ' + (state.coverageModal.filter == 'covered' ? 'active' : '')"
                                           t-on-click="() => this.setCoverageModalFilter('covered')">
-                                        <i class="fa fa-check-circle me-1 text-success"/> Covered (<t t-esc="(state.data.position_coverage[state.coverageModal.tier == 't1' ? 'tier1' : (state.coverageModal.tier == 't2' ? 'tier2' : 'tier3')].covered || []).length"/>)
+                                        <i class="fa fa-check-circle me-1" style="color: #425727;"/> Covered (<t t-esc="(state.data.position_coverage[state.coverageModal.tier == 't1' ? 'tier1' : (state.coverageModal.tier == 't2' ? 'tier2' : 'tier3')].covered || []).length"/>)
                                     </span>
                                     <span t-att-class="'pms-tab-pill ' + (state.coverageModal.filter == 'missing' ? 'active' : '')"
                                           t-on-click="() => this.setCoverageModalFilter('missing')">
-                                        <i class="fa fa-exclamation-circle me-1 text-danger"/> Missing (<t t-esc="(state.data.position_coverage[state.coverageModal.tier == 't1' ? 'tier1' : (state.coverageModal.tier == 't2' ? 'tier2' : 'tier3')].uncovered || []).length"/>)
+                                        <i class="fa fa-exclamation-circle me-1" style="color: #a14b27;"/> Missing (<t t-esc="(state.data.position_coverage[state.coverageModal.tier == 't1' ? 'tier1' : (state.coverageModal.tier == 't2' ? 'tier2' : 'tier3')].uncovered || []).length"/>)
                                     </span>
                                 </div>
                                 <div style="min-width: 220px;">
-                                    <input type="text" class="form-control form-control-sm" placeholder="Search title, dept, manager..."
+                                    <input type="text" class="form-control form-control-sm pms-filter-select" placeholder="Search title, dept, manager..."
                                            t-att-value="state.coverageModal.search"
                                            t-on-input="(ev) => this.onCoverageModalSearch(ev)"/>
                                 </div>
@@ -414,8 +1374,8 @@
                                         <div class="pms-coverage-row-item">
                                             <!-- Left Details -->
                                             <div class="d-flex align-items-center gap-3 min-w-0">
-                                                <div class="p-2 rounded-circle flex-shrink-0"
-                                                     t-att-style="item.has_scorecard ? 'background: #f0fdf4; color: #166534;' : 'background: #fff7ed; color: #c2410c;'">
+                                                <div class="rounded-circle flex-shrink-0 d-flex align-items-center justify-content-center"
+                                                     t-att-style="item.has_scorecard ? 'width: 34px; height: 34px; background: #eef3e8; color: #425727;' : 'width: 34px; height: 34px; background: #fdf2ea; color: #a14b27;'">
                                                     <i t-att-class="item.has_scorecard ? 'fa fa-check-circle' : 'fa fa-exclamation-circle'"/>
                                                 </div>
                                                 <div class="min-w-0">
@@ -427,7 +1387,7 @@
                                                             <span class="me-2"><i class="fa fa-building-o me-1"/> <t t-esc="item.department"/></span>
                                                         </t>
                                                         <t t-if="item.work_unit_type">
-                                                            <span class="badge bg-light text-dark border me-2"><t t-esc="item.work_unit_type"/></span>
+                                                            <span class="pms-soft-badge neutral me-2"><t t-esc="item.work_unit_type"/></span>
                                                         </t>
                                                         <t t-if="item.manager_name">
                                                             <span class="me-2"><i class="fa fa-user me-1"/> <t t-esc="item.manager_name"/></span>
@@ -442,33 +1402,34 @@
                                             <!-- Right Status & Action Button -->
                                             <div class="d-flex align-items-center gap-2 flex-shrink-0">
                                                 <t t-if="item.has_scorecard">
-                                                    <span class="badge bg-success" style="font-size: 11px;">
-                                                        <i class="fa fa-check me-1"/> Covered
+                                                    <span class="pms-soft-badge olive" style="font-size: 11px;">
+                                                        <i class="fa fa-check"/> Covered
                                                     </span>
                                                     <t t-if="state.coverageModal.tier == 't3'">
-                                                        <button class="btn btn-sm btn-outline-success fw-semibold" style="font-size: 11px; padding: 3px 9px;"
+                                                        <button class="btn btn-sm pms-action-link-btn"
                                                                 t-on-click="() => this.openScorecardsForJob(item.id, item.title)">
                                                             View Scorecards (<t t-esc="item.scorecard_count"/>)
                                                         </button>
                                                     </t>
                                                     <t t-elif="state.coverageModal.tier == 't2' and item.scorecard_id">
-                                                        <button class="btn btn-sm btn-outline-success fw-semibold" style="font-size: 11px; padding: 3px 9px;"
+                                                        <button class="btn btn-sm pms-action-link-btn"
                                                                 t-on-click="() => this.openScorecardDirect('t2.scorecard', item.scorecard_id)">
                                                             Open Scorecard
                                                         </button>
                                                     </t>
                                                     <t t-elif="state.coverageModal.tier == 't1' and item.scorecard_id">
-                                                        <button class="btn btn-sm btn-outline-success fw-semibold" style="font-size: 11px; padding: 3px 9px;"
+                                                        <button class="btn btn-sm pms-action-link-btn"
                                                                 t-on-click="() => this.openScorecardDirect('corporate.scorecard', item.scorecard_id)">
                                                             Open Scorecard
                                                         </button>
                                                     </t>
                                                 </t>
                                                 <t t-else="">
-                                                    <span class="badge bg-danger" style="font-size: 11px;">
-                                                        <i class="fa fa-times me-1"/> Missing Scorecard
+                                                    <span class="pms-soft-badge crimson" style="font-size: 11px;">
+                                                        <i class="fa fa-times"/> Missing
                                                     </span>
-                                                    <button class="btn btn-sm btn-primary fw-semibold text-white shadow-sm" style="font-size: 11px; padding: 3px 9px; background-color: #425727; border-color: #425727;"
+                                                    <button class="btn btn-sm fw-semibold text-white shadow-sm"
+                                                            style="font-size: 11px; padding: 3px 10px; background-color: #425727; border-color: #425727; border-radius: 6px;"
                                                             t-on-click="() => this.createNewScorecardFor(state.coverageModal.tier, item)">
                                                         <i class="fa fa-plus me-1"/> Create Scorecard
                                                     </button>
@@ -479,7 +1440,7 @@
                                 </t>
                                 <t t-else="">
                                     <div class="text-center py-5 text-muted">
-                                        <i class="fa fa-check-circle fa-2x mb-2 text-success opacity-75"/>
+                                        <i class="fa fa-check-circle fa-2x mb-2" style="color: #425727;"/>
                                         <div class="fw-semibold">No records found matching this filter.</div>
                                     </div>
                                 </t>
@@ -490,7 +1451,7 @@
                                 <div class="small text-muted">
                                     Showing <strong><t t-esc="(this.getFilteredCoverageItems() || []).length"/></strong> records
                                 </div>
-                                <button class="btn btn-sm btn-secondary fw-semibold" t-on-click="() => this.closeCoverageModal()">
+                                <button class="btn btn-sm btn-secondary fw-semibold" style="border-radius: 6px;" t-on-click="() => this.closeCoverageModal()">
                                     Done
                                 </button>
                             </div>
@@ -499,206 +1460,20 @@
                 </t>
                 <!-- ==================== End Modal Dialog ==================== -->
 
-                <!-- Tier Lifecycle &amp; Governance Breakdown (Planning vs HR Directorate) -->
-
-                <div class="row g-3 mb-4" t-if="state.data.tier_governance">
-                    <!-- Planning Directorate Hub: Tier 1 (Corporate) & Tier 2 (Division) -->
-                    <div class="col-12 col-xl-7" t-if="state.filters.tier == 'all' or state.filters.tier == 't1' or state.filters.tier == 't2'">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 overflow-hidden">
-                            <div class="card-header py-2 px-3 pms-hub-header-planning d-flex align-items-center justify-content-between">
-                                <div class="d-flex align-items-center gap-2">
-                                    <i class="fa fa-line-chart text-info"/>
-                                    <span class="fw-bold" style="font-size: 13.5px; letter-spacing: 0.3px;">Planning Directorate Monitoring Hub</span>
-                                </div>
-                                <span class="badge bg-info text-dark fw-bold" style="font-size: 10px;">Tier 1 &amp; Tier 2 Follow-Up</span>
-                            </div>
-                            <div class="card-body p-3 bg-white">
-                                <!-- Tier 1 Corporate -->
-                                <div class="mb-3 pb-3 border-bottom" t-if="state.filters.tier == 'all' or state.filters.tier == 't1'">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <div>
-                                            <span class="badge bg-dark me-1" style="font-size: 11px;">Tier 1</span>
-                                            <strong class="text-dark" style="font-size: 13px;">Corporate Scorecard &amp; Appraisal</strong>
-                                        </div>
-                                        <div class="small text-muted">
-                                            Scorecards: <strong><t t-esc="state.data.tier_governance.planning.tier1.scorecards.total"/></strong> | Appraisals: <strong><t t-esc="state.data.tier_governance.planning.tier1.appraisals.total"/></strong>
-                                        </div>
-                                    </div>
-                                    <!-- Status Chips for T1 Scorecard -->
-                                    <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
-                                        <span class="text-muted small me-1 fw-bold" style="font-size: 10.5px; width: 85px;">Scorecards:</span>
-                                        <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'draft', 'T1 Corporate Scorecards - Draft')">
-                                            Draft <span class="badge rounded-pill bg-secondary"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.draft"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'notified', 'T1 Corporate Scorecards - Notified')">
-                                            Notified <span class="badge rounded-pill bg-warning text-dark"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.notified"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'accepted', 'T1 Corporate Scorecards - Accepted')">
-                                            Accepted <span class="badge rounded-pill bg-primary"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.accepted"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'confirmed', 'T1 Corporate Scorecards - Confirmed')">
-                                            Confirmed <span class="badge rounded-pill bg-success"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.confirmed"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('corporate.scorecard', 'rejected', 'T1 Corporate Scorecards - Rejected')">
-                                            Rejected <span class="badge rounded-pill bg-danger"><t t-esc="state.data.tier_governance.planning.tier1.scorecards.rejected"/></span>
-                                        </span>
-                                    </div>
-                                    <!-- Status Chips for T1 Appraisal -->
-                                    <div class="d-flex flex-wrap align-items-center gap-1">
-                                        <span class="text-muted small me-1 fw-bold" style="font-size: 10.5px; width: 85px;">Appraisals:</span>
-                                        <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'draft', 'T1 Corporate Appraisals - Draft')">
-                                            Draft <span class="badge rounded-pill bg-secondary"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.draft"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'notified', 'T1 Corporate Appraisals - Notified')">
-                                            Notified <span class="badge rounded-pill bg-warning text-dark"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.notified"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'accepted', 'T1 Corporate Appraisals - Accepted')">
-                                            Accepted <span class="badge rounded-pill bg-primary"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.accepted"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'confirmed', 'T1 Corporate Appraisals - Confirmed')">
-                                            Confirmed <span class="badge rounded-pill bg-success"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.confirmed"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('corporate.appraisal', 'rejected', 'T1 Corporate Appraisals - Rejected')">
-                                            Rejected <span class="badge rounded-pill bg-danger"><t t-esc="state.data.tier_governance.planning.tier1.appraisals.rejected"/></span>
-                                        </span>
-                                    </div>
-                                </div>
-
-                                <!-- Tier 2 Division & Unit -->
-                                <div t-if="state.filters.tier == 'all' or state.filters.tier == 't2'">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <div>
-                                            <span class="badge bg-secondary me-1" style="font-size: 11px;">Tier 2</span>
-                                            <strong class="text-dark" style="font-size: 13px;">Division &amp; Work Unit Cascades</strong>
-                                        </div>
-                                        <div class="small text-muted">
-                                            Scorecards: <strong><t t-esc="state.data.tier_governance.planning.tier2.scorecards.total"/></strong> | Appraisals: <strong><t t-esc="state.data.tier_governance.planning.tier2.appraisals.total"/></strong>
-                                        </div>
-                                    </div>
-                                    <!-- Status Chips for T2 Scorecard -->
-                                    <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
-                                        <span class="text-muted small me-1 fw-bold" style="font-size: 10.5px; width: 85px;">Scorecards:</span>
-                                        <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('t2.scorecard', 'draft', 'T2 Division Scorecards - Draft')">
-                                            Draft <span class="badge rounded-pill bg-secondary"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.draft"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('t2.scorecard', 'notified', 'T2 Division Scorecards - Notified')">
-                                            Notified <span class="badge rounded-pill bg-warning text-dark"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.notified"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('t2.scorecard', 'accepted', 'T2 Division Scorecards - Accepted')">
-                                            Accepted <span class="badge rounded-pill bg-primary"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.accepted"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('t2.scorecard', 'confirmed', 'T2 Division Scorecards - Confirmed')">
-                                            Confirmed <span class="badge rounded-pill bg-success"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.confirmed"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('t2.scorecard', 'rejected', 'T2 Division Scorecards - Rejected')">
-                                            Rejected <span class="badge rounded-pill bg-danger"><t t-esc="state.data.tier_governance.planning.tier2.scorecards.rejected"/></span>
-                                        </span>
-                                    </div>
-                                    <!-- Status Chips for T2 Appraisal -->
-                                    <div class="d-flex flex-wrap align-items-center gap-1">
-                                        <span class="text-muted small me-1 fw-bold" style="font-size: 10.5px; width: 85px;">Appraisals:</span>
-                                        <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('t2.appraisal', 'draft', 'T2 Division Appraisals - Draft')">
-                                            Draft <span class="badge rounded-pill bg-secondary"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.draft"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('t2.appraisal', 'notified', 'T2 Division Appraisals - Notified')">
-                                            Notified <span class="badge rounded-pill bg-warning text-dark"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.notified"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('t2.appraisal', 'accepted', 'T2 Division Appraisals - Accepted')">
-                                            Accepted <span class="badge rounded-pill bg-primary"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.accepted"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('t2.appraisal', 'confirmed', 'T2 Division Appraisals - Confirmed')">
-                                            Confirmed <span class="badge rounded-pill bg-success"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.confirmed"/></span>
-                                        </span>
-                                        <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('t2.appraisal', 'rejected', 'T2 Division Appraisals - Rejected')">
-                                            Rejected <span class="badge rounded-pill bg-danger"><t t-esc="state.data.tier_governance.planning.tier2.appraisals.rejected"/></span>
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- HR Directorate Monitoring Hub: Tier 3 (Individual Employee) -->
-                    <div class="col-12 col-xl-5" t-if="state.filters.tier == 'all' or state.filters.tier == 't3'">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 overflow-hidden">
-                            <div class="card-header py-2 px-3 pms-hub-header-hr d-flex align-items-center justify-content-between">
-                                <div class="d-flex align-items-center gap-2">
-                                    <i class="fa fa-users text-warning"/>
-                                    <span class="fw-bold" style="font-size: 13.5px; letter-spacing: 0.3px;">HR Directorate Monitoring Hub</span>
-                                </div>
-                                <span class="badge bg-warning text-dark fw-bold" style="font-size: 10px;">Tier 3 Follow-Up</span>
-                            </div>
-                            <div class="card-body p-3 bg-white d-flex flex-column justify-content-between">
-                                <div>
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <div>
-                                            <span class="badge bg-primary me-1" style="font-size: 11px;">Tier 3</span>
-                                            <strong class="text-dark" style="font-size: 13px;">Individual Staff Goals &amp; Appraisals</strong>
-                                        </div>
-                                    </div>
-                                    <div class="small text-muted mb-3">
-                                        Total Scorecards: <strong><t t-esc="state.data.tier_governance.hr.tier3.scorecards.total"/></strong> | Appraisals: <strong><t t-esc="state.data.tier_governance.hr.tier3.appraisals.total"/></strong>
-                                    </div>
-
-                                    <!-- Status Chips for T3 Scorecard -->
-                                    <div class="mb-3">
-                                        <div class="text-muted small mb-1 fw-bold" style="font-size: 11px;">Staff Scorecards:</div>
-                                        <div class="d-flex flex-wrap align-items-center gap-1">
-                                            <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('t3.scorecard', 'draft', 'T3 Employee Scorecards - Draft')">
-                                                Draft <span class="badge rounded-pill bg-secondary"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.draft"/></span>
-                                            </span>
-                                            <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('t3.scorecard', 'notified', 'T3 Employee Scorecards - Notified')">
-                                                Notified <span class="badge rounded-pill bg-warning text-dark"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.notified"/></span>
-                                            </span>
-                                            <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('t3.scorecard', 'accepted', 'T3 Employee Scorecards - Accepted')">
-                                                Accepted <span class="badge rounded-pill bg-primary"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.accepted"/></span>
-                                            </span>
-                                            <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('t3.scorecard', 'confirmed', 'T3 Employee Scorecards - Confirmed')">
-                                                Confirmed <span class="badge rounded-pill bg-success"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.confirmed"/></span>
-                                            </span>
-                                            <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('t3.scorecard', 'rejected', 'T3 Employee Scorecards - Rejected')">
-                                                Rejected <span class="badge rounded-pill bg-danger"><t t-esc="state.data.tier_governance.hr.tier3.scorecards.rejected"/></span>
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    <!-- Status Chips for T3 Appraisal -->
-                                    <div>
-                                        <div class="text-muted small mb-1 fw-bold" style="font-size: 11px;">Staff Appraisals:</div>
-                                        <div class="d-flex flex-wrap align-items-center gap-1">
-                                            <span class="pms-status-chip pms-chip-draft" t-on-click="() => this.openTierStatusList('t3.appraisal', 'draft', 'T3 Employee Appraisals - Draft')">
-                                                Draft <span class="badge rounded-pill bg-secondary"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.draft"/></span>
-                                            </span>
-                                            <span class="pms-status-chip pms-chip-notified" t-on-click="() => this.openTierStatusList('t3.appraisal', 'notified', 'T3 Employee Appraisals - Notified')">
-                                                Notified <span class="badge rounded-pill bg-warning text-dark"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.notified"/></span>
-                                            </span>
-                                            <span class="pms-status-chip pms-chip-accepted" t-on-click="() => this.openTierStatusList('t3.appraisal', 'accepted', 'T3 Employee Appraisals - Accepted')">
-                                                Accepted <span class="badge rounded-pill bg-primary"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.accepted"/></span>
-                                            </span>
-                                            <span class="pms-status-chip pms-chip-confirmed" t-on-click="() => this.openTierStatusList('t3.appraisal', 'confirmed', 'T3 Employee Appraisals - Confirmed')">
-                                                Confirmed <span class="badge rounded-pill bg-success"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.confirmed"/></span>
-                                            </span>
-                                            <span class="pms-status-chip pms-chip-rejected" t-on-click="() => this.openTierStatusList('t3.appraisal', 'rejected', 'T3 Employee Appraisals - Rejected')">
-                                                Rejected <span class="badge rounded-pill bg-danger"><t t-esc="state.data.tier_governance.hr.tier3.appraisals.rejected"/></span>
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Charts Row 1 -->
+                <!-- ==================== Analytics Charts Row 1 ==================== -->
                 <div class="row g-3 mb-4">
                     <!-- Bell Curve Chart -->
                     <div class="col-12 col-lg-5">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 p-3">
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <h6 class="fw-bold mb-0 text-dark">
-                                    <i class="fa fa-pie-chart me-2" style="color: #425727;"/>Performance Rating Bell Curve
-                                </h6>
-                                <span class="badge bg-light text-dark">PMS Ranking</span>
+                        <div class="pms-section-card h-100 p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                          style="width: 26px; height: 26px; background: #eef3e8; color: #425727;">
+                                        <i class="fa fa-pie-chart"/>
+                                    </span>
+                                    <span class="pms-section-label">Performance Rating Bell Curve</span>
+                                </div>
+                                <span class="pms-soft-badge neutral">PMS Ranking</span>
                             </div>
                             <div style="position: relative; height: 260px;">
                                 <canvas t-ref="bellCurveChart"/>
@@ -708,12 +1483,16 @@
 
                     <!-- Perspective Target vs Accomplishment -->
                     <div class="col-12 col-lg-7">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 p-3">
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <h6 class="fw-bold mb-0 text-dark">
-                                    <i class="fa fa-bar-chart me-2" style="color: #541718;"/>Balanced Scorecard Perspective Alignment
-                                </h6>
-                                <span class="badge bg-light text-dark">Target vs Accomplished</span>
+                        <div class="pms-section-card h-100 p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                          style="width: 26px; height: 26px; background: #fdf5e4; color: #b47b16;">
+                                        <i class="fa fa-bar-chart"/>
+                                    </span>
+                                    <span class="pms-section-label">Balanced Scorecard Perspective Alignment</span>
+                                </div>
+                                <span class="pms-soft-badge gold">Target vs Accomplished</span>
                             </div>
                             <div style="position: relative; height: 260px;">
                                 <canvas t-ref="perspectiveChart"/>
@@ -722,16 +1501,20 @@
                     </div>
                 </div>
 
-                <!-- Charts Row 2: Department & Operating Unit Benchmark -->
+                <!-- ==================== Analytics Charts Row 2 ==================== -->
                 <div class="row g-3 mb-4">
                     <!-- Operating Unit Benchmark -->
                     <div class="col-12 col-lg-6">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 p-3">
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <h6 class="fw-bold mb-0 text-dark">
-                                    <i class="fa fa-sitemap me-2" style="color: #541718;"/>Operating Unit / Branch Leaderboard
-                                </h6>
-                                <span class="badge bg-light text-dark">Avg Score (%)</span>
+                        <div class="pms-section-card h-100 p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                          style="width: 26px; height: 26px; background: #f6ebe9; color: #6e231c;">
+                                        <i class="fa fa-sitemap"/>
+                                    </span>
+                                    <span class="pms-section-label">Operating Unit / Branch Leaderboard</span>
+                                </div>
+                                <span class="pms-soft-badge espresso">Avg Score (%)</span>
                             </div>
                             <div style="position: relative; height: 240px;">
                                 <canvas t-ref="ouScoresChart"/>
@@ -741,12 +1524,16 @@
 
                     <!-- Department Benchmark -->
                     <div class="col-12 col-lg-6">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 p-3">
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <h6 class="fw-bold mb-0 text-dark">
-                                    <i class="fa fa-building me-2" style="color: #425727;"/>Department Performance Leaderboard
-                                </h6>
-                                <span class="badge bg-light text-dark">Avg Score (%)</span>
+                        <div class="pms-section-card h-100 p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                          style="width: 26px; height: 26px; background: #eef3e8; color: #425727;">
+                                        <i class="fa fa-building"/>
+                                    </span>
+                                    <span class="pms-section-label">Department Performance Leaderboard</span>
+                                </div>
+                                <span class="pms-soft-badge olive">Avg Score (%)</span>
                             </div>
                             <div style="position: relative; height: 240px;">
                                 <canvas t-ref="deptScoresChart"/>
@@ -755,20 +1542,24 @@
                     </div>
                 </div>
 
-                <!-- Operational Action Watchlists & Top Performers Row -->
+                <!-- ==================== Operational Action Watchlists &amp; Top Performers Row ==================== -->
                 <div class="row g-3">
                     <!-- Top Performers Roster -->
                     <div class="col-12 col-xl-6">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 overflow-hidden">
-                            <div class="card-header py-3 px-4 bg-white border-bottom d-flex align-items-center justify-content-between">
-                                <div class="fw-bold text-dark d-flex align-items-center">
-                                    <i class="fa fa-star text-warning me-2"/> Top High Performers
+                        <div class="pms-section-card h-100">
+                            <div class="py-3 px-3 bg-white border-bottom d-flex align-items-center justify-content-between" style="border-color: #e6e8ec !important;">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="d-inline-flex align-items-center justify-content-center rounded-2"
+                                          style="width: 26px; height: 26px; background: #fdf5e4; color: #b47b16;">
+                                        <i class="fa fa-star"/>
+                                    </span>
+                                    <span class="pms-section-label">Top High Performers</span>
                                 </div>
-                                <span class="badge bg-success">Top 5</span>
+                                <span class="pms-soft-badge olive">Top 5</span>
                             </div>
                             <div class="table-responsive">
-                                <table class="table table-hover align-middle mb-0" style="font-size: 13px;">
-                                    <thead class="table-light">
+                                <table class="table table-hover align-middle mb-0 pms-dash-table">
+                                    <thead>
                                         <tr>
                                             <th>Employee</th>
                                             <th>Job Position</th>
@@ -784,18 +1575,18 @@
                                             <t t-foreach="state.data.tables.top_performers" t-as="tp" t-key="tp.id">
                                                 <tr>
                                                     <td class="fw-bold text-dark">
-                                                        <span class="badge bg-secondary me-1" style="font-size: 10px;"><t t-esc="tp.tier"/></span>
+                                                        <span class="pms-soft-badge neutral me-1" style="font-size: 9.5px;"><t t-esc="tp.tier"/></span>
                                                         <t t-esc="tp.employee_name"/>
                                                     </td>
-                                                    <td><t t-esc="tp.job_title || '-'"/></td>
-                                                    <td><span class="badge bg-light text-dark border"><t t-esc="tp.operating_unit || '-'"/></span></td>
-                                                    <td><t t-esc="tp.department"/></td>
-                                                    <td class="text-center fw-bold text-success"><t t-esc="tp.score"/>%</td>
+                                                    <td class="text-muted"><t t-esc="tp.job_title || '-'"/></td>
+                                                    <td><span class="pms-soft-badge neutral"><t t-esc="tp.operating_unit || '-'"/></span></td>
+                                                    <td class="text-muted"><t t-esc="tp.department"/></td>
+                                                    <td class="text-center fw-bold" style="color: #425727;"><t t-esc="tp.score"/>%</td>
                                                     <td class="text-center">
-                                                        <span class="badge bg-success" style="font-size: 11px;"><t t-esc="tp.rating"/></span>
+                                                        <span class="pms-soft-badge olive"><t t-esc="tp.rating"/></span>
                                                     </td>
                                                     <td class="text-end">
-                                                        <button class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 11px;"
+                                                        <button class="btn btn-sm pms-action-link-btn"
                                                                 t-on-click="() => this.openRecord(tp.model, tp.id)">
                                                             View
                                                         </button>
@@ -816,23 +1607,23 @@
 
                     <!-- Action Required Watchlist (Pending Acceptance & Rejections) -->
                     <div class="col-12 col-xl-6">
-                        <div class="card h-100 border-0 shadow-sm rounded-3 overflow-hidden">
-                            <div class="card-header py-2 px-3 bg-white border-bottom d-flex align-items-center justify-content-between">
+                        <div class="pms-section-card h-100">
+                            <div class="py-2 px-3 bg-white border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2" style="border-color: #e6e8ec !important;">
                                 <div class="d-flex align-items-center gap-2">
-                                    <button class="btn btn-sm px-3 py-1 fw-bold rounded-pill"
-                                            t-att-class="state.watchlist_tab == 'pending' ? 'btn-warning text-dark shadow-sm' : 'btn-light text-muted'"
+                                    <button type="button"
+                                            t-att-class="'pms-watch-tab ' + (state.watchlist_tab == 'pending' ? 'active-pending' : '')"
                                             t-on-click="() => this.setWatchlistTab('pending')">
                                         <i class="fa fa-clock-o me-1"/> Pending Acceptance
-                                        <span class="badge bg-white text-dark ms-1 rounded-pill"><t t-esc="state.data.tables.pending ? state.data.tables.pending.length : 0"/></span>
+                                        <span class="pms-chip-count ms-1" style="background: rgba(0,0,0,0.1); color: inherit;"><t t-esc="state.data.tables.pending ? state.data.tables.pending.length : 0"/></span>
                                     </button>
-                                    <button class="btn btn-sm px-3 py-1 fw-bold rounded-pill"
-                                            t-att-class="state.watchlist_tab == 'rejections' ? 'btn-danger text-white shadow-sm' : 'btn-light text-muted'"
+                                    <button type="button"
+                                            t-att-class="'pms-watch-tab ' + (state.watchlist_tab == 'rejections' ? 'active-reject' : '')"
                                             t-on-click="() => this.setWatchlistTab('rejections')">
                                         <i class="fa fa-times-circle me-1"/> Rejections
-                                        <span class="badge bg-white text-danger ms-1 rounded-pill"><t t-esc="state.data.tables.rejections ? state.data.tables.rejections.length : 0"/></span>
+                                        <span class="pms-chip-count ms-1" style="background: rgba(0,0,0,0.1); color: inherit;"><t t-esc="state.data.tables.rejections ? state.data.tables.rejections.length : 0"/></span>
                                     </button>
                                 </div>
-                                <button class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px;"
+                                <button class="btn btn-sm pms-action-link-btn"
                                         t-on-click="() => this.openRejectionsOrPending(state.watchlist_tab == 'pending' ? 'notified' : 'rejected')">
                                     <i class="fa fa-external-link me-1"/> View List
                                 </button>
@@ -840,8 +1631,8 @@
 
                             <!-- Tab 1: Pending Acceptance Table -->
                             <div t-if="state.watchlist_tab == 'pending'" class="table-responsive">
-                                <table class="table table-hover align-middle mb-0" style="font-size: 13px;">
-                                    <thead class="table-light">
+                                <table class="table table-hover align-middle mb-0 pms-dash-table">
+                                    <thead>
                                         <tr>
                                             <th>Type</th>
                                             <th>Employee</th>
@@ -855,15 +1646,15 @@
                                             <t t-foreach="state.data.tables.pending" t-as="pend" t-key="pend.id">
                                                 <tr>
                                                     <td>
-                                                        <span class="badge bg-warning text-dark fw-bold" style="font-size: 10.5px;">
+                                                        <span class="pms-soft-badge gold">
                                                             <t t-esc="pend.tier"/> <t t-esc="pend.type"/>
                                                         </span>
                                                     </td>
                                                     <td class="fw-bold text-dark"><t t-esc="pend.employee_name"/></td>
-                                                    <td><span class="badge bg-light text-dark border"><t t-esc="pend.operating_unit || '-'"/></span></td>
-                                                    <td><t t-esc="pend.manager_name"/></td>
+                                                    <td><span class="pms-soft-badge neutral"><t t-esc="pend.operating_unit || '-'"/></span></td>
+                                                    <td class="text-muted"><t t-esc="pend.manager_name"/></td>
                                                     <td class="text-end">
-                                                        <button class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 11px;"
+                                                        <button class="btn btn-sm pms-action-link-btn"
                                                                 t-on-click="() => this.openRecord(pend.model, pend.id)">
                                                             Review
                                                         </button>
@@ -874,7 +1665,7 @@
                                         <t t-else="">
                                             <tr>
                                                 <td colspan="5" class="text-center text-muted py-4">
-                                                    <i class="fa fa-check-circle text-success me-1"/> No pending scorecards or appraisals for this period.
+                                                    <i class="fa fa-check-circle me-1" style="color: #425727;"/> No pending scorecards or appraisals for this period.
                                                 </td>
                                             </tr>
                                         </t>
@@ -884,8 +1675,8 @@
 
                             <!-- Tab 2: Rejections Table -->
                             <div t-if="state.watchlist_tab == 'rejections'" class="table-responsive">
-                                <table class="table table-hover align-middle mb-0" style="font-size: 13px;">
-                                    <thead class="table-light">
+                                <table class="table table-hover align-middle mb-0 pms-dash-table">
+                                    <thead>
                                         <tr>
                                             <th>Type</th>
                                             <th>Employee</th>
@@ -899,16 +1690,16 @@
                                             <t t-foreach="state.data.tables.rejections" t-as="rej" t-key="rej.id">
                                                 <tr>
                                                     <td>
-                                                        <span class="badge bg-danger text-white" style="font-size: 10px;"><t t-esc="rej.tier"/> <t t-esc="rej.type"/></span>
+                                                        <span class="pms-soft-badge crimson"><t t-esc="rej.tier"/> <t t-esc="rej.type"/></span>
                                                     </td>
                                                     <td class="fw-bold text-dark"><t t-esc="rej.employee_name"/></td>
-                                                    <td><t t-esc="rej.manager_name"/></td>
-                                                    <td class="text-truncate" style="max-width: 180px;" t-att-title="rej.rejection_reason">
-                                                        <i class="fa fa-comment-o text-muted me-1"/>
+                                                    <td class="text-muted"><t t-esc="rej.manager_name"/></td>
+                                                    <td class="text-truncate text-muted" style="max-width: 180px;" t-att-title="rej.rejection_reason">
+                                                        <i class="fa fa-comment-o me-1"/>
                                                         <t t-esc="rej.rejection_reason"/>
                                                     </td>
                                                     <td class="text-end">
-                                                        <button class="btn btn-sm btn-outline-danger py-0 px-2" style="font-size: 11px;"
+                                                        <button class="btn btn-sm pms-action-link-btn"
                                                                 t-on-click="() => this.openRecord(rej.model, rej.id)">
                                                             Resolve
                                                         </button>
@@ -919,7 +1710,7 @@
                                         <t t-else="">
                                             <tr>
                                                 <td colspan="5" class="text-center text-muted py-4">
-                                                    <i class="fa fa-check-circle text-success me-1"/> No rejected scorecards or appraisals for this period.
+                                                    <i class="fa fa-check-circle me-1" style="color: #425727;"/> No rejected scorecards or appraisals for this period.
                                                 </td>
                                             </tr>
                                         </t>
@@ -929,6 +1720,7 @@
                         </div>
                     </div>
                 </div>
+                </t>
 
             </div>
         </div>

@@ -16,5 +16,6 @@
         <function model="resl.routing.rule" name="_create_default_rules"/>
         <function model="resl.routing.rule" name="_sync_dashboard_group"/>
         <function model="resl.loan" name="_sync_reviewer_group"/>
+        <function model="resl.loan" name="_refresh_disbursement_levels"/>
     </data>
 </odoo>

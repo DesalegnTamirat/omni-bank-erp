@@ -6,8 +6,8 @@
             <div class="bunna-sticky-header">
                 <div class="bunna-header-banner d-flex flex-wrap align-items-center justify-content-between gap-3">
                     <div class="d-flex align-items-center gap-3">
-                        <img src="/custom_bunna_survey/static/src/img/bunna_logo.png"
-                             alt="Bunna Bank" class="bunna-logo-img"/>
+                        <img src="/survey/static/description/icon.png"
+                             alt="Surveys" class="bunna-logo-img"/>
                         <div>
                             <h2 class="bunna-title">Bunna Survey &amp; Feedback Hub</h2>
                             <p class="bunna-subtitle">
@@ -34,7 +34,7 @@
                 </div>
 
                 <!-- Filter Toolbar -->
-                <div class="bunna-filter-bar" t-if="state.data.permissions.is_survey_manager or state.data.permissions.is_feedback_handler">
+                <div class="bunna-filter-bar" t-if="state.data.permissions.is_survey_manager or state.data.permissions.is_feedback_manager">
                     <div class="d-flex flex-wrap align-items-center gap-3">
                         <span class="bunna-filter-label"><i class="fa fa-filter me-1"/>Filters</span>
                         <div t-if="state.data.permissions.is_survey_manager" class="d-flex align-items-center gap-2">
@@ -70,15 +70,26 @@
                         <span>Survey Engagement &amp; Assignments</span>
                     </div>
 
+                    <div t-if="state.data.survey_kpis.public_responses > 0" class="alert alert-info py-2 small mb-3">
+                        <i class="fa fa-info-circle me-1"/>
+                        <t t-out="state.data.survey_kpis.public_responses"/> completed response(s) came in outside
+                        the assignment (for example through the public link). They are not part of the
+                        assigned totals or the completion rate below.
+                    </div>
+                    <div t-if="state.data.survey_kpis.has_small_group" class="alert alert-warning py-2 small mb-3">
+                        <i class="fa fa-shield me-1"/>
+                        Department details of anonymous surveys with a very small audience are hidden to protect respondents.
+                    </div>
+
                     <div class="row g-3 mb-4">
-                        <div class="col-6 col-md-4 col-xl-2">
-                            <div class="bunna-kpi-card kpi-maroon clickable" t-on-click="() => this.openSurveys('open')">
+                        <div class="col-6 col-md-4 col-xl">
+                            <div class="bunna-kpi-card kpi-maroon clickable" t-on-click="() => this.openSurveys(null)">
                                 <div class="d-flex justify-content-between align-items-start">
                                     <div>
-                                        <div class="kpi-label">Open Surveys</div>
-                                        <div class="kpi-value" t-out="state.data.survey_kpis.open_surveys || 0"/>
+                                        <div class="kpi-label">All Surveys</div>
+                                        <div class="kpi-value" t-out="(state.data.survey_kpis.open_surveys || 0) + (state.data.survey_kpis.closed_surveys || 0)"/>
                                         <div class="kpi-sub">
-                                            <t t-out="state.data.survey_kpis.closed_surveys || 0"/> closed
+                                            <t t-out="state.data.survey_kpis.open_surveys || 0"/> open · <t t-out="state.data.survey_kpis.closed_surveys || 0"/> closed
                                         </div>
                                     </div>
                                     <div class="kpi-icon-box bg-bunna-maroon">
@@ -88,7 +99,7 @@
                             </div>
                         </div>
 
-                        <div class="col-6 col-md-4 col-xl-2">
+                        <div class="col-6 col-md-4 col-xl">
                             <div class="bunna-kpi-card kpi-slate clickable" t-on-click="() => this.openAssignments('all')">
                                 <div class="d-flex justify-content-between align-items-start">
                                     <div>
@@ -103,7 +114,7 @@
                             </div>
                         </div>
 
-                        <div class="col-6 col-md-4 col-xl-2">
+                        <div class="col-6 col-md-4 col-xl">
                             <div class="bunna-kpi-card kpi-forest clickable" t-on-click="() => this.openAssignments('done')">
                                 <div class="d-flex justify-content-between align-items-start">
                                     <div>
@@ -120,15 +131,13 @@
                             </div>
                         </div>
 
-                        <div class="col-6 col-md-4 col-xl-2">
+                        <div class="col-6 col-md-4 col-xl">
                             <div class="bunna-kpi-card kpi-bronze clickable" t-on-click="() => this.openAssignments('in_progress')">
                                 <div class="d-flex justify-content-between align-items-start">
                                     <div>
                                         <div class="kpi-label">In Progress</div>
                                         <div class="kpi-value" t-out="state.data.survey_kpis.in_progress_count || 0"/>
-                                        <div class="kpi-sub">
-                                            <t t-out="state.data.survey_kpis.not_started_count || 0"/> not started
-                                        </div>
+                                        <div class="kpi-sub">Started</div>
                                     </div>
                                     <div class="kpi-icon-box bg-bunna-bronze">
                                         <i class="fa fa-spinner"/>
@@ -137,7 +146,22 @@
                             </div>
                         </div>
 
-                        <div class="col-6 col-md-4 col-xl-2">
+                        <div class="col-6 col-md-4 col-xl">
+                            <div class="bunna-kpi-card kpi-maroon clickable" t-on-click="() => this.openAssignments('not_started')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Not Started</div>
+                                        <div class="kpi-value" t-out="state.data.survey_kpis.not_started_count || 0"/>
+                                        <div class="kpi-sub">Pending</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-maroon">
+                                        <i class="fa fa-hourglass-start"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-md-4 col-xl">
                             <div class="bunna-kpi-card kpi-terracotta clickable" t-on-click="() => this.openAssignments('overdue')">
                                 <div class="d-flex justify-content-between align-items-start">
                                     <div>
@@ -152,7 +176,7 @@
                             </div>
                         </div>
 
-                        <div class="col-6 col-md-4 col-xl-2">
+                        <div class="col-6 col-md-4 col-xl">
                             <div class="bunna-kpi-card kpi-pine">
                                 <div class="d-flex justify-content-between align-items-start">
                                     <div>
@@ -172,7 +196,7 @@
                 </t>
 
                 <!-- Anonymous Feedback KPIs (placed right below Survey KPIs for quick executive view) -->
-                <t t-if="state.data.permissions.is_feedback_handler">
+                <t t-if="state.data.permissions.is_feedback_manager">
                     <div class="bunna-section-title">
                         <span class="bunna-section-dot bunna-section-dot-terracotta"/>
                         <span>Anonymous Feedback Operations</span>
@@ -268,8 +292,17 @@
                                                 </t>
                                                 <t t-foreach="state.data.survey_breakdown" t-as="row" t-key="row.id">
                                                     <tr class="bunna-table-row-click" t-on-click="() => this.openSurveyForm(row.id)">
-                                                        <td class="fw-semibold text-bunna-slate" t-out="row.title"/>
-                                                        <td class="small text-muted" t-out="row.deadline or '—'"/>
+                                                        <td class="fw-semibold text-bunna-slate">
+                                                            <t t-out="row.title"/>
+                                                            <span t-if="row.anonymous" class="badge bg-secondary ms-1">Anonymous</span>
+                                                        </td>
+                                                        <td class="small text-muted">
+                                                            <t t-out="row.deadline or '—'"/>
+                                                            <span t-if="row.days_left !== false and row.days_left >= 0" class="ms-1">
+                                                                (<t t-out="row.days_left"/> d left)
+                                                            </span>
+                                                            <span t-if="row.days_left !== false and row.days_left &lt; 0" class="ms-1 text-danger">(past due)</span>
+                                                        </td>
                                                         <td class="text-center" t-out="row.total"/>
                                                         <td class="text-center">
                                                             <span t-if="row.overdue > 0" class="badge rounded-pill bg-bunna-maroon" t-out="row.overdue"/>
@@ -324,8 +357,8 @@
                     </div>
                 </t>
 
-                <!-- Anonymous Feedback Breakdown & Queue (Feedback Handlers & Managers) -->
-                <t t-if="state.data.permissions.is_feedback_handler">
+                <!-- Anonymous Feedback Breakdown & Queue (Feedback Manager) -->
+                <t t-if="state.data.permissions.is_feedback_manager">
                     <div class="row g-3 mb-4">
                         <div class="col-lg-5">
                             <div class="bunna-panel">
@@ -407,8 +440,8 @@
                     </div>
                 </t>
 
-                <!-- Employee Personal Survey KPIs (Non-managers) -->
-                <t t-if="!state.data.permissions.is_survey_manager">
+                <!-- Employee Personal Survey KPIs (always visible, also for creators/managers/other privileges) -->
+                <t>
                     <div class="bunna-section-title">
                         <span class="bunna-section-dot bunna-section-dot-forest"/>
                         <span>My Survey Participation</span>
@@ -502,7 +535,7 @@
                 </t>
 
                 <!-- Empty state for employees with no assigned surveys yet -->
-                <t t-if="!state.data.permissions.is_survey_manager and !state.data.permissions.is_feedback_handler and !state.data.my_surveys.length">
+                <t t-if="!state.data.permissions.is_survey_manager and !state.data.permissions.is_feedback_manager and !state.data.my_surveys.length">
                     <div class="bunna-panel p-5 text-center">
                         <h5 class="text-bunna-slate mb-2">Welcome to Bunna Survey &amp; Feedback Hub</h5>
                         <p class="text-muted mb-3">

@@ -100,6 +100,7 @@
                                     <field name="name"/>
                                     <field name="kpi"/>
                                     <field name="weight" string="Weight %" sum="Total Weight" required="1"/>
+                                    <field name="max_score" string="Max Score"/>
                                     <field name="target_type"/>
                                 </list>
                             </field>

@@ -1,4 +1,4 @@
-﻿
+
 
 
 
@@ -330,5 +330,25 @@ def _patch_session_store():
         _logger.exception("Failed to patch session store; Odoo default store stays active")
 
 
+# def post_init_hook(env):
+#     _logger.info("Redis Session Store (Sidecar Pattern) installed")
+
+
+def _apply_attachment_db_storage(env):
+    """Idempotent: store attachments in the DB and rebuild web assets."""
+    env['ir.config_parameter'].sudo().set_param('ir_attachment.location', 'db')
+
+    assets = env['ir.attachment'].sudo().search([('url', '=like', '/web/assets/%')])
+    _logger.info("Deleting %s web asset attachments", len(assets))
+    assets.unlink()
+    env.registry.clear_cache()
+
+
 def post_init_hook(env):
     _logger.info("Redis Session Store (Sidecar Pattern) installed")
+    _apply_attachment_db_storage(env)
+
+
+_patch_session_store()
+
+  

@@ -15,6 +15,7 @@
                 <field name="progress_rate" string="Progress on Report Date" widget="progressbar"/>
                 <field name="milestones_summary"/>
                 <field name="deliverables_summary"/>
+                <field name="tasks_summary"/>
                 <field name="state" widget="badge" decoration-info="state == 'draft'" decoration-primary="state == 'submitted'" decoration-success="state == 'reviewed'"/>
                 <button name="action_open_project" type="object" string="Project Detail" icon="fa-external-link" class="btn-sm btn-outline-primary" title="Open Project Details"/>
             </list>
@@ -43,12 +44,10 @@
                             </div>
                         </button>
                     </div>
-                    <div class="oe_title">
-                        <label for="name" string="Report Title"/>
-                        <h1>
-                            <field name="name"/>
-                        </h1>
-                    </div>
+                    <group>
+                        <field name="project_id" options="{'no_create_edit': True}" placeholder="Select Project..."/>
+                        <field name="name" string="Report Title"/>
+                    </group>
 
                     <!-- Executive Snapshot (Feedback Lines 13-16) -->
                     <group>
@@ -75,6 +74,7 @@
                             <field name="report_type"/>
                             <field name="milestones_summary"/>
                             <field name="deliverables_summary"/>
+                            <field name="tasks_summary"/>
                             <!-- Feedback Line 16: Project timeline not to be editable -->
                             <label for="project_date_start" string="Project Timeline"/>
                             <div class="d-flex align-items-center">
@@ -123,8 +123,10 @@
                                 <page string="Major Activities/Deliverable Reached" name="section_deliverables_reached">
                                     <field name="deliverable_line_ids" nolabel="1">
                                         <list editable="bottom">
-                                            <field name="deliverable_id" string="Deliverable" options="{'no_create': True}"/>
-                                            <field name="name" string="Deliverable / Activity Title"/>
+                                            <field name="deliverable_id" string="Deliverable"
+                                                   domain="[('project_id', '=', parent.project_id)]"
+                                                   options="{'no_create': True}"/>
+                                            <field name="date_start" string="Start Date"/>
                                             <field name="date_deadline" string="Deadline"/>
                                             <field name="progress_rate" widget="progressbar" string="Progress"/>
                                             <field name="state" string="Status"/>
@@ -139,9 +141,11 @@
                                 <page string="Task/Activities Completed" name="section_tasks_completed">
                                     <field name="task_line_ids" nolabel="1">
                                         <list editable="bottom">
-                                            <field name="task_id" string="Task" options="{'no_create': True}"/>
-                                            <field name="name" string="Task Title"/>
+                                            <field name="task_id" string="Task"
+                                                   domain="[('project_id', '=', parent.project_id)]"
+                                                   options="{'no_create': True}"/>
                                             <field name="user_id" widget="many2one_avatar_user" string="Assignee"/>
+                                            <field name="date_start" string="Start Date"/>
                                             <field name="date_deadline" string="Deadline"/>
                                             <field name="progress_rate" widget="progressbar" string="Progress"/>
                                             <field name="state" string="State"/>
@@ -154,8 +158,10 @@
                                 <page string="Milestones" name="section_milestones">
                                     <field name="milestone_line_ids" nolabel="1">
                                         <list editable="bottom">
-                                            <field name="milestone_id" string="Milestone" options="{'no_create': True}"/>
-                                            <field name="name" string="Milestone Phase"/>
+                                            <field name="milestone_id" string="Milestone"
+                                                   domain="[('project_id', '=', parent.project_id)]"
+                                                   options="{'no_create': True}"/>
+                                            <field name="date_start" string="Start Date"/>
                                             <field name="date_deadline" string="Due Date"/>
                                             <field name="date_reached" string="Reached On"/>
                                             <field name="is_reached" string="Reached"/>
@@ -181,13 +187,13 @@
                         <page string="Identified Risks" name="identified_risks">
                             <field name="risk_line_ids" nolabel="1">
                                 <list editable="bottom">
-                                    <field name="risk_id" string="Project Risk" options="{'no_create': True}"/>
+                                    <field name="risk_id" string="Project Risk" domain="[('project_id', '=', parent.project_id)]" options="{'no_create': True}"/>
                                     <field name="name" string="Risk Description"/>
                                     <field name="category" string="Category"/>
                                     <!-- Feedback Line 22: Severity to be editable -->
                                     <field name="severity" string="Severity"/>
                                     <!-- Feedback Line 23: Status to be editable -->
-                                    <field name="status" string="Status"/>
+                                    <field name="status" string="Status" widget="pm_editable_badge" decoration-danger="status == 'open'" decoration-warning="status == 'mitigating'" decoration-info="status == 'watchlist'" decoration-success="status == 'closed'"/>
                                     <field name="mitigation" string="Mitigation Strategy"/>
                                 </list>
                             </field>

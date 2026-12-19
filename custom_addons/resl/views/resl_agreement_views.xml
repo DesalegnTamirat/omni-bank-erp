@@ -62,10 +62,10 @@
 
             <!-- "Replace Guarantor" must not show for a guarantor (guarantor page) -->
             <xpath expr="(//button[@name='action_request_replacement'])[1]" position="attributes">
-                <attribute name="invisible">agr_role == 'guarantor' or not has_replaceable_guarantor or not employee_active or not is_eligible or not is_employee_user or status not in ('draft','guarantor_pending','manager_review')</attribute>
+                <attribute name="invisible">agr_role == 'guarantor' or not has_replaceable_guarantor or not employee_active or not is_eligible or not is_employee_user</attribute>
             </xpath>
             <xpath expr="(//button[@name='action_request_replacement'])[2]" position="attributes">
-                <attribute name="invisible">agr_role == 'guarantor' or not has_replaceable_guarantor or not can_ho_replace or (is_employee_user and employee_active and is_eligible and status in ('draft','guarantor_pending','manager_review')) or (is_employee_user and status not in ('draft','guarantor_pending','manager_review'))</attribute>
+                <attribute name="invisible">agr_role == 'guarantor' or not has_replaceable_guarantor or not can_ho_replace or (is_employee_user and employee_active and is_eligible)</attribute>
             </xpath>
 
             <!-- Header buttons -->

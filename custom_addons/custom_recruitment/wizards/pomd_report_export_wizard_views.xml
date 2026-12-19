@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_pomd_standardized_export_wizard_form" model="ir.ui.view">
+        <field name="name">pomd.standardized.export.wizard.form</field>
+        <field name="model">pomd.standardized.export.wizard</field>
+        <field name="arch" type="xml">
+            <form string="POMD Standardized HR &amp; Recruitment Report Export">
+                <sheet>
+                    <div class="oe_title">
+                        <h2>POMD Standardized Reporting &amp; Data Export</h2>
+                        <p class="text-muted">
+                            Retrieve real-time Workforce, Recruitment Efficiency, Transfer, and Promotion data, validate integrity, preview records, and export using the Bunna Bank POMD standardized Excel template.
+                        </p>
+                    </div>
+
+                    <group>
+                        <group string="Reporting Period">
+                            <field name="year"/>
+                            <field name="quarter"/>
+                            <label for="date_from" string="Period Range"/>
+                            <div class="o_row">
+                                <field name="date_from"/>
+                                <span class="mx-2">to</span>
+                                <field name="date_to"/>
+                            </div>
+                            <field name="prepared_by"/>
+                        </group>
+                        <group string="Reporting Scope &amp; Template">
+                            <field name="scope_level" widget="radio"/>
+                            <field name="department_id"
+                                   invisible="scope_level != 'department'"
+                                   required="scope_level == 'department'"
+                                   options="{'no_create': True}"/>
+                            <field name="operating_unit_id"
+                                   invisible="scope_level != 'operating_unit'"
+                                   required="scope_level == 'operating_unit'"
+                                   options="{'no_create': True}"/>
+                            <field name="include_pending_movements"/>
+                            <field name="template_mode" widget="radio"/>
+                            <field name="custom_template_file"
+                                   filename="custom_template_filename"
+                                   invisible="template_mode != 'custom'"
+                                   required="template_mode == 'custom'"/>
+                            <field name="custom_template_filename" invisible="1"/>
+                            <field name="proceed_with_warnings"/>
+                        </group>
+                    </group>
+
+                    <field name="excluded_record_keys" invisible="1"/>
+
+                    <div class="my-2">
+                        <field name="preview_summary_html" invisible="not preview_ready"/>
+                    </div>
+
+                    <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap"
+                         role="alert"
+                         invisible="not preview_ready or (validation_error_count == 0 and validation_warning_count == 0 and excluded_record_count == 0)">
+                        <div>
+                            <strong>Data Validation Summary:</strong>
+                            <span>Blocking Errors: <field name="validation_error_count" class="fw-bold mx-1 text-danger"/></span> |
+                            <span>Warnings: <field name="validation_warning_count" class="fw-bold mx-1"/></span>
+                            <span invisible="excluded_record_count == 0">
+                                | <span>Excluded from Export: <field name="excluded_record_count" class="fw-bold mx-1"/></span>
+                            </span>
+                        </div>
+                        <button name="action_restore_excluded"
+                                string="Restore Excluded"
+                                type="object"
+                                class="btn btn-sm btn-link p-0"
+                                icon="fa-undo"
+                                invisible="excluded_record_count == 0"/>
+                    </div>
+
+                    <notebook invisible="not preview_ready">
+                        <page string="Data Preview" name="preview">
+                            <field name="preview_line_ids">
+                                <list create="0" edit="0" delete="1">
+                                    <field name="res_model" column_invisible="1"/>
+                                    <field name="res_id" column_invisible="1"/>
+                                    <field name="section"/>
+                                    <field name="reference"/>
+                                    <field name="employee_or_position"/>
+                                    <field name="work_unit"/>
+                                    <field name="department"/>
+                                    <field name="effective_date"/>
+                                    <field name="metric_summary"/>
+                                    <button name="action_exclude_line"
+                                            string="Remove"
+                                            type="object"
+                                            icon="fa-times-circle"
+                                            class="btn-link text-danger"
+                                            invisible="not res_model"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Validation Issues" name="validation">
+                            <field name="validation_issue_ids">
+                                <list create="0" edit="0" delete="1" decoration-danger="severity == 'error'" decoration-warning="severity == 'warning'">
+                                    <field name="res_model" column_invisible="1"/>
+                                    <field name="res_id" column_invisible="1"/>
+                                    <field name="severity" widget="badge"
+                                           decoration-danger="severity == 'error'"
+                                           decoration-warning="severity == 'warning'"/>
+                                    <field name="section"/>
+                                    <field name="record_ref"/>
+                                    <field name="issue_detail"/>
+                                    <button name="action_exclude_line"
+                                            string="Remove &amp; Re-validate"
+                                            type="object"
+                                            icon="fa-times-circle"
+                                            class="btn-link text-danger"
+                                            invisible="not res_model"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <footer>
+                    <button name="action_retrieve_preview"
+                            string="Retrieve &amp; Validate Preview"
+                            type="object"
+                            class="btn-secondary"
+                            icon="fa-search"/>
+                    <button name="action_export_excel"
+                            string="Export POMD Report (.xlsx)"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-file-excel-o"/>
+                    <button string="Close" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_pomd_standardized_export_wizard" model="ir.actions.act_window">
+        <field name="name">POMD Standardized Excel Export</field>
+        <field name="res_model">pomd.standardized.export.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

@@ -9,6 +9,10 @@ _logger = logging.getLogger(__name__)
 ACCOUNT_NUMBER_LENGTH = 13
 
 
+_CBS_CLIENT = 'resl.cbs.client'
+_MONEY = '{:,.2f}'
+
+
 class ReslDisbursementWizard(models.TransientModel):
     _name = 'resl.loan.disbursement.wizard'
     _description = 'Core Banking Disbursement — Account Confirmation'
@@ -104,7 +108,7 @@ class ReslDisbursementWizard(models.TransientModel):
         (see resl.cbs.client).  Raises UserError with a readable message on
         failure.
         """
-        return self.env['resl.cbs.client'].sudo().open_account(loan)
+        return self.env[_CBS_CLIENT].sudo().open_account(loan)
 
     def action_create_account(self):
         """Open a new bank account via the API, save it to hr.version.od_account,
@@ -135,7 +139,7 @@ class ReslDisbursementWizard(models.TransientModel):
             _("%(emp)s already had an active account %(acc)s on Core Banking; it was linked "
               "to the employee record by %(user)s instead of opening a new one.")
         ) % {'acc': account_number, 'emp': loan.employee_id.name, 'user': self.env.user.name,
-             'limit': '{:,.2f}'.format(self.env['resl.cbs.client'].sudo()._new_sanction_limit(loan)[0]) if created else ''})
+             'limit': _MONEY.format(self.env[_CBS_CLIENT].sudo()._new_sanction_limit(loan)[0]) if created else ''})
 
         self.invalidate_recordset(['od_account', 'has_account'])
         # Re-open the same wizard record so the view refreshes.
@@ -184,13 +188,13 @@ class ReslDisbursementWizard(models.TransientModel):
         # (cbs_limit_set), so nothing is sent here for it. Done before anything is
         # written locally: if CBS refuses, nothing is marked as disbursed.
         if not loan.cbs_limit_set:
-            amount, wage, term = self.env['resl.cbs.client'].sudo().extend_od_limit(loan, account_number)
+            amount, wage, term = self.env[_CBS_CLIENT].sudo().extend_od_limit(loan, account_number)
             loan.sudo().message_post(body=_(
                 "New sanction limit %(amount)s (basic salary %(wage)s x %(term)s) set on account "
                 "%(acc)s via Core Banking by %(user)s. Total loans taken so far: %(taken)s."
-            ) % {'amount': '{:,.2f}'.format(amount), 'wage': '{:,.2f}'.format(wage), 'term': term,
+            ) % {'amount': _MONEY.format(amount), 'wage': _MONEY.format(wage), 'term': term,
                  'acc': account_number, 'user': self.env.user.name,
-                 'taken': '{:,.2f}'.format(loan._employee_total_disbursed(loan.employee_id.sudo()) + (loan.approved_amount or 0.0))})
+                 'taken': _MONEY.format(loan._employee_total_disbursed(loan.employee_id.sudo()) + (loan.approved_amount or 0.0))})
 
         # Store the account number on the loan record so it is permanently visible.
         loan.sudo().write({'bank_account_number': account_number})

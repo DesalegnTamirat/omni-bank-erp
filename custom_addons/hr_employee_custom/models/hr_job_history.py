@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from odoo import api, models, fields, _
 from odoo.exceptions import ValidationError
 from dateutil.relativedelta import relativedelta
+from .hr_wage_history import round_half_up_wage
 
 
 # Mapping dictionary consolidated from 'Reason fo change  types.xlsx'
@@ -133,6 +134,42 @@ REASON_CHANGE_TO_MOVEMENT_MAPPING = {
     'transfer': 'transfer',
 }
 
+
+def _compute_grade_step_salary(new_grade, old_wage):
+    """Determine the salary step for new_grade enforcing a +1,000 minimum step-up."""
+    old_val = round_half_up_wage(old_wage)
+    if not new_grade:
+        return old_val
+
+    steps = []
+    if getattr(new_grade, 'base_salary', False) and new_grade.base_salary > 0:
+        steps.append(round_half_up_wage(new_grade.base_salary))
+
+    inc = getattr(new_grade, 'increment_id', False)
+    if inc:
+        inc_rec = inc[0] if len(inc) > 0 else inc
+        for i in range(1, 11):
+            amt = getattr(inc_rec, f'amount_{i}', 0.0)
+            if amt and amt > 0:
+                steps.append(round_half_up_wage(amt))
+
+    if not steps:
+        return old_val
+
+    steps = sorted(set(steps))
+
+    if not old_val or old_val <= 0:
+        return steps[0]
+
+    # Mandatory minimum salary increase threshold (+1,000)
+    target_min_wage = old_val + 1000.0
+    for step_val in steps:
+        if step_val >= target_min_wage:
+            return step_val
+
+    return steps[-1]
+
+
 class HrJobHistory(models.Model):
     _name = 'hr.job.history'
     _description = 'Employee Job History'
@@ -198,8 +235,8 @@ class HrJobHistory(models.Model):
     job_history_start_date = fields.Date(string='Job History Start Date')
     job_history_end_date = fields.Date(string='Job History End Date')
     duration = fields.Char(
-        string='Duration', compute='_compute_duration', store=True,
-        help="Difference between end date and start date."
+        string='Duration', compute='_compute_duration', store=False,
+        help="Difference between end date (or today if ongoing) and start date."
     )
     reason_for_change = fields.Selection([
         ('promotion', 'Promotion'),
@@ -232,6 +269,7 @@ class HrJobHistory(models.Model):
         ('self_initiated', 'Self-Initiated'),
         ('bank_initiated', 'Bank-Initiated'),
     ], string='Transfer Initiation Type', default='self_initiated', index=True)
+    transfer_reason = fields.Char(string='Transfer Reason')
     is_current = fields.Boolean(
         string='Current Position', compute='_compute_is_current', store=True,
         help="True when this row has no end date, i.e. it is the employee's active position.",
@@ -291,6 +329,104 @@ class HrJobHistory(models.Model):
         clean = str(reason_str).strip().lower()
         return REASON_CHANGE_TO_MOVEMENT_MAPPING.get(clean, False)
 
+    def _get_employee_version_wage(self, emp):
+        """Resolve the employee's wage primarily from hr.version."""
+        if not emp:
+            return 0.0
+        if 'hr.version' in self.env:
+            HrVersion = self.env['hr.version'].sudo()
+            active_versions = HrVersion.search([
+                ('employee_id', '=', emp.id),
+                ('state', 'in', ['open', 'probation', 'draft']),
+            ], order='id desc')
+            for ver in active_versions:
+                if getattr(ver, 'wage', 0.0):
+                    return ver.wage
+                if getattr(ver, 'base_salary', 0.0):
+                    return ver.base_salary
+            all_versions = HrVersion.search([
+                ('employee_id', '=', emp.id),
+            ], order='id desc')
+            for ver in all_versions:
+                if getattr(ver, 'wage', 0.0):
+                    return ver.wage
+                if getattr(ver, 'base_salary', 0.0):
+                    return ver.base_salary
+        for attr in ('current_version_id', 'version_id'):
+            ver = getattr(emp, attr, False)
+            if ver and getattr(ver, 'wage', 0.0):
+                return ver.wage
+        if getattr(emp, 'wage', 0.0):
+            return emp.wage
+        if hasattr(emp, 'contract_id') and emp.contract_id and getattr(emp.contract_id, 'wage', 0.0):
+            return emp.contract_id.wage
+        if getattr(emp, 'current_wage', 0.0):
+            return emp.current_wage
+        return 0.0
+
+    def _resolve_operating_unit_department(self, operating_unit):
+        """Resolve hr.department associated with an operating.unit."""
+        if not operating_unit:
+            return False
+        if getattr(operating_unit, 'department', False):
+            return operating_unit.department
+        Department = self.env['hr.department'].sudo()
+        dept = Department.search([('operating_unit_id', '=', operating_unit.id)], limit=1)
+        if not dept:
+            dept = Department.search([('name', '=ilike', operating_unit.name)], limit=1)
+        if not dept and getattr(operating_unit, 'parent_unit', False):
+            parent = operating_unit.parent_unit
+            dept = getattr(parent, 'department', False) or Department.search(
+                [('operating_unit_id', '=', parent.id)], limit=1
+            )
+        return dept or False
+
+    def _resolve_position_grade(self, job, operating_unit=False):
+        """Resolve employee.grade for an hr.job (with operating.unit.job.position fallback)."""
+        if not job:
+            return False
+        if getattr(job, 'grade', False):
+            return job.grade
+        if 'operating.unit.job.position' in self.env:
+            OUJob = self.env['operating.unit.job.position'].sudo()
+            if operating_unit:
+                line = OUJob.search([
+                    ('operating_unit_id', '=', operating_unit.id),
+                    ('job_position_id', '=', job.id),
+                    ('job_grade_id', '!=', False),
+                ], limit=1)
+                if line and line.job_grade_id:
+                    return line.job_grade_id
+            line = OUJob.search([
+                ('job_position_id', '=', job.id),
+                ('job_grade_id', '!=', False),
+            ], limit=1)
+            if line and line.job_grade_id:
+                return line.job_grade_id
+        return False
+
+    @api.model
+    def default_get(self, fields_list):
+        res = super().default_get(fields_list)
+        emp_id = res.get('employee_id')
+        if emp_id:
+            emp = self.env['hr.employee'].sudo().browse(emp_id)
+            if emp.exists():
+                if 'from_operating_unit_id' in fields_list and not res.get('from_operating_unit_id') and emp.default_operating_unit_id:
+                    res['from_operating_unit_id'] = emp.default_operating_unit_id.id
+                if 'from_department_id' in fields_list and not res.get('from_department_id') and emp.department_id:
+                    res['from_department_id'] = emp.department_id.id
+                from_job = emp.job_position or emp.job_id
+                if 'from_job_id' in fields_list and not res.get('from_job_id') and from_job:
+                    res['from_job_id'] = from_job.id
+                if 'from_grade_id' in fields_list and not res.get('from_grade_id') and emp.job_grade:
+                    res['from_grade_id'] = emp.job_grade.id
+                if 'old_wage' in fields_list and not res.get('old_wage'):
+                    res['old_wage'] = self._get_employee_version_wage(emp)
+                if 'job_history_start_date' in fields_list and not res.get('job_history_start_date'):
+                    res['job_history_start_date'] = fields.Date.context_today(self)
+        return res
+
     @api.onchange('employee_id')
     def _onchange_employee_id(self):
         if self.employee_id:
@@ -299,37 +435,90 @@ class HrJobHistory(models.Model):
             self.from_department_id = emp.department_id
             self.from_job_id = emp.job_position or emp.job_id
             self.from_grade_id = emp.job_grade
-            if hasattr(emp, 'contract_id') and emp.contract_id:
-                self.old_wage = emp.contract_id.wage
-            elif hasattr(emp, 'current_wage'):
-                self.old_wage = emp.current_wage
+            self.old_wage = self._get_employee_version_wage(emp)
             if not self.job_history_start_date:
                 self.job_history_start_date = fields.Date.context_today(self)
+            self._onchange_to_grade_id_calculate_wage()
+
+    @api.onchange('to_operating_unit_id')
+    def _onchange_to_operating_unit_id(self):
+        if self.to_operating_unit_id:
+            dept = self._resolve_operating_unit_department(self.to_operating_unit_id)
+            self.to_department_id = dept
+            if self.to_job_id:
+                grade = self._resolve_position_grade(self.to_job_id, self.to_operating_unit_id)
+                if grade:
+                    self.to_grade_id = grade
+                    self._onchange_to_grade_id_calculate_wage()
+        else:
+            self.to_department_id = False
 
     @api.onchange('to_job_id')
     def _onchange_to_job_id(self):
         if self.to_job_id:
-            if self.to_job_id.department_id and not self.to_department_id:
+            if not self.to_department_id and self.to_job_id.department_id:
                 self.to_department_id = self.to_job_id.department_id
-            if hasattr(self.to_job_id, 'grade') and self.to_job_id.grade and not self.to_grade_id:
-                self.to_grade_id = self.to_job_id.grade
-            if not self.position:
-                self.position = self.to_job_id.name
+            grade = self._resolve_position_grade(self.to_job_id, self.to_operating_unit_id)
+            self.to_grade_id = grade
+            self.position = self.to_job_id.name
+        else:
+            self.to_grade_id = False
+            self.position = False
+        self._onchange_to_grade_id_calculate_wage()
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            emp_id = vals.get('employee_id')
+            if emp_id:
+                emp = self.env['hr.employee'].sudo().browse(emp_id)
+                if emp.exists():
+                    if not vals.get('from_operating_unit_id') and emp.default_operating_unit_id:
+                        vals['from_operating_unit_id'] = emp.default_operating_unit_id.id
+                    if not vals.get('from_department_id') and emp.department_id:
+                        vals['from_department_id'] = emp.department_id.id
+                    from_job = emp.job_position or emp.job_id
+                    if not vals.get('from_job_id') and from_job:
+                        vals['from_job_id'] = from_job.id
+                    if not vals.get('from_grade_id') and emp.job_grade:
+                        vals['from_grade_id'] = emp.job_grade.id
+                    if not vals.get('old_wage'):
+                        vals['old_wage'] = self._get_employee_version_wage(emp)
+            ou = self.env['operating.unit'].sudo().browse(vals['to_operating_unit_id']) if vals.get('to_operating_unit_id') else False
+            if ou and 'to_department_id' not in vals:
+                dept = self._resolve_operating_unit_department(ou)
+                if dept:
+                    vals['to_department_id'] = dept.id
+            job = self.env['hr.job'].sudo().browse(vals['to_job_id']) if vals.get('to_job_id') else False
+            if job and 'to_grade_id' not in vals:
+                grade = self._resolve_position_grade(job, ou)
+                if grade:
+                    vals['to_grade_id'] = grade.id
+            if 'old_wage' in vals and vals['old_wage'] not in (None, False):
+                vals['old_wage'] = round_half_up_wage(vals['old_wage'])
+            if 'new_wage' in vals and vals['new_wage'] not in (None, False):
+                vals['new_wage'] = round_half_up_wage(vals['new_wage'])
+        return super().create(vals_list)
+
+    @api.model
+    def _calculate_grade_step_salary(self, new_grade, old_wage):
+        """Determine the appropriate salary step for new_grade given old_wage."""
+        return _compute_grade_step_salary(new_grade, old_wage)
 
     @api.onchange('to_grade_id', 'reason_for_movement', 'reason_for_change', 'old_wage')
     def _onchange_to_grade_id_calculate_wage(self):
         is_promo = (self.reason_for_movement == 'promotion' or self.reason_for_change == 'promotion')
         if is_promo:
             if self.to_grade_id and self.old_wage:
-                self.new_wage = self._calculate_grade_step_salary(self.to_grade_id, self.old_wage)
+                self.new_wage = round_half_up_wage(self._calculate_grade_step_salary(self.to_grade_id, self.old_wage))
             elif self.to_grade_id and getattr(self.to_grade_id, 'base_salary', False):
-                self.new_wage = self.to_grade_id.base_salary
+                self.new_wage = round_half_up_wage(self.to_grade_id.base_salary)
             else:
-                self.new_wage = self.old_wage or 0.0
+                self.new_wage = round_half_up_wage(self.old_wage)
         elif self.reason_for_movement in ('transfer', 'lateral_transfer') or self.reason_for_change in ('transfer', 'lateral_transfer'):
-            self.new_wage = self.old_wage or 0.0
+            self.new_wage = round_half_up_wage(self.old_wage)
         else:
-            self.new_wage = self.old_wage or 0.0
+            self.new_wage = round_half_up_wage(self.old_wage)
 
     @api.onchange('reason_for_movement')
     def _onchange_reason_for_movement(self):
@@ -354,6 +543,80 @@ class HrJobHistory(models.Model):
             if mapped:
                 self.reason_for_movement = mapped
 
+    def init(self):
+        """Migrate any legacy hr_employee_transfer_history rows into hr_job_history idempotently."""
+        cr = self.env.cr
+        cr.execute("SELECT to_regclass('public.hr_employee_transfer_history')")
+        if not cr.fetchone()[0]:
+            return
+        cr.execute("""
+            INSERT INTO hr_job_history (
+                employee_id,
+                job_history_start_date,
+                job_history_end_date,
+                reason_for_change,
+                reason_for_movement,
+                transfer_initiation_type,
+                transfer_reason,
+                from_operating_unit_id,
+                to_operating_unit_id,
+                operating_unit_id,
+                from_department_id,
+                to_department_id,
+                department_id,
+                from_job_id,
+                to_job_id,
+                job_id,
+                from_grade_id,
+                to_grade_id,
+                grade_id,
+                is_current,
+                create_uid,
+                create_date,
+                write_uid,
+                write_date
+            )
+            SELECT
+                th.employee_id,
+                COALESCE(th.start_date, th.date),
+                th.end_date,
+                'transfer',
+                COALESCE(NULLIF(th.reason_for_movement, ''), 'transfer'),
+                COALESCE(NULLIF(th.transfer_initiation_type, ''), 'bank_initiated'),
+                th.transfer_reason,
+                th.from_operating_unit_id,
+                th.to_operating_unit_id,
+                th.to_operating_unit_id,
+                th.from_department_id,
+                th.to_department_id,
+                th.to_department_id,
+                th.from_job_id,
+                th.to_job_id,
+                th.to_job_id,
+                th.from_grade_id,
+                th.to_grade_id,
+                th.to_grade_id,
+                (th.end_date IS NULL),
+                COALESCE(th.create_uid, 1),
+                COALESCE(th.create_date, NOW()),
+                COALESCE(th.write_uid, 1),
+                COALESCE(th.write_date, NOW())
+            FROM hr_employee_transfer_history th
+            WHERE th.employee_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM hr_job_history jh
+                  WHERE jh.employee_id = th.employee_id
+                    AND jh.job_history_start_date = COALESCE(th.start_date, th.date)
+                    AND COALESCE(jh.to_operating_unit_id, 0) = COALESCE(th.to_operating_unit_id, 0)
+                    AND COALESCE(jh.to_job_id, 0) = COALESCE(th.to_job_id, 0)
+                    AND (
+                        jh.reason_for_movement IN ('transfer', 'lateral_transfer')
+                        OR jh.reason_for_change IN ('transfer', 'lateral_transfer')
+                    )
+              )
+        """)
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -361,81 +624,14 @@ class HrJobHistory(models.Model):
                 mapped = self.map_reason_for_change_to_movement(vals['reason_for_change'])
                 if mapped:
                     vals['reason_for_movement'] = mapped
-        records = super().create(vals_list)
-        # Sync transfer records to hr.employee.transfer.history:
-        # STRICT RULE: Transfer History ONLY holds transfers with SAME position, SAME grade, and DIFFERENT Operating Unit.
-        # Lateral transfers (position changes) and promotions/demotions MUST NOT be synced to Transfer History.
-        if not self.env.context.get('skip_transfer_history_sync'):
-            for rec in records:
-                is_pure_transfer = (
-                    rec.reason_for_movement == 'transfer'
-                    and rec.from_job_id == rec.to_job_id
-                    and rec.from_grade_id == rec.to_grade_id
-                    and rec.from_operating_unit_id
-                    and rec.to_operating_unit_id
-                    and rec.from_operating_unit_id != rec.to_operating_unit_id
-                )
-                if is_pure_transfer:
-                    start_d = rec.job_history_start_date or fields.Date.context_today(rec)
-                    existing = self.env['hr.employee.transfer.history'].search([
-                        ('employee_id', '=', rec.employee_id.id),
-                        ('start_date', '=', start_d),
-                    ], limit=1)
-                    if not existing:
-                        self.env['hr.employee.transfer.history'].with_context(skip_job_history_sync=True).create({
-                            'employee_id': rec.employee_id.id,
-                            'date': start_d,
-                            'start_date': start_d,
-                            'end_date': rec.job_history_end_date,
-                            'transfer_reason': 'Transfer',
-                            'reason_for_movement': 'transfer',
-                            'transfer_initiation_type': rec.transfer_initiation_type or 'bank_initiated',
-                            'from_operating_unit_id': rec.from_operating_unit_id.id if rec.from_operating_unit_id else False,
-                            'to_operating_unit_id': rec.to_operating_unit_id.id if rec.to_operating_unit_id else False,
-                            'from_department_id': rec.from_department_id.id if rec.from_department_id else False,
-                            'to_department_id': rec.to_department_id.id if rec.to_department_id else False,
-                            'from_job_id': rec.from_job_id.id if rec.from_job_id else False,
-                            'to_job_id': rec.to_job_id.id if rec.to_job_id else False,
-                            'from_grade_id': rec.from_grade_id.id if rec.from_grade_id else False,
-                            'to_grade_id': rec.to_grade_id.id if rec.to_grade_id else False,
-                        })
-        return records
+        return super().create(vals_list)
 
     def write(self, vals):
         if 'reason_for_change' in vals and not vals.get('reason_for_movement'):
             mapped = self.map_reason_for_change_to_movement(vals['reason_for_change'])
             if mapped:
                 vals['reason_for_movement'] = mapped
-        res = super().write(vals)
-        if not self.env.context.get('skip_transfer_history_sync'):
-            for rec in self:
-                is_pure_transfer = (
-                    rec.reason_for_movement == 'transfer'
-                    and rec.from_job_id == rec.to_job_id
-                    and rec.from_grade_id == rec.to_grade_id
-                    and rec.from_operating_unit_id
-                    and rec.to_operating_unit_id
-                    and rec.from_operating_unit_id != rec.to_operating_unit_id
-                )
-                if is_pure_transfer:
-                    start_d = rec.job_history_start_date or fields.Date.context_today(rec)
-                    trf = self.env['hr.employee.transfer.history'].search([
-                        ('employee_id', '=', rec.employee_id.id),
-                        ('start_date', '=', start_d),
-                    ], limit=1)
-                    if trf:
-                        trf.with_context(skip_job_history_sync=True).write({
-                            'end_date': rec.job_history_end_date,
-                            'from_operating_unit_id': rec.from_operating_unit_id.id if rec.from_operating_unit_id else False,
-                            'to_operating_unit_id': rec.to_operating_unit_id.id if rec.to_operating_unit_id else False,
-                            'from_department_id': rec.from_department_id.id if rec.from_department_id else False,
-                            'to_department_id': rec.to_department_id.id if rec.to_department_id else False,
-                            'from_job_id': rec.from_job_id.id if rec.from_job_id else False,
-                            'to_job_id': rec.to_job_id.id if rec.to_job_id else False,
-                            'from_grade_id': rec.from_grade_id.id if rec.from_grade_id else False,
-                            'to_grade_id': rec.to_grade_id.id if rec.to_grade_id else False,
-                        })
-        return res
+        return super().write(vals)
 
     @api.depends('job_history_start_date', 'job_history_end_date')
     def _compute_duration(self):
@@ -494,12 +690,7 @@ class HrEmployeeJobHistory(models.Model):
     job_history_ids = fields.One2many(
         'hr.job.history', 'employee_id',
         string='Job History',
-        help="Chronological list of job positions — used by the Experience Letter report.",
-    )
-    transfer_history_ids = fields.One2many(
-        'hr.employee.transfer.history', 'employee_id',
-        string='Transfer History',
-        help="Chronological list of employee lateral transfers and branch reassignments.",
+        help="Chronological list of job positions and transfers — used by the Experience Letter report.",
     )
 
     def action_view_job_history(self):
@@ -510,11 +701,8 @@ class HrEmployeeJobHistory(models.Model):
         return action
 
     def action_view_transfer_history(self):
-        self.ensure_one()
-        action = self.env['ir.actions.act_window']._for_xml_id('hr_employee_custom.action_hr_employee_transfer_history')
-        action['domain'] = [('employee_id', '=', self.id)]
-        action['context'] = {'default_employee_id': self.id}
-        return action
+        """Backward-compatible redirect during view upgrades if stale views still reference it."""
+        return self.action_view_job_history()
 
     def action_view_contract_history(self):
         self.ensure_one()
@@ -560,19 +748,9 @@ class HrEmployeeJobHistory(models.Model):
 
     def _get_employee_current_wage(self, emp):
         """Finds the current wage of the employee from contract (hr.version) or grade structure."""
-        contracts = self.env['hr.version'].search([
-            ('employee_id', '=', emp.id),
-            ('state', 'in', ['open', 'probation', 'draft'])
-        ], order='id desc', limit=1)
-
-        if not contracts and hasattr(emp, 'contract_id') and emp.contract_id:
-            contracts = emp.contract_id
-
-        if contracts:
-            if getattr(contracts, 'wage', 0.0):
-                return contracts.wage
-            if getattr(contracts, 'base_salary', 0.0):
-                return contracts.base_salary
+        wage = self.env['hr.job.history']._get_employee_version_wage(emp)
+        if wage:
+            return wage
 
         if emp.job_grade:
             return self._calculate_grade_step_salary(emp.job_grade, 0.0)
@@ -582,6 +760,21 @@ class HrEmployeeJobHistory(models.Model):
     def write(self, vals):
         if self.env.context.get('in_job_history_logging') or self.env.context.get('skip_job_history'):
             return super().write(vals)
+
+        if ('job_id' in vals or 'job_position' in vals) and not self.env.context.get('skip_job_grade_sync'):
+            vals = dict(vals)
+            new_job_id = vals.get('job_id') if 'job_id' in vals else vals.get('job_position')
+            if new_job_id:
+                vals.setdefault('job_id', new_job_id)
+                vals.setdefault('job_position', new_job_id)
+                if 'job_grade' not in vals:
+                    job = self.env['hr.job'].sudo().browse(new_job_id)
+                    ou = self.env['operating.unit'].sudo().browse(vals['default_operating_unit_id']) if vals.get('default_operating_unit_id') else (self[0].default_operating_unit_id if len(self) == 1 else False)
+                    grade = self.env['hr.job.history']._resolve_position_grade(job, ou)
+                    if grade:
+                        vals['job_grade'] = grade.id
+            elif 'job_grade' not in vals:
+                vals['job_grade'] = False
 
         # ── Auto-sync hierarchy ───────────────────────────────────────────
         # Direction 1: work unit changed → update manager hierarchy fields.
@@ -651,38 +844,7 @@ class HrEmployeeJobHistory(models.Model):
         If current salary >= base salary of new grade, it finds the next step in new_grade
         where step_salary >= old_wage + 1000.
         """
-        if not new_grade:
-            return old_wage or 0.0
-
-        steps = []
-        if getattr(new_grade, 'base_salary', False) and new_grade.base_salary > 0:
-            steps.append(new_grade.base_salary)
-
-        inc = getattr(new_grade, 'increment_id', False)
-        if inc:
-            inc_rec = inc[0] if len(inc) > 0 else inc
-            for i in range(1, 11):
-                amt = getattr(inc_rec, f'amount_{i}', 0.0)
-                if amt and amt > 0:
-                    steps.append(amt)
-
-        if not steps:
-            return old_wage or 0.0
-
-        steps = sorted(list(set(steps)))
-
-        if not old_wage or old_wage <= 0:
-            return steps[0]
-
-        # Mandatory minimum salary increase threshold (+1,000)
-        target_min_wage = old_wage + 1000.0
-
-        for step_val in steps:
-            if step_val >= target_min_wage:
-                return step_val
-
-        # If old_wage + 1000 exceeds all steps in the new grade, use max step available
-        return steps[-1]
+        return _compute_grade_step_salary(new_grade, old_wage)
 
     def _log_job_history_changes(self, before):
         JobHistory = self.env['hr.job.history']
@@ -735,7 +897,7 @@ class HrEmployeeJobHistory(models.Model):
             if emp_vals:
                 emp.with_context(in_job_history_logging=True).write(emp_vals)
 
-            old_wage = old.get('wage', 0.0)
+            old_wage = round_half_up_wage(old.get('wage', 0.0))
             new_grade = emp.job_grade
             grade_changed = (old['job_grade'] != new_grade_id)
 
@@ -743,9 +905,9 @@ class HrEmployeeJobHistory(models.Model):
                 if reason == 'demotion':
                     new_wage = old_wage
                 elif ctx_new_wage and float(ctx_new_wage) > 0:
-                    new_wage = float(ctx_new_wage)
+                    new_wage = round_half_up_wage(ctx_new_wage)
                 else:
-                    new_wage = self._calculate_grade_step_salary(new_grade, old_wage)
+                    new_wage = round_half_up_wage(self._calculate_grade_step_salary(new_grade, old_wage))
             else:
                 new_wage = old_wage
 
@@ -773,7 +935,12 @@ class HrEmployeeJobHistory(models.Model):
                     contract_vals['department_id'] = new_dept_id
 
                 if contract_vals:
-                    contracts.write(contract_vals)
+                    w_source = reason if reason in ('promotion', 'demotion', 'recruitment') else ('promotion' if grade_changed else 'workflow')
+                    contracts.with_context(
+                        wage_history_source=w_source,
+                        wage_history_effective_date=eff_date,
+                        wage_history_reason=f"Job History ({reason})",
+                    ).write(contract_vals)
 
             # Determine reason_for_movement and transfer_initiation_type
             pos_changed = (old['job_position'] != new_job_id)
@@ -848,54 +1015,22 @@ class HrEmployeeJobHistory(models.Model):
                     ),
                     'reason_for_movement': determined_movement_reason,
                     'transfer_initiation_type': determined_init_type,
+                    'transfer_reason': self.env.context.get('transfer_reason') or False,
                 })
-
-            # 2. Transfer History ONLY logs if it is a pure Transfer:
-            # Same position, same grade, different operating unit.
-            # Lateral transfers (different position title) MUST NOT be recorded in Transfer History!
-            is_pure_transfer = (
-                not grade_changed and not pos_changed and ou_changed
-            )
-            if is_pure_transfer:
-                TransferHist = self.env['hr.employee.transfer.history']
-                existing_th = TransferHist.search([
-                    ('employee_id', '=', emp.id),
-                    ('start_date', '=', eff_date),
-                    ('to_operating_unit_id', '=', new_ou_id or False),
-                    ('to_job_id', '=', new_job_id or False),
-                    ('to_grade_id', '=', new_grade_id or False),
-                ], limit=1)
-                if not existing_th:
-                    open_transfer = TransferHist.search([
-                        ('employee_id', '=', emp.id),
-                        ('end_date', '=', False),
-                    ], order='start_date desc, id desc', limit=1)
-
-                    if open_transfer:
-                        t_end_d = eff_date
-                        if open_transfer.start_date and open_transfer.start_date > t_end_d:
-                            t_end_d = open_transfer.start_date
-                        open_transfer.end_date = t_end_d
-
-                    TransferHist.with_context(skip_job_history_sync=True).create({
-                        'employee_id': emp.id,
-                        'date': eff_date,
-                        'start_date': eff_date,
-                        'transfer_reason': 'Transfer',
-                        'reason_for_movement': 'transfer',
-                        'transfer_initiation_type': determined_init_type,
-                        'from_operating_unit_id': old['default_operating_unit_id'],
-                        'from_department_id': old['department_id'],
-                        'from_job_id': old['job_position'],
-                        'from_grade_id': old['job_grade'],
-                        'to_operating_unit_id': new_ou_id,
-                        'to_department_id': new_dept_id,
-                        'to_job_id': new_job_id,
-                        'to_grade_id': new_grade_id,
-                    })
 
     @api.model_create_multi
     def create(self, vals_list):
+        for vals in vals_list:
+            new_job_id = vals.get('job_id') or vals.get('job_position')
+            if new_job_id:
+                vals.setdefault('job_id', new_job_id)
+                vals.setdefault('job_position', new_job_id)
+                if 'job_grade' not in vals:
+                    job = self.env['hr.job'].sudo().browse(new_job_id)
+                    ou = self.env['operating.unit'].sudo().browse(vals['default_operating_unit_id']) if vals.get('default_operating_unit_id') else False
+                    grade = self.env['hr.job.history']._resolve_position_grade(job, ou)
+                    if grade:
+                        vals['job_grade'] = grade.id
         employees = super().create(vals_list)
         for emp in employees:
             job_id = self._get_job_id(emp)
@@ -924,7 +1059,11 @@ class HrEmployeeJobHistory(models.Model):
                     if emp.department_id and 'department_id' in version_fields:
                         contract_vals['department_id'] = emp.department_id.id
                     if contract_vals:
-                        contracts.write(contract_vals)
+                        contracts.with_context(
+                            wage_history_source='recruitment',
+                            wage_history_effective_date=fields.Date.context_today(self),
+                            wage_history_reason='Initial Employee Onboarding',
+                        ).write(contract_vals)
 
                 job_obj = self.env['hr.job'].browse(job_id) if job_id else False
                 position_name = job_obj.name if job_obj else False

@@ -28,7 +28,7 @@
     <menuitem id="menu_hr_payroll_configuration"
               name="Configuration" parent="menu_hr_payroll_root"
               sequence="100"
-              groups="bunna_hr_payroll.group_hr_payroll_manager"/>
+              groups="bunna_hr_payroll.group_hr_payroll_user"/>
 
     <!-- Contract View -->
     <record id="hr_contract_form_inherit" model="ir.ui.view">

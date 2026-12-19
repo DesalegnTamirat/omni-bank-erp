@@ -118,6 +118,22 @@ class JobVacancy(models.Model):
                     cat = res.get('employee_category')
                     if cat != 'Managerial' and getattr(grade, 'grade_level', False) in ('junior', 'senior'):
                         res['job_level'] = grade.grade_level
+        ou_id = res.get('operating_unit_id') or self.env.context.get('default_operating_unit_id')
+        if ou_id:
+            if 'hiring_operating_unit_ids' in fields_list and not res.get('hiring_operating_unit_ids'):
+                res['hiring_operating_unit_ids'] = [(6, 0, [ou_id])]
+            if 'hiring_details' in fields_list and not res.get('hiring_details'):
+                ou_rec = self.env['operating.unit'].sudo().browse(ou_id)
+                pos_rec = self.env['hr.job'].sudo().browse(pos_id) if pos_id else False
+                planned_pos = self._get_workunit_approved_plan_count(ou_rec, pos_rec) if pos_rec else 0
+                resp_emp = res.get('responsible') or (self.env.user.employee_id.id if self.env.user.employee_id else False)
+                res['hiring_details'] = [(0, 0, {
+                    'work_unit': ou_id,
+                    'responsible_employee': resp_emp,
+                    'number_of_openings': res.get('no_of_vacancies') or 1,
+                    'planned_positions': planned_pos,
+                    'status': 'In Progress',
+                })]
         return res
 
     def _is_hr_it_workunit(self, ou):
@@ -328,7 +344,8 @@ class JobVacancy(models.Model):
                 if r_type == 'external' or s_type == 'external':
                     record.last_date_to_apply = record.opening_date + timedelta(days=5)
                 elif r_type == 'internal' or s_type in ('internal', 'both'):
-                    record.last_date_to_apply = record.opening_date + timedelta(days=3)
+                    # 3 calendar days inclusive of opening_date and last_date_to_apply
+                    record.last_date_to_apply = record.opening_date + timedelta(days=2)
                 else:
                     record.last_date_to_apply = record.opening_date + timedelta(days=5)
             else:
@@ -1967,57 +1984,103 @@ class JobVacancy(models.Model):
             }
         }
 
+    def _reset_selected_pipeline_stages(self, sels, is_internal=True):
+        """Reset only downstream stage progress on Selected Candidates pipelines while preserving candidate registrations."""
+        if not sels:
+            return
+        cand_attr = 'new_int_rec_sel' if is_internal else 'ext_rec_sel'
+        alt_cand_attr = 'candidate_ids' if is_internal else 'ext_rec_sel_cand'
+        cand_model = 'new.internal.recruitment.selected.candidates' if is_internal else 'external.recruitment.selected.candidates'
+        fk_field = 'new_int_sel_cand' if is_internal else 'ext_rec_sel_cand'
+
+        for sel in sels:
+            sel_vals = {
+                'active': True,
+                'exam_scheduled': 'No',
+                'interview_scheduled': 'No',
+            }
+            for flag in (
+                'panel_notified',
+                'exam_scores_fetched',
+                'interview_scores_fetched',
+                'scores_computed',
+                'selection_notified',
+                'minute_signed',
+                'committee_notified',
+                'employees_promoted',
+            ):
+                if flag in sel._fields:
+                    sel_vals[flag] = False
+            if 'status' in sel._fields:
+                sel_statuses = [opt[0] for opt in (sel._fields['status'].selection or [])]
+                if 'shortlist' in sel_statuses:
+                    sel_vals['status'] = 'shortlist'
+            if 'state' in sel._fields:
+                sel_states = [opt[0] for opt in (sel._fields['state'].selection or [])]
+                if 'shortlist' in sel_states:
+                    sel_vals['state'] = 'shortlist'
+            sel.sudo().write(sel_vals)
+
+            # Preserve all active registered candidate lines; only clear stage-specific assessment/notification state.
+            cands = getattr(sel, cand_attr, False) or getattr(sel, alt_cand_attr, False)
+            if not cands:
+                cands = self.env[cand_model].sudo().search([(fk_field, '=', sel.id)])
+            if cands:
+                cand_vals = {}
+                for f_name, f_val in (
+                    ('exam_notified', False),
+                    ('interview_notified', False),
+                    ('decision_notified', False),
+                    ('written_exam_score', 0.0),
+                    ('interview_score', 0.0),
+                    ('weighted_score', 0.0),
+                    ('rank', 0),
+                    ('remarks', False),
+                ):
+                    if f_name in cands._fields:
+                        cand_vals[f_name] = f_val
+                if 'selection_type' in cands._fields:
+                    sel_types = [opt[0] for opt in (cands._fields['selection_type'].selection or [])]
+                    if 'shortlisted' in sel_types:
+                        cand_vals['selection_type'] = 'shortlisted'
+                if cand_vals:
+                    cands.sudo().with_context(tracking_disable=True, bypass_panel_check=True).write(cand_vals)
+
     def _release_all_candidate_states(self):
-        """Release all candidate states, unlinking shortlist selections,
-        resetting bunna_app_status to 'draft', clearing exam/interview schedules,
-        and resetting eligible employee lines."""
+        """Reset stage-specific recruitment workflow states on vacancy reset without removing candidate registrations."""
         for rec in self:
             ref = rec.reference or ''
-            job = getattr(rec, 'job_position', False) or getattr(rec, 'job_id', False)
-            job_id = job.id if job else 0
 
-            # 1. Reset hr.applicant records linked to this vacancy
-            domain = []
-            if ref and job_id:
-                domain = ['|', ('vacancy_reference', '=', ref), ('job_id', '=', job_id)]
-            elif ref:
-                domain = [('vacancy_reference', '=', ref)]
-            elif job_id:
-                domain = [('job_id', '=', job_id)]
+            # 1. Reset only downstream stage fields on hr.applicant records scoped strictly to this vacancy
+            domain = [('app_reference', '=', rec.id)]
+            if ref and ref not in ('New', _('New')):
+                domain = ['|', ('app_reference', '=', rec.id), ('vacancy_reference', '=', ref)]
 
-            if domain:
-                apps = self.env['hr.applicant'].sudo().search(domain)
-                if apps:
-                    app_vals = {'bunna_app_status': 'draft'}
-                    if 'stage_id' in apps._fields:
-                        new_stage = self.env['hr.recruitment.stage'].sudo().search([('sequence', '=', 0)], limit=1)
-                        if new_stage:
-                            app_vals['stage_id'] = new_stage.id
-                    for f in ['is_written_exam_notified', 'scheduled_written_exam_date',
-                              'scheduled_written_exam_location',
-                              'is_interview_notified', 'scheduled_interview_date', 'scheduled_interview_location',
-                              'candidate_score_id']:
-                        if f in apps._fields and not apps._fields[f].readonly:
-                            app_vals[f] = False
-                    apps.write(app_vals)
+            apps = self.env['hr.applicant'].sudo().search(domain)
+            if apps:
+                app_vals = {}
+                if 'stage_id' in apps._fields:
+                    new_stage = self.env['hr.recruitment.stage'].sudo().search([('sequence', '=', 0)], limit=1)
+                    if new_stage:
+                        app_vals['stage_id'] = new_stage.id
+                for f in ['is_written_exam_notified', 'scheduled_written_exam_date',
+                          'scheduled_written_exam_location',
+                          'is_interview_notified', 'scheduled_interview_date', 'scheduled_interview_location',
+                          'candidate_score_id']:
+                    if f in apps._fields and not apps._fields[f].readonly:
+                        app_vals[f] = False
+                for app in apps:
+                    per_app_vals = dict(app_vals)
+                    if app.bunna_app_status in ('exam', 'interview', 'offer', 'hired'):
+                        per_app_vals['bunna_app_status'] = 'shortlisted'
+                    if per_app_vals:
+                        app.write(per_app_vals)
 
-            # 2. External recruitment selected records & shortlisted candidates
+            # 2. External recruitment selected records (preserve candidates & pipeline header)
             ext_sel_domain = ['|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', ref)] if ref else [
                 ('vacancy_id', '=', rec.id)]
-            ext_sels = self.env['external.recruitment.selected'].sudo().search(ext_sel_domain)
-            for ext_sel in ext_sels:
-                cands = getattr(ext_sel, 'ext_rec_sel', False) or getattr(ext_sel, 'ext_rec_sel_cand', False)
-                if cands:
-                    cands.unlink()
-                ext_sel.write({
-                    'active': False,
-                    'exam_scheduled': 'No',
-                    'interview_scheduled': 'No',
-                    'scores_computed': False,
-                    'selection_notified': False,
-                    'minute_signed': False,
-                    'committee_notified': False,
-                })
+            ext_sels = self.env['external.recruitment.selected'].sudo().with_context(active_test=False).search(ext_sel_domain)
+            rec._reset_selected_pipeline_stages(ext_sels, is_internal=False)
 
             # 3. External recruitment process records (employee.recruitment.external)
             rec_ext_domain = ['|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', ref)] if ref else [
@@ -2031,26 +2094,13 @@ class JobVacancy(models.Model):
                 if re.eligible_emp_external:
                     re.eligible_emp_external.write({
                         'application_status': 'submitted',
-                        'select_flag': False,
                     })
 
-            # 4. Internal recruitment selected records (new.internal.recruitment.selected)
+            # 4. Internal recruitment selected records (preserve candidates & pipeline header)
             int_sel_domain = ['|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', ref)] if ref else [
                 ('vacancy_id', '=', rec.id)]
-            int_sels = self.env['new.internal.recruitment.selected'].sudo().search(int_sel_domain)
-            for int_sel in int_sels:
-                cands = getattr(int_sel, 'new_int_rec_sel', False) or getattr(int_sel, 'candidate_ids', False)
-                if cands:
-                    cands.unlink()
-                int_sel.write({
-                    'active': False,
-                    'exam_scheduled': 'No',
-                    'interview_scheduled': 'No',
-                    'scores_computed': False,
-                    'selection_notified': False,
-                    'minute_signed': False,
-                    'committee_notified': False,
-                })
+            int_sels = self.env['new.internal.recruitment.selected'].sudo().with_context(active_test=False).search(int_sel_domain)
+            rec._reset_selected_pipeline_stages(int_sels, is_internal=True)
 
             # 5. Internal recruitment process records (employee.recruitment)
             if 'employee.recruitment' in self.env:
@@ -2075,19 +2125,18 @@ class JobVacancy(models.Model):
                         if hasattr(ri, 'eligible_emp_internal') and ri.eligible_emp_internal:
                             ri.eligible_emp_internal.write({
                                 'application_status': 'submitted',
-                                'select_flag': False,
                             })
 
-            # 6. Digital selection minutes (recruitment.selection.minute)
-            minutes = self.env['recruitment.selection.minute'].sudo().search([('vacancy_id', '=', rec.id)])
-            for m in minutes:
-                if m.state == 'draft':
-                    m.unlink()
-                else:
-                    m.write({'active': False})
+            # 6. Digital selection minutes (recruitment.selection.minute): reset only draft stage minutes
+            minutes = self.env['recruitment.selection.minute'].sudo().search([
+                ('vacancy_id', '=', rec.id),
+                ('state', '=', 'draft'),
+            ])
+            if minutes:
+                minutes.unlink()
 
     def action_reset_workflow(self):
-        """Reset the recruitment workflow completely back to the initial shortlist stage and release candidates."""
+        """Reset the recruitment workflow back to the initial shortlist stage while preserving candidate registrations."""
         for rec in self:
             rec.write({
                 'recruitment_step': 'shortlist',
@@ -2105,10 +2154,9 @@ class JobVacancy(models.Model):
                 'employees_promoted': False,
                 'exam_scheduled': 'No',
                 'interview_scheduled': 'No',
-                'ext_selected_recruitment_id': False,
-                'selected_recruitment_id': False,
             })
             rec._release_all_candidate_states()
+            rec._sync_selected_recruitment_records()
 
         return {
             'type': 'ir.actions.client',
@@ -2116,7 +2164,7 @@ class JobVacancy(models.Model):
             'params': {
                 'title': _('Workflow Reset'),
                 'message': _(
-                    'Recruitment workflow has been completely reset to the Shortlist stage and all candidate states released.'),
+                    'Recruitment workflow has been reset to the Shortlist stage while preserving registered candidates.'),
                 'type': 'info',
                 'sticky': False,
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
@@ -2124,7 +2172,7 @@ class JobVacancy(models.Model):
         }
 
     def action_reset_to_draft(self):
-        """Reset the Job Vacancy completely back to Draft status and release all candidates."""
+        """Reset the Job Vacancy back to Draft status while preserving candidate registrations."""
         for rec in self:
             rec.write({
                 'vacancy_status': 'draft',
@@ -2144,17 +2192,16 @@ class JobVacancy(models.Model):
                 'employees_promoted': False,
                 'exam_scheduled': 'No',
                 'interview_scheduled': 'No',
-                'ext_selected_recruitment_id': False,
-                'selected_recruitment_id': False,
             })
             rec._release_all_candidate_states()
+            rec._sync_selected_recruitment_records()
 
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
                 'title': _('Reset to Draft'),
-                'message': _('Vacancy and all candidate states have been completely released back to Draft.'),
+                'message': _('Vacancy has been reset to Draft while preserving registered candidates.'),
                 'type': 'success',
                 'sticky': False,
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
@@ -2220,6 +2267,55 @@ class JobVacancy(models.Model):
                     raise
                 _logger.warning("Sync selected recruitment record failed for %s: %s", rec.reference, e)
 
+    def _consolidate_selected_pipeline(self, rec, ModelCls, domain, create_vals, is_internal=True):
+        """Find, reactivate, or create a single canonical Selected Candidates pipeline header and merge any split lines."""
+        cand_model = 'new.internal.recruitment.selected.candidates' if is_internal else 'external.recruitment.selected.candidates'
+        fk_field = 'new_int_sel_cand' if is_internal else 'ext_rec_sel_cand'
+        key_field = 'emp_name' if is_internal else 'applicant_name'
+        ModelNoTest = ModelCls.sudo().with_context(active_test=False)
+        CandNoTest = self.env[cand_model].sudo().with_context(active_test=False)
+
+        all_headers = ModelNoTest.search(domain, order='active desc, id desc')
+        current_link = rec.selected_recruitment_id if is_internal else rec.ext_selected_recruitment_id
+
+        sel_rec = False
+        if all_headers:
+            # Prefer an active header that already has candidate lines, or current_link if it has lines, else newest active, else newest overall
+            scored = []
+            for h in all_headers:
+                line_count = CandNoTest.search_count([(fk_field, '=', h.id)])
+                is_current = bool(current_link and h.id == current_link.id)
+                scored.append((bool(h.active), line_count > 0, is_current, line_count, h.id, h))
+            scored.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]), reverse=True)
+            sel_rec = scored[0][5]
+            if not sel_rec.active:
+                sel_rec.write({'active': True})
+
+            # Merge any candidate lines left on duplicate/archived headers into canonical sel_rec
+            extra_headers = all_headers.filtered(lambda h: h.id != sel_rec.id)
+            if extra_headers:
+                existing_keys = set(
+                    CandNoTest.search([(fk_field, '=', sel_rec.id)]).mapped(lambda c: getattr(c, key_field).id if getattr(c, key_field) else False)
+                )
+                for extra_h in extra_headers:
+                    extra_lines = CandNoTest.search([(fk_field, '=', extra_h.id)])
+                    for line in extra_lines:
+                        k_val = getattr(line, key_field).id if getattr(line, key_field) else False
+                        if not k_val or k_val not in existing_keys:
+                            line.with_context(bypass_panel_check=True).write({
+                                fk_field: sel_rec.id,
+                                'vacancy_id': rec.id,
+                                'active': True,
+                            })
+                            if k_val:
+                                existing_keys.add(k_val)
+                    if extra_h.active:
+                        extra_h.write({'active': False})
+        elif rec.id:
+            sel_rec = ModelCls.sudo().create(create_vals)
+
+        return sel_rec
+
     def _sync_one_selected_recruitment(self, rec, Selected, ExtSelected):
         if not rec.id or rec.reference in (False, 'New', _('New')):
             return
@@ -2242,24 +2338,24 @@ class JobVacancy(models.Model):
             domain_int = [('vacancy_id', '=', rec.id)]
             if rec.reference and rec.reference not in (False, 'New', _('New')):
                 domain_int = ['|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)]
-            sel_rec = Selected.search(domain_int, order='id desc', limit=1)
-            if not sel_rec and rec.id:
-                sel_rec = Selected.sudo().create({
-                    'vacancy_id': rec.id,
-                    'vacancy_reference': rec.reference,
-                    'job_position': rec.job_position.id if rec.job_position else False,
-                    'job_location': hiring_loc_str,
-                    'job_grade': rec.job_grade.grade_name if rec.job_grade and getattr(rec.job_grade, 'grade_name',
-                                                                                       False) else False,
-                    'job_category': rec.employee_category,
-                    'written_exam_date': rec.written_exam_date or False,
-                    'exam_location': rec.exam_location or False,
-                    'interview_date': rec.interview_date or False,
-                    'interview_location': rec.interview_location or False,
-                    'no_of_vacancies': rec.no_of_vacancies or 0,
-                })
+            create_vals = {
+                'vacancy_id': rec.id,
+                'vacancy_reference': rec.reference,
+                'job_position': rec.job_position.id if rec.job_position else False,
+                'job_location': hiring_loc_str,
+                'job_grade': rec.job_grade.grade_name if rec.job_grade and getattr(rec.job_grade, 'grade_name',
+                                                                                   False) else False,
+                'job_category': rec.employee_category,
+                'written_exam_date': rec.written_exam_date or False,
+                'exam_location': rec.exam_location or False,
+                'interview_date': rec.interview_date or False,
+                'interview_location': rec.interview_location or False,
+                'no_of_vacancies': rec.no_of_vacancies or 0,
+            }
+            sel_rec = self._consolidate_selected_pipeline(rec, Selected, domain_int, create_vals, is_internal=True)
             if sel_rec:
                 int_sync_vals = {
+                    'active': True,
                     'vacancy_id': rec.id,
                     'vacancy_reference': rec.reference,
                     'job_position': rec.job_position.id if rec.job_position else False,
@@ -2298,32 +2394,32 @@ class JobVacancy(models.Model):
             domain_ext = [('vacancy_id', '=', rec.id)]
             if rec.reference and rec.reference not in (False, 'New', _('New')):
                 domain_ext = ['|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)]
-            ext_sel = ExtSelected.search(domain_ext, order='id desc', limit=1)
-            if not ext_sel and rec.id:
-                ext_sel = ExtSelected.sudo().create({
-                    'vacancy_id': rec.id,
-                    'vacancy_reference': rec.reference,
-                    'job_position': rec.job_position.id if rec.job_position else False,
-                    'job_location': hiring_loc_str,
-                    'job_grade': rec.job_grade.grade_name if rec.job_grade and getattr(rec.job_grade, 'grade_name',
-                                                                                       False) else False,
-                    'job_category': rec.employee_category,
-                    'written_exam_date': rec.written_exam_date or False,
-                    'exam_location': rec.exam_location or False,
-                    'interview_date': rec.interview_date or False,
-                    'interview_location': rec.interview_location or False,
-                    'exam_candidate_summary': rec.exam_candidate_summary or False,
-                    'exam_scheduled': rec.exam_scheduled or 'No',
-                    'interview_scheduled': rec.interview_scheduled or 'No',
-                    'no_of_vacancies': rec.no_of_vacancies or 0,
-                    'approval_hierarchy_type': rec.approval_hierarchy_type or False,
-                    'chairperson_id': rec.chairperson_id.id if rec.chairperson_id else False,
-                    'panel_member_id': rec.panel_member_id.id if rec.panel_member_id else False,
-                    'secretary_id': rec.secretary_id.id if rec.secretary_id else False,
-                    'observer_id': rec.observer_id.id if rec.observer_id else False,
-                })
+            create_vals = {
+                'vacancy_id': rec.id,
+                'vacancy_reference': rec.reference,
+                'job_position': rec.job_position.id if rec.job_position else False,
+                'job_location': hiring_loc_str,
+                'job_grade': rec.job_grade.grade_name if rec.job_grade and getattr(rec.job_grade, 'grade_name',
+                                                                                   False) else False,
+                'job_category': rec.employee_category,
+                'written_exam_date': rec.written_exam_date or False,
+                'exam_location': rec.exam_location or False,
+                'interview_date': rec.interview_date or False,
+                'interview_location': rec.interview_location or False,
+                'exam_candidate_summary': rec.exam_candidate_summary or False,
+                'exam_scheduled': rec.exam_scheduled or 'No',
+                'interview_scheduled': rec.interview_scheduled or 'No',
+                'no_of_vacancies': rec.no_of_vacancies or 0,
+                'approval_hierarchy_type': rec.approval_hierarchy_type or False,
+                'chairperson_id': rec.chairperson_id.id if rec.chairperson_id else False,
+                'panel_member_id': rec.panel_member_id.id if rec.panel_member_id else False,
+                'secretary_id': rec.secretary_id.id if rec.secretary_id else False,
+                'observer_id': rec.observer_id.id if rec.observer_id else False,
+            }
+            ext_sel = self._consolidate_selected_pipeline(rec, ExtSelected, domain_ext, create_vals, is_internal=False)
             if ext_sel:
                 ext_sync_vals = {
+                    'active': True,
                     'vacancy_id': rec.id,
                     'vacancy_reference': rec.reference,
                     'job_position': rec.job_position.id if rec.job_position else False,
@@ -2597,10 +2693,11 @@ class JobVacancy(models.Model):
 
         supervisor_cands = {}
         for cand in cands:
-            emp = cand.emp_name
-            sup = emp.parent_id or emp.coach_id
-            if sup and sup.user_id and sup.user_id.partner_id:
-                supervisor_cands.setdefault(sup, []).append(cand)
+            emp = cand.emp_name.sudo() if cand.emp_name else False
+            sup = (emp.parent_id or emp.coach_id) if emp else False
+            sup_sudo = sup.sudo() if sup else False
+            if sup_sudo and sup_sudo.user_id and sup_sudo.user_id.partner_id:
+                supervisor_cands.setdefault(sup_sudo, []).append(cand)
 
         if not supervisor_cands:
             raise UserError(
@@ -2610,7 +2707,7 @@ class JobVacancy(models.Model):
         notified_supervisors = []
 
         for sup, sup_c_list in supervisor_cands.items():
-            partner_id = sup.user_id.partner_id.id
+            partner_id = sup.sudo().user_id.partner_id.id
             channel = self.env['discuss.channel'].sudo()._get_or_create_chat(partners_to=[partner_id])
             c_names = ", ".join(c.emp_name.name for c in sup_c_list)
 
@@ -2928,14 +3025,15 @@ class JobVacancy(models.Model):
         for u_obj, r_title in hierarchy_role_users:
             if not u_obj:
                 continue
-            partner = u_obj.partner_id if hasattr(u_obj, 'partner_id') else False
+            u_sudo = u_obj.sudo()
+            partner = u_sudo.partner_id if hasattr(u_sudo, 'partner_id') else False
             if not partner:
                 continue
-            notified_users.append(u_obj.name or partner.name)
+            notified_users.append(u_sudo.name or partner.name)
             try:
                 channel = self.env['discuss.channel'].sudo()._get_or_create_chat(partners_to=[partner.id])
                 message = Markup(
-                    f"<p>Dear <b>{escape(u_obj.name or partner.name)}</b>,</p>"
+                    f"<p>Dear <b>{escape(u_sudo.name or partner.name)}</b>,</p>"
                     f"<p>The candidate ranking and evaluation for vacancy <b>{escape(ref_str)}</b> has been computed and is ready for committee review and digital approval.</p>"
                     f"<ul>"
                     f"<li><b>Vacancy Reference:</b> {escape(ref_str)}</li>"
@@ -2949,7 +3047,7 @@ class JobVacancy(models.Model):
                         )
                 channel.message_post(body=message, message_type='comment', subtype_xmlid='mail.mt_comment')
             except Exception as e:
-                _logger.warning("Error notifying committee role user %s: %s", u_obj.name, e)
+                _logger.warning("Error notifying committee role user %s: %s", u_sudo.name, e)
 
         for m in members:
             # Handle res.users vs hr.employee safely
@@ -2957,23 +3055,24 @@ class JobVacancy(models.Model):
             if not user:
                 continue
 
+            user_sudo = user.sudo()
             partner = False
-            if hasattr(user, 'partner_id') and user.partner_id:
-                partner = user.partner_id
-            elif hasattr(user, 'user_id') and user.user_id and user.user_id.partner_id:
-                partner = user.user_id.partner_id
-            elif hasattr(user, 'work_contact_id') and user.work_contact_id:
-                partner = user.work_contact_id
+            if hasattr(user_sudo, 'partner_id') and user_sudo.partner_id:
+                partner = user_sudo.partner_id
+            elif hasattr(user_sudo, 'user_id') and user_sudo.user_id and user_sudo.user_id.partner_id:
+                partner = user_sudo.user_id.partner_id
+            elif hasattr(user_sudo, 'work_contact_id') and user_sudo.work_contact_id:
+                partner = user_sudo.work_contact_id
 
             if not partner:
                 continue
 
-            if (user.name or partner.name) in notified_users:
+            if (user_sudo.name or partner.name) in notified_users:
                 continue
 
             role_label = dict(m._fields['role'].selection).get(m.role,
                                                                'Committee Member') if m.role else 'Committee Member'
-            notified_users.append(user.name or partner.name)
+            notified_users.append(user_sudo.name or partner.name)
 
             # Send real-time notification to Odoo Discuss Channel
             try:
@@ -3533,6 +3632,47 @@ class JobVacancy(models.Model):
                         "Interview Date cannot be earlier than Written Exam Date."
                     ))
 
+    def _validate_vacancy_duration(self, action_prefix=None):
+        """Validate minimum application duration (Internal: 3 days inclusive of opening & closing; External: 5 days)."""
+        for rec in self:
+            if not (rec.opening_date and rec.last_date_to_apply):
+                continue
+            is_ext = (
+                rec.sourcing_type == 'external'
+                or rec.internal_movement_type == 'external'
+                or rec.recruitment_type == 'External'
+            )
+            prefix = f"{action_prefix % {'ref': rec.reference or ''}}: " if action_prefix else ""
+            if is_ext:
+                min_days = 5
+                duration = (rec.last_date_to_apply - rec.opening_date).days
+                if duration < min_days:
+                    raise ValidationError(_(
+                        "%(prefix)sThe duration between Opening Date (%(opening)s) and Last Date To Apply (%(closing)s) "
+                        "is %(duration)d days, which is less than the required default duration of %(min_days)d days for External vacancies."
+                    ) % {
+                        'prefix': prefix,
+                        'opening': rec.opening_date,
+                        'closing': rec.last_date_to_apply,
+                        'duration': duration,
+                        'min_days': min_days,
+                    })
+            else:
+                min_inclusive_days = 3
+                inclusive_duration = (rec.last_date_to_apply - rec.opening_date).days + 1
+                if inclusive_duration < min_inclusive_days:
+                    raise ValidationError(_(
+                        "%(prefix)sThe duration between Opening Date (%(opening)s) and Last Date To Apply (%(closing)s) "
+                        "is %(duration)d day(s) inclusive, which is less than the required %(min_days)d days "
+                        "(including Opening Date and Closing Date) for Internal vacancies."
+                    ) % {
+                        'prefix': prefix,
+                        'opening': rec.opening_date,
+                        'closing': rec.last_date_to_apply,
+                        'duration': inclusive_duration,
+                        'min_days': min_inclusive_days,
+                    })
+
     @api.constrains('opening_date', 'last_date_to_apply', 'sourcing_type', 'internal_movement_type', 'recruitment_type',
                     'vacancy_status')
     def _check_dates(self):
@@ -3543,18 +3683,7 @@ class JobVacancy(models.Model):
                         "Last Date To Apply (Closing Date) must be later than the Opening Date."
                     ))
                 if rec.vacancy_status in ('evaluate', 'published'):
-                    is_ext = (
-                            rec.sourcing_type == 'external' or rec.internal_movement_type == 'external' or rec.recruitment_type == 'External')
-                    min_days = 5 if is_ext else 3
-                    duration = (rec.last_date_to_apply - rec.opening_date).days
-                    if duration < min_days:
-                        raise ValidationError(_(
-                            "The Last Date To Apply duration (%(days)d days) is less than the required default duration of %(min_days)d days for %(type)s vacancies."
-                        ) % {
-                                                  'days': duration,
-                                                  'min_days': min_days,
-                                                  'type': _('External') if min_days == 5 else _('Internal')
-                                              })
+                    rec._validate_vacancy_duration()
 
     @api.constrains('recruitment_request_id', 'operating_unit_id')
     def _check_recruitment_request_validity(self):
@@ -4163,18 +4292,21 @@ class JobVacancy(models.Model):
                 if stale:
                     stale.unlink()
 
-        # Scope cleanup strictly to this vacancy's records rather than global table wipe (Area 7)
+        # Scope opposite-channel cleanup strictly to vacancies without that sourcing channel
         for rec in self:
             if not rec.reference or rec.reference in (False, 'New', _('New')):
                 continue
+            sourcing = rec.sourcing_type or ('internal' if rec.recruitment_type == 'Internal' else 'external')
+            if sourcing == 'both':
+                continue
             ref_clean = rec.reference.strip()
-            if 'EXT' in ref_clean.upper():
+            if 'EXT' in ref_clean.upper() and sourcing == 'external':
                 self.env.cr.execute("""
                     DELETE FROM employee_recruitment_internal WHERE vacancy_id = %s OR vacancy_reference = %s;
                     DELETE FROM employee_recruitment_available WHERE vacancy_id = %s OR vacancy_reference = %s;
                     DELETE FROM new_internal_recruitment_selected WHERE vacancy_id = %s OR vacancy_reference = %s;
                 """, (rec.id, ref_clean, rec.id, ref_clean, rec.id, ref_clean))
-            elif any(k in ref_clean.upper() for k in ('INT', 'LAT')):
+            elif any(k in ref_clean.upper() for k in ('INT', 'LAT')) and sourcing == 'internal':
                 self.env.cr.execute("""
                     DELETE FROM employee_recruitment_external WHERE vacancy_id = %s OR vacancy_reference = %s;
                     DELETE FROM external_recruitment_selected WHERE vacancy_id = %s OR vacancy_reference = %s;
@@ -4717,7 +4849,9 @@ class JobVacancy(models.Model):
                                                                                                         'employee_id',
                                                                                                         False)
                     if isinstance(emp, int):
-                        emp = self.env['hr.employee'].browse(emp)
+                        emp = self.env['hr.employee'].sudo().browse(emp)
+                    else:
+                        emp = emp.sudo() if emp else False
                     if emp and emp not in candidates_to_notify:
                         candidates_to_notify.append(emp)
 
@@ -4725,14 +4859,20 @@ class JobVacancy(models.Model):
                 raise ValidationError(
                     _("No eligible candidates have been selected to notify for vacancy %s. Please check 'Select' on the candidates you wish to notify, or click 'Select All'.") % self.reference)
 
-            Available = self.env['employee.recruitment.available'].with_context(
+            # Ensure Selected Candidates pipeline record exists and is active before notifying candidates
+            self._sync_selected_recruitment_records()
+
+            # Use sudo when creating/reading internal job availability and partner/user links so
+            # global res.users multi-company rules ("user rule") never block cross-company notifications.
+            Available = self.env['employee.recruitment.available'].sudo().with_context(
+                active_test=False,
                 tracking_disable=True,
                 mail_create_nolog=True,
                 mail_create_nosubscribe=True,
                 mail_notrack=True,
             )
-            # Batch pre-fetch existing available records for this vacancy reference
-            existing_avails = Available.search([('vacancy_reference', '=', self.reference)])
+            # Batch pre-fetch existing available records (including previously archived) for this vacancy
+            existing_avails = Available.search(['|', ('vacancy_id', '=', self.id), ('vacancy_reference', '=', self.reference)])
             avail_by_emp_id = {}
             avail_by_user_id = {}
             for av in existing_avails:
@@ -4809,7 +4949,7 @@ class JobVacancy(models.Model):
                             'location_preference': pref_rank_map.get(ou.id, 0),
                         })
                 if hiring_lines_batch:
-                    self.env['employee.vacancy.available'].with_context(
+                    self.env['employee.vacancy.available'].sudo().with_context(
                         tracking_disable=True,
                         mail_create_nolog=True,
                         mail_notrack=True,
@@ -4819,17 +4959,18 @@ class JobVacancy(models.Model):
             emp_partner_map = {}
             missing_partner_emps = []
             for emp in candidates_to_notify:
-                if hasattr(emp, 'user_id') and emp.user_id and emp.user_id.partner_id:
-                    emp_partner_map[emp.id] = emp.user_id.partner_id
-                elif hasattr(emp, 'work_contact_id') and emp.work_contact_id:
-                    emp_partner_map[emp.id] = emp.work_contact_id
+                emp_sudo = emp.sudo()
+                if hasattr(emp_sudo, 'user_id') and emp_sudo.user_id and emp_sudo.user_id.partner_id:
+                    emp_partner_map[emp.id] = emp_sudo.user_id.partner_id
+                elif hasattr(emp_sudo, 'work_contact_id') and emp_sudo.work_contact_id:
+                    emp_partner_map[emp.id] = emp_sudo.work_contact_id
                 else:
-                    missing_partner_emps.append(emp)
+                    missing_partner_emps.append(emp_sudo)
 
             if missing_partner_emps:
                 names = [e.name for e in missing_partner_emps if e.name]
                 if names:
-                    found_partners = self.env['res.partner'].search([('name', 'in', names)])
+                    found_partners = self.env['res.partner'].sudo().search([('name', 'in', names)])
                     p_by_name = {p.name.strip().lower(): p for p in found_partners if p.name}
                     for emp in missing_partner_emps:
                         if emp.name and emp.name.strip().lower() in p_by_name:
@@ -4854,12 +4995,14 @@ class JobVacancy(models.Model):
 
             batch_activity_vals = []
 
+            sender_partner_id = self.env.user.partner_id.id
             for emp in candidates_to_notify:
+                emp_sudo = emp.sudo()
                 partner = emp_partner_map.get(emp.id)
                 if not partner:
-                    partner = getattr(emp, 'address_home_id', False) or getattr(emp, 'user_partner_id', False)
-                if not partner and emp.work_email:
-                    partner = self.env['res.partner'].search([('email', '=', emp.work_email)], limit=1)
+                    partner = getattr(emp_sudo, 'address_home_id', False) or getattr(emp_sudo, 'user_partner_id', False)
+                if not partner and emp_sudo.work_email:
+                    partner = self.env['res.partner'].sudo().search([('email', '=', emp_sudo.work_email)], limit=1)
 
                 signoff_html = get_sender_signoff_html(self.env, self.env.user)
                 msg = (
@@ -4916,7 +5059,7 @@ class JobVacancy(models.Model):
                     notified_count += 1
 
                 # 2. Collect Activity / Inbox notification (Top-bar Bell / Clock notification for candidate user)
-                act_user = getattr(emp, 'user_id', False)
+                act_user = getattr(emp_sudo, 'user_id', False)
                 if act_user:
                     if todo_type and emp_model_id:
                         batch_activity_vals.append({
@@ -4930,7 +5073,7 @@ class JobVacancy(models.Model):
                         })
                     else:
                         try:
-                            emp.with_context(
+                            emp_sudo.with_context(
                                 mail_create_nosubscribe=True,
                                 mail_notrack=True,
                                 tracking_disable=True,
@@ -4942,11 +5085,11 @@ class JobVacancy(models.Model):
                                 date_deadline=deadline_date,
                             )
                         except Exception as act_err:
-                            _logger.warning("Could not schedule activity on employee %s: %s", emp.name, act_err)
+                            _logger.warning("Could not schedule activity on employee %s: %s", emp_sudo.name, act_err)
 
                 # 3. Post to Employee Chatter (internal log note only, no email notifications)
                 try:
-                    emp.with_context(
+                    emp_sudo.with_context(
                         mail_post_autofollow=False,
                         mail_create_nosubscribe=True,
                         mail_notrack=True,
@@ -4954,12 +5097,13 @@ class JobVacancy(models.Model):
                         mail_notify_force_send=False,
                     ).message_post(
                         body=Markup(msg),
+                        author_id=sender_partner_id,
                         message_type='notification',
                         subtype_xmlid='mail.mt_note',
                         partner_ids=[],
                     )
                 except Exception as e:
-                    _logger.warning("Could not post message on employee %s chatter: %s", emp.name, e)
+                    _logger.warning("Could not post message on employee %s chatter: %s", emp_sudo.name, e)
 
             # Batch create all scheduled activities / inbox tasks in 1 database statement
             if batch_activity_vals:
@@ -5243,23 +5387,7 @@ class JobVacancy(models.Model):
         This ensures reliable user identification regardless of name formatting or duplicates.
         Ensures only members of the Onboarding and Recruitment Division / Recruitment Managers can evaluate.
         """
-        for rec in self:
-            is_ext = (
-                    rec.sourcing_type == 'external' or rec.internal_movement_type == 'external' or rec.recruitment_type == 'External')
-            min_days = 5 if is_ext else 3
-            if rec.opening_date and rec.last_date_to_apply:
-                duration = (rec.last_date_to_apply - rec.opening_date).days
-                if duration < min_days:
-                    raise ValidationError(_(
-                        "Cannot approve vacancy %(ref)s: The duration between Opening Date (%(opening)s) and Last Date To Apply (%(closing)s) is %(duration)d days, which is less than the required default duration of %(min_days)d days for %(type)s vacancies."
-                    ) % {
-                                              'ref': rec.reference or '',
-                                              'opening': rec.opening_date,
-                                              'closing': rec.last_date_to_apply,
-                                              'duration': duration,
-                                              'min_days': min_days,
-                                              'type': _("External") if is_ext else _("Internal"),
-                                          })
+        self._validate_vacancy_duration(action_prefix=_("Cannot approve vacancy %(ref)s"))
 
         user = self.env.user
         if not (user.id in (1, 2) or self.env.is_admin()):
@@ -5336,23 +5464,7 @@ class JobVacancy(models.Model):
 
     def publish_vacancy(self):
         """: publish vacancy. Auto-posts to website for external vacancies and sets hr.job to recruitment."""
-        for rec in self:
-            is_ext = (
-                    rec.sourcing_type == 'external' or rec.internal_movement_type == 'external' or rec.recruitment_type == 'External')
-            min_days = 5 if is_ext else 3
-            if rec.opening_date and rec.last_date_to_apply:
-                duration = (rec.last_date_to_apply - rec.opening_date).days
-                if duration < min_days:
-                    raise ValidationError(_(
-                        "Cannot publish vacancy %(ref)s: The duration between Opening Date (%(opening)s) and Last Date To Apply (%(closing)s) is %(duration)d days, which is less than the required default duration of %(min_days)d days for %(type)s vacancies."
-                    ) % {
-                                              'ref': rec.reference or '',
-                                              'opening': rec.opening_date,
-                                              'closing': rec.last_date_to_apply,
-                                              'duration': duration,
-                                              'min_days': min_days,
-                                              'type': _("External") if is_ext else _("Internal"),
-                                          })
+        self._validate_vacancy_duration(action_prefix=_("Cannot publish vacancy %(ref)s"))
 
         for val in self.vac_del_team_id:
             if not val.approve:
@@ -5756,21 +5868,22 @@ class PanelMembers(models.Model):
 
         # 2. Responsible Person & Committee Members
         if vac:
-            if getattr(vac, 'responsible', False) and vac.responsible:
-                resp_emp = vac.responsible
+            vac_sudo = vac.sudo()
+            if getattr(vac_sudo, 'responsible', False) and vac_sudo.responsible:
+                resp_emp = vac_sudo.responsible
                 if getattr(resp_emp, 'default_operating_unit_id', False):
                     resp_ou_ids.add(resp_emp.default_operating_unit_id.id)
                 if getattr(resp_emp, 'user_id', False) and getattr(resp_emp.user_id, 'employee_id', False):
                     resp_user_emp = resp_emp.user_id.employee_id
                     if getattr(resp_user_emp, 'default_operating_unit_id', False):
                         resp_ou_ids.add(resp_user_emp.default_operating_unit_id.id)
-            if getattr(vac, 'responsible_employee', False) and vac.responsible_employee:
-                resp_emp = vac.responsible_employee
+            if getattr(vac_sudo, 'responsible_employee', False) and vac_sudo.responsible_employee:
+                resp_emp = vac_sudo.responsible_employee
                 if getattr(resp_emp, 'default_operating_unit_id', False):
                     resp_ou_ids.add(resp_emp.default_operating_unit_id.id)
 
-            if getattr(vac, 'vac_del_team_id', False):
-                for del_line in vac.vac_del_team_id:
+            if getattr(vac_sudo, 'vac_del_team_id', False):
+                for del_line in vac_sudo.vac_del_team_id:
                     emp_user = getattr(del_line, 'employee_name', False)
                     if emp_user and getattr(emp_user, 'employee_id', False):
                         emp = emp_user.employee_id

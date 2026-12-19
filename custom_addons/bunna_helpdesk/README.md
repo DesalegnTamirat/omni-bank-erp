@@ -454,3 +454,7 @@ Helpdesk Management
 For questions, feature requests, or technical support, please visit:
 
 🌐 **https://www.erp-addons.com**
+## 19.0.3.5.0 enhancements
+- **Responsible Operating Unit**: unit level (Head Office / District / Branch), parent-first ordering and indented display via context `hierarchical_order` / `hierarchical_display`; "Sub Units & Members" tab.
+- **Reports**: Resolution KPIs (First / Second / Pending), 8 case reports, 3 satisfaction reports (menu: Reporting > Case Reports), ordered filters and group-bys, Excel export from every pivot.
+- **Knowledge Base**: Service Provider > Sub-service Provider > Service > Sub-service, duplicate-solution detection and automatic article suggestion on resolved tickets.

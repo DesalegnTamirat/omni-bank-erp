@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ── Archived Records: List View ────────────────────────────────── -->
+    <record id="view_audit_archived_record_list" model="ir.ui.view">
+        <field name="name">audit.archived.record.list</field>
+        <field name="model">audit.archived.record</field>
+        <field name="arch" type="xml">
+            <list string="Archived Records (Soft-Deleted)" create="false" edit="false">
+                <field name="archived_date" string="Archived On" widget="datetime"/>
+                <field name="module" string="Module"/>
+                <field name="model_description" string="Model"/>
+                <field name="model_name" string="Technical Model" optional="hide"/>
+                <field name="res_id" string="Record ID"/>
+                <field name="res_name" string="Record Name"/>
+                <field name="archived_by_id" string="Archived By"/>
+                <field name="active" string="Archived" widget="boolean" optional="show"/>
+                <field name="restored_by_id" string="Restored By" optional="show"/>
+                <field name="restored_date" string="Restored On" optional="show"/>
+                <button name="action_open_record"
+                        string="Open"
+                        type="object"
+                        icon="fa-external-link"
+                        class="btn-link"/>
+                <button name="action_restore"
+                        string="Restore"
+                        type="object"
+                        icon="fa-undo"
+                        class="btn-success"
+                        groups="audit_trail.group_audit_manager"
+                        invisible="not active"/>
+                <button name="action_permanent_delete"
+                        string="Purge"
+                        type="object"
+                        icon="fa-trash"
+                        class="btn-danger"
+                        groups="audit_trail.group_audit_manager"
+                        confirm="Permanently delete the underlying source record from the database? This cannot be undone."/>
+            </list>
+        </field>
+    </record>
+
+    <!-- ── Archived Records: Form View ────────────────────────────────── -->
+    <record id="view_audit_archived_record_form" model="ir.ui.view">
+        <field name="name">audit.archived.record.form</field>
+        <field name="model">audit.archived.record</field>
+        <field name="arch" type="xml">
+            <form string="Archived Record" create="false" edit="false">
+                <header>
+                    <button name="action_open_record"
+                            string="Open Source Record"
+                            type="object"
+                            class="btn-secondary"
+                            icon="fa-external-link"/>
+                    <button name="action_restore"
+                            string="Restore to Active"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-undo"
+                            groups="audit_trail.group_audit_manager"
+                            invisible="not active"/>
+                    <button name="action_permanent_delete"
+                            string="Permanently Delete"
+                            type="object"
+                            class="btn-danger"
+                            icon="fa-trash"
+                            groups="audit_trail.group_audit_manager"
+                            confirm="Permanently delete the underlying source record from the database? This cannot be undone."/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Restored" bg_color="text-bg-success"
+                            invisible="active == True"/>
+                    <group>
+                        <group string="Source Record">
+                            <field name="module"/>
+                            <field name="model_description"/>
+                            <field name="model_name"/>
+                            <field name="res_id"/>
+                            <field name="res_name"/>
+                        </group>
+                        <group string="Archive &amp; Restore Info">
+                            <field name="active"/>
+                            <field name="archived_by_id"/>
+                            <field name="archived_date"/>
+                            <field name="restored_by_id" invisible="not restored_by_id"/>
+                            <field name="restored_date" invisible="not restored_date"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- ── Archived Records: Search View ──────────────────────────────── -->
+    <record id="view_audit_archived_record_search" model="ir.ui.view">
+        <field name="name">audit.archived.record.search</field>
+        <field name="model">audit.archived.record</field>
+        <field name="arch" type="xml">
+            <search string="Search Archived Records">
+                <field name="res_name" string="Record Name"/>
+                <field name="module"/>
+                <field name="model_description" string="Model"/>
+                <field name="archived_by_id"/>
+                <filter name="filter_archived" string="Currently Archived" domain="[('active', '=', True)]"/>
+                <filter name="filter_restored" string="Restored Records" domain="[('active', '=', False)]"/>
+                <separator/>
+                <filter name="group_by_module" string="Group by Module" context="{'group_by': 'module'}"/>
+                <filter name="group_by_model" string="Group by Model" context="{'group_by': 'model_description'}"/>
+            </search>
+        </field>
+    </record>
+
+    <!-- ── Action ─────────────────────────────────────────────────────── -->
+    <record id="action_audit_archived_record" model="ir.actions.act_window">
+        <field name="name">Archived Records</field>
+        <field name="res_model">audit.archived.record</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_audit_archived_record_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No centrally archived records yet.
+            </p>
+            <p>
+                Records deleted from models that lack a native archive/status field are preserved here cleanly instead of permanent deletion.
+                You can inspect or restore them anytime.
+            </p>
+        </field>
+    </record>
+
+</odoo>

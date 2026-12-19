@@ -61,11 +61,25 @@ class SurveySurvey(models.Model):
         string="Job Grades (comma-separated)",
         help="Optional job title/grade keywords or codes (e.g. G5, G6, Manager).")
     bunna_target_user_ids = fields.Many2many(
-        'res.users', compute='_compute_bunna_target_users', string="Audience Preview")
-    bunna_target_count = fields.Integer(compute='_compute_bunna_target_users')
+        'res.users', compute='_compute_bunna_target_users', string="Audience Preview (Users)")
+    bunna_audience_employee_ids = fields.Many2many(
+        'hr.employee', compute='_compute_bunna_target_users', string="Audience Preview")
+    bunna_target_count = fields.Integer(
+        string="Employees in Audience", compute='_compute_bunna_target_users')
+    bunna_unreachable_count = fields.Integer(
+        string="Employees Without Email / User", compute='_compute_bunna_target_users',
+        help="Employees in the audience who have neither an Odoo user nor an email address "
+             "and therefore cannot be notified.")
+    bunna_show_score = fields.Boolean(
+        compute='_compute_bunna_show_score',
+        help="True only for real quizzes: scoring is enabled AND at least one question is scored. "
+             "Opinion surveys never display a score / pass-fail message.")
     bunna_hide_identity = fields.Boolean(
-        string="Hide Respondent Identity",
-        help="Respondent names are replaced by 'Anonymous' in response lists and exports.")
+        string="Identity Hidden", compute='_compute_bunna_hide_identity',
+        search='_search_bunna_hide_identity',
+        help="Read-only. True when the Survey Type is 'Anonymous'. Respondent identity is "
+             "never captured and names are shown as 'Anonymous'. To change it, change the "
+             "Survey Type (only possible before any response exists).")
 
     # ------------------------------------------------------------------
     # Period, lifecycle & closure
@@ -109,8 +123,8 @@ class SurveySurvey(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
-            if vals.get('bunna_survey_type') == 'anonymous':
-                vals['bunna_hide_identity'] = True
+            if 'bunna_hide_identity' in vals:
+                raise ValidationError(self._bunna_hide_identity_error())
             vals.setdefault('bunna_initiated_by_id', self.env.user.id)
         records = super().create(vals_list)
         self.env['bunna.survey.audit.log'].log_event(
@@ -119,15 +133,21 @@ class SurveySurvey(models.Model):
         )
         return records
 
-    @api.onchange('bunna_survey_type')
-    def _onchange_bunna_survey_type(self):
-        if self.bunna_survey_type == 'anonymous':
-            self.bunna_hide_identity = True
+    @api.depends('bunna_survey_type')
+    def _compute_bunna_hide_identity(self):
+        for survey in self:
+            survey.bunna_hide_identity = survey.bunna_survey_type == 'anonymous'
 
-    @api.onchange('bunna_hide_identity')
-    def _onchange_bunna_hide_identity(self):
-        if self.bunna_hide_identity:
-            self.bunna_survey_type = 'anonymous'
+    def _search_bunna_hide_identity(self, operator, value):
+        if operator not in ('=', '!='):
+            raise UserError(_("Unsupported search operator for Identity Hidden."))
+        hidden = bool(value) == (operator == '=')
+        return [('bunna_survey_type', '=' if hidden else '!=', 'anonymous')]
+
+    @api.model
+    def _bunna_hide_identity_error(self):
+        return _("'Identity Hidden' is read-only. Change the Survey Type instead "
+                 "(possible only before any response exists).")
 
     _AUDIT_TRACKED_FIELDS = (
         'title', 'bunna_survey_type', 'bunna_lifecycle_state', 'bunna_state',
@@ -135,14 +155,8 @@ class SurveySurvey(models.Model):
     )
 
     def write(self, vals):
-        if vals.get('bunna_hide_identity') and 'bunna_survey_type' not in vals:
-            vals = dict(vals)
-            for survey in self:
-                has_responses = self.env['survey.user_input'].sudo().search_count([
-                    ('survey_id', '=', survey.id), ('test_entry', '=', False),
-                ])
-                if not has_responses:
-                    vals['bunna_survey_type'] = 'anonymous'
+        if 'bunna_hide_identity' in vals:
+            raise ValidationError(self._bunna_hide_identity_error())
         if 'bunna_survey_type' in vals:
             for survey in self:
                 if survey.bunna_survey_type != vals['bunna_survey_type']:
@@ -152,15 +166,21 @@ class SurveySurvey(models.Model):
                     if has_responses:
                         raise ValidationError(
                             _("Survey type (Anonymous / Identified) cannot be changed once responses exist."))
-            if vals['bunna_survey_type'] == 'anonymous':
-                vals['bunna_hide_identity'] = True
         tracked = [f for f in self._AUDIT_TRACKED_FIELDS if f in vals]
         before = {}
         if tracked and not self.env.context.get('bunna_skip_audit_write'):
             for survey in self:
                 before[survey.id] = {f: survey[f] for f in tracked}
         res = super().write(vals)
-        if vals.get('bunna_hide_identity') or vals.get('bunna_survey_type') == 'anonymous':
+        if 'bunna_deadline' in vals:
+            # Keep the per-assignment deadline in step so overdue figures follow the survey.
+            self.env['survey.user_input'].sudo().search([
+                ('survey_id', 'in', self.ids), ('bunna_assigned', '=', True),
+                ('state', '!=', 'done'),
+            ]).write({'bunna_deadline': vals['bunna_deadline']})
+        if 'questions_layout' in vals:
+            self._bunna_ensure_default_section()
+        if vals.get('bunna_survey_type') == 'anonymous':
             anon_surveys = self.filtered(lambda s: s._bunna_is_anonymous())
             if anon_surveys:
                 self.env['survey.user_input'].sudo().search([
@@ -195,50 +215,91 @@ class SurveySurvey(models.Model):
 
     def _bunna_is_anonymous(self):
         self.ensure_one()
-        return self.bunna_survey_type == 'anonymous' or self.bunna_hide_identity
+        return self.bunna_survey_type == 'anonymous'
 
     # ------------------------------------------------------------------
     # Audience
     # ------------------------------------------------------------------
-    def _get_bunna_target_users(self):
-        """Return the res.users recordset making up the audience of this survey."""
+    def _get_bunna_target_employees(self):
+        """Return the hr.employee recordset making up the audience of this survey.
+
+        Employees are selected by every configured criterion (department, job position, ...)
+        regardless of whether they own an Odoo user: many bank employees only have an HR
+        record and a work e-mail, and they must still be assigned and notified.
+        """
         self.ensure_one()
         Employee = self.env['hr.employee'].sudo()
-        base = [('user_id', '!=', False), ('user_id.active', '=', True)]
+        base = [('active', '=', True)]
         if self.bunna_target_all:
-            employees = Employee.search(base)
-        else:
-            employees = self.bunna_target_employee_ids.sudo()
-            if self.bunna_target_department_ids:
-                employees |= Employee.search(
-                    base + [('department_id', 'child_of', self.bunna_target_department_ids.ids)])
-            if self.bunna_target_job_ids:
-                employees |= Employee.search(base + [('job_id', 'in', self.bunna_target_job_ids.ids)])
-            if self.bunna_target_company_ids:
-                employees |= Employee.search(
-                    base + [('company_id', 'in', self.bunna_target_company_ids.ids)])
-            if self.bunna_target_category_ids:
-                employees |= Employee.search(
-                    base + [('category_ids', 'in', self.bunna_target_category_ids.ids)])
-            if self.bunna_target_work_location_ids:
-                employees |= Employee.search(
-                    base + [('work_location_id', 'in', self.bunna_target_work_location_ids.ids)])
-            if self.bunna_target_job_grade:
-                grades = [g.strip().lower() for g in self.bunna_target_job_grade.split(',') if g.strip()]
-                if grades:
-                    all_emps = Employee.search(base)
-                    employees |= all_emps.filtered(
-                        lambda e: e.job_title and any(g in e.job_title.lower() for g in grades))
-        return employees.filtered(lambda e: e.user_id and e.user_id.active).user_id
+            return Employee.search(base)
+        employees = self.bunna_target_employee_ids.sudo().filtered('active')
+        if self.bunna_target_department_ids:
+            employees |= Employee.search(
+                base + [('department_id', 'child_of', self.bunna_target_department_ids.ids)])
+        if self.bunna_target_job_ids:
+            employees |= Employee.search(base + [('job_id', 'in', self.bunna_target_job_ids.ids)])
+        if self.bunna_target_company_ids:
+            employees |= Employee.search(
+                base + [('company_id', 'in', self.bunna_target_company_ids.ids)])
+        if self.bunna_target_category_ids:
+            employees |= Employee.search(
+                base + [('category_ids', 'in', self.bunna_target_category_ids.ids)])
+        if self.bunna_target_work_location_ids:
+            employees |= Employee.search(
+                base + [('work_location_id', 'in', self.bunna_target_work_location_ids.ids)])
+        if self.bunna_target_job_grade:
+            grades = [g.strip().lower() for g in self.bunna_target_job_grade.split(',') if g.strip()]
+            if grades:
+                employees |= Employee.search(base).filtered(
+                    lambda e: e.job_title and any(g in e.job_title.lower() for g in grades))
+        return employees
+
+    def _get_bunna_target_users(self):
+        """Return the res.users recordset of audience members who own an Odoo user."""
+        self.ensure_one()
+        return self._get_bunna_target_employees().user_id.filtered('active')
+
+    @api.model
+    def _bunna_employee_contact(self, employee):
+        """Return ``(partner, email)`` used to reach ``employee``.
+
+        The Odoo user's partner is preferred, then the employee's work contact. The e-mail
+        falls back to work e-mail, partner e-mail and finally private e-mail.
+        """
+        employee = employee.sudo()
+        user = employee.user_id if employee.user_id.active else self.env['res.users']
+        partner = user.partner_id or employee.work_contact_id
+        email = employee.work_email or partner.email or employee.private_email or False
+        return partner, email
 
     @api.depends('bunna_target_all', 'bunna_target_employee_ids', 'bunna_target_department_ids',
                  'bunna_target_job_ids', 'bunna_target_company_ids', 'bunna_target_category_ids',
                  'bunna_target_work_location_ids', 'bunna_target_job_grade')
     def _compute_bunna_target_users(self):
         for survey in self:
-            users = survey._get_bunna_target_users()
-            survey.bunna_target_user_ids = users
-            survey.bunna_target_count = len(users)
+            employees = survey._get_bunna_target_employees()
+            survey.bunna_audience_employee_ids = employees
+            survey.bunna_target_user_ids = employees.user_id.filtered('active')
+            survey.bunna_target_count = len(employees)
+            survey.bunna_unreachable_count = len(employees.filtered(
+                lambda e: not any(survey._bunna_employee_contact(e))))
+
+    @api.depends('scoring_type', 'question_and_page_ids.is_scored_question')
+    def _compute_bunna_show_score(self):
+        for survey in self:
+            survey.bunna_show_score = survey.scoring_type != 'no_scoring' and any(
+                survey.question_and_page_ids.filtered(lambda q: not q.is_page).mapped('is_scored_question'))
+
+    @api.onchange('scoring_type')
+    def _onchange_bunna_scoring_type(self):
+        if self.scoring_type and self.scoring_type != 'no_scoring' and not self.bunna_show_score:
+            return {'warning': {
+                'title': _("No scored question"),
+                'message': _(
+                    "Scoring is enabled but no question carries a score or a correct answer, so every "
+                    "respondent would see 'You scored 0.0%' and a 'failed' message. For opinion / "
+                    "feedback surveys choose 'No scoring'. For quizzes, mark the correct answers."),
+            }}
 
     def _compute_bunna_assignment_count(self):
         data = self.env['survey.user_input'].sudo()._read_group(
@@ -277,8 +338,6 @@ class SurveySurvey(models.Model):
                     previous_values=json.dumps({'bunna_lifecycle_state': prev_state}),
                     new_values=json.dumps({'bunna_lifecycle_state': 'active'}),
                 )
-                if survey._get_bunna_target_users():
-                    survey.action_bunna_assign()
             else:
                 survey.with_context(bunna_skip_audit_write=True).write({
                     'bunna_lifecycle_state': 'published',
@@ -306,13 +365,13 @@ class SurveySurvey(models.Model):
                     previous_values=json.dumps({'bunna_lifecycle_state': prev_state}),
                     new_values=json.dumps({'bunna_lifecycle_state': 'active'}),
                 )
-                if survey._get_bunna_target_users():
-                    survey.action_bunna_assign()
         return True
 
     def action_bunna_archive(self):
         if not self.env.su and not self.env.user.has_group(MANAGER_GROUP):
-            raise AccessError(_("Only survey managers can archive a survey."))
+            if not (self.env.user.has_group('custom_bunna_survey.group_bunna_survey_owner')
+                    and all(s.create_uid == self.env.user for s in self)):
+                raise AccessError(_("Only survey managers or the survey creator can archive a survey."))
         self._check_bunna_sod('review')
         for survey in self:
             if survey.bunna_state != 'closed':
@@ -360,82 +419,151 @@ class SurveySurvey(models.Model):
         except Exception as exc:
             _logger.warning("Failed to send Discuss DM to partner %s: %s", partner.id, exc)
 
+    # ------------------------------------------------------------------
+    # Live sessions are an Odoo presenter-led quiz feature (not part of the Bunna BRD)
+    # ------------------------------------------------------------------
+    @api.model
+    def _bunna_live_sessions_enabled(self):
+        return self.env['ir.config_parameter'].sudo().get_param(
+            'custom_bunna_survey.enable_live_sessions') in ('True', 'true', '1')
+
+    @api.depends('survey_type', 'certification')
+    def _compute_session_available(self):
+        super()._compute_session_available()
+        if not self._bunna_live_sessions_enabled():
+            self.session_available = False
+
+    @api.depends_context('uid')
+    def _compute_allowed_survey_types(self):
+        super()._compute_allowed_survey_types()
+        if not self._bunna_live_sessions_enabled():
+            for survey in self:
+                if survey.allowed_survey_types:
+                    survey.allowed_survey_types = [
+                        t for t in survey.allowed_survey_types if t != 'live_session']
+
+    # ------------------------------------------------------------------
+    # "One page per section" needs at least one section
+    # ------------------------------------------------------------------
+    def _bunna_ensure_default_section(self):
+        """Odoo shows 'survey is empty' for 'One page per section' surveys that have questions but
+        no section. Add a default 'Section 1' on top so the survey always renders (idempotent)."""
+        Question = self.env['survey.question'].sudo()
+        for survey in self:
+            if survey.questions_layout != 'page_per_section':
+                continue
+            items = survey.question_and_page_ids
+            if not items or any(items.mapped('is_page')):
+                continue
+            Question.create({
+                'survey_id': survey.id,
+                'is_page': True,
+                'title': _("Section 1"),
+                'sequence': min(items.mapped('sequence')) - 1,
+            })
+            survey.message_post(body=_(
+                "Layout 'One page per section' needs at least one section: a default section "
+                "'Section 1' was added. Rename or add sections in the Questions tab."))
+
+    def action_test_survey(self):
+        self._bunna_ensure_default_section()
+        return super().action_test_survey()
+
+    def action_start_survey(self, answer=None):
+        self._bunna_ensure_default_section()
+        return super().action_start_survey(answer=answer)
+
     def _bunna_check_open(self):
         if any(survey.bunna_state == 'closed' for survey in self):
             raise UserError(_("This survey is closed."))
 
     def action_bunna_assign(self):
-        """Assign audience members (idempotent).
+        """Assign audience members (idempotent) and notify them.
 
-        For identified surveys: creates one `survey.user_input` per user + participation marker.
-        For anonymous surveys: creates `bunna.survey.participation` markers and notifies users
-        with the generic survey link without linking identity to `survey.user_input`.
+        The audience is made of *employees*, so people selected by Department, Job Position,
+        Branch, ... are reached even when they have no Odoo user (they get an e-mail with a
+        personal survey link). Employees with neither a user nor an e-mail are reported back
+        to the administrator instead of being silently skipped.
+
+        For identified surveys: one `survey.user_input` per employee + participation marker.
+        For anonymous surveys: only `bunna.survey.participation` markers and a generic link, so
+        no identity is ever linked to a `survey.user_input`.
         """
         UserInput = self.env['survey.user_input']
         Participation = self.env['bunna.survey.participation'].sudo()
-        Employee = self.env['hr.employee'].sudo()
         Bus = self.env['bus.bus'].sudo()
         assigned_total = 0
+        unreachable = []
 
         for survey in self:
             survey._bunna_check_open()
-            users = survey._get_bunna_target_users()
-            if not users:
-                raise UserError(_("The target audience of '%s' is empty.", survey.title))
+            employees = survey._get_bunna_target_employees()
+            if not employees:
+                raise UserError(_(
+                    "The target audience of '%s' is empty. Select at least one Department, Job Position, "
+                    "Branch or Employee (or tick 'All Employees').", survey.title))
 
             if survey.bunna_lifecycle_state in ('draft', 'published'):
                 survey.write({'bunna_lifecycle_state': 'active', 'bunna_state': 'open'})
 
             if survey._bunna_is_anonymous():
-                existing_emps = Participation.search([
-                    ('survey_id', '=', survey.id),
-                ]).employee_id
-                emps = Employee.search([('user_id', 'in', users.ids)])
-                new_emps = emps - existing_emps
+                existing_emps = Participation.search([('survey_id', '=', survey.id)]).employee_id
+                new_emps = employees - existing_emps
                 if new_emps:
                     Participation.create([{
                         'survey_id': survey.id,
                         'employee_id': emp.id,
                         'state': 'not_started',
                     } for emp in new_emps])
-                    for emp in new_emps:
-                        u = emp.user_id
-                        if u and u.partner_id:
-                            title = _("New Anonymous Survey Assigned")
-                            msg = _("You have been invited to answer '%s'.", survey.title)
-                            survey.sudo().with_context(mail_notify_force_send=False).message_notify(
-                                partner_ids=u.partner_id.ids,
-                                subject=title,
-                                body=msg,
-                                email_layout_xmlid='mail.mail_notification_light',
-                            )
-                            Bus._sendone(u.partner_id, 'simple_notification', {
-                                'title': title, 'message': msg, 'type': 'info', 'sticky': True,
-                            })
-                            survey._bunna_send_discuss_chat(
-                                u.partner_id, title, msg,
-                                url=f'/survey/start/{survey.access_token}',
-                            )
-                            survey.sudo().activity_schedule(
-                                'mail.mail_activity_data_todo',
-                                date_deadline=survey.bunna_deadline or fields.Date.context_today(survey),
-                                summary=_("Answer survey: %s", survey.title),
-                                user_id=u.id,
-                            )
-                    assigned_total += len(new_emps)
+                for emp in new_emps:
+                    partner, email = survey._bunna_employee_contact(emp)
+                    if not partner and not email:
+                        unreachable.append(emp.name)
+                        continue
+                    title = _("New Anonymous Survey Assigned")
+                    msg = _("You have been invited to answer '%s'.", survey.title)
+                    url = f'/survey/start/{survey.access_token}'
+                    if partner:
+                        survey.sudo().with_context(mail_notify_force_send=False).message_notify(
+                            partner_ids=partner.ids, subject=title, body=msg,
+                            email_layout_xmlid='mail.mail_notification_light')
+                    else:
+                        survey._bunna_send_plain_email(email, title, msg, url)
+                    user = emp.sudo().user_id
+                    if user and partner:
+                        Bus._sendone(partner, 'simple_notification', {
+                            'title': title, 'message': msg, 'type': 'info', 'sticky': True,
+                        })
+                        survey._bunna_send_discuss_chat(partner, title, msg, url=url)
+                        survey.sudo().activity_schedule(
+                            'mail.mail_activity_data_todo',
+                            date_deadline=survey.bunna_deadline or fields.Date.context_today(survey),
+                            summary=_("Answer survey: %s", survey.title),
+                            user_id=user.id,
+                        )
+                assigned_total += len(new_emps)
             else:
                 already = UserInput.sudo().search([
-                    ('survey_id', '=', survey.id), ('bunna_assigned', '=', True),
-                ]).partner_id
+                    ('survey_id', '=', survey.id), ('bunna_assigned', '=', True)])
+                done_employees = already.bunna_employee_id
+                done_partners = already.partner_id
+                done_emails = {(e or '').lower() for e in already.mapped('email')}
                 vals = []
-                for user in users:
-                    Participation.mark_employee_state(survey, user, 'not_started')
-                    if user.partner_id in already:
+                for emp in employees:
+                    partner, email = survey._bunna_employee_contact(emp)
+                    Participation.mark_employee_record(survey, emp, 'not_started')
+                    if (emp in done_employees
+                            or (partner and partner in done_partners)
+                            or (email and email.lower() in done_emails)):
+                        continue
+                    if not partner and not email:
+                        unreachable.append(emp.name)
                         continue
                     vals.append({
                         'survey_id': survey.id,
-                        'partner_id': user.partner_id.id,
-                        'email': user.email or user.partner_id.email,
+                        'partner_id': partner.id if partner and partner.email else False,
+                        'email': email,
+                        'bunna_employee_id': emp.id,
                         'bunna_assigned': True,
                         'bunna_deadline': survey.bunna_deadline,
                         'bunna_assigned_by': self.env.user.id,
@@ -449,13 +577,43 @@ class SurveySurvey(models.Model):
             self.env['bunna.survey.audit.log'].log_event(
                 survey, 'assign', _("%s new audience member(s) assigned.", assigned_total))
 
+        message = _("%s new assignment(s) created and notified.", assigned_total)
+        notif_type = 'success'
+        if unreachable:
+            notif_type = 'warning'
+            shown = ', '.join(unreachable[:5]) + (_(" (+%s more)", len(unreachable) - 5) if len(unreachable) > 5 else '')
+            message += ' ' + _(
+                "%s employee(s) could NOT be notified because they have no Odoo user and no e-mail "
+                "address: %s. Add a work e-mail on their employee record.", len(unreachable), shown)
+        elif not assigned_total:
+            message = _("Nobody new to assign: every person in the audience was already assigned.")
+            notif_type = 'info'
         return {
             'type': 'ir.actions.client', 'tag': 'display_notification',
             'params': {
-                'title': _("Assignment"), 'type': 'success', 'sticky': False,
-                'message': _("%s new assignment(s) created and notified.", assigned_total),
+                'title': _("Assignment"), 'type': notif_type, 'sticky': bool(unreachable),
+                'message': message,
             },
         }
+
+    def _bunna_send_plain_email(self, email, subject, message, url=False):
+        """Send a simple branded e-mail to an address that has no partner (employee without user)."""
+        self.ensure_one()
+        if not email:
+            return
+        base = self.get_base_url()
+        link = (Markup('<p><a href="%s">%s</a></p>') % (escape(base + url), escape(_("Open Survey")))) if url else Markup('')
+        body = Markup('<p><strong>%s</strong></p><p>%s</p>%s') % (escape(subject), escape(message), link)
+        try:
+            self.env['mail.mail'].sudo().create({
+                'subject': subject,
+                'body_html': body,
+                'email_to': email,
+                'email_from': self.user_id.email_formatted or self.env.company.email_formatted or False,
+                'auto_delete': True,
+            }).send()
+        except Exception as exc:
+            _logger.warning("Failed to e-mail survey invitation to %s: %s", email, exc)
 
     def action_bunna_view_assignments(self):
         self.ensure_one()
@@ -517,7 +675,9 @@ class SurveySurvey(models.Model):
     # ------------------------------------------------------------------
     def action_bunna_close(self):
         if not self.env.su and not self.env.user.has_group(MANAGER_GROUP):
-            raise AccessError(_("Only survey managers can close a survey."))
+            if not (self.env.user.has_group('custom_bunna_survey.group_bunna_survey_owner')
+                    and all(s.create_uid == self.env.user for s in self)):
+                raise AccessError(_("Only survey managers or the survey creator can close a survey."))
         self._check_bunna_sod('review')
         for survey in self.filtered(lambda s: s.bunna_state == 'open'):
             pending = self.env['survey.user_input'].sudo().search([
@@ -582,7 +742,7 @@ class SurveySurvey(models.Model):
             ('bunna_restrict_audience', '=', True),
         ])
         for survey in active_surveys:
-            if survey._get_bunna_target_users():
+            if survey._get_bunna_target_employees():
                 survey.action_bunna_assign()
 
         # Close expired surveys
@@ -640,11 +800,16 @@ class SurveySurvey(models.Model):
     def _bunna_get_report_data(self):
         """Return comprehensive summary, chart data, and insights for the executive QWeb PDF report."""
         self.ensure_one()
+        is_creator_own = (
+            self.env.user.has_group('custom_bunna_survey.group_bunna_survey_owner')
+            and self.create_uid == self.env.user
+        )
         if not self.env.su and not (
             self.env.user.has_group(MANAGER_GROUP)
             or self.env.user.has_group('custom_bunna_survey.group_bunna_senior_management')
+            or is_creator_own
         ):
-            raise AccessError(_("Only authorized survey managers or senior management can generate survey reports."))
+            raise AccessError(_("Only authorized survey managers, senior management, or the survey creator can generate survey reports."))
         self._bunna_check_results_access()
         self.env['bunna.access.log'].log_access(
             'survey.survey', self, 'report', _("Generated comprehensive survey report."))
@@ -670,6 +835,11 @@ class SurveySurvey(models.Model):
                 1 for i in assigned_inputs
                 if i.state != 'done' and i.bunna_deadline and i.bunna_deadline < today
             )
+        # Anonymity guard: small groups must not reveal who answered, who did not or what
+        # they answered (same rule as the dashboard, driven by Min Anonymity Group Size).
+        anon = self._bunna_is_anonymous()
+        min_group = self.bunna_min_group_size or 5
+        small_audience = anon and total_assigned < min_group
         response_rate = round((completed / total_assigned) * 100, 1) if total_assigned else 0.0
 
         # Department completion (from participation markers or identified responses)
@@ -688,6 +858,19 @@ class SurveySurvey(models.Model):
                 d['total'] += 1
                 if ui.state == 'done':
                     d['completed'] += 1
+        if anon:
+            if small_audience:
+                dept_map = {}
+            else:
+                hidden = [d for d in dept_map.values() if d['total'] < min_group]
+                dept_map = {k: d for k, d in dept_map.items() if d['total'] >= min_group}
+                if hidden:
+                    label = _("Other (< %s responses)", min_group)
+                    dept_map[label] = {
+                        'name': label,
+                        'total': sum(d['total'] for d in hidden),
+                        'completed': sum(d['completed'] for d in hidden),
+                    }
         departments = []
         for d in sorted(dept_map.values(), key=lambda x: x['total'], reverse=True)[:10]:
             d['rate'] = round((d['completed'] / d['total']) * 100, 1) if d['total'] else 0.0
@@ -695,9 +878,12 @@ class SurveySurvey(models.Model):
 
         # Question summaries & bar chart distributions
         done_inputs = inputs.filtered(lambda i: i.state == 'done')
-        lines = done_inputs.mapped('user_input_line_ids')
+        small_responses = anon and len(done_inputs) < min_group
+        suppressed = small_audience or small_responses
+        # With too few responses, answer breakdowns and sentiment would identify individuals.
+        lines = done_inputs.mapped('user_input_line_ids') if not small_responses else done_inputs.browse()
         questions = []
-        for q in self.question_ids.filtered(lambda q: not q.is_page):
+        for q in self.question_ids.filtered(lambda q: not q.is_page and not small_responses):
             qlines = lines.filtered(lambda l: l.question_id.id == q.id)
             options = []
             if q.suggested_answer_ids:
@@ -733,6 +919,11 @@ class SurveySurvey(models.Model):
 
         # Key insights
         insights = []
+        if suppressed:
+            insights.append(
+                _("Department and answer details are hidden: this anonymous survey has fewer than "
+                  "%s participants or responses, which could reveal individuals.", min_group)
+            )
         if total_assigned:
             insights.append(
                 _("Overall response rate is %.1f%% (%s of %s participants completed).",
@@ -771,6 +962,7 @@ class SurveySurvey(models.Model):
             'in_progress_pct': round((in_progress / total_assigned) * 100, 1) if total_assigned else 0.0,
             'not_started_pct': round((not_started / total_assigned) * 100, 1) if total_assigned else 0.0,
             'departments': departments,
+            'suppressed': suppressed,
             'questions': questions,
             'sentiment': sentiment,
             'insights': insights,

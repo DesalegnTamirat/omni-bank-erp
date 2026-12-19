@@ -3,7 +3,12 @@ import datetime
 import re
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
-from .t2_appraisal import detect_period_type, get_target_for_period
+from .t2_appraisal import (
+    calculate_appraisal_accomplishment,
+    detect_period_type,
+    get_line_max_score,
+    get_target_for_period,
+)
 from .performance_notification_helper import send_performance_notification
 
 
@@ -240,11 +245,11 @@ class CorporateAppraisal(models.Model):
             if not (rec.is_planning_role or rec.is_admin_role or self.env.is_admin()):
                 raise UserError('Only the Planning administrator can populate appraisal scores.')
             
-            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) <= 0.0)
+            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) == 0.0)
             if invalid_lines:
                 measure_names = ", ".join(invalid_lines.mapped(lambda l: l.measure_id.name or 'KPI Measure'))
                 raise UserError(
-                    f"Uploaded value must be greater than 0 for all appraised measures before calculating scores.\n"
+                    f"Uploaded value cannot be 0 or missing for appraised measures before calculating scores.\n"
                     f"Please enter valid uploaded values for:\n- {measure_names}"
                 )
             
@@ -291,38 +296,12 @@ class CorporateAppraisal(models.Model):
                     if not line.planned_weight and line.weight:
                         line.planned_weight = line.weight
                     line.weight = line.planned_weight or line.weight or 0.0
-                    target = line.target or 0.0
-                    uploaded = line.uploaded_value or 0.0
                     weight = line.weight or 0.0
-                    line.maximum_score = weight
-                    app_type = (line.appraisal_type or 'number').lower()
-                    accomplished = 0.0
-
-                    if app_type in ('number', 'percent'):
-                        if target < 0 and uploaded < 0:
-                            accomplished = round(((abs(target) - abs(uploaded)) / abs(target) * 100.0 + 100.0), 2)
-                        elif target < 0:
-                            accomplished = round(((abs(target) + uploaded) / abs(target) * 100.0), 2)
-                        elif target != 0:
-                            accomplished = round(((uploaded / target) * 100.0), 2)
-                        else:
-                            accomplished = 0.0
-                    elif app_type in ('expense', 'hours', 'days'):
-                        if uploaded != 0:
-                            accomplished = round(((target / uploaded) * 100.0), 2)
-                        else:
-                            accomplished = 0.0
-                    else:
-                        if target != 0:
-                            accomplished = round(((uploaded / target) * 100.0), 2)
-                        else:
-                            accomplished = 0.0
-
-                    score = round((accomplished / 100.0) * weight, 2)
-                    if score < 0:
-                        score = 0.0
-                    if line.maximum_score > 0 and score > line.maximum_score:
-                        score = line.maximum_score
+                    max_score = line.measure_max_score if (line.measure_max_score or 0.0) > 0.0 else weight
+                    line.maximum_score = max_score
+                    accomplished, score = calculate_appraisal_accomplishment(
+                        line.target, line.uploaded_value, weight, line.appraisal_type, max_score=max_score
+                    )
 
                     line.accomplishment_percent = accomplished
                     line.appraised_score = score
@@ -346,6 +325,15 @@ class CorporateAppraisal(models.Model):
 
             rec._compute_employee_score()
             rec._compute_performance_rating()
+            if rec.fiscal_year_id and rec.appraisal_period_id:
+                t2_dependents = self.env['t2.appraisal'].sudo().search([
+                    ('fiscal_year_id', '=', rec.fiscal_year_id.id),
+                    ('appraisal_period_id', '=', rec.appraisal_period_id.id),
+                ])
+                if t2_dependents:
+                    t2_dependents._compute_source_allocation_score()
+                    t2_dependents._compute_average_score()
+                    t2_dependents._compute_performance_rating()
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -383,7 +371,7 @@ class CorporateAppraisal(models.Model):
             if rec.accept_by < today:
                 raise UserError(f"The 'Accept By' deadline cannot be earlier than the current date ({today}) for corporate appraisal '{rec.name or rec.display_name}'.")
             
-            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) <= 0.0)
+            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) == 0.0)
             if invalid_lines:
                 measure_names = ", ".join(invalid_lines.mapped(lambda l: l.measure_id.name or 'KPI Measure'))
                 raise UserError(
@@ -505,7 +493,7 @@ class CorporateAppraisal(models.Model):
             if not (rec.is_planning_role or rec.is_admin_role or self.env.is_admin()):
                 raise UserError('Only the Planning administrator can confirm this Corporate Appraisal.')
             
-            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) <= 0.0)
+            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) == 0.0)
             if invalid_lines:
                 measure_names = ", ".join(invalid_lines.mapped(lambda l: l.measure_id.name or 'KPI Measure'))
                 raise UserError(
@@ -595,17 +583,24 @@ class CorporateAppraisal(models.Model):
             rec.write({'state': 'draft'})
             rec.message_post(body='Corporate Appraisal has been reset to draft.')
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        if not self.env.context.get('recomputing_t2_allocations'):
+            self.env['performance.t2.score.allocation'].sudo()._recompute_t2_appraisals_for_sources(records)
+        return records
+
     def write(self, vals):
         for rec in self:
             if rec.state == 'rejected' and vals.get('state') in ('notified', 'draft'):
                 reply = vals.get('manager_rejection_reply') or rec.manager_rejection_reply
                 if not reply or not str(reply).strip():
                     raise UserError("You must provide a reply/response to the employee's rejection reason before re-notifying or resetting to draft.")
-            if rec.is_current_employee and not (rec.is_planning_role or rec.is_admin_role or self.env.is_admin()):
+            if not self.env.su and rec.is_current_employee and not (rec.is_planning_role or rec.is_admin_role or self.env.is_admin()):
                 allowed_fields = {'state', 'rejection_reason', 'manager_rejection_reply'}
                 if not set(vals.keys()).issubset(allowed_fields):
                     raise UserError('Employees are not permitted to edit appraisals.')
-            if rec.state == 'accepted':
+            if not self.env.su and rec.state == 'accepted':
                 allowed_fields = {'state', 'rejection_reason', 'manager_rejection_reply'}
                 if rec.is_planning_role or rec.is_admin_role or self.env.is_admin():
                     allowed_fields |= {'manager_id', 'employee_id', 'job_id', 'operating_unit_id', 'department_id', 'fiscal_year_id', 'appraisal_period_id'}
@@ -614,7 +609,11 @@ class CorporateAppraisal(models.Model):
                         'This Corporate Appraisal is %s and can no longer be edited.'
                         % dict(rec._fields['state'].selection).get(rec.state, rec.state)
                     )
-        return super().write(vals)
+        res = super().write(vals)
+        recompute_triggers = {'employee_score', 'state', 'employee_id', 'job_id', 'operating_unit_id', 'fiscal_year_id', 'appraisal_period_id', 'line_ids'}
+        if not self.env.context.get('recomputing_t2_allocations') and (recompute_triggers & set(vals.keys())):
+            self.env['performance.t2.score.allocation'].sudo()._recompute_t2_appraisals_for_sources(self)
+        return res
 
 
 class CorporateAppraisalLine(models.Model):
@@ -720,12 +719,46 @@ class CorporateAppraisalLine(models.Model):
                     line.target = line.target or 0.0
             else:
                 line.target = line.target or 0.0
-    appraisal_type = fields.Selection(
-        related='measure_id.target_type',
+    appraisal_type = fields.Selection([
+        ('number', 'Number'),
+        ('percent', 'Percent'),
+        ('expense', 'Expense'),
+        ('hours', 'Hours'),
+        ('days', 'Days'),
+        ('text', 'Text'),
+    ], compute='_compute_measure_snapshot', store=True, readonly=True, string='Appraisal Type')
+    measure_max_score = fields.Float(
+        string='Measure Max Score',
+        compute='_compute_measure_snapshot',
         store=True,
         readonly=True,
-        string='Appraisal Type',
+        digits=(16, 2),
     )
+
+    @api.depends('measure_id')
+    def _compute_measure_snapshot(self):
+        open_fy_ids = set(self.env['performance.fiscal.year']._get_open_fiscal_year_ids())
+        for line in self:
+            app = line.appraisal_id
+            is_open_draft = bool(
+                not app
+                or (app.state == 'draft' and (not app.fiscal_year_id or app.fiscal_year_id.id in open_fy_ids))
+            )
+            m = line.measure_id.sudo()
+            if not is_open_draft and line.appraisal_type:
+                line.appraisal_type = line.appraisal_type
+            elif m:
+                line.appraisal_type = m.target_type or 'number'
+            else:
+                line.appraisal_type = False
+
+            if not is_open_draft and line.maximum_score:
+                base_w = line.weight or line.planned_weight or 0.0
+                line.measure_max_score = line.maximum_score if round(line.maximum_score, 2) != round(base_w, 2) else 0.0
+            elif m:
+                line.measure_max_score = m.max_score or 0.0
+            else:
+                line.measure_max_score = 0.0
     appraisal_criteria = fields.Char(string='Appraisal Criteria')
     uploaded_value = fields.Float(string='Uploaded Value')
 
@@ -775,42 +808,16 @@ class CorporateAppraisalLine(models.Model):
     recommendations = fields.Text(string='Recommendations')
     comments = fields.Text(string='Comments')
 
-    @api.depends('uploaded_value', 'target', 'weight', 'planned_weight', 'appraised', 'appraisal_type')
+    @api.depends('uploaded_value', 'target', 'weight', 'planned_weight', 'appraised', 'appraisal_type', 'measure_max_score')
     def _compute_scores(self):
         for line in self:
             if line.appraised == 'yes':
-                target = line.target or 0.0
-                uploaded = line.uploaded_value or 0.0
                 weight = line.weight or line.planned_weight or 0.0
-                line.maximum_score = weight
-                app_type = (line.appraisal_type or 'number').lower()
-                accomplished = 0.0
-
-                if app_type in ('number', 'percent'):
-                    if target < 0 and uploaded < 0:
-                        accomplished = round(((abs(target) - abs(uploaded)) / abs(target) * 100.0 + 100.0), 2)
-                    elif target < 0:
-                        accomplished = round(((abs(target) + uploaded) / abs(target) * 100.0), 2)
-                    elif target != 0:
-                        accomplished = round(((uploaded / target) * 100.0), 2)
-                    else:
-                        accomplished = 0.0
-                elif app_type in ('expense', 'hours', 'days'):
-                    if uploaded != 0:
-                        accomplished = round(((target / uploaded) * 100.0), 2)
-                    else:
-                        accomplished = 0.0
-                else:
-                    if target != 0:
-                        accomplished = round(((uploaded / target) * 100.0), 2)
-                    else:
-                        accomplished = 0.0
-
-                score = round((accomplished / 100.0) * weight, 2)
-                if score < 0:
-                    score = 0.0
-                if line.maximum_score > 0 and score > line.maximum_score:
-                    score = line.maximum_score
+                max_score = line.measure_max_score if (line.measure_max_score or 0.0) > 0.0 else weight
+                line.maximum_score = max_score
+                accomplished, score = calculate_appraisal_accomplishment(
+                    line.target, line.uploaded_value, weight, line.appraisal_type, max_score=max_score
+                )
 
                 line.accomplishment_percent = accomplished
                 line.appraised_score = score
@@ -838,11 +845,12 @@ class CorporateAppraisalLine(models.Model):
                 line.appraisal_rating = False
 
     def write(self, vals):
-        for rec in self:
-            app = rec.appraisal_id
-            if app:
-                if app.is_current_employee and not (app.is_planning_role or app.is_admin_role or self.env.is_admin()):
-                    raise UserError('Employees are not permitted to edit appraisal lines.')
-                if 'uploaded_value' in vals and app.state != 'draft':
-                    raise UserError('Uploaded Value can only be edited when the Appraisal is in Draft state.')
+        if not self.env.su:
+            for rec in self:
+                app = rec.appraisal_id
+                if app:
+                    if app.is_current_employee and not (app.is_planning_role or app.is_admin_role or self.env.is_admin()):
+                        raise UserError('Employees are not permitted to edit appraisal lines.')
+                    if 'uploaded_value' in vals and app.state != 'draft':
+                        raise UserError('Uploaded Value can only be edited when the Appraisal is in Draft state.')
         return super().write(vals)

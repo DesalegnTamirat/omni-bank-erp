@@ -104,6 +104,14 @@
                   parent="hr.menu_human_resources_configuration"
                   sequence="6"/>
 
+        <!-- 7) Acting Sequence Rules -->
+        <menuitem id="menu_acting_sequence_rule"
+                  name="Acting Sequence Rules"
+                  action="action_acting_sequence_rule"
+                  parent="hr.menu_human_resources_configuration"
+                  sequence="7"
+                  groups="hr.group_hr_manager,base.group_system"/>
+
         <!-- 8) Job Positions under HR Configuration -->
         <record id="hr.menu_view_hr_job" model="ir.ui.menu">
             <field name="parent_id" ref="hr.menu_human_resources_configuration"/>
@@ -179,8 +187,10 @@
                   action="employee_demotion_action" sequence="19"/>
         <menuitem id="menu_job_form_list" name="Job History" parent="hr.menu_hr_employee_payroll"
                   action="action_hr_job_history" sequence="20"/>
-        <menuitem id="menu_hr_employee_transfer_history" name="Transfer History" parent="hr.menu_hr_employee_payroll"
-                  action="action_hr_employee_transfer_history" sequence="21"/>
+        <menuitem id="menu_hr_wage_history" name="Wage History" parent="hr.menu_hr_employee_payroll"
+                  action="action_hr_wage_history" sequence="21"
+                  groups="hr.group_hr_user,hr.group_hr_manager,hr_employee_custom.group_hr_contract_manager,base.group_user"/>
+        <delete model="ir.ui.menu" id="hr_employee_custom.menu_hr_employee_transfer_history"/>
 
         <!-- ── Reporting ── -->
         <record id="action_employee_presence_reporting" model="ir.actions.act_window">

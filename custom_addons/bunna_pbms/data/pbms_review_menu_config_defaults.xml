@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<odoo noupdate="1">
+<odoo>
     <!--
         Default Review & Consolidation Menu Access Configuration rows.
         One row per sub-menu, with NO privileges configured by default
         (so behavior is unchanged until the admin explicitly sets privileges).
-        noupdate="1" means these are only inserted on first install.
+        Updates on upgrade while preserving any admin-configured privilege_ids.
     -->
+    <function model="pbms.planning.category.definition" name="_sync_unlock_workflow_access_noupdate"/>
 
     <record id="review_menu_config_deposit" model="pbms.review.menu.config">
         <field name="sequence">10</field>

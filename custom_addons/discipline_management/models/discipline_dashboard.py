@@ -32,6 +32,7 @@ class DisciplineCaseDashboard(models.Model):
         is_auditor = bool(user.has_group('discipline_management.group_discipline_auditor'))
         is_director_group = bool(user.has_group('discipline_management.group_discipline_director'))
         is_pomd = bool(user.has_group('discipline_management.group_discipline_pomd') or user.has_group('discipline_management.group_discipline_pomd_director'))
+        is_legal = bool(user.has_group('discipline_management.group_discipline_legal'))
 
         user_role = EmpModel.get_user_hierarchy_role(user)
         is_global_governance = is_ceo or is_cpco or is_admin or is_auditor or is_pomd
@@ -42,6 +43,7 @@ class DisciplineCaseDashboard(models.Model):
         if emp:
             direct_subs = emp.with_context(active_test=False).child_ids.ids
             all_subs = EmpModel.search([('id', 'child_of', emp.id)]).ids
+        has_indirect_subs = bool(emp and len(all_subs) > len(direct_subs) + 1)
 
         is_secretary_only = bool(user.has_group('discipline_management.group_discipline_secretary') and not is_global_governance)
         is_employee_only = bool(
@@ -50,7 +52,12 @@ class DisciplineCaseDashboard(models.Model):
             len(all_subs) <= 1 and
             not is_global_governance
         )
-        is_district_dir = bool(emp and emp.job_id and 'district' in (emp.job_id.name or '').lower())
+        emp_job_lower = (emp.job_id.name or '').lower() if emp and emp.job_id else ''
+        is_district_dir = bool(
+            emp and emp.job_id and 'district' in emp_job_lower and (
+                'director' in emp_job_lower or 'chief' in emp_job_lower or user_role == 'director'
+            )
+        )
         is_chief_retail = bool(user_role == 'chief' and emp and 'retail' in (emp.job_id.name or '').lower())
 
         # 1. Build all 11 District Offices with their linked subordinate branches (operating.unit parent_unit)
@@ -175,9 +182,10 @@ class DisciplineCaseDashboard(models.Model):
         elif user_role == 'director' or is_director_group:
             allowed_levels = [
                 {'id': 'corporate', 'name': _('Directorate-Wide')},
-                {'id': 'direct_reports', 'name': _('Direct Reports Only')},
-                {'id': 'needs_intervention', 'name': _('⚡ Needs Directorate Action')},
             ]
+            if has_indirect_subs:
+                allowed_levels.append({'id': 'direct_reports', 'name': _('Direct Reports Only')})
+            allowed_levels.append({'id': 'needs_intervention', 'name': _('⚡ Needs Directorate Action')})
 
         elif is_employee_only:
             allowed_levels = [
@@ -186,14 +194,14 @@ class DisciplineCaseDashboard(models.Model):
 
         else:
             # Branch Manager / Line Coach
-            unit_name = emp.operating_unit_id.name if (emp and emp.operating_unit_id) else (emp.department_id.name if (emp and emp.department_id) else _('My Team'))
             is_branch = bool(emp and emp.operating_unit_id and emp.operating_unit_id.work_unit_type == 'branch')
-            level_label = _('Branch Team (%s)') % unit_name if is_branch else _('Team Caseload (%s)') % unit_name
+            level_label = _('Branch Team') if is_branch else _('Team Caseload')
             allowed_levels = [
                 {'id': 'corporate', 'name': level_label},
-                {'id': 'direct_reports', 'name': _('Direct Reports Only')},
-                {'id': 'needs_intervention', 'name': _('⚡ Needs Coach Action')},
             ]
+            if has_indirect_subs:
+                allowed_levels.append({'id': 'direct_reports', 'name': _('Direct Reports Only')})
+            allowed_levels.append({'id': 'needs_intervention', 'name': _('⚡ Needs Coach Action')})
 
         return {
             'allowed_levels': allowed_levels,
@@ -224,6 +232,8 @@ class DisciplineCaseDashboard(models.Model):
         - District Director Scoping (District HQ vs Branches vs Single Branch)
         """
         today = fields.Date.context_today(self)
+        user_env = self.env(context=dict(self.env.context, active_test=False))
+        CaseUser = user_env['discipline.case']
         self = self.sudo().with_context(active_test=False)
 
         # 1. Date Range Filtering
@@ -278,6 +288,7 @@ class DisciplineCaseDashboard(models.Model):
         is_auditor = bool(user.has_group('discipline_management.group_discipline_auditor'))
         is_director_group = bool(user.has_group('discipline_management.group_discipline_director'))
         is_pomd = bool(user.has_group('discipline_management.group_discipline_pomd') or user.has_group('discipline_management.group_discipline_pomd_director'))
+        is_legal = bool(user.has_group('discipline_management.group_discipline_legal'))
 
         user_role = EmpModel.get_user_hierarchy_role(user)
         if user_role in ('ceo', 'chief'):
@@ -313,7 +324,12 @@ class DisciplineCaseDashboard(models.Model):
             hierarchy_team_count <= 1 and
             not is_global_governance
         )
-        is_district_dir = bool(emp and emp.job_id and 'district' in (emp.job_id.name or '').lower())
+        emp_job_lower = (emp.job_id.name or '').lower() if emp and emp.job_id else ''
+        is_district_dir = bool(
+            emp and emp.job_id and 'district' in emp_job_lower and (
+                'director' in emp_job_lower or 'chief' in emp_job_lower or user_role == 'director'
+            )
+        )
         is_manager_only = not (is_executive or is_auditor or is_director or is_employee_only)
 
         total_bank_employees = EmpModel.search_count([('active', '=', True)])
@@ -505,10 +521,37 @@ class DisciplineCaseDashboard(models.Model):
                 ('punishment_type', 'ilike', s_val),
             ])
 
+        # Committee Panel Members (e.g., Labor Union Rep, Legal Director): include assigned hearings & cases
+        comm_model = self.env.get('discipline.committee.meeting')
+        panel_meeting_ids = []
+        panel_case_ids = []
+        if comm_model is not None and not is_global_governance and not is_legal:
+            panel_meetings = comm_model.sudo().search([
+                '|', '|', '|', '|', '|',
+                ('member_ids', 'in', [user.id]),
+                ('committee_chair_id', '=', user.id),
+                ('pomd_secretary_id', '=', user.id),
+                ('legal_director_id', '=', user.id),
+                ('respective_director_id', '=', user.id),
+                ('labour_union_rep_id', '=', user.id),
+            ])
+            panel_meeting_ids = panel_meetings.ids
+            panel_case_ids = panel_meetings.mapped('case_id').ids
+
+        union_user = self.env['hr.employee'].sudo().get_union_user()
+        is_union_user = bool(union_user and user.id == union_user.id)
+        is_committee_panel_member = bool(panel_meeting_ids or is_union_user or is_legal)
+
         # Apply Dynamic Hierarchy Scoping
-        if is_employee_only:
-            if emp:
+        if is_legal:
+            pass
+        elif is_employee_only:
+            if emp and panel_case_ids:
+                base_case_domain.extend(['|', ('employee_id', '=', emp.id), ('id', 'in', panel_case_ids)])
+            elif emp:
                 base_case_domain.append(('employee_id', '=', emp.id))
+            elif panel_case_ids:
+                base_case_domain.append(('id', 'in', panel_case_ids))
             else:
                 base_case_domain.append(('employee_id', '=', -1))
         elif is_global_governance and hierarchy_scope != 'needs_intervention':
@@ -553,10 +596,10 @@ class DisciplineCaseDashboard(models.Model):
                     ('director_id', '=', user.id)
                 ])
 
-        # 2. Executive Primary KPI Metrics & Pipeline Stages (Optimized via Single read_group)
+        # 2. Executive Primary KPI Metrics & Pipeline Stages (Optimized via Single read_group, respecting user ir.rule)
         state_counts = {}
         total_cases = 0
-        for st, cnt in self._read_group(base_case_domain, groupby=['state'], aggregates=['__count']):
+        for st, cnt in CaseUser._read_group(base_case_domain, groupby=['state'], aggregates=['__count']):
             state_counts[st] = cnt
             total_cases += cnt
 
@@ -569,20 +612,20 @@ class DisciplineCaseDashboard(models.Model):
         pending_approval = state_counts.get('pending_approval', 0)
         enforced_cases = state_counts.get('enforced', 0)
         closed_cases = state_counts.get('closed', 0)
-        sla_breached = self.search_count(base_case_domain + [('is_sla_exceeded', '=', True)])
+        sla_breached = CaseUser.search_count(base_case_domain + [('is_sla_exceeded', '=', True)])
 
         sla_compliance_rate = 100.0
         if total_cases > 0:
             sla_compliance_rate = round(max(0.0, ((total_cases - sla_breached) / float(total_cases)) * 100.0), 1)
 
         # 3. Staff Categories & Action Tracks (Optimized via read_group)
-        mgr_counts = dict(self._read_group(base_case_domain, groupby=['is_managerial'], aggregates=['__count']))
+        mgr_counts = dict(CaseUser._read_group(base_case_domain, groupby=['is_managerial'], aggregates=['__count']))
         managerial_cases = mgr_counts.get(True, 0)
         non_managerial_cases = mgr_counts.get(False, 0)
         managerial_pct = round((managerial_cases / float(total_cases) * 100.0), 1) if total_cases > 0 else 0.0
         non_managerial_pct = round((non_managerial_cases / float(total_cases) * 100.0), 1) if total_cases > 0 else 0.0
 
-        track_counts = dict(self._read_group(base_case_domain, groupby=['case_action_track'], aggregates=['__count']))
+        track_counts = dict(CaseUser._read_group(base_case_domain, groupby=['case_action_track'], aggregates=['__count']))
         coach_track_cases = track_counts.get('direct_enforce', 0) + track_counts.get('direct_line_manager', 0)
         committee_track_cases = track_counts.get('committee_escalation', 0)
         coach_track_pct = round((coach_track_cases / float(total_cases) * 100.0), 1) if total_cases > 0 else 0.0
@@ -600,7 +643,8 @@ class DisciplineCaseDashboard(models.Model):
         }
 
         # 5. Precautionary Suspensions (Statutory Labor Proclamation 1156/2019 Art. 27 — Strictly Without Pay)
-        susp_model = self.env.get('discipline.suspension')
+        susp_model = user_env.get('discipline.suspension')
+        susp_domain = []
         active_suspensions = 0
         suspensions_approaching_limit = 0  # Suspensions running >= 20 days
         suspensions_over_limit = 0  # Suspensions exceeding 30-day statutory limit
@@ -617,7 +661,8 @@ class DisciplineCaseDashboard(models.Model):
             active_susp_recs = susp_model.search(susp_domain)
             active_suspensions = len(active_susp_recs)
             for s in active_susp_recs:
-                s_date = s.start_date or (s.create_date.date() if s.create_date else today)
+                s_sudo = s.sudo()
+                s_date = s_sudo.start_date or (s_sudo.create_date.date() if s_sudo.create_date else today)
                 days_running = (today - s_date).days
                 if days_running > 30:
                     suspensions_over_limit += 1
@@ -625,7 +670,9 @@ class DisciplineCaseDashboard(models.Model):
                     suspensions_approaching_limit += 1
 
         # 6. Appeals Breakdown (Decoupled Real-Time Under Review vs Period Decided)
-        appeal_model = self.env.get('discipline.appeal')
+        appeal_model = user_env.get('discipline.appeal')
+        app_base = []
+        app_period = []
         pending_appeals = 0
         decided_appeals_count = 0
         upheld_count = 0
@@ -674,7 +721,9 @@ class DisciplineCaseDashboard(models.Model):
             overturned_count = outcome_counts.get('overturned', 0)
 
         # 7. Investigations Audit Breakdown (Decoupled Real-Time In-Progress)
-        inv_model = self.env.get('discipline.investigation')
+        inv_model = user_env.get('discipline.investigation')
+        inv_base = []
+        inv_period = []
         active_investigations = 0
         investigation_stages = {
             'draft': 0,
@@ -715,7 +764,9 @@ class DisciplineCaseDashboard(models.Model):
             investigation_stages['approved'] = inv_state_counts.get('approved', 0)
 
         # 8. Committee Meetings & Live Hearing Schedule Agenda (Optimized via read_group)
-        comm_model = self.env.get('discipline.committee.meeting')
+        comm_model = user_env.get('discipline.committee.meeting')
+        comm_domain = []
+        comm_period = []
         active_committee_meetings = 0
         committee_stages = {
             'draft': 0,
@@ -727,16 +778,28 @@ class DisciplineCaseDashboard(models.Model):
         upcoming_meetings = []
         if comm_model is not None:
             comm_domain = []
-            if is_employee_only:
-                comm_domain.append(('employee_id', '=', emp.id if emp else -1))
-            elif not is_global_governance and emp:
-                comm_domain.append(('employee_id', 'in', all_subs or [emp.id]))
+            if is_legal or is_global_governance:
+                pass
+            elif is_employee_only:
+                if panel_meeting_ids:
+                    comm_domain.extend(['|', ('employee_id', '=', emp.id if emp else -1), ('id', 'in', panel_meeting_ids)])
+                else:
+                    comm_domain.append(('employee_id', '=', emp.id if emp else -1))
+            elif emp:
+                if panel_meeting_ids:
+                    comm_domain.extend(['|', ('employee_id', 'in', all_subs or [emp.id]), ('id', 'in', panel_meeting_ids)])
+                else:
+                    comm_domain.append(('employee_id', 'in', all_subs or [emp.id]))
 
             apply_scoping(comm_domain, ou_field='case_id.operating_unit_id', dept_field='department_id', emp_field='employee_id')
 
             # Live active committee meetings
             live_comm_counts = dict(comm_model._read_group(comm_domain, groupby=['state'], aggregates=['__count']))
-            active_committee_meetings = live_comm_counts.get('scheduled', 0) + live_comm_counts.get('in_progress', 0)
+            active_committee_meetings = (
+                live_comm_counts.get('scheduled', 0) +
+                live_comm_counts.get('in_progress', 0) +
+                live_comm_counts.get('chair_review', 0)
+            )
 
             # Period-filtered meetings
             comm_period = list(comm_domain)
@@ -749,7 +812,7 @@ class DisciplineCaseDashboard(models.Model):
             committee_stages['total'] = sum(comm_state_counts.values())
             committee_stages['draft'] = comm_state_counts.get('draft', 0)
             committee_stages['scheduled'] = comm_state_counts.get('scheduled', 0)
-            committee_stages['in_progress'] = comm_state_counts.get('in_progress', 0)
+            committee_stages['in_progress'] = comm_state_counts.get('in_progress', 0) + comm_state_counts.get('chair_review', 0)
             committee_stages['completed'] = comm_state_counts.get('completed', 0)
 
             meeting_recs = comm_model.search(
@@ -758,17 +821,18 @@ class DisciplineCaseDashboard(models.Model):
                 limit=5
             )
             for m in meeting_recs:
+                m_sudo = m.sudo()
                 upcoming_meetings.append({
                     'id': m.id,
-                    'name': m.name or _('Session'),
-                    'case_id': m.case_id.id if m.case_id else False,
-                    'case_name': m.case_id.name if m.case_id else _('Unassigned Case'),
-                    'employee_name': m.employee_id.name if m.employee_id else (m.case_id.employee_id.name if m.case_id and m.case_id.employee_id else _('Employee')),
-                    'meeting_date': fields.Datetime.to_string(m.meeting_date) if m.meeting_date else False,
-                    'location': m.location or _('HR Boardroom'),
-                    'quorum_reached': bool(getattr(m, 'is_quorum_reached', False) or getattr(m, 'quorum_reached', False)),
-                    'state': m.state,
-                    'state_label': dict(comm_model._fields['state'].selection).get(m.state, m.state),
+                    'name': m_sudo.name or _('Session'),
+                    'case_id': m_sudo.case_id.id if m_sudo.case_id else False,
+                    'case_name': m_sudo.case_id.name if m_sudo.case_id else _('Unassigned Case'),
+                    'employee_name': m_sudo.employee_id.name if m_sudo.employee_id else (m_sudo.case_id.employee_id.name if m_sudo.case_id and m_sudo.case_id.employee_id else _('Employee')),
+                    'meeting_date': fields.Datetime.to_string(m_sudo.meeting_date) if m_sudo.meeting_date else False,
+                    'location': m_sudo.location or _('HR Boardroom'),
+                    'quorum_reached': bool(getattr(m_sudo, 'is_quorum_reached', False) or getattr(m_sudo, 'quorum_reached', False)),
+                    'state': m_sudo.state,
+                    'state_label': dict(comm_model._fields['state'].selection).get(m_sudo.state, m_sudo.state),
                 })
 
         # 9. Statutory SLA & Case Aging Surveillance (Article 33.11 Mandate)
@@ -796,7 +860,7 @@ class DisciplineCaseDashboard(models.Model):
                 aging_16_to_30 += 1
 
         # 10. Sanction Severity Matrix (Pyramid Distribution)
-        sev_counts = dict(self._read_group(base_case_domain, groupby=['severity_level'], aggregates=['__count']))
+        sev_counts = dict(CaseUser._read_group(base_case_domain, groupby=['severity_level'], aggregates=['__count']))
         severity_matrix = []
         sev_labels = {
             'level_1': _('Level 1 — Critical (Dismissal / Separation)'),
@@ -936,7 +1000,8 @@ class DisciplineCaseDashboard(models.Model):
                 pass
 
         # 13.5 Attendance Disciplinary KPIs (Accurate Hierarchy & Date Scoping)
-        att_model = self.env.get('discipline.attendance.case')
+        att_model = user_env.get('discipline.attendance.case')
+        att_domain = []
         attendance_kpis = {
             'total_cases': 0,
             'coach_review_cases': 0,
@@ -1346,8 +1411,6 @@ class DisciplineCaseDashboard(models.Model):
             risk_matrix = sorted(dept_stats.values(), key=lambda r: r['total'], reverse=True)
         except Exception:
             risk_matrix = []
-        except Exception:
-            pass
 
         # Personal Employee Governance & Compliance Records
         employee_cases_list = []
@@ -1431,7 +1494,7 @@ class DisciplineCaseDashboard(models.Model):
         executive_boss_title = False
 
         if is_secretary_only:
-            exec_user = user.discipline_effective_boss_id
+            exec_user = user.get_followup_coach_user()
             if exec_user:
                 executive_boss_name = exec_user.name
                 exec_emp = exec_user.employee_id.sudo() if exec_user.employee_id else False
@@ -1439,52 +1502,123 @@ class DisciplineCaseDashboard(models.Model):
                 if not executive_boss_title and getattr(exec_emp, 'job_position', False):
                     executive_boss_title = exec_emp.job_position.name or ''
 
-                followup_domain = ['|', '|', '|',
+                # Strict scope: only cases where Coach is the current / next direct involvement (excluding secretary's own case)
+                followup_domain = [
+                    ('state', 'not in', ('enforced', 'closed', 'revoked')),
                     ('current_stage_authority_user_id', '=', exec_user.id),
-                    ('director_id', '=', exec_user.id),
-                    ('chief_id', '=', exec_user.id),
-                    ('approver_id', '=', exec_user.id)
                 ]
+                if emp:
+                    followup_domain.append(('employee_id', '!=', emp.id))
             else:
                 followup_domain = [('id', '=', 0)]
 
             CaseModel_sudo = self.env['discipline.case'].sudo().with_context(is_tracker_followup=True)
-            all_followup = CaseModel_sudo.search(followup_domain, order='stage_deadline asc, id desc')
-            active_followup = all_followup.filtered(lambda c: c.state not in ('enforced', 'closed', 'appealed', 'revoked'))
-            pending_boss = active_followup.filtered(lambda c: c.current_stage_authority_user_id.id == exec_user.id) if exec_user else CaseModel_sudo
+            active_followup = CaseModel_sudo.search(followup_domain, order='stage_deadline asc, id desc')
+            all_followup = active_followup
+            pending_boss = active_followup
             approaching = active_followup.filtered(lambda c: c.sla_status == 'warning')
             overdue = active_followup.filtered(lambda c: c.sla_status == 'overdue')
 
+            # Include only appeals whose parent case is not already in active_followup (prevent double counting)
+            AppealModel = self.env.get('discipline.appeal')
+            AttModel = self.env.get('discipline.attendance.case')
+            appeal_domain = [
+                ('state', 'in', ['submitted', 'under_review', 'committee_review']),
+                ('designated_reviewer_id', '=', exec_user.id),
+                ('case_id', 'not in', active_followup.ids or [0]),
+            ]
+            if emp:
+                appeal_domain.append(('employee_id', '!=', emp.id))
+            pending_appeals = AppealModel.sudo().search(appeal_domain) if (exec_user and AppealModel is not None) else []
+
+            att_domain = [
+                ('state', '=', 'director_review'),
+                ('director_id', '=', exec_user.id),
+            ]
+            if emp:
+                att_domain.append(('employee_id', '!=', emp.id))
+            pending_att_count = AttModel.sudo().search_count(att_domain) if (exec_user and AttModel is not None) else 0
+
+            overdue_appeals = pending_appeals.filtered(lambda a: getattr(a, 'is_sla_overdue', False)) if pending_appeals else []
+
             st_dict = dict(self.env['discipline.case']._fields['state'].selection) if 'state' in self.env['discipline.case']._fields else {}
+            app_st_dict = dict(AppealModel._fields['state'].selection) if (AppealModel is not None and 'state' in AppealModel._fields) else {}
             cases_list = []
             for c in active_followup[:20]:
                 cases_list.append({
                     'id': c.id,
+                    'res_model': 'discipline.case',
+                    'item_type': _('Case'),
                     'name': c.name or '',
-                    'employee_name': c.employee_id.sudo().name if c.employee_id else '',
                     'operating_unit': c.operating_unit_id.sudo().name if c.operating_unit_id else (c.department_id.sudo().name if c.department_id else ''),
                     'from_display': c.case_flow_from_display or (c.reported_by_id.sudo().name if c.reported_by_id else ''),
                     'to_display': c.case_flow_to_display or (c.current_stage_authority_name or ''),
-                    'flow_briefing': c.case_flow_verbal_briefing or '',
+                    'flow_briefing': '',
                     'current_stage': st_dict.get(c.state, c.state or ''),
                     'current_authority': c.current_stage_authority_name or '',
                     'is_boss_desk': bool(exec_user and c.current_stage_authority_user_id.id == exec_user.id),
+                    'can_remind': bool(exec_user and c.current_stage_authority_user_id.id == exec_user.id),
                     'stage_deadline': c.stage_deadline.strftime('%b %d, %Y') if c.stage_deadline else '',
                     'days_in_stage': c.days_in_stage,
                     'sla_countdown': c.sla_countdown_display or '',
                     'sla_status': c.sla_status or 'on_track',
                 })
-
+            for a in pending_appeals[:10]:
+                is_ov = bool(getattr(a, 'is_sla_overdue', False))
+                cases_list.append({
+                    'id': a.id,
+                    'res_model': 'discipline.appeal',
+                    'item_type': _('Appeal'),
+                    'name': a.name or '',
+                    'operating_unit': a.case_operating_unit_id.sudo().name if getattr(a, 'case_operating_unit_id', False) else '',
+                    'from_display': _('Appeal Escalation'),
+                    'to_display': exec_user.name if exec_user else '',
+                    'flow_briefing': '',
+                    'current_stage': app_st_dict.get(a.state, a.state or ''),
+                    'current_authority': exec_user.name if exec_user else '',
+                    'is_boss_desk': True,
+                    'can_remind': False,
+                    'stage_deadline': a.sla_deadline.strftime('%b %d, %Y') if getattr(a, 'sla_deadline', False) else '',
+                    'days_in_stage': 0,
+                    'sla_countdown': _('Overdue') if is_ov else _('Pending Review'),
+                    'sla_status': 'overdue' if is_ov else 'on_track',
+                })
             secretary_followup = {
-                'total_cases': len(all_followup),
-                'active_cases': len(active_followup),
-                'pending_boss_action': len(pending_boss),
+                'total_cases': len(all_followup) + len(pending_appeals),
+                'active_cases': len(active_followup) + len(pending_appeals),
+                'pending_boss_action': len(pending_boss) + len(pending_appeals),
                 'approaching_deadline': len(approaching),
-                'overdue_cases': len(overdue),
+                'overdue_cases': len(overdue) + len(overdue_appeals),
+                'attendance_dismissal_reviews': pending_att_count,
                 'cases_list': cases_list,
             }
 
+        def _serialize_domain(dom):
+            out = []
+            for item in dom:
+                if isinstance(item, (list, tuple)) and len(item) == 3:
+                    lhs, op, rhs = item
+                    if isinstance(rhs, datetime):
+                        rhs = fields.Datetime.to_string(rhs)
+                    elif hasattr(rhs, 'isoformat'):
+                        rhs = fields.Date.to_string(rhs)
+                    out.append([lhs, op, rhs])
+                else:
+                    out.append(item)
+            return out
+
         return {
+            'drilldown_domains': {
+                'case': _serialize_domain(base_case_domain),
+                'attendance': _serialize_domain(att_domain),
+                'appeal': _serialize_domain(app_period),
+                'appeal_live': _serialize_domain(app_base),
+                'investigation': _serialize_domain(inv_period),
+                'investigation_live': _serialize_domain(inv_base),
+                'committee': _serialize_domain(comm_period),
+                'committee_live': _serialize_domain(comm_domain),
+                'suspension': _serialize_domain(susp_domain),
+            },
             'period': period,
             'date_from': str(date_from) if date_from else '',
             'date_to': str(date_to) if date_to else '',
@@ -1548,6 +1682,8 @@ class DisciplineCaseDashboard(models.Model):
             'show_unit_filter': show_unit_filter,
             'selected_unit_id': effective_filter or '',
             'is_employee_only': is_employee_only,
+            'is_committee_panel_member': is_committee_panel_member,
+            'panel_meeting_ids': panel_meeting_ids,
             'attendance_kpis': attendance_kpis,
             'employee_compliance': {
                 'warning_count': emp.disciplinary_warning_count if emp else 0,

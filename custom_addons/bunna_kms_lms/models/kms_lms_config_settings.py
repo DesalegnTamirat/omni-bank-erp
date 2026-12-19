@@ -67,7 +67,7 @@ class ResCompanyKmsLmsPolicy(models.Model):
     lms_auto_generate_certificates = fields.Boolean(string='Automated Certificate Issuance on Pass', default=True)
     lms_certificate_validity_months = fields.Integer(string='Default Certificate Validity Period (Months)', default=24)
     lms_auto_recertify_on_expiry = fields.Boolean(string='Auto-Re-enroll on Certificate Expiry', default=True)
-    lms_certificate_stamp = fields.Binary(string='Official Certificate Stamp')
+    lms_certificate_stamp = fields.Binary(string='Official Certificate Stamp', attachment=False)
 
     kms_points_approved_doc = fields.Float(string='Points: Approved Document Upload', default=10.0)
     kms_points_library_upload = fields.Float(string='Points: Digital Library Contribution', default=4.0)
@@ -184,6 +184,7 @@ class KmsLmsConfig(models.Model):
     lms_auto_recertify_on_expiry = fields.Boolean(string='Auto-Re-enroll on Certificate Expiry', default=True)
     lms_certificate_stamp = fields.Binary(
         string='Official Certificate Stamp',
+        attachment=False,
         help='Central institutional stamp image automatically placed at the bottom-center of all generated LMS course certificates.',
     )
 
@@ -232,6 +233,42 @@ class KmsLmsConfig(models.Model):
                AND model = 'ir.rule'
                AND noupdate IS TRUE
         """)
+
+    @api.model
+    def _migrate_binary_attachments_to_base64(self):
+        """Migrate legacy ir.attachment-backed KMS/LMS binary fields into inline Base64 columns."""
+        targets = (
+            ('res.company', 'lms_certificate_stamp'),
+            ('kms.lms.config', 'lms_certificate_stamp'),
+            ('lms.certificate.template', 'header_logo'),
+            ('lms.certificate.template', 'signatory_1_signature'),
+            ('lms.certificate.template', 'signatory_2_signature'),
+            ('lms.course', 'thumbnail_image'),
+            ('lms.course.section', 'interactive_file'),
+            ('lms.video.asset', 'video_file'),
+            ('lms.video.rendition', 'video_file'),
+        )
+        Attachment = self.env['ir.attachment'].sudo()
+        for model_name, field_name in targets:
+            if model_name not in self.env or field_name not in self.env[model_name]._fields:
+                continue
+            atts = Attachment.search([
+                ('res_model', '=', model_name),
+                ('res_field', '=', field_name),
+                ('res_id', '>', 0),
+            ])
+            for att in atts:
+                rec = self.env[model_name].sudo().with_context(active_test=False).browse(att.res_id).exists()
+                if not rec:
+                    att.unlink()
+                    continue
+                if not rec[field_name] and att.datas:
+                    rec.with_context(skip_company_sync=True).write({field_name: att.datas})
+                if rec[field_name] or not att.datas:
+                    att.unlink()
+        stale_exports = Attachment.search([('res_model', '=', 'lms.training.record.report.wizard')])
+        if stale_exports:
+            stale_exports.unlink()
 
     def init(self):
         new_default = '{user} ({identification_id}) | {operating_unit} | {department} | {company} | {classification} | {timestamp}'

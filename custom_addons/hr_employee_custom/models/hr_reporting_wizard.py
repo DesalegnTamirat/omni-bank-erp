@@ -160,12 +160,16 @@ class HrReportingWizard(models.TransientModel):
             }
 
         elif rtype == 'transfer':
-            res_model = 'hr.employee.transfer.history'
-            trf_domain = []
+            res_model = 'hr.job.history'
+            trf_domain = [
+                '|',
+                ('reason_for_movement', 'in', ['transfer', 'lateral_transfer']),
+                ('reason_for_change', 'in', ['transfer', 'lateral_transfer']),
+            ]
             if self.date_from:
-                trf_domain.append(('date', '>=', self.date_from))
+                trf_domain.append(('job_history_start_date', '>=', self.date_from))
             if self.date_to:
-                trf_domain.append(('date', '<=', self.date_to))
+                trf_domain.append(('job_history_start_date', '<=', self.date_to))
             if self.department_id:
                 trf_domain.append(('to_department_id', '=', self.department_id.id))
             if self.operating_unit_id:
@@ -778,29 +782,33 @@ class HrReportingWizard(models.TransientModel):
         elif rtype == 'transfer':
             headers = ['No.', 'Employee ID', 'Employee Name', 'Transfer Date', 'From Work Unit', 'To Work Unit',
                        'From Department', 'To Department', 'Transfer Reason']
-            trf_domain = []
+            trf_domain = [
+                '|',
+                ('reason_for_movement', 'in', ['transfer', 'lateral_transfer']),
+                ('reason_for_change', 'in', ['transfer', 'lateral_transfer']),
+            ]
             if self.date_from:
-                trf_domain.append(('date', '>=', self.date_from))
+                trf_domain.append(('job_history_start_date', '>=', self.date_from))
             if self.date_to:
-                trf_domain.append(('date', '<=', self.date_to))
+                trf_domain.append(('job_history_start_date', '<=', self.date_to))
             if self.department_id:
                 trf_domain.append(('to_department_id', '=', self.department_id.id))
             if self.operating_unit_id:
                 trf_domain.append(('to_operating_unit_id', '=', self.operating_unit_id.id))
 
-            transfers = self.env['hr.employee.transfer.history'].search(trf_domain, order='date desc')
+            transfers = self.env['hr.job.history'].search(trf_domain, order='job_history_start_date desc, id desc')
             rows = []
             for idx, t in enumerate(transfers, 1):
                 rows.append([
                     idx,
                     t.employee_id.identification_id if t.employee_id else '',
                     t.employee_id.name if t.employee_id else '',
-                    str(t.date or t.start_date or ''),
+                    str(t.job_history_start_date or ''),
                     t.from_operating_unit_id.name if t.from_operating_unit_id else '',
                     t.to_operating_unit_id.name if t.to_operating_unit_id else '',
                     t.from_department_id.name if t.from_department_id else '',
                     t.to_department_id.name if t.to_department_id else '',
-                    t.transfer_reason or '',
+                    t.transfer_reason or dict(t._fields['reason_for_movement'].selection).get(t.reason_for_movement, '') or '',
                 ])
             return headers, rows, False
 

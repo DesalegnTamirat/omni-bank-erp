@@ -2,191 +2,384 @@
 <templates xml:space="preserve">
 
 <t t-name="audit_trail.AuditDashboard">
-  <div style="padding:1.5rem 2rem;background:#f8f9fa;min-height:100%;">
+  <div class="o_audit_dashboard_root">
 
-    <!-- loading spinner -->
-    <div t-if="state.loading" style="text-align:center;padding:4rem;">
-      <i class="fa fa-spinner fa-spin fa-2x text-muted"/>
-      <p class="text-muted mt-2">Loading audit data...</p>
+    <!-- Loading State -->
+    <div t-if="state.loading" style="text-align:center;padding:4rem;color:#3B2F2F;">
+      <i class="fa fa-spinner fa-spin fa-2x" style="color:#A07855;"/>
+      <p class="mt-2 fw-semibold">Loading Bunna Bank Audit Trail analytics...</p>
     </div>
 
     <t t-else="">
 
-      <!-- ── Header ── -->
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:2rem;flex-wrap:wrap;gap:8px;">
-        <div>
-          <h4 style="margin:0;font-weight:600;color:#1a1a2e;">Audit Trail</h4>
-          <small style="color:#6c757d;">Live data from audit.log</small>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <div class="btn-group btn-group-sm" role="group">
-            <button t-on-click="() => this.setFilter('today')"
-                    t-attf-class="btn {{ state.dateFilter === 'today' ? 'btn-primary' : 'btn-outline-secondary' }}">
-              Today
-            </button>
-            <button t-on-click="() => this.setFilter('yesterday')"
-                    t-attf-class="btn {{ state.dateFilter === 'yesterday' ? 'btn-primary' : 'btn-outline-secondary' }}">
-              Yesterday
-            </button>
-            <button t-on-click="() => this.setFilter('week')"
-                    t-attf-class="btn {{ state.dateFilter === 'week' ? 'btn-primary' : 'btn-outline-secondary' }}">
-              This Week
-            </button>
-            <button t-on-click="() => this.setFilter('month')"
-                    t-attf-class="btn {{ state.dateFilter === 'month' ? 'btn-primary' : 'btn-outline-secondary' }}">
-              This Month
-            </button>
-            <button t-on-click="() => this.setFilter('all')"
-                    t-attf-class="btn {{ state.dateFilter === 'all' ? 'btn-primary' : 'btn-outline-secondary' }}">
-              All
-            </button>
+      <!-- ── Bunna Bank Coffee Hero Banner ── -->
+      <div class="bb-hero-banner">
+        <div class="bb-brand-wrap">
+          <div class="bb-logo-box">
+            <img src="/audit_trail/static/src/img/bunna_logo.png" alt="Bunna Bank"/>
           </div>
-          <button class="btn btn-secondary btn-sm" t-on-click="loadData">
+          <div>
+            <div class="bb-hero-eyebrow">BUNNA BANK S.C. · GOVERNANCE &amp; COMPLIANCE</div>
+            <h4 class="bb-hero-title">Audit Trail Command Center</h4>
+          </div>
+        </div>
+
+        <div class="bb-filter-group">
+          <button t-on-click="() => this.setFilter('today')"
+                  t-attf-class="bb-filter-btn {{ state.dateFilter === 'today' ? 'active' : '' }}">
+            Today
+          </button>
+          <button t-on-click="() => this.setFilter('yesterday')"
+                  t-attf-class="bb-filter-btn {{ state.dateFilter === 'yesterday' ? 'active' : '' }}">
+            Yesterday
+          </button>
+          <button t-on-click="() => this.setFilter('week')"
+                  t-attf-class="bb-filter-btn {{ state.dateFilter === 'week' ? 'active' : '' }}">
+            This Week
+          </button>
+          <button t-on-click="() => this.setFilter('month')"
+                  t-attf-class="bb-filter-btn {{ state.dateFilter === 'month' ? 'active' : '' }}">
+            This Month
+          </button>
+          <button t-on-click="() => this.setFilter('all')"
+                  t-attf-class="bb-filter-btn {{ state.dateFilter === 'all' ? 'active' : '' }}">
+            All Time
+          </button>
+          <button class="bb-filter-btn" t-on-click="loadData" title="Refresh Dashboard">
             <i class="fa fa-refresh me-1"/>Refresh
           </button>
         </div>
       </div>
 
-      <!-- ── Metric cards ── -->
-      <div class="row g-3 mb-4">
+      <!-- ── High-Visibility Quick Actions ── -->
+      <div class="bb-quick-actions">
+        <button class="bb-action-pill" t-on-click="() => this.openLogs([], 'Active Audit Logs')">
+          <i class="fa fa-list-alt"/> Active Audit Logs
+        </button>
+        <button class="bb-action-pill" t-on-click="() => this.openModelAction('audit.log.archive', 'Audit History (Archived Logs)', [])">
+          <i class="fa fa-history"/> Audit History (<t t-esc="state.archivedCount.toLocaleString()"/>)
+        </button>
+        <button class="bb-action-pill" t-on-click="() => this.openReportWizard()">
+          <i class="fa fa-file-pdf-o"/> Consolidated Report (PDF / Excel)
+        </button>
+        <button class="bb-action-pill" t-on-click="() => this.openModelAction('audit.privacy.acceptance', 'Privacy Policy Acceptances', [])">
+          <i class="fa fa-shield"/> Privacy Acceptances
+        </button>
+        <button class="bb-action-pill" t-on-click="() => this.openModelAction('audit.profile.confirmation', 'Employee Confirmation Status', [])">
+          <i class="fa fa-id-card-o"/> Profile Validation Status
+        </button>
+        <button class="bb-action-pill" t-on-click="() => this.openModelAction('audit.cron.history', 'Cron Execution History', [])">
+          <i class="fa fa-clock-o"/> Cron History
+        </button>
+      </div>
 
+      <!-- ── Primary Audit KPI Cards ── -->
+      <div class="row g-3 mb-4">
         <!-- Total -->
         <div class="col-lg-3 col-md-6">
-          <div t-on-click="() => this.openLogs([], 'All Audit Logs')"
-               style="background:#fff;border-radius:12px;padding:1.25rem 1.5rem;box-shadow:0 1px 4px rgba(0,0,0,.08);cursor:pointer;border-left:4px solid #6c757d;transition:box-shadow .2s;">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem;">
-              <span style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#6c757d;font-weight:600;">Total Logs</span>
-              <div style="width:32px;height:32px;border-radius:8px;background:#f1f3f5;display:flex;align-items:center;justify-content:center;">
-                <i class="fa fa-database" style="color:#6c757d;font-size:13px;"/>
-              </div>
+          <div class="bb-kpi-card bb-accent-espresso" t-on-click="() => this.openLogs([], 'All Audit Logs')">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span class="bb-kpi-label">Total Audit Events</span>
+              <div class="bb-kpi-icon"><i class="fa fa-database"/></div>
             </div>
-            <div style="font-size:2rem;font-weight:700;color:#1a1a2e;line-height:1;" t-esc="state.total.toLocaleString()"/>
-            <div style="font-size:12px;color:#adb5bd;margin-top:4px;">click to view all</div>
+            <div class="bb-kpi-value" t-esc="state.total.toLocaleString()"/>
+            <div class="bb-kpi-sub">Click to inspect active audit logs</div>
           </div>
         </div>
 
         <!-- Creates -->
         <div class="col-lg-3 col-md-6">
-          <div t-on-click="() => this.openLogs([[`operation`,`=`,`create`]], 'Create Logs')"
-               style="background:#fff;border-radius:12px;padding:1.25rem 1.5rem;box-shadow:0 1px 4px rgba(0,0,0,.08);cursor:pointer;border-left:4px solid #3B6D11;transition:box-shadow .2s;">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem;">
-              <span style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#3B6D11;font-weight:600;">Creates</span>
-              <div style="width:32px;height:32px;border-radius:8px;background:#EAF3DE;display:flex;align-items:center;justify-content:center;">
-                <i class="fa fa-plus-circle" style="color:#3B6D11;font-size:13px;"/>
-              </div>
+          <div class="bb-kpi-card bb-accent-latte" t-on-click="() => this.openLogs([[`operation`,`=`,`create`]], 'Create Logs')">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span class="bb-kpi-label">Record Creates</span>
+              <div class="bb-kpi-icon"><i class="fa fa-plus-circle"/></div>
             </div>
-            <div style="font-size:2rem;font-weight:700;color:#27500A;line-height:1;" t-esc="state.creates.toLocaleString()"/>
-            <div style="margin-top:8px;">
-              <div style="display:flex;justify-content:space-between;font-size:11px;color:#3B6D11;margin-bottom:3px;">
-                <span><t t-esc="state.createPct"/>% of total</span>
-              </div>
-              <div style="background:#EAF3DE;border-radius:4px;height:4px;">
-                <div t-attf-style="width:#{state.createPct}%;background:#3B6D11;height:4px;border-radius:4px;transition:width .4s;"/>
-              </div>
+            <div class="bb-kpi-value" t-esc="state.creates.toLocaleString()"/>
+            <div class="bb-kpi-sub"><t t-esc="state.createPct"/>% of selected period</div>
+            <div class="bb-progress-track">
+              <div class="bb-progress-fill-espresso" t-attf-style="width:#{state.createPct}%;"/>
             </div>
           </div>
         </div>
 
         <!-- Updates -->
         <div class="col-lg-3 col-md-6">
-          <div t-on-click="() => this.openLogs([[`operation`,`=`,`write`]], 'Update Logs')"
-               style="background:#fff;border-radius:12px;padding:1.25rem 1.5rem;box-shadow:0 1px 4px rgba(0,0,0,.08);cursor:pointer;border-left:4px solid #185FA5;transition:box-shadow .2s;">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem;">
-              <span style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#185FA5;font-weight:600;">Updates</span>
-              <div style="width:32px;height:32px;border-radius:8px;background:#E6F1FB;display:flex;align-items:center;justify-content:center;">
-                <i class="fa fa-pencil" style="color:#185FA5;font-size:13px;"/>
-              </div>
+          <div class="bb-kpi-card bb-accent-foam" t-on-click="() => this.openLogs([[`operation`,`=`,`write`]], 'Update Logs')">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span class="bb-kpi-label">Field Updates</span>
+              <div class="bb-kpi-icon"><i class="fa fa-pencil"/></div>
             </div>
-            <div style="font-size:2rem;font-weight:700;color:#0C447C;line-height:1;" t-esc="state.writes.toLocaleString()"/>
-            <div style="margin-top:8px;">
-              <div style="display:flex;justify-content:space-between;font-size:11px;color:#185FA5;margin-bottom:3px;">
-                <span><t t-esc="state.writePct"/>% of total</span>
-              </div>
-              <div style="background:#E6F1FB;border-radius:4px;height:4px;">
-                <div t-attf-style="width:#{state.writePct}%;background:#185FA5;height:4px;border-radius:4px;transition:width .4s;"/>
-              </div>
+            <div class="bb-kpi-value" t-esc="state.writes.toLocaleString()"/>
+            <div class="bb-kpi-sub"><t t-esc="state.writePct"/>% of selected period</div>
+            <div class="bb-progress-track">
+              <div class="bb-progress-fill-latte" t-attf-style="width:#{state.writePct}%;"/>
             </div>
           </div>
         </div>
 
         <!-- Deletes -->
         <div class="col-lg-3 col-md-6">
-          <div t-on-click="() => this.openLogs([[`operation`,`=`,`unlink`]], 'Delete Logs')"
-               style="background:#fff;border-radius:12px;padding:1.25rem 1.5rem;box-shadow:0 1px 4px rgba(0,0,0,.08);cursor:pointer;border-left:4px solid #A32D2D;transition:box-shadow .2s;">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem;">
-              <span style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#A32D2D;font-weight:600;">Deletes</span>
-              <div style="width:32px;height:32px;border-radius:8px;background:#FCEBEB;display:flex;align-items:center;justify-content:center;">
-                <i class="fa fa-trash" style="color:#A32D2D;font-size:13px;"/>
-              </div>
+          <div class="bb-kpi-card bb-accent-roast" t-on-click="() => this.openLogs([[`operation`,`=`,`unlink`]], 'Delete Logs')">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span class="bb-kpi-label">Record Deletions</span>
+              <div class="bb-kpi-icon" style="color:#7A3E2F;"><i class="fa fa-trash"/></div>
             </div>
-            <div style="font-size:2rem;font-weight:700;color:#791F1F;line-height:1;" t-esc="state.unlinks.toLocaleString()"/>
-            <div style="margin-top:8px;">
-              <div style="display:flex;justify-content:space-between;font-size:11px;color:#A32D2D;margin-bottom:3px;">
-                <span><t t-esc="state.unlinkPct"/>% of total</span>
-              </div>
-              <div style="background:#FCEBEB;border-radius:4px;height:4px;">
-                <div t-attf-style="width:#{state.unlinkPct}%;background:#A32D2D;height:4px;border-radius:4px;transition:width .4s;"/>
-              </div>
+            <div class="bb-kpi-value" style="color:#7A3E2F;" t-esc="state.unlinks.toLocaleString()"/>
+            <div class="bb-kpi-sub"><t t-esc="state.unlinkPct"/>% of selected period</div>
+            <div class="bb-progress-track">
+              <div t-attf-style="width:#{state.unlinkPct}%;background:#7A3E2F;height:100%;border-radius:6px;"/>
             </div>
           </div>
         </div>
-
       </div>
 
-      <!-- ── Bottom row ── -->
+      <!-- ── Compliance &amp; Governance Snapshot (Expected Active Employees vs Accepted / Confirmed) ── -->
+      <div class="row g-3 mb-4">
+        <div class="col-lg-3 col-md-6">
+          <div class="bb-compliance-card" t-on-click="() => this.openModelAction('audit.profile.confirmation', 'Employee Confirmation Status', [])">
+            <div class="bb-kpi-label">Active Employees Expected</div>
+            <div style="font-size:1.65rem;font-weight:800;color:#3B2F2F;margin-top:4px;" t-esc="state.expectedEmployees.toLocaleString()"/>
+            <div style="font-size:12px;color:#6E5B50;">Active staff in Cycle #<t t-esc="state.currentCycle"/></div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-6">
+          <div class="bb-compliance-card" t-on-click="() => this.openModelAction('audit.privacy.acceptance', 'Privacy Policy Acceptances', [[`policy_version`,`=`,state.privacyPolicyVersion]])">
+            <div class="bb-kpi-label">Privacy Policy Accepted (v<t t-esc="state.privacyPolicyVersion"/>)</div>
+            <div style="font-size:1.55rem;font-weight:800;color:#3B2F2F;margin-top:4px;">
+              <t t-esc="state.privacyAcceptedEmployees.toLocaleString()"/>
+              <span style="font-size:1rem;font-weight:600;color:#6E5B50;"> / <t t-esc="state.expectedEmployees.toLocaleString()"/></span>
+            </div>
+            <div style="font-size:12px;color:#6E5B50;">
+              <t t-esc="state.privacyPct"/>% accepted · <t t-esc="state.privacyPendingEmployees.toLocaleString()"/> pending
+            </div>
+            <div class="bb-progress-track">
+              <div class="bb-progress-fill-espresso" t-attf-style="width:#{state.privacyPct}%;"/>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-6">
+          <div class="bb-compliance-card" t-on-click="() => this.openModelAction('audit.profile.confirmation', 'Confirmed Profiles', [[`cycle_number`,`=`,state.currentCycle],[`status`,`=`,`confirmed`]])">
+            <div class="bb-kpi-label">Profile Data Confirmed</div>
+            <div style="font-size:1.55rem;font-weight:800;color:#27500A;margin-top:4px;">
+              <t t-esc="state.profileConfirmedEmployees.toLocaleString()"/>
+              <span style="font-size:1rem;font-weight:600;color:#6E5B50;"> / <t t-esc="state.expectedEmployees.toLocaleString()"/></span>
+            </div>
+            <div style="font-size:12px;color:#6E5B50;">
+              <t t-esc="state.profileConfirmedPct"/>% confirmed · <t t-esc="state.profilePendingEmployees.toLocaleString()"/> pending
+            </div>
+            <div class="bb-progress-track">
+              <div class="bb-progress-fill-latte" t-attf-style="width:#{state.profileConfirmedPct}%;"/>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-6">
+          <div class="bb-compliance-card" t-on-click="() => this.openModelAction('audit.profile.confirmation', 'Reported Discrepancies', [[`cycle_number`,`=`,state.currentCycle],[`status`,`=`,`discrepancy`]])">
+            <div class="bb-kpi-label">Discrepancies Flagged</div>
+            <div style="font-size:1.65rem;font-weight:800;color:#7A3E2F;margin-top:4px;" t-esc="state.profileDiscrepancyEmployees.toLocaleString()"/>
+            <div style="font-size:12px;color:#6E5B50;">Cycle #<t t-esc="state.currentCycle"/> · Requires HR / Audit review</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Cron Activity &amp; Upcoming Runs Summary ── -->
+      <div class="bb-panel mb-4">
+        <div class="bb-panel-header">
+          <div class="bb-panel-title">
+            <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-tasks"/></div>
+            <span>Cron Activity &amp; Upcoming Runs</span>
+          </div>
+          <div class="d-flex align-items-center flex-wrap gap-2">
+            <div class="bb-cron-window-group">
+              <button t-on-click="() => this.setCronWindowPreset('15m')"
+                      t-attf-class="bb-cron-win-btn {{ state.cronWindowPreset === '15m' ? 'active' : '' }}">15m</button>
+              <button t-on-click="() => this.setCronWindowPreset('30m')"
+                      t-attf-class="bb-cron-win-btn {{ state.cronWindowPreset === '30m' ? 'active' : '' }}">30m</button>
+              <button t-on-click="() => this.setCronWindowPreset('60m')"
+                      t-attf-class="bb-cron-win-btn {{ state.cronWindowPreset === '60m' ? 'active' : '' }}">60m</button>
+              <button t-on-click="() => this.setCronWindowPreset('24h')"
+                      t-attf-class="bb-cron-win-btn {{ state.cronWindowPreset === '24h' ? 'active' : '' }}">24h</button>
+              <button t-on-click="() => this.setCronWindowPreset('7d')"
+                      t-attf-class="bb-cron-win-btn {{ state.cronWindowPreset === '7d' ? 'active' : '' }}">7d</button>
+              <button t-on-click="() => this.setCronWindowPreset('custom')"
+                      t-attf-class="bb-cron-win-btn {{ state.cronWindowPreset === 'custom' ? 'active' : '' }}">
+                <i class="fa fa-sliders me-1"/>Custom
+              </button>
+            </div>
+            <div t-if="state.cronWindowPreset === 'custom'" class="bb-cron-custom-bar">
+              <input type="number"
+                     min="1"
+                     class="bb-cron-custom-input"
+                     t-model="state.cronCustomValue"
+                     t-on-keydown="onCustomCronKeydown"/>
+              <select class="bb-cron-custom-select" t-model="state.cronCustomUnit">
+                <option value="minutes">Minutes</option>
+                <option value="hours">Hours</option>
+                <option value="days">Days</option>
+              </select>
+              <button type="button" class="bb-cron-apply-btn" t-on-click="applyCustomCronWindow">
+                Apply
+              </button>
+            </div>
+            <button t-if="state.cronSummary.is_audit_manager"
+                    class="btn btn-link btn-sm p-0 ms-1"
+                    style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openScheduledCrons()">
+              Scheduled Jobs
+            </button>
+            <button class="btn btn-link btn-sm p-0"
+                    style="color:#3B2F2F;font-weight:600;"
+                    t-on-click="() => this.openModelAction('audit.cron.history', 'Cron Execution History', [])">
+              Execution History
+            </button>
+          </div>
+        </div>
+
+        <!-- Cron Summary Stat Strip -->
+        <div class="row g-2 mb-3">
+          <div class="col-6 col-md-3">
+            <div class="bb-cron-stat-box" t-on-click="() => this.openScheduledCrons()">
+              <div class="bb-cron-stat-label">Active Crons</div>
+              <div class="bb-cron-stat-val" t-esc="state.cronSummary.active_cron_count"/>
+              <div class="bb-cron-stat-sub"><t t-esc="state.cronSummary.inactive_cron_count"/> disabled</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="bb-cron-stat-box bb-cron-stat-running" t-on-click="() => this.openModelAction('audit.cron.history', 'Running Crons', [[`status`,`=`,`running`]])">
+              <div class="bb-cron-stat-label">Currently Running</div>
+              <div class="bb-cron-stat-val" style="color:#0D6EFD;">
+                <i t-if="state.cronSummary.running_count &gt; 0" class="fa fa-spinner fa-spin me-1" style="font-size:1rem;"/>
+                <t t-esc="state.cronSummary.running_count"/>
+              </div>
+              <div class="bb-cron-stat-sub">Live active jobs</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="bb-cron-stat-box" t-on-click="() => this.openScheduledCrons()">
+              <div class="bb-cron-stat-label">Due Next <t t-esc="state.cronSummary.upcoming_window_label || (state.cronSummary.upcoming_minutes + ' Min')"/></div>
+              <div class="bb-cron-stat-val" style="color:#A07855;" t-esc="state.cronSummary.upcoming_count"/>
+              <div class="bb-cron-stat-sub">Upcoming scheduled runs</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="bb-cron-stat-box bb-cron-stat-failed" t-on-click="() => this.openModelAction('audit.cron.history', 'Failed Cron Runs', [[`status`,`=`,`failed`]])">
+              <div class="bb-cron-stat-label">Failed Crons</div>
+              <div class="bb-cron-stat-val" style="color:#8B2626;" t-esc="state.cronSummary.failed_cron_count"/>
+              <div class="bb-cron-stat-sub"><t t-esc="state.cronSummary.failed_history_count"/> failed run(s) logged</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-3">
+          <!-- Currently Running Crons -->
+          <div class="col-lg-5">
+            <div class="bb-cron-subpanel">
+              <div class="bb-cron-subpanel-title">
+                <i class="fa fa-play-circle me-1" style="color:#0D6EFD;"/> Currently Running Crons
+              </div>
+              <div t-if="!state.cronSummary.running_crons.length" class="bb-cron-empty">
+                <i class="fa fa-check-circle me-1" style="color:#27500A;"/> No cron jobs are currently running.
+              </div>
+              <div t-foreach="state.cronSummary.running_crons" t-as="rc" t-key="rc.id" class="bb-cron-row">
+                <div style="min-width:0;">
+                  <div class="bb-cron-row-name" t-esc="rc.name"/>
+                  <div class="bb-cron-row-meta">
+                    <span t-esc="rc.trigger_type"/> · Started <span t-esc="rc.start_time"/>
+                  </div>
+                </div>
+                <span class="badge bg-info text-dark">
+                  <i class="fa fa-spinner fa-spin me-1"/>Running
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Upcoming Crons -->
+          <div class="col-lg-7">
+            <div class="bb-cron-subpanel">
+              <div class="bb-cron-subpanel-title d-flex justify-content-between align-items-center">
+                <span>
+                  <i class="fa fa-clock-o me-1" style="color:#A07855;"/> Scheduled Within Next <t t-esc="state.cronSummary.upcoming_window_label || (state.cronSummary.upcoming_minutes + ' Min')"/>
+                </span>
+                <i t-if="state.cronSummaryLoading" class="fa fa-spinner fa-spin" style="color:#A07855;"/>
+              </div>
+              <div t-if="!state.cronSummary.upcoming_crons.length" class="bb-cron-empty">
+                No crons scheduled to run within the next <t t-esc="state.cronSummary.upcoming_window_label || (state.cronSummary.upcoming_minutes + ' Min')"/>.
+              </div>
+              <div style="max-height:240px;overflow-y:auto;">
+                <div t-foreach="state.cronSummary.upcoming_crons" t-as="uc" t-key="uc.id" class="bb-cron-row">
+                  <div style="min-width:0;">
+                    <div class="bb-cron-row-name" t-esc="uc.name"/>
+                    <div class="bb-cron-row-meta">
+                      Next run: <span t-esc="uc.nextcall"/> · Every <span t-esc="uc.interval_label"/>
+                    </div>
+                  </div>
+                  <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                    <span t-if="uc.failure_count &gt; 0" class="badge bg-danger">
+                      <t t-esc="uc.failure_count"/> fail
+                    </span>
+                    <span t-attf-class="badge {{ uc.minutes_until === 0 ? 'bg-warning text-dark' : 'bb-badge-coffee' }}"
+                          t-esc="uc.countdown_label"/>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Analytical Panels ── -->
       <div class="row g-3">
 
-        <!-- By module -->
+        <!-- By Module -->
         <div class="col-lg-4">
-          <div style="background:#fff;border-radius:12px;padding:1.25rem 1.5rem;box-shadow:0 1px 4px rgba(0,0,0,.08);height:100%;">
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:1.25rem;">
-              <div style="width:28px;height:28px;border-radius:7px;background:#E6F1FB;display:flex;align-items:center;justify-content:center;">
-                <i class="fa fa-th-large" style="color:#185FA5;font-size:12px;"/>
+          <div class="bb-panel">
+            <div class="bb-panel-header">
+              <div class="bb-panel-title">
+                <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-th-large"/></div>
+                <span>Activity by Module</span>
               </div>
-              <span style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#495057;">By Module</span>
             </div>
-            <div t-if="!state.byModule.length" class="text-muted" style="font-size:13px;text-align:center;padding:1rem 0;">
-              No data yet
+            <div t-if="!state.byModule.length" style="font-size:13px;color:#6E5B50;text-align:center;padding:1.5rem 0;">
+              No activity recorded in this period
             </div>
-            <t t-foreach="state.byModule" t-as="m" t-key="m.module">
+            <t t-foreach="state.byModule" t-as="m" t-key="m.module or 'none'">
               <div style="margin-bottom:14px;cursor:pointer;"
-                   t-on-click="() => this.openLogs([[`module`,`=`,m.module]], m.module + ' Logs')">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-                  <span style="font-size:13px;font-weight:500;color:#343a40;" t-esc="m.module || '(none)'"/>
-                  <span style="font-size:12px;color:#6c757d;background:#f1f3f5;padding:1px 7px;border-radius:10px;" t-esc="m.module_count.toLocaleString()"/>
+                   t-on-click="() => this.openLogs([[`module`,`=`,m.module]], (m.module || 'System') + ' Logs')">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <span style="font-size:13px;font-weight:600;color:#3B2F2F;" t-esc="m.module || '(system)'"/>
+                  <span class="bb-badge-coffee" t-esc="m.module_count.toLocaleString()"/>
                 </div>
-                <div style="background:#e9ecef;border-radius:6px;height:6px;">
-                  <div t-attf-style="width:#{m._pct}%;background:linear-gradient(90deg,#185FA5,#4A90D9);height:6px;border-radius:6px;transition:width .4s;"/>
+                <div class="bb-progress-track">
+                  <div class="bb-progress-fill-espresso" t-attf-style="width:#{m._pct}%;"/>
                 </div>
               </div>
             </t>
           </div>
         </div>
 
-        <!-- By user -->
+        <!-- Top Users -->
         <div class="col-lg-4">
-          <div style="background:#fff;border-radius:12px;padding:1.25rem 1.5rem;box-shadow:0 1px 4px rgba(0,0,0,.08);height:100%;">
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:1.25rem;">
-              <div style="width:28px;height:28px;border-radius:7px;background:#ede9fb;display:flex;align-items:center;justify-content:center;">
-                <i class="fa fa-users" style="color:#534AB7;font-size:12px;"/>
+          <div class="bb-panel">
+            <div class="bb-panel-header">
+              <div class="bb-panel-title">
+                <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-users"/></div>
+                <span>Most Active Users</span>
               </div>
-              <span style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#495057;">Top Users</span>
             </div>
-            <div t-if="!state.byUser.length" class="text-muted" style="font-size:13px;text-align:center;padding:1rem 0;">
-              No data yet
+            <div t-if="!state.byUser.length" style="font-size:13px;color:#6E5B50;text-align:center;padding:1.5rem 0;">
+              No user activity in this period
             </div>
             <t t-foreach="state.byUser" t-as="u" t-key="u.user_id[0]">
-              <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
-                <div style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#534AB7,#7B74D4);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#fff;flex-shrink:0;">
-                  <t t-esc="u._initials"/>
-                </div>
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;cursor:pointer;"
+                   t-on-click="() => this.openLogs([[`user_id`,`=`,u.user_id[0]]], u.user_id[1] + ' Logs')">
+                <div class="bb-avatar-pill"><t t-esc="u._initials"/></div>
                 <div style="flex:1;min-width:0;">
                   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                    <span style="font-size:13px;font-weight:500;color:#343a40;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" t-esc="u.user_id[1] || '—'"/>
-                    <span style="font-size:12px;color:#6c757d;flex-shrink:0;margin-left:8px;" t-esc="u.user_id_count"/>
+                    <span style="font-size:13px;font-weight:600;color:#3B2F2F;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" t-esc="u.user_id[1] || '—'"/>
+                    <span class="bb-badge-coffee" t-esc="u.user_id_count"/>
                   </div>
-                  <div style="background:#e9ecef;border-radius:6px;height:5px;">
-                    <div t-attf-style="width:#{u._pct}%;background:linear-gradient(90deg,#534AB7,#8B80E0);height:5px;border-radius:6px;"/>
+                  <div class="bb-progress-track">
+                    <div class="bb-progress-fill-latte" t-attf-style="width:#{u._pct}%;"/>
                   </div>
                 </div>
               </div>
@@ -194,58 +387,33 @@
           </div>
         </div>
 
-        <!-- Operation split -->
+        <!-- Recent Cron Executions -->
         <div class="col-lg-4">
-          <div style="background:#fff;border-radius:12px;padding:1.25rem 1.5rem;box-shadow:0 1px 4px rgba(0,0,0,.08);height:100%;">
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:1.25rem;">
-              <div style="width:28px;height:28px;border-radius:7px;background:#fff3cd;display:flex;align-items:center;justify-content:center;">
-                <i class="fa fa-pie-chart" style="color:#856404;font-size:12px;"/>
+          <div class="bb-panel">
+            <div class="bb-panel-header">
+              <div class="bb-panel-title">
+                <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-cogs"/></div>
+                <span>Recent Cron Executions</span>
               </div>
-              <span style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#495057;">Operation Split</span>
+              <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                      t-on-click="() => this.openModelAction('audit.cron.history', 'Cron Execution History', [])">
+                View All
+              </button>
             </div>
-
-            <!-- Create -->
-            <div style="margin-bottom:16px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <div style="width:8px;height:8px;border-radius:50%;background:#3B6D11;"/>
-                  <span style="font-size:13px;color:#343a40;">Creates</span>
+            <div t-if="!state.recentCrons.length" style="font-size:13px;color:#6E5B50;text-align:center;padding:1.5rem 0;">
+              No cron runs logged yet
+            </div>
+            <div t-foreach="state.recentCrons" t-as="c" t-key="c.id"
+                 style="padding:8px 0;border-bottom:1px solid #F4ECE1;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div style="min-width:0;">
+                <div style="font-size:12.5px;font-weight:600;color:#3B2F2F;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" t-esc="c.name"/>
+                <div style="font-size:11px;color:#6E5B50;">
+                  <span t-esc="c.trigger_type"/> · <t t-esc="c.records_processed"/> rec(s)
                 </div>
-                <span style="font-size:13px;font-weight:600;color:#27500A;"><t t-esc="state.creates.toLocaleString()"/> <span style="font-weight:400;color:#6c757d;font-size:11px;">(<t t-esc="state.createPct"/>%)</span></span>
               </div>
-              <div style="background:#EAF3DE;border-radius:6px;height:8px;">
-                <div t-attf-style="width:#{state.createPct}%;background:linear-gradient(90deg,#3B6D11,#6aab22);height:8px;border-radius:6px;transition:width .4s;"/>
-              </div>
+              <span t-attf-class="badge {{ c.status === 'success' ? 'bg-success' : (c.status === 'failed' ? 'bg-danger' : 'bg-info') }}"
+                    t-esc="c.status"/>
             </div>
-
-            <!-- Write -->
-            <div style="margin-bottom:16px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <div style="width:8px;height:8px;border-radius:50%;background:#185FA5;"/>
-                  <span style="font-size:13px;color:#343a40;">Updates</span>
-                </div>
-                <span style="font-size:13px;font-weight:600;color:#0C447C;"><t t-esc="state.writes.toLocaleString()"/> <span style="font-weight:400;color:#6c757d;font-size:11px;">(<t t-esc="state.writePct"/>%)</span></span>
-              </div>
-              <div style="background:#E6F1FB;border-radius:6px;height:8px;">
-                <div t-attf-style="width:#{state.writePct}%;background:linear-gradient(90deg,#185FA5,#4A90D9);height:8px;border-radius:6px;transition:width .4s;"/>
-              </div>
-            </div>
-
-            <!-- Delete -->
-            <div style="margin-bottom:8px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <div style="width:8px;height:8px;border-radius:50%;background:#A32D2D;"/>
-                  <span style="font-size:13px;color:#343a40;">Deletes</span>
-                </div>
-                <span style="font-size:13px;font-weight:600;color:#791F1F;"><t t-esc="state.unlinks.toLocaleString()"/> <span style="font-weight:400;color:#6c757d;font-size:11px;">(<t t-esc="state.unlinkPct"/>%)</span></span>
-              </div>
-              <div style="background:#FCEBEB;border-radius:6px;height:8px;">
-                <div t-attf-style="width:#{state.unlinkPct}%;background:linear-gradient(90deg,#A32D2D,#d94f4f);height:8px;border-radius:6px;transition:width .4s;"/>
-              </div>
-            </div>
-
           </div>
         </div>
 

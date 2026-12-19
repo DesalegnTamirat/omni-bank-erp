@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="0">
+        <!-- Module Category -->
+        <record id="module_category_role_management" model="ir.module.category">
+            <field name="name">Role Management</field>
+            <field name="description">Access Control for Role Management</field>
+            <field name="sequence">95</field>
+        </record>
+
+        <!-- Privilege (renders No / Viewer / User / Administrator on the User form) -->
+        <record id="res_groups_privilege_role_management" model="res.groups.privilege">
+            <field name="name">Role Management</field>
+            <field name="sequence">10</field>
+            <field name="category_id" ref="role_management.module_category_role_management"/>
+        </record>
+
+        <!-- 1. Viewer (Read-Only Monitoring & Audit) -->
+        <record id="group_role_viewer" model="res.groups">
+            <field name="name">Viewer</field>
+            <field name="sequence">10</field>
+            <field name="privilege_id" ref="role_management.res_groups_privilege_role_management"/>
+            <field name="comment">Read-only access to Dashboard, Rules, Employees by Role, and Role Activity Logs.</field>
+        </record>
+
+        <!-- 2. User (Operator: Assign Employee Roles, Draft & Simulate Rules) -->
+        <record id="group_role_user" model="res.groups">
+            <field name="name">User</field>
+            <field name="sequence">20</field>
+            <field name="privilege_id" ref="role_management.res_groups_privilege_role_management"/>
+            <field name="implied_ids" eval="[(4, ref('role_management.group_role_viewer'))]"/>
+            <field name="comment">Can view reports, manually assign non-system roles, draft rules, and run Simulation &amp; Preview.</field>
+        </record>
+
+        <!-- 3. Administrator (Full Role Management Control) -->
+        <record id="group_role_admin" model="res.groups">
+            <field name="name">Administrator</field>
+            <field name="sequence">30</field>
+            <field name="privilege_id" ref="role_management.res_groups_privilege_role_management"/>
+            <field name="implied_ids" eval="[(4, ref('role_management.group_role_user'))]"/>
+            <field name="comment">Full Role Management access: activate/run/archive rules, manage Sync Settings, and configure Role Notifications.</field>
+        </record>
+
+        <!-- Global System Admins automatically inherit Role Management Administrator -->
+        <record id="base.group_system" model="res.groups">
+            <field name="implied_ids" eval="[(4, ref('role_management.group_role_admin'))]"/>
+        </record>
+
+        <!-- Allow Role Management Viewers/Users/Admins to read employees for targeting & reports -->
+        <record id="hr_employee_rule_role_viewer_read" model="ir.rule">
+            <field name="name">Role Management: Read All Employees</field>
+            <field name="model_id" ref="hr.model_hr_employee"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('role_management.group_role_viewer'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+    </data>
+</odoo>

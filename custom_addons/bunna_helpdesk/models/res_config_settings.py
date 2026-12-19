@@ -115,10 +115,20 @@ class ResConfigSettings(models.TransientModel):
         config_parameter="bunna_helpdesk.bunna_sms_done_template",
         default=(
             "Dear {first_name}\n"
-            "Your Bunna Bank ticket {number} has been successfully resolved. Thank you for banking with Bunna Bank! Inquiries: 8501.\n"
-            "Bunna Bank S.C."
+            "Your Bunna Bank ticket {number} has been successfully resolved. Thank you for banking with us! Please rate our service: {survey_url}\n"
+            "Inquiries: 8501. Bunna Bank S.C."
         ),
-        help="Placeholders: {first_name}, {partner_name}, {number}, {reference}, {name}, {team_name}, {operating_unit_name}, {bank_hotline}",
+        help="Placeholders: {first_name}, {partner_name}, {number}, {reference}, {name}, {team_name}, {operating_unit_name}, {survey_url}, {bank_hotline}",
+    )
+    bunna_sms_rating_template = fields.Char(
+        string="Rating Survey SMS Template",
+        config_parameter="bunna_helpdesk.bunna_sms_rating_template",
+        default=(
+            "Dear {first_name}\n"
+            "Thank you for contacting Bunna Bank regarding ticket {number}. We value your feedback! Please rate our service: {survey_url}\n"
+            "Inquiries: 8501. Bunna Bank S.C."
+        ),
+        help="Placeholders: {first_name}, {partner_name}, {number}, {reference}, {name}, {team_name}, {operating_unit_name}, {survey_url}, {bank_hotline}",
     )
     # ── Bunna SMS Gateway ────────────────────────────────────────────────────
     bunna_sms_endpoint = fields.Char(
@@ -161,7 +171,7 @@ class ResConfigSettings(models.TransientModel):
     bunna_email_endpoint = fields.Char(
         string="Email Gateway URL",
         config_parameter="bunna_helpdesk.email_endpoint",
-        help="HTTP(S) endpoint URL for sending formatted customer emails (e.g. http://sms-gateway-host:8080/api/email/send). If left empty, uses the SMS gateway endpoint base.",
+        help="HTTPS endpoint URL for sending formatted customer emails (e.g. https://sms-gateway-host:8080/api/email/send). If left empty, uses the SMS gateway endpoint base.",
     )
     bunna_email_test_recipient = fields.Char(string="Test Recipient Email")
 
@@ -237,6 +247,11 @@ class ResConfigSettings(models.TransientModel):
         string="Telegram Bot API Token",
         config_parameter="bunna_helpdesk.telegram_bot_token",
     )
+    telegram_webhook_secret = fields.Char(
+        string="Telegram Webhook Secret Token",
+        config_parameter="bunna_helpdesk.telegram_webhook_secret",
+        help="Secret token verified against the X-Telegram-Bot-Api-Secret-Token header on inbound Telegram webhooks.",
+    )
     telegram_team_id = fields.Many2one(
         comodel_name="helpdesk.ticket.team",
         string="Telegram Default Team",
@@ -297,7 +312,7 @@ class ResConfigSettings(models.TransientModel):
     chatbot_api_key = fields.Char(
         string="Chatbot Endpoint API Key",
         config_parameter="bunna_helpdesk.chatbot_api_key",
-        help="If set, external callers must send it in the X-Chatbot-Key header.",
+        help="Required secret sent by external callers in the X-Chatbot-Key or Authorization Bearer header.",
     )
     chatbot_team_id = fields.Many2one(
         comodel_name="helpdesk.ticket.team",
@@ -326,7 +341,11 @@ class ResConfigSettings(models.TransientModel):
     whatsapp_verify_token = fields.Char(
         string="Webhook Verify Token",
         config_parameter="bunna_helpdesk.whatsapp_verify_token",
-        default="bunna_bank_helpdesk_secret",
+    )
+    whatsapp_app_secret = fields.Char(
+        string="Meta App Secret",
+        config_parameter="bunna_helpdesk.whatsapp_app_secret",
+        help="Meta App Secret used to verify the X-Hub-Signature-256 HMAC signature on inbound WhatsApp webhooks.",
     )
     whatsapp_team_id = fields.Many2one(
         comodel_name="helpdesk.ticket.team",
@@ -355,7 +374,11 @@ class ResConfigSettings(models.TransientModel):
     facebook_verify_token = fields.Char(
         string="Facebook Webhook Verify Token",
         config_parameter="bunna_helpdesk.facebook_verify_token",
-        default="bunna_bank_helpdesk_secret",
+    )
+    facebook_app_secret = fields.Char(
+        string="Facebook App Secret",
+        config_parameter="bunna_helpdesk.facebook_app_secret",
+        help="Meta App Secret used to verify the X-Hub-Signature-256 HMAC signature on inbound Facebook webhooks.",
     )
     facebook_team_id = fields.Many2one(
         comodel_name="helpdesk.ticket.team",
@@ -600,7 +623,5 @@ class ResConfigSettings(models.TransientModel):
             if hasattr(self, "telegram_bot_active"):
                 cron_vals["active"] = bool(self.telegram_bot_active)
             cron.sudo().write(cron_vals)
-
-
 
 

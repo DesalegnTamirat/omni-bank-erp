@@ -102,8 +102,9 @@ class SurveyExportWizard(models.TransientModel):
 
     def action_export(self):
         self.ensure_one()
-        if not self.env.user.has_group('survey.group_survey_manager'):
-            raise AccessError(_("Only survey managers can export responses."))
+        if not (self.env.user.has_group('survey.group_survey_manager')
+                or self.env.user.has_group('custom_bunna_survey.group_bunna_survey_owner')):
+            raise AccessError(_("Only survey managers or survey creators can export responses."))
         inputs = self._get_inputs()
         if not inputs:
             raise UserError(_("There are no responses to export (closed surveys are excluded)."))

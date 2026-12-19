@@ -296,6 +296,30 @@ class TransferLetterBarlow(models.Model):
     def get_barlow_font_faces(self):
         return get_minute_font_faces_css()
 
+    @api.model
+    def get_experience_letter_logo_data_uri(self):
+        return self.env['hr.letter.utils.mixin'].get_experience_letter_logo_data_uri()
+
+    def get_letter_signatory_name(self, doc_type='all'):
+        return self.env['hr.letter.utils.mixin'].get_letter_signatory_name(doc_type=doc_type)
+
+    def get_letter_signatory_title(self, doc_type='all'):
+        return self.env['hr.letter.utils.mixin'].get_letter_signatory_title(doc_type=doc_type)
+
+    def get_letter_signature_stamp(self, doc_type='all'):
+        return self.env['hr.letter.utils.mixin'].get_letter_signature_stamp(doc_type=doc_type)
+
+    def get_letter_signature_data(self, doc_type='all'):
+        return self.env['hr.letter.utils.mixin'].get_letter_signature_data(doc_type=doc_type)
+
+
+class HrEmployeeProbationLogoUtils(models.Model):
+    _inherit = 'hr.employee.probation'
+
+    @api.model
+    def get_experience_letter_logo_data_uri(self):
+        return self.env['hr.letter.utils.mixin'].get_experience_letter_logo_data_uri()
+
 
 class RecruitmentSelectionMinuteBarlow(models.Model):
     _inherit = 'recruitment.selection.minute'

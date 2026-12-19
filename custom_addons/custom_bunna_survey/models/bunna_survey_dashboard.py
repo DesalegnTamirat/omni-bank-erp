@@ -14,11 +14,11 @@ class BunnaSurveyDashboard(models.AbstractModel):
         """Return aggregated survey, assignment, and feedback metrics for the current user."""
         user = self.env.user
         is_survey_manager = user.has_group('survey.group_survey_manager')
+        is_survey_creator = user.has_group('custom_bunna_survey.group_bunna_survey_owner')
         is_survey_admin = user.has_group('custom_bunna_survey.group_bunna_survey_admin')
         is_senior_management = user.has_group('custom_bunna_survey.group_bunna_senior_management')
-        is_feedback_handler = user.has_group('custom_bunna_survey.group_bunna_feedback_handler')
         is_feedback_manager = user.has_group('custom_bunna_survey.group_bunna_feedback_manager')
-        can_view_survey_analytics = is_survey_manager or is_senior_management
+        can_view_survey_analytics = is_survey_manager or is_senior_management or is_survey_creator
 
         today = fields.Date.context_today(self)
         date_from = self._get_period_start(today, period)
@@ -42,10 +42,9 @@ class BunnaSurveyDashboard(models.AbstractModel):
         data = {
             'permissions': {
                 'is_survey_manager': can_view_survey_analytics,
-                'is_survey_editor': is_survey_manager,
+                'is_survey_editor': is_survey_manager or is_survey_creator,
                 'is_senior_management': is_senior_management,
                 'is_survey_admin': is_survey_admin,
-                'is_feedback_handler': is_feedback_handler,
                 'is_feedback_manager': is_feedback_manager,
             },
             'surveys_list': self._get_surveys_list(can_view_survey_analytics),
@@ -60,7 +59,7 @@ class BunnaSurveyDashboard(models.AbstractModel):
             data['survey_breakdown'] = []
             data['department_participation'] = []
 
-        if is_feedback_handler:
+        if is_feedback_manager:
             data.update(self._get_feedback_analytics(date_from))
         else:
             data['feedback_kpis'] = {}
@@ -80,22 +79,28 @@ class BunnaSurveyDashboard(models.AbstractModel):
     def _get_surveys_list(self, is_survey_manager):
         if not is_survey_manager:
             return []
+        # Surveys that have been deleted/archived (inactive and not merely closed) must not
+        # appear in the dashboard filter dropdown; closed surveys remain selectable.
         surveys = self.env['survey.survey'].with_context(active_test=False).search_read(
-            [], ['id', 'title', 'bunna_state'], order='create_date desc', limit=50,
+            ['|', ('active', '=', True), ('bunna_lifecycle_state', '=', 'closed')],
+            ['id', 'title', 'bunna_state'], order='create_date desc', limit=50,
         )
         return surveys
 
     def _get_my_surveys(self, user, today):
         inputs = self.env['survey.user_input'].sudo().search([
             ('bunna_assigned', '=', True),
-            ('partner_id', '=', user.partner_id.id),
+            '|', ('partner_id', '=', user.partner_id.id), ('bunna_employee_id.user_id', '=', user.id),
             ('survey_id.bunna_state', '!=', 'closed'),
             ('test_entry', '=', False),
         ], order='bunna_deadline asc, id desc', limit=12)
         result = []
         seen_survey_ids = set()
+        Participation = self.env['bunna.survey.participation'].sudo()
         for rec in inputs:
             seen_survey_ids.add(rec.survey_id.id)
+            p_state = 'completed' if rec.state == 'done' else ('in_progress' if rec.state == 'in_progress' else 'not_started')
+            Participation.mark_employee_state(rec.survey_id, user, p_state)
             result.append({
                 'id': rec.id,
                 'survey_id': rec.survey_id.id,
@@ -108,10 +113,10 @@ class BunnaSurveyDashboard(models.AbstractModel):
             })
 
         # Also include anonymous surveys assigned via bunna.survey.participation
-        parts = self.env['bunna.survey.participation'].sudo().search([
-            ('employee_id.user_id', '=', user.id),
+        parts = Participation.search([
             ('survey_id.bunna_state', '!=', 'closed'),
             ('survey_id', 'not in', list(seen_survey_ids)),
+            '|', ('user_id', '=', user.id), ('employee_id.user_id', '=', user.id),
         ], order='deadline asc, id desc', limit=12)
         for p in parts:
             s = p.survey_id
@@ -130,111 +135,132 @@ class BunnaSurveyDashboard(models.AbstractModel):
     def _get_survey_analytics(self, selected_survey_id, date_from, today):
         Survey = self.env['survey.survey'].with_context(active_test=False)
         survey_domain = [('id', '=', selected_survey_id)] if selected_survey_id else []
+        if (not self.env.user.has_group('survey.group_survey_manager')
+                and not self.env.user.has_group('custom_bunna_survey.group_bunna_senior_management')
+                and self.env.user.has_group('custom_bunna_survey.group_bunna_survey_owner')):
+            survey_domain.append(('create_uid', '=', self.env.user.id))
         surveys = Survey.search(survey_domain, order='create_date desc')
 
         open_surveys = sum(1 for s in surveys if s.bunna_state == 'open')
         closed_surveys = sum(1 for s in surveys if s.bunna_state == 'closed')
 
-        input_domain = [
-            ('bunna_assigned', '=', True),
-            ('test_entry', '=', False),
-            ('survey_id.bunna_state', '!=', 'closed'),
-        ]
-        if selected_survey_id:
-            input_domain.append(('survey_id', '=', selected_survey_id))
-        if date_from:
-            input_domain.append(('create_date', '>=', date_from))
+        # Closed surveys are deliberately hidden (see rule_user_input_hide_closed), so only
+        # open surveys feed the progress numbers. The scope is explicit, not rule-dependent.
+        scope = surveys.filtered(lambda s: s.bunna_state != 'closed')
+        # Sudo: dashboard analytics is an aggregated read for authorised users (creators,
+        # managers, senior management); the current user may lack hr.department read access.
+        UserInput = self.env['survey.user_input'].sudo()
+        Participation = self.env['bunna.survey.participation'].sudo()
 
-        UserInput = self.env['survey.user_input']
-        total_assigned = UserInput.search_count(input_domain)
-        completed = UserInput.search_count(input_domain + [('state', '=', 'done')])
-        in_progress = UserInput.search_count(input_domain + [('state', '=', 'in_progress')])
-        not_started = UserInput.search_count(input_domain + [('state', '=', 'new')])
-        overdue = UserInput.search_count(
-            input_domain + [('state', '!=', 'done'), ('bunna_deadline', '<', today)])
+        def _in_period(domain):
+            """Activity in the period: created in it or completed in it."""
+            if not date_from:
+                return domain
+            return domain + ['|', ('create_date', '>=', date_from), ('end_datetime', '>=', date_from)]
+
+        per_survey = {}
+        dept_totals = {}
+        for s in scope:
+            anon = s._bunna_is_anonymous()
+            min_group = s.bunna_min_group_size or 5
+            if anon:
+                # No identity is linked to answers: track people through participation markers.
+                pdom = [('survey_id', '=', s.id)]
+                if date_from:
+                    pdom += ['|', ('assigned_date', '>=', date_from), ('responded_date', '>=', date_from)]
+                markers = Participation.search(pdom)
+                total = len(markers)
+                done = len(markers.filtered(lambda m: m.state == 'completed'))
+                in_prog = len(markers.filtered(lambda m: m.state == 'in_progress'))
+                not_started = total - done - in_prog
+                overdue = (not_started + in_prog) if (s.bunna_deadline and s.bunna_deadline < today) else 0
+                dept_counts = {}
+                for m in markers:
+                    dept = m.department_id.sudo() if m.department_id else False
+                    if dept:
+                        d = dept_counts.setdefault(
+                            dept.id,
+                            {'id': dept.id, 'name': dept.name,
+                             'total': 0, 'completed': 0})
+                        d['total'] += 1
+                        d['completed'] += 1 if m.state == 'completed' else 0
+                done_inputs = UserInput.search_count(_in_period([
+                    ('survey_id', '=', s.id), ('test_entry', '=', False), ('state', '=', 'done')]))
+                outside = max(0, done_inputs - done)
+            else:
+                base = _in_period([
+                    ('survey_id', '=', s.id), ('bunna_assigned', '=', True), ('test_entry', '=', False)])
+                total = UserInput.search_count(base)
+                done = UserInput.search_count(base + [('state', '=', 'done')])
+                in_prog = UserInput.search_count(base + [('state', '=', 'in_progress')])
+                not_started = UserInput.search_count(base + [('state', '=', 'new')])
+                overdue = UserInput.search_count(
+                    base + [('state', '!=', 'done'), ('bunna_deadline', '<', today)])
+                dept_counts = {}
+                for dept_rec, state, cnt in UserInput._read_group(
+                        base + [('bunna_department_id', '!=', False)],
+                        ['bunna_department_id', 'state'], ['__count']):
+                    dept = dept_rec.sudo()
+                    d = dept_counts.setdefault(
+                        dept.id, {'id': dept.id, 'name': dept.name, 'total': 0, 'completed': 0})
+                    d['total'] += cnt
+                    d['completed'] += cnt if state == 'done' else 0
+                # Responses that came through the public link and were never assigned.
+                outside = UserInput.search_count(_in_period([
+                    ('survey_id', '=', s.id), ('bunna_assigned', '=', False),
+                    ('test_entry', '=', False), ('state', '=', 'done')]))
+
+            # Anonymity guard: overall progress is an aggregate and stays visible, but with a
+            # small audience the department split could point at individuals, so it is hidden.
+            small = anon and total < min_group
+            if anon:
+                visible = [d for d in dept_counts.values() if d['total'] >= min_group]
+                hidden = [d for d in dept_counts.values() if d['total'] < min_group]
+                if small:
+                    visible, hidden = [], []
+                if hidden:
+                    visible.append({
+                        'id': 0, 'name': f'Other (< {min_group} responses)',
+                        'total': sum(d['total'] for d in hidden),
+                        'completed': sum(d['completed'] for d in hidden)})
+                dept_counts = {d['id']: d for d in visible}
+            for d in dept_counts.values():
+                agg = dept_totals.setdefault(
+                    (d['id'], d['name']), {'id': d['id'], 'name': d['name'], 'total': 0, 'completed': 0})
+                agg['total'] += d['total']
+                agg['completed'] += d['completed']
+            per_survey[s.id] = {
+                'survey': s, 'anonymous': anon, 'small_group': small, 'total': total,
+                'done': done, 'in_progress': in_prog, 'not_started': not_started,
+                'overdue': overdue, 'public_responses': outside,
+            }
+
+        def _sum(key):
+            return sum(v[key] for v in per_survey.values())
+
+        total_assigned = _sum('total')
+        completed = _sum('done')
         completion_rate = round((completed / total_assigned) * 100, 1) if total_assigned else 0.0
 
-        # Per-survey breakdown (top 8 open surveys)
-        open_list = [s for s in surveys if s.bunna_state == 'open'][:8]
         survey_breakdown = []
-        if open_list:
-            open_ids = [s.id for s in open_list]
-            base_open = [
-                ('bunna_assigned', '=', True),
-                ('test_entry', '=', False),
-                ('survey_id', 'in', open_ids),
-            ]
-            if date_from:
-                base_open.append(('create_date', '>=', date_from))
-            grouped = UserInput._read_group(base_open, ['survey_id', 'state'], ['__count'])
-            counts = {}
-            for survey_rec, state, cnt in grouped:
-                bucket = counts.setdefault(survey_rec.id, {'total': 0, 'done': 0, 'in_progress': 0})
-                bucket['total'] += cnt
-                if state == 'done':
-                    bucket['done'] += cnt
-                elif state == 'in_progress':
-                    bucket['in_progress'] += cnt
+        for s in scope[:8]:
+            v = per_survey[s.id]
+            survey_breakdown.append({
+                'id': s.id,
+                'title': s.title,
+                'deadline': fields.Date.to_string(s.bunna_deadline) if s.bunna_deadline else False,
+                'total': v['total'],
+                'completed': v['done'],
+                'in_progress': v['in_progress'],
+                'overdue': v['overdue'],
+                'rate': round((v['done'] / v['total']) * 100, 1) if v['total'] else 0.0,
+                'anonymous': v['anonymous'],
+                'small_group': v['small_group'],
+                'public_responses': v['public_responses'],
+                'days_left': (s.bunna_deadline - today).days if s.bunna_deadline else False,
+            })
 
-            overdue_grouped = UserInput._read_group(
-                base_open + [('state', '!=', 'done'), ('bunna_deadline', '<', today)],
-                ['survey_id'], ['__count'],
-            )
-            overdue_map = {survey_rec.id: cnt for survey_rec, cnt in overdue_grouped}
-
-            for s in open_list:
-                b = counts.get(s.id, {'total': 0, 'done': 0, 'in_progress': 0})
-                tot = b['total']
-                done = b['done']
-                survey_breakdown.append({
-                    'id': s.id,
-                    'title': s.title,
-                    'deadline': fields.Date.to_string(s.bunna_deadline) if s.bunna_deadline else False,
-                    'total': tot,
-                    'completed': done,
-                    'in_progress': b['in_progress'],
-                    'overdue': overdue_map.get(s.id, 0),
-                    'rate': round((done / tot) * 100, 1) if tot else 0.0,
-                })
-
-        # Department participation (top 8 departments)
-        dept_grouped = UserInput._read_group(
-            input_domain + [('bunna_department_id', '!=', False)],
-            ['bunna_department_id', 'state'],
-            ['__count'],
-        )
-        dept_map = {}
-        for dept_rec, state, cnt in dept_grouped:
-            entry = dept_map.setdefault(
-                dept_rec.id, {'id': dept_rec.id, 'name': dept_rec.name, 'total': 0, 'completed': 0})
-            entry['total'] += cnt
-            if state == 'done':
-                entry['completed'] += cnt
-
-        dept_list = sorted(dept_map.values(), key=lambda d: d['total'], reverse=True)
-        # Anonymity guard: suppress small segments below min_group_size when viewing anonymous surveys
-        min_group = 5
-        is_anon = False
-        if selected_survey_id:
-            sel = Survey.browse(selected_survey_id)
-            if sel.exists() and sel._bunna_is_anonymous():
-                is_anon = True
-                min_group = sel.bunna_min_group_size or 5
-        if is_anon and dept_list:
-            visible = []
-            suppressed = {'id': 0, 'name': f'Other (< {min_group} responses)', 'total': 0, 'completed': 0}
-            for d in dept_list:
-                if d['total'] >= min_group:
-                    visible.append(d)
-                else:
-                    suppressed['total'] += d['total']
-                    suppressed['completed'] += d['completed']
-            if suppressed['total']:
-                visible.append(suppressed)
-            dept_list = visible[:8]
-        else:
-            dept_list = dept_list[:8]
-
+        dept_list = sorted(dept_totals.values(), key=lambda d: d['total'], reverse=True)[:8]
         for d in dept_list:
             d['rate'] = round((d['completed'] / d['total']) * 100, 1) if d['total'] else 0.0
 
@@ -245,10 +271,12 @@ class BunnaSurveyDashboard(models.AbstractModel):
                 'closed_surveys': closed_surveys,
                 'total_assigned': total_assigned,
                 'completed_count': completed,
-                'in_progress_count': in_progress,
-                'not_started_count': not_started,
-                'overdue_count': overdue,
+                'in_progress_count': _sum('in_progress'),
+                'not_started_count': _sum('not_started'),
+                'overdue_count': _sum('overdue'),
                 'completion_rate': completion_rate,
+                'public_responses': _sum('public_responses'),
+                'has_small_group': any(v['small_group'] for v in per_survey.values()),
             },
             'survey_breakdown': survey_breakdown,
             'department_participation': dept_list,

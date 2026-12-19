@@ -15,7 +15,11 @@ class PbmsPlanningCategoryDefinition(models.Model):
                 ON pbms_planning_category_definition (code, active);
             UPDATE pbms_planning_category_definition
             SET branch_submission_destination = 'district_reviewer'
-            WHERE code = 'initiative_budget' AND branch_submission_destination = 'respective_chief';
+            WHERE code = 'initiative_budget' AND branch_submission_destination IS NULL;
+            UPDATE pbms_planning_category_definition
+            SET ho_submission_destination = 'respective_chief'
+            WHERE code IN ('general_expense', 'fixed_asset')
+              AND ho_submission_destination IS NULL;
         """)
         try:
             cr.execute("SELECT to_regclass('pbms_planning_category') IS NOT NULL")
@@ -30,8 +34,8 @@ class PbmsPlanningCategoryDefinition(models.Model):
                           AND org_unit_type NOT IN ('head_office', 'district_office')
                           AND (is_head_office_unit IS NULL OR is_head_office_unit = FALSE);
                     """)
-        except Exception:
-            pass
+        except Exception as err:
+            _logger.debug("Skipping initiative_budget state migration in init: %s", err)
     """Centralized, dynamic configuration of PBMS Planning Categories.
     Allows administrators to configure, activate, deactivate, and extend planning categories
     without source code changes."""
@@ -197,6 +201,7 @@ class PbmsPlanningCategoryDefinition(models.Model):
         [
             ("default", "Standard Default (Final Approved)"),
             ("final_approved", "Final Approved (State: approved)"),
+            ("committee", "Budget Hiring Committee (State: committee_review)"),
             ("sppmd_approver", "SPPMD Final Approver / Consolidation (State: ho_reviewed)"),
             ("respective_chief", "Respective Chief Review (State: chief_review)"),
         ],
@@ -242,6 +247,18 @@ class PbmsPlanningCategoryDefinition(models.Model):
         string="Privilege Required for Chief Endorsement Recipient",
         help="Privilege required by the recipient who receives the chief-endorsed plan.",
     )
+    review_action_id = fields.Many2one(
+        "ir.actions.act_window",
+        string="Review & Consolidation Action",
+        readonly=True,
+        ondelete="set null",
+    )
+    review_menu_id = fields.Many2one(
+        "ir.ui.menu",
+        string="Review & Consolidation Menu",
+        readonly=True,
+        ondelete="set null",
+    )
 
     _code_uniq = models.Constraint("unique(code)", "Planning category code must be unique.")
 
@@ -252,19 +269,148 @@ class PbmsPlanningCategoryDefinition(models.Model):
             return self.browse()
         return self.sudo().search([("code", "=", code)], limit=1)
 
+    @api.model
+    def _sync_unlock_workflow_access_noupdate(self):
+        """Clear stale noupdate flags so Workflows & Access Controls defaults update on upgrade."""
+        target_models = [
+            "pbms.privilege",
+            "pbms.role.definition",
+            "pbms.workflow.definition",
+            "pbms.workflow.step",
+            "pbms.workflow.transition",
+            "pbms.planning.category.definition",
+            "pbms.review.menu.config",
+        ]
+        imd = self.env["ir.model.data"].sudo().search([
+            ("module", "=", "bunna_pbms"),
+            ("model", "in", target_models),
+            ("noupdate", "=", True),
+        ])
+        if imd:
+            imd.write({"noupdate": False})
+            # _lookup_xmlids() queries ir_model_data via raw SQL, so flush immediately
+            # before the remaining <record> tags in the XML file are processed.
+            imd.flush_recordset(["noupdate"])
+
+    _BUILTIN_REVIEW_MENU_BY_CODE = {
+        "deposit": "bunna_pbms.menu_pbms_review_retail",
+        "customer_base": "bunna_pbms.menu_pbms_review_retail_customer",
+        "manpower": "bunna_pbms.menu_pbms_review_workforce",
+        "fx": "bunna_pbms.menu_pbms_review_fx",
+        "digital_banking": "bunna_pbms.menu_pbms_review_digital",
+        "loan_disbursement_collection": "bunna_pbms.menu_pbms_review_loan_disbursement",
+        "loan_outstanding": "bunna_pbms.menu_pbms_review_loan_outstanding",
+        "general_expense": "bunna_pbms.menu_pbms_review_expense",
+        "fixed_asset": "bunna_pbms.menu_pbms_review_fixed_asset",
+        "credit_portfolio": "bunna_pbms.menu_pbms_review_credit_portfolio",
+        "initiative_budget": "bunna_pbms.menu_pbms_review_initiative_budget",
+    }
+
+    def _register_hook(self):
+        res = super()._register_hook()
+        try:
+            with self.env.cr.savepoint():
+                self.sudo().with_context(active_test=False).search([])._sync_review_menu()
+        except Exception as err:
+            _logger.debug("Skipping dynamic category review menu sync: %s", err)
+        return res
+
+    def _sync_review_menu(self):
+        """Ensure every planning category definition has a Review & Consolidation sub-menu."""
+        parent_menu = self.env.ref("bunna_pbms.menu_pbms_review", raise_if_not_found=False)
+        if not parent_menu:
+            return
+        list_view = self.env.ref("bunna_pbms.view_pbms_plan_category_line_review_list_all", raise_if_not_found=False)
+        search_view = self.env.ref("bunna_pbms.view_pbms_plan_category_line_review_search", raise_if_not_found=False)
+        pivot_view = self.env.ref("bunna_pbms.view_pbms_plan_category_line_drilldown_pivot", raise_if_not_found=False)
+        group_xmlids = [
+            "bunna_pbms.group_pbms_district_reviewer",
+            "bunna_pbms.group_pbms_ho_reviewer",
+            "bunna_pbms.group_pbms_approver",
+            "bunna_pbms.group_pbms_manager",
+            "bunna_pbms.group_pbms_budget_hiring_committee",
+            "bunna_pbms.group_pbms_ceo",
+            "bunna_pbms.group_pbms_respective_chief",
+            "bunna_pbms.group_pbms_deputy_chief",
+            "bunna_pbms.group_pbms_people_solutions",
+            "bunna_pbms.group_pbms_cpco",
+            "bunna_pbms.group_pbms_people_operations",
+        ]
+        group_ids = [
+            g.id for g in (self.env.ref(x, raise_if_not_found=False) for x in group_xmlids) if g
+        ]
+        for cat in self:
+            if not cat.code:
+                continue
+            builtin_xmlid = self._BUILTIN_REVIEW_MENU_BY_CODE.get(cat.code)
+            if builtin_xmlid:
+                builtin_menu = self.env.ref(builtin_xmlid, raise_if_not_found=False)
+                if builtin_menu and cat.review_menu_id != builtin_menu:
+                    cat.sudo().with_context(skip_review_menu_sync=True).write({"review_menu_id": builtin_menu.id})
+                continue
+
+            action = cat.review_action_id
+            action_vals = {
+                "name": _("%s Review") % cat.name,
+                "res_model": "pbms.plan.category.line",
+                "view_mode": "list,pivot",
+                "domain": f"[('line_type', '=', '{cat.code}'), ('plan_id', '!=', False)]",
+                "context": f"{{'search_default_group_by_line_type': 1, 'search_default_group_by_branch': 2, 'default_line_type': '{cat.code}'}}",
+            }
+            if search_view:
+                action_vals["search_view_id"] = search_view.id
+            if list_view:
+                views = [(list_view.id, "list")]
+                if pivot_view:
+                    views.append((pivot_view.id, "pivot"))
+                action_vals["view_ids"] = [(5, 0, 0)] + [(0, 0, {"view_id": vid, "view_mode": vmode, "sequence": idx + 1}) for idx, (vid, vmode) in enumerate(views)]
+            if action and action.exists():
+                action.sudo().write(action_vals)
+            else:
+                action = self.env["ir.actions.act_window"].sudo().create(action_vals)
+
+            menu = cat.review_menu_id
+            menu_vals = {
+                "name": cat.name,
+                "parent_id": parent_menu.id,
+                "action": f"ir.actions.act_window,{action.id}",
+                "sequence": 70 + (cat.sequence or 10),
+                "active": bool(cat.active),
+                "group_ids": [(6, 0, group_ids)],
+            }
+            if menu and menu.exists():
+                menu.sudo().write(menu_vals)
+            else:
+                menu = self.env["ir.ui.menu"].sudo().create(menu_vals)
+            cat.sudo().with_context(skip_review_menu_sync=True).write({
+                "review_action_id": action.id,
+                "review_menu_id": menu.id,
+            })
+
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
+        if not self.env.context.get("skip_review_menu_sync"):
+            records._sync_review_menu()
         self.env.registry.clear_cache()
         return records
 
     def write(self, vals):
         res = super().write(vals)
+        if not self.env.context.get("skip_review_menu_sync") and ({"name", "code", "sequence", "active"} & set(vals)):
+            self._sync_review_menu()
         self.env.registry.clear_cache()
         return res
 
     def unlink(self):
+        custom_cats = self.filtered(lambda c: c.code not in self._BUILTIN_REVIEW_MENU_BY_CODE)
+        menus = custom_cats.mapped("review_menu_id").sudo()
+        actions = custom_cats.mapped("review_action_id").sudo()
         res = super().unlink()
+        if menus.exists():
+            menus.exists().unlink()
+        if actions.exists():
+            actions.exists().unlink()
         self.env.registry.clear_cache()
         return res
 
@@ -330,6 +476,7 @@ class PbmsPrivilege(models.Model):
             ("ho_return", "Head Office Return"),
             ("chief_review", "Respective Chief Review"),
             ("chief_approve", "Respective Chief Approve"),
+            ("deputy_chief_approve", "Deputy Chief Endorse"),
             ("people_solutions_review", "People Solutions Review"),
             ("ps_approve", "People Solutions Approve"),
             ("cpco_review", "CPCO Review"),
@@ -356,6 +503,22 @@ class PbmsPrivilege(models.Model):
     description = fields.Text(string="Description & Scope")
     color = fields.Integer(string="Color Index", default=0)
     active = fields.Boolean(string="Active", default=True, index=True)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        self.env.registry.clear_cache()
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        self.env.registry.clear_cache()
+        return res
+
+    def unlink(self):
+        res = super().unlink()
+        self.env.registry.clear_cache()
+        return res
 
     _code_uniq = models.Constraint("unique(code)", "Privilege code must be unique.")
 
@@ -419,6 +582,12 @@ class PbmsRoleDefinition(models.Model):
 
     _code_uniq = models.Constraint("unique(code)", "Role code must be unique.")
 
+    def _sync_role_assignments(self):
+        if "pbms.privilege.assignment" in self.env and self.ids:
+            assigns = self.env["pbms.privilege.assignment"].sudo().search([("role_id", "in", self.ids)])
+            if assigns:
+                assigns._sync_user_security_groups()
+
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
@@ -427,11 +596,17 @@ class PbmsRoleDefinition(models.Model):
 
     def write(self, vals):
         res = super().write(vals)
+        if {"privilege_ids", "group_ids", "active"} & set(vals):
+            self._sync_role_assignments()
         self.env.registry.clear_cache()
         return res
 
     def unlink(self):
+        assigns = self.env["pbms.privilege.assignment"].sudo().search([("role_id", "in", self.ids)]) if ("pbms.privilege.assignment" in self.env and self.ids) else self.env["pbms.privilege.assignment"]
+        users = assigns.mapped("user_id") if assigns else self.env["res.users"]
         res = super().unlink()
+        if users:
+            assigns._sync_user_security_groups(users)
         self.env.registry.clear_cache()
         return res
 
@@ -577,6 +752,7 @@ class PbmsPrivilegeAssignment(models.Model):
             "ho_return": "bunna_pbms.group_pbms_ho_reviewer",
             "chief_review": "bunna_pbms.group_pbms_respective_chief",
             "chief_approve": "bunna_pbms.group_pbms_respective_chief",
+            "deputy_chief_approve": "bunna_pbms.group_pbms_deputy_chief",
             "people_solutions_review": "bunna_pbms.group_pbms_people_solutions",
             "ps_approve": "bunna_pbms.group_pbms_people_solutions",
             "cpco_review": "bunna_pbms.group_pbms_cpco",
@@ -703,6 +879,22 @@ class PbmsWorkflowDefinition(models.Model):
 
     _code_uniq = models.Constraint("unique(code)", "Workflow code must be unique.")
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        self.env.registry.clear_cache()
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        self.env.registry.clear_cache()
+        return res
+
+    def unlink(self):
+        res = super().unlink()
+        self.env.registry.clear_cache()
+        return res
+
 
 class PbmsWorkflowStep(models.Model):
     def init(self):
@@ -759,6 +951,22 @@ class PbmsWorkflowStep(models.Model):
         copy=True,
     )
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        self.env.registry.clear_cache()
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        self.env.registry.clear_cache()
+        return res
+
+    def unlink(self):
+        res = super().unlink()
+        self.env.registry.clear_cache()
+        return res
+
 
 class PbmsWorkflowTransition(models.Model):
     def init(self):
@@ -785,6 +993,7 @@ class PbmsWorkflowTransition(models.Model):
             ("district_approve", "District Approve"),
             ("district_endorse", "District Endorse"),
             ("chief_approve", "Respective Chief Approve & Escalate"),
+            ("deputy_chief_approve", "Deputy Chief Endorse"),
             ("people_solutions_escalate", "People Solutions Escalate to CPCO"),
             ("ps_approve", "People Solutions Approve"),
             ("cpco_submit_committee", "CPCO Submit to Committee"),
@@ -806,7 +1015,7 @@ class PbmsWorkflowTransition(models.Model):
     action_method = fields.Char(
         string="Python Method Name",
         default="action_submit",
-        help="The Python method triggered on the plan model (e.g. action_submit, action_district_approve, action_ho_approve, action_return, action_reject).",
+        help="The Python method triggered on the plan model (e.g. action_submit, action_district_approve, action_ho_approve, action_chief_approve_escalate for Deputy Chief endorsement, action_return, action_reject).",
     )
     target_step_id = fields.Many2one("pbms.workflow.step", string="Destination Step", required=True)
     target_state = fields.Char(related="target_step_id.state", string="Destination State", readonly=True)
@@ -846,3 +1055,19 @@ class PbmsWorkflowTransition(models.Model):
         default="secondary",
     )
     active = fields.Boolean(string="Active", default=True, index=True)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        self.env.registry.clear_cache()
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        self.env.registry.clear_cache()
+        return res
+
+    def unlink(self):
+        res = super().unlink()
+        self.env.registry.clear_cache()
+        return res

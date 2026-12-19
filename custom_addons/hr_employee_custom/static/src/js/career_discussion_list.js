@@ -10,28 +10,23 @@ import { listView } from "@web/views/list/list_view";
 const STATUS_FILTERS = [
     {
         name: "filter_draft",
-        label: "Draft Agenda",
+        label: "Draft",
         domain: [["state", "=", "draft"]],
     },
     {
         name: "filter_waiting_employee",
-        label: "Awaiting Confirmation",
+        label: "Pending Acknowledgment",
         domain: [["state", "=", "waiting_employee"]],
     },
     {
+        name: "filter_disagreed",
+        label: "Clarification Requested",
+        domain: [["state", "=", "disagreed"]],
+    },
+    {
         name: "filter_confirmed",
-        label: "Confirmed & Agreed",
+        label: "Acknowledged & Confirmed",
         domain: [["state", "=", "confirmed"]],
-    },
-    {
-        name: "filter_completed",
-        label: "Completed",
-        domain: [["state", "=", "completed"]],
-    },
-    {
-        name: "filter_cancelled",
-        label: "Cancelled",
-        domain: [["state", "=", "cancelled"]],
     },
 ];
 
@@ -345,7 +340,11 @@ export class CareerDiscussionListController extends ListController {
     async onExportExcel() {
         try {
             const domain = this.model.root.domain || [];
-            const action = await this.orm.call("hr.career.discussion", "action_export_excel", [], { domain: domain });
+            const includeSummary = this.isDiscussionFilterActive("all");
+            const action = await this.orm.call("hr.career.discussion", "action_export_excel", [], {
+                domain: domain,
+                include_summary: includeSummary,
+            });
             if (action) {
                 await this.actionService.doAction(action);
             }

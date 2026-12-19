@@ -19,8 +19,14 @@ class SuccessionGovernancePolicy(models.Model):
                 'name': 'Succession Policy',
                 'deployment_readiness_level_id': ready_now.id if ready_now else False,
             })
-        elif not policy.deployment_readiness_level_id and ready_now:
-            policy.sudo().write({'deployment_readiness_level_id': ready_now.id})
+        else:
+            upd = {}
+            if policy.name == 'Global Succession Policy':
+                upd['name'] = 'Succession Policy'
+            if not policy.deployment_readiness_level_id and ready_now:
+                upd['deployment_readiness_level_id'] = ready_now.id
+            if upd:
+                policy.sudo().write(upd)
         return policy
 
     def write(self, vals):
@@ -157,14 +163,6 @@ class SuccessionGovernancePolicy(models.Model):
              "for a candidate before SPMC can mark them as 'Approved'. Enforces "
              "best-practice development governance."
     )
-    succ_career_discussion_mandatory = fields.Boolean(
-        string='Require Career Discussion for Development Plan (IDP)',
-        default=True,
-        help="When enabled, a confirmed Career Discussion between the Line Manager "
-             "and employee is required after the Successor Development Plan "
-             "is created, before the plan can be activated. Ensures alignment and "
-             "mutual commitment to the development roadmap."
-    )
     succ_idp_max_duration_months = fields.Integer(
         string='Max Plan Duration (Months)',
         default=12,
@@ -199,9 +197,9 @@ class SuccessionGovernancePolicy(models.Model):
     succ_alert_idp_overdue = fields.Boolean(
         string='Alert When Development Plan Activities Are Overdue',
         default=True,
-        help="When enabled, email notifications are sent to the responsible "
-             "manager and PPDD when a Succession Development Plan activity "
-             "passes its target completion date without being marked done."
+        help="When enabled, internal Inbox notifications and To-Do alerts are sent "
+             "to the responsible manager, mentor, and PPDD when a Succession Development "
+             "Plan activity passes its target completion date without being marked done."
     )
     succ_alert_readiness_expiry = fields.Boolean(
         string='Alert When Readiness Review Is Overdue',

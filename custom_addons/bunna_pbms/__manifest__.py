@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-{
+{  # NOSONAR (Odoo manifest requires a bare dict literal for ast.literal_eval)
     "name": "Bunna Bank - Plan and Budget Management System (PBMS)",
     "version": "19.0.1.0.0",
     "category": "Accounting/Budgeting",
@@ -73,6 +73,7 @@ Core capabilities:
         "views/pbms_menus.xml",
         "views/pbms_dynamic_config_menus.xml",
         "data/pbms_resync.xml",
+        "data/pbms_upgrade_repair.xml",
         "data/pbms_review_menu_config_defaults.xml",
         "report/pbms_consolidated_report.xml",
         "report/pbms_consolidated_report_templates.xml",
@@ -83,6 +84,7 @@ Core capabilities:
             "bunna_pbms/static/src/js/pbms_form_helpers.js",
             "bunna_pbms/static/src/js/pbms_dashboard.js",
             "bunna_pbms/static/src/js/pbms_list_group_select.js",
+            "bunna_pbms/static/src/js/pbms_month_copy.js",
             "bunna_pbms/static/src/xml/**/*.xml",
             "bunna_pbms/static/src/scss/**/*.scss",
         ],

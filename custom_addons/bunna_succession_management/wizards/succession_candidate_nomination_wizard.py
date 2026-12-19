@@ -24,6 +24,34 @@ class SuccessionCandidateNominationWizard(models.TransientModel):
         help='Select an approved critical position to review & invite/nominate candidates.'
     )
     job_id = fields.Many2one('hr.job', related='critical_position_id.job_id', string='Job Position', readonly=True, index=True)
+    status_filter = fields.Selection([
+        ('all', 'All'),
+        ('none', 'Not Invited'),
+        ('invited', 'Invitation Sent'),
+        ('accepted', 'Invitation Accepted'),
+        ('declined', 'Declined'),
+        ('expired', 'Expired'),
+        ('nominated', 'Nominated'),
+        ('already_in_pipeline', 'In Pipeline'),
+    ], string='Filter by Status', default='all')
+
+    @api.onchange('status_filter')
+    def _onchange_status_filter(self):
+        if not self.critical_position_id:
+            return
+        lines_data = self._prepare_nomination_lines_data(self.critical_position_id)
+        if self.status_filter and self.status_filter != 'all':
+            filtered = []
+            for item in lines_data:
+                vals = item[2] if isinstance(item, (list, tuple)) and len(item) == 3 else item
+                if isinstance(vals, dict) and vals.get('invitation_status') == self.status_filter:
+                    filtered.append(item)
+            lines_data = filtered
+        self.line_ids = [(5, 0, 0)] + [
+            (0, 0, item[2] if isinstance(item, (list, tuple)) and len(item) == 3 else dict(item))
+            for item in lines_data
+        ]
+
     @api.model
     def _get_employee_search_domain(self):
         return self.env['succession.candidate']._get_eligible_active_employee_domain()
@@ -160,7 +188,7 @@ class SuccessionCandidateNominationWizard(models.TransientModel):
         match_data = position.sudo().get_auto_match_candidates_data()
         policy = self.env['succession.governance.policy'].sudo().get_policy()
         min_grade = policy.invitation_min_grade_id
-        min_label = min_grade.grade_code or min_grade.name if min_grade else 'Configured Grade'
+        min_label = (min_grade.grade_code or min_grade.display_name) if min_grade else 'Configured Grade'
         lines = []
         seen_emp_ids = set()
         for d in match_data:
@@ -339,6 +367,31 @@ class SuccessionCandidateNominationWizard(models.TransientModel):
         lines_data = self._prepare_nomination_lines_data(self.critical_position_id.sudo())
         self.sudo().write({'line_ids': [(0, 0, l) for l in lines_data]})
 
+    def _check_can_invite_employee(self, emp):
+        """Raise UserError if emp already has an active/accepted invitation or is in the pipeline."""
+        existing_inv = self.env['succession.candidate.invitation'].sudo().search([
+            ('employee_id', '=', emp.id),
+            ('critical_position_id', '=', self.critical_position_id.id),
+            ('state', 'in', ('invited', 'accepted', 'nominated')),
+        ], limit=1)
+        if existing_inv and not (existing_inv.state == 'invited' and existing_inv.is_expired):
+            raise UserError(_(
+                '%(emp)s already has an active invitation (%(state)s) for %(pos)s.'
+            ) % {
+                'emp': emp.name,
+                'state': dict(existing_inv._fields['state'].selection).get(existing_inv.state, existing_inv.state),
+                'pos': self.critical_position_id.display_name,
+            })
+        existing_cand = self.env['succession.candidate'].sudo().search([
+            ('employee_id', '=', emp.id),
+            ('critical_position_id', '=', self.critical_position_id.id),
+            ('state', 'not in', ('rejected', 'resigned', 'demoted', 'promoted_other')),
+        ], limit=1)
+        if existing_cand:
+            raise UserError(_(
+                '%(emp)s is already nominated in the pipeline for %(pos)s.'
+            ) % {'emp': emp.name, 'pos': self.critical_position_id.display_name})
+
     def action_send_single_invitation_searched(self):
         self.ensure_one()
         if not self.search_employee_id:
@@ -347,6 +400,7 @@ class SuccessionCandidateNominationWizard(models.TransientModel):
             raise UserError(_('Please select a Target Critical Position first.'))
 
         emp = self.search_employee_id.sudo()
+        self._check_can_invite_employee(emp)
         res = self.critical_position_id.evaluate_employee_eligibility(emp)
         if not res['is_eligible']:
             bullet_reasons = '\n• '.join(res['failure_reasons'])
@@ -532,6 +586,7 @@ class SuccessionCandidateNominationWizard(models.TransientModel):
         invitations_to_notify = Invitation.browse()
         for line in invite_lines:
             emp = line.employee_id.sudo()
+            self._check_can_invite_employee(emp)
             inv = line.invitation_id or inv_by_emp.get(emp.id)
 
             vals = {
@@ -880,8 +935,7 @@ class SuccessionCandidateNominationLine(models.TransientModel):
             # Below configured grade: directly nominate them instead of sending an invitation!
             return self.action_direct_nominate_single()
         wizard = self.wizard_id
-        if self.invitation_status == 'nominated':
-            raise UserError(_('Candidate %s is already nominated into the succession pipeline.') % emp.name)
+        wizard._check_can_invite_employee(emp)
 
         Invitation = self.env['succession.candidate.invitation'].sudo()
         inv = self.invitation_id or Invitation.search([

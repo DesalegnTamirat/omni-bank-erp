@@ -9,7 +9,10 @@
             <list string="Payroll Adjustment" class="bunna-process-view bunna-payroll-adjustment-list">
                 <header>
                     <button name="action_fetch_cbs_od_asbeza" string="Fetch OD &amp; ASBEZA" type="object" class="btn-primary" icon="fa-cloud-download" display="always"/>
-                    <button name="action_open_fetch_cash_indemnity_wizard" string="Fetch Cash Indemnity" type="object" class="btn-secondary" icon="fa-money" display="always"/>
+                    <button name="action_open_fetch_cash_indemnity_wizard" string="Fetch Cash Indemnity" type="object" class="btn-secondary bunna-btn-green" icon="fa-money" display="always"/>
+                    <button name="action_fetch_discipline_penalties" string="Fetch Disciplinary Penalties" type="object" class="btn-secondary bunna-btn-copper" icon="fa-gavel" display="always"/>
+                    <button name="action_fetch_acting_allowances" string="Fetch Acting Allowance" type="object" class="btn-secondary bunna-btn-olive" icon="fa-user-plus" display="always"/>
+                    <button name="action_fetch_disturbance_allowances" string="Fetch Disturbance Allowance" type="object" class="btn-secondary bunna-btn-slate" icon="fa-exchange" display="always"/>
                 </header>
                 <field name="name" string="Particulars"/>
                 <field name="payroll_period_id" options="{'no_create': True}" required="1"/>
@@ -106,6 +109,8 @@
                 <field name="code" string="Rule Code"/>
                 <field name="salary_rule_id" string="Salary Element"/>
                 <separator/>
+                <filter string="Open Period" name="filter_open_period" domain="[('payroll_period_id.state', '=', 'open')]"/>
+                <separator/>
                 <filter string="Active" name="active" domain="[('active', '=', True)]"/>
                 <filter string="Archived" name="inactive" domain="[('active', '=', False)]"/>
                 <separator/>
@@ -127,7 +132,7 @@
         <field name="res_model">hr.payroll.adjustment</field>
         <field name="view_mode">list,form</field>
         <field name="search_view_id" ref="view_hr_payroll_adjustment_filter"/>
-        <field name="context">{'search_default_active': 1}</field>
+        <field name="context">{'search_default_active': 1, 'search_default_filter_open_period': 1}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">
                 Create a new Payroll Adjustment Batch

@@ -349,7 +349,11 @@ export class CareerAspirationListController extends ListController {
     async onExportExcel() {
         try {
             const domain = this.model.root.domain || [];
-            const action = await this.orm.call("hr.career.aspiration", "action_export_excel", [], { domain: domain });
+            const includeSummary = this.isAspirationFilterActive("all");
+            const action = await this.orm.call("hr.career.aspiration", "action_export_excel", [], {
+                domain: domain,
+                include_summary: includeSummary,
+            });
             if (action) {
                 await this.actionService.doAction(action);
             }

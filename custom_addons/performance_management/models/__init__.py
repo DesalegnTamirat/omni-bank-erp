@@ -19,3 +19,6 @@ from . import performance_notification_helper
 from . import performance_score_allocation
 from . import performance_comprehensive_report
 from . import branch_position_assignment
+from . import supervisor_feedback
+from . import performance_eligibility_config
+from . import performance_employee_template

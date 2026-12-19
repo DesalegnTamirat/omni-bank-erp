@@ -330,6 +330,7 @@
                 <field name="name"/>
                 <field name="kpi"/>
                 <field name="weight" string="Weight %" sum="Total Weight"/>
+                <field name="max_score" string="Max Score"/>
                 <field name="active" optional="hide"/>
             </list>
         </field>
@@ -354,6 +355,7 @@
                         </group>
                         <group>
                             <field name="weight" widget="percentage"/>
+                            <field name="max_score" string="Max Score"/>
                             <field name="active"/>
                         </group>
                     </group>
@@ -480,8 +482,11 @@
               name="Position Scorecard Templates"
               parent="menu_scorecard_config"
               action="action_performance_job_template"
-              groups="performance_management.group_performance_manager,performance_management.group_performance_hr,performance_management.group_performance_admin"
+              groups="performance_management.group_performance_hr,performance_management.group_performance_admin"
               sequence="65"/>
+    <record id="menu_performance_job_template" model="ir.ui.menu">
+        <field name="group_ids" eval="[(6, 0, [ref('performance_management.group_performance_hr'), ref('performance_management.group_performance_admin')])]"/>
+    </record>
     <menuitem id="menu_branch_position_assignment"
               name="Branch Position Assignments"
               parent="menu_scorecard_config"

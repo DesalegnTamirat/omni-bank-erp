@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from odoo import models, fields, api
 from collections import defaultdict
+from .t2_appraisal import detect_period_type, get_target_for_period
 
 
 class PerformanceDashboard(models.Model):
@@ -22,12 +23,26 @@ class PerformanceDashboard(models.Model):
         is_admin = user.has_group('performance_management.group_performance_admin') or user.has_group('base.group_system') or self.env.is_admin()
         is_planning = user.has_group('performance_management.group_performance_planning')
         is_hr = user.has_group('performance_management.group_performance_hr')
+        is_perf_mgr = user.has_group('performance_management.group_performance_manager')
+
+        FiscalYear = self.env['performance.fiscal.year']
+        Period = self.env['appraisal.period']
+        all_fy = FiscalYear.search([], order='id desc')
+        all_periods = Period.search([], order='id asc')
+        if not fiscal_year_id and all_fy:
+            fiscal_year_id = all_fy[0].id
+
+        # Employee-only users get the dedicated personal "My Performance Hub" dashboard
+        if not (is_admin or is_planning or is_hr or is_perf_mgr):
+            return self._get_employee_dashboard_data(
+                user, emp, all_fy, all_periods, fiscal_year_id, appraisal_period_id
+            )
 
         is_t2_manager = False
         is_t3_manager = False
         tier_readonly = False
         operating_unit_readonly = False
-        user_role_label = 'Enterprise Monitoring (Planning & HR)'
+        user_role_label = 'Enterprise Monitoring (Planning & People Performance and Development Directorate)'
         ou_rec = None
 
         if not (is_admin or is_planning or is_hr):
@@ -52,21 +67,14 @@ class PerformanceDashboard(models.Model):
                 ou_rec = emp.default_operating_unit_id if (emp and emp.default_operating_unit_id) else (emp.operating_unit_ids[0] if (emp and emp.operating_unit_ids) else False)
                 operating_unit_id = ou_rec.id if ou_rec else None
 
-        FiscalYear = self.env['performance.fiscal.year']
-        Period = self.env['appraisal.period']
         OperatingUnit = self.env['operating.unit']
         Department = self.env['hr.department']
 
-        all_fy = FiscalYear.search([], order='id desc')
-        all_periods = Period.search([], order='id asc')
         if operating_unit_readonly and ou_rec:
             all_ou = ou_rec
         else:
             all_ou = OperatingUnit.search([], order='name asc')
         all_dept = Department.search([], order='name asc')
-
-        if not fiscal_year_id and all_fy:
-            fiscal_year_id = all_fy[0].id
 
         # Determine if Department Filter should be displayed:
         # 1. Managers (Tier 2 and Tier 3) monitor work units/teams, so department filter is not applicable.
@@ -574,6 +582,7 @@ class PerformanceDashboard(models.Model):
         t1_uncovered = [] if t1_has_sc else [t1_ceo_info]
 
         return {
+            'is_employee_view': False,
             'position_coverage': {
                 'tier1': {
                     'ceo': t1_ceo_info,
@@ -660,4 +669,301 @@ class PerformanceDashboard(models.Model):
                 'rejections': rejections_list[:15],
                 'pending': pending_list[:15],
             }
+        }
+
+    @api.model
+    def _get_employee_dashboard_data(self, user, emp, all_fy, all_periods, fiscal_year_id, appraisal_period_id):
+        """Aggregate personal scorecard, appraisal, allocation, KPI lines, and supervisor feedback for Employee-role users."""
+        user_emps = (user.sudo().employee_ids | user.sudo().employee_id).filtered(lambda e: e.id)
+        emp_ids = user_emps.ids
+        emp_rec = emp or user_emps[:1]
+
+        base_emp_domain = ['|', ('employee_id', 'in', emp_ids), ('employee_id.user_id', '=', user.id)] if emp_ids else [('employee_id.user_id', '=', user.id)]
+        period_domain = list(base_emp_domain)
+        if fiscal_year_id and fiscal_year_id != 'all':
+            try:
+                period_domain.append(('fiscal_year_id', '=', int(fiscal_year_id)))
+            except (ValueError, TypeError):
+                pass
+        if appraisal_period_id and appraisal_period_id != 'all':
+            try:
+                period_domain.append(('appraisal_period_id', '=', int(appraisal_period_id)))
+            except (ValueError, TypeError):
+                pass
+
+        T3Sc = self.env['t3.scorecard']
+        T3App = self.env['t3.appraisal']
+        Feedback = self.env['supervisor.feedback']
+
+        scorecards = T3Sc.search(period_domain + [('state', '!=', 'draft')], order='id desc')
+        appraisals = T3App.search(period_domain + [('state', '!=', 'draft')], order='id desc')
+        feedbacks = Feedback.search(period_domain + [('state', 'in', ['submitted', 'replied'])], order='feedback_date desc, id desc')
+
+        latest_sc = scorecards[:1]
+        latest_app = appraisals[:1]
+        latest_fb = feedbacks[:1]
+
+        sc_state_labels = dict(T3Sc._fields['state'].selection)
+        app_state_labels = dict(T3App._fields['state'].selection)
+        fb_state_labels = dict(Feedback._fields['state'].selection)
+
+        def _emp_status_counts(records, is_sc=False):
+            counts = {'notified': 0, 'accepted': 0, 'confirmed': 0, 'rejected': 0, 'total': len(records)}
+            for r in records:
+                st = r.state
+                if st in ('accepted', 'auto_accepted'):
+                    counts['accepted'] += 1
+                elif is_sc and st in ('confirmed', 'appraisal_started', 'completed'):
+                    counts['confirmed'] += 1
+                elif st in counts:
+                    counts[st] += 1
+            return counts
+
+        sc_status_counts = _emp_status_counts(scorecards, is_sc=True)
+        app_status_counts = _emp_status_counts(appraisals, is_sc=False)
+
+        # Full list of notified+ scorecards & appraisals across the selected fiscal year (employees must not see drafts)
+        fy_emp_domain = list(base_emp_domain) + [('state', '!=', 'draft')]
+        if fiscal_year_id and fiscal_year_id != 'all':
+            try:
+                fy_emp_domain.append(('fiscal_year_id', '=', int(fiscal_year_id)))
+            except (ValueError, TypeError):
+                pass
+        all_fy_scorecards = T3Sc.search(fy_emp_domain, order='id desc')
+        all_fy_appraisals = T3App.search(fy_emp_domain, order='id desc')
+
+        scorecard_rows = [
+            {
+                'id': sc.id,
+                'name': sc.planning_name or sc.display_name,
+                'fiscal_year': sc.fiscal_year_id.name if sc.fiscal_year_id else '',
+                'period': sc.appraisal_period_id.name if sc.appraisal_period_id else '',
+                'weight': round(sc.total_weight or 0.0, 2),
+                'kpi_count': len(sc.line_ids),
+                'accept_by': str(sc.accept_by) if sc.accept_by else False,
+                'state': sc.state,
+                'state_label': sc_state_labels.get(sc.state, sc.state),
+                'needs_acceptance': sc.state == 'notified',
+                'is_accepted_or_done': sc.state in ('accepted', 'auto_accepted', 'confirmed', 'appraisal_started', 'completed'),
+            }
+            for sc in all_fy_scorecards
+        ]
+        appraisal_rows = [
+            {
+                'id': app.id,
+                'name': app.name or app.display_name,
+                'fiscal_year': app.fiscal_year_id.name if app.fiscal_year_id else '',
+                'period': app.appraisal_period_id.name if app.appraisal_period_id else '',
+                'own_score': round(app.employee_score or 0.0, 2),
+                'ou_score': round(app.work_unit_score or 0.0, 2),
+                'avg_score': round(app.average_score or app.employee_score or 0.0, 2),
+                'rating': app.performance_rating or 'Pending',
+                'accept_by': str(app.accept_by) if app.accept_by else False,
+                'state': app.state,
+                'state_label': app_state_labels.get(app.state, app.state),
+                'needs_acceptance': app.state == 'notified',
+                'is_accepted_or_done': app.state in ('accepted', 'auto_accepted', 'confirmed'),
+            }
+            for app in all_fy_appraisals
+        ]
+
+        # Action-required alerts (notified scorecards/appraisals + submitted feedback awaiting employee reply)
+        alerts = []
+        for sc in scorecards.filtered(lambda r: r.state == 'notified'):
+            alerts.append({
+                'kind': 'scorecard',
+                'model': 't3.scorecard',
+                'res_id': sc.id,
+                'title': f"Accept Scorecard: {sc.planning_name or sc.display_name}",
+                'subtitle': f"Accept By: {sc.accept_by}" if sc.accept_by else "Action required before deadline",
+                'btn_label': 'Review & Accept',
+            })
+        for app in appraisals.filtered(lambda r: r.state == 'notified'):
+            alerts.append({
+                'kind': 'appraisal',
+                'model': 't3.appraisal',
+                'res_id': app.id,
+                'title': f"Accept Appraisal: {app.name or app.display_name}",
+                'subtitle': f"Score: {round(app.average_score or app.employee_score or 0.0, 2)}% · Accept By: {app.accept_by}" if app.accept_by else f"Final Score: {round(app.average_score or app.employee_score or 0.0, 2)}%",
+                'btn_label': 'Review & Accept',
+            })
+        for fb in feedbacks.filtered(lambda r: r.state == 'submitted'):
+            alerts.append({
+                'kind': 'feedback',
+                'model': 'supervisor.feedback',
+                'res_id': fb.id,
+                'title': f"Reply to Supervisor Feedback: {fb.name}",
+                'subtitle': f"From {fb.supervisor_id.sudo().name if fb.supervisor_id else 'Supervisor'} — Strengths, Weaknesses & Recommendations",
+                'btn_label': 'Reply Now',
+            })
+
+        # Balanced Scorecard Perspective breakdown & KPI lines
+        persp_stats = {}
+        kpi_lines = []
+        if latest_app and latest_app.line_ids:
+            for line in latest_app.line_ids:
+                pname = line.perspective_id.sudo().name if line.perspective_id else 'General'
+                if pname not in persp_stats:
+                    persp_stats[pname] = {'weight': 0.0, 'score': 0.0}
+                persp_stats[pname]['weight'] += (line.weight or 0.0)
+                persp_stats[pname]['score'] += (line.appraised_score or 0.0)
+                kpi_lines.append({
+                    'id': line.id,
+                    'measure': line.job_measure_id.sudo().name if line.job_measure_id else '-',
+                    'perspective': pname,
+                    'weight': round(line.weight or 0.0, 2),
+                    'target': round(line.target or 0.0, 2),
+                    'uploaded_value': round(line.uploaded_value or 0.0, 2),
+                    'accomplishment': round(line.accomplishment_percent or 0.0, 2),
+                    'score': round(line.appraised_score or 0.0, 2),
+                    'rating': line.appraisal_rating or '-',
+                })
+        elif latest_sc and latest_sc.line_ids:
+            sc_period_type = detect_period_type(
+                period_rec=latest_sc.appraisal_period_id,
+                start_date=latest_sc.start_date,
+                end_date=latest_sc.end_date,
+                fiscal_year=latest_sc.fiscal_year_id,
+            )
+            for line in latest_sc.line_ids:
+                pname = line.perspective_id.sudo().name if line.perspective_id else 'General'
+                if pname not in persp_stats:
+                    persp_stats[pname] = {'weight': 0.0, 'score': 0.0}
+                persp_stats[pname]['weight'] += (line.weight or 0.0)
+                sc_target = get_target_for_period(line, sc_period_type) or line.annual_target or line.h1_target or line.h2_target or line.q1_target or line.q3_target or 0.0
+                kpi_lines.append({
+                    'id': line.id,
+                    'measure': line.job_measure_id.sudo().name if line.job_measure_id else '-',
+                    'perspective': pname,
+                    'weight': round(line.weight or 0.0, 2),
+                    'target': round(sc_target, 2),
+                    'uploaded_value': 0.0,
+                    'accomplishment': 0.0,
+                    'score': 0.0,
+                    'rating': 'Planned',
+                })
+
+        persp_labels = list(persp_stats.keys())
+        persp_targets = [round(persp_stats[p]['weight'], 2) for p in persp_labels]
+        persp_accomplished = [round(persp_stats[p]['score'], 2) for p in persp_labels]
+
+        # Period-over-period appraisal trend (notified+ across all fiscal years for this employee)
+        all_emp_apps = T3App.search(base_emp_domain + [('state', '!=', 'draft')], order='fiscal_year_id asc, appraisal_period_id asc, id asc', limit=8)
+        trend_list = [
+            {
+                'id': a.id,
+                'label': f"{a.fiscal_year_id.name or ''} {a.appraisal_period_id.name or ''}".strip() or a.name,
+                'own_score': round(a.employee_score or 0.0, 2),
+                'ou_score': round(a.work_unit_score or 0.0, 2),
+                'avg_score': round(a.average_score or a.employee_score or 0.0, 2),
+                'rating': a.performance_rating or '-',
+                'state': app_state_labels.get(a.state, a.state) if a.state else '-',
+            }
+            for a in all_emp_apps
+        ]
+
+        # Allocation info from latest appraisal or work unit allocation rule
+        alloc_label = '100% Own Score'
+        ou_score_val = round(latest_app.work_unit_score or 0.0, 2) if latest_app else 0.0
+        app_ou = (
+            (latest_app.operating_unit_id if latest_app and latest_app.operating_unit_id else False)
+            or (emp_rec.default_operating_unit_id if emp_rec and hasattr(emp_rec, 'default_operating_unit_id') else False)
+        )
+        wu_type = getattr(app_ou.sudo(), 'work_unit_type', False) if app_ou else False
+        if wu_type and 'performance.score.allocation' in self.env:
+            alloc = self.env['performance.score.allocation'].sudo().search([
+                ('work_unit_type', '=', wu_type),
+                ('active', '=', True),
+            ], limit=1)
+            if alloc:
+                alloc_label = f"{alloc.employee_weight:.0f}% Own + {alloc.work_unit_weight:.0f}% Work Unit"
+
+        emp_ou = (
+            (latest_app.operating_unit_id if latest_app and latest_app.operating_unit_id else False)
+            or (latest_sc.operating_unit_id if latest_sc and latest_sc.operating_unit_id else False)
+            or (emp_rec.default_operating_unit_id if emp_rec and hasattr(emp_rec, 'default_operating_unit_id') else False)
+        )
+        emp_job = (
+            (latest_app.job_id if latest_app and latest_app.job_id else False)
+            or (latest_sc.job_id if latest_sc and latest_sc.job_id else False)
+            or (emp_rec.job_id if emp_rec else False)
+        )
+
+        pending_action_count = len(alerts)
+        return {
+            'is_employee_view': True,
+            'filters': {
+                'fiscal_years': [{'id': fy.id, 'name': fy.name} for fy in all_fy],
+                'appraisal_periods': [{'id': p.id, 'name': p.name, 'code': p.code} for p in all_periods],
+                'operating_units': [],
+                'departments': [],
+                'selected_fiscal_year_id': fiscal_year_id,
+                'selected_appraisal_period_id': appraisal_period_id,
+                'selected_tier': 't3',
+                'selected_operating_unit_id': None,
+                'selected_department_id': None,
+                'tier_readonly': True,
+                'operating_unit_readonly': True,
+                'user_role_label': 'My Performance Hub',
+                'is_manager': False,
+                'show_department_filter': False,
+            },
+            'kpis': {
+                'pending_count': pending_action_count,
+                'rejected_count': len(scorecards.filtered(lambda r: r.state == 'rejected')) + len(appraisals.filtered(lambda r: r.state == 'rejected')),
+                'average_score': round((latest_app.average_score or latest_app.employee_score or 0.0), 2) if latest_app else 0.0,
+            },
+            'employee_data': {
+                'employee_name': emp_rec.sudo().name if emp_rec else user.name,
+                'job_title': emp_job.sudo().name if emp_job else 'Employee',
+                'operating_unit': emp_ou.sudo().name if emp_ou else '',
+                'alerts': alerts,
+                'scorecard': {
+                    'id': latest_sc.id if latest_sc else False,
+                    'state': latest_sc.state if latest_sc else False,
+                    'state_label': sc_state_labels.get(latest_sc.state, latest_sc.state) if latest_sc else 'Not Created',
+                    'total_weight': round(latest_sc.total_weight or 0.0, 2) if latest_sc else 0.0,
+                    'kpi_count': len(latest_sc.line_ids) if latest_sc else 0,
+                    'accept_by': str(latest_sc.accept_by) if (latest_sc and latest_sc.accept_by) else False,
+                },
+                'appraisal': {
+                    'id': latest_app.id if latest_app else False,
+                    'state': latest_app.state if latest_app else False,
+                    'state_label': app_state_labels.get(latest_app.state, latest_app.state) if latest_app else 'Not Created',
+                    'own_score': round(latest_app.employee_score or 0.0, 2) if latest_app else 0.0,
+                    'ou_score': ou_score_val,
+                    'alloc_label': alloc_label,
+                    'average_score': round((latest_app.average_score or latest_app.employee_score or 0.0), 2) if latest_app else 0.0,
+                    'rating': (latest_app.performance_rating or 'Pending') if latest_app else 'Pending',
+                    'accept_by': str(latest_app.accept_by) if (latest_app and latest_app.accept_by) else False,
+                },
+                'feedback': {
+                    'id': latest_fb.id if latest_fb else False,
+                    'name': latest_fb.name if latest_fb else '',
+                    'supervisor': latest_fb.supervisor_id.sudo().name if (latest_fb and latest_fb.supervisor_id) else '',
+                    'date': str(latest_fb.feedback_date) if (latest_fb and latest_fb.feedback_date) else '',
+                    'state': latest_fb.state if latest_fb else False,
+                    'state_label': fb_state_labels.get(latest_fb.state, latest_fb.state) if latest_fb else 'No Feedback Yet',
+                    'strengths_replied': bool(latest_fb and (latest_fb.strengths_reply or '').strip()),
+                    'weaknesses_replied': bool(latest_fb and (latest_fb.weaknesses_reply or '').strip()),
+                    'recommendation_replied': bool(latest_fb and (latest_fb.recommendation_reply or '').strip()),
+                    'total_count': len(feedbacks),
+                },
+                'kpi_lines': kpi_lines,
+                'trend': trend_list,
+                'sc_status_counts': sc_status_counts,
+                'app_status_counts': app_status_counts,
+                'scorecard_rows': scorecard_rows,
+                'appraisal_rows': appraisal_rows,
+            },
+            'charts': {
+                'perspective': {
+                    'labels': persp_labels,
+                    'target': persp_targets,
+                    'accomplished': persp_accomplished,
+                },
+                'bell_curve': {'labels': [], 'data': []},
+                'department_scores': {'labels': [], 'data': []},
+                'ou_scores': {'labels': [], 'data': []},
+            },
         }

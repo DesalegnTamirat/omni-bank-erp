@@ -174,7 +174,16 @@ class HelpdeskTicketDoneWizard(models.TransientModel):
             or getattr(user, "helpdesk_role", "") in ("back_line", "contact_center_back_line", "team_leader", "contact_center_team_leader", "contact_center_director", "manager", "admin")
         )
 
-        if is_frontline and not is_backline and not ticket.is_audit_approved:
+        # A user has exactly one Helpdesk role. The role decides the route, so a Front-line
+        # agent who also holds a Back-line group still sends the ticket to Review.
+        role = getattr(user, "helpdesk_role", "") or ""
+        routes_to_review = (
+            role in ("contact_center", "contact_center_front_line", "front_line")
+            if role
+            else (is_frontline and not is_backline)
+        )
+
+        if routes_to_review and not ticket.is_audit_approved:
             # Once Front-line Agent initiates resolution (fresolve), it moves to Review Stage
             # where Contact Center Back-line Team (Getaye) audits and approves the registered case.
             review_stage = self.env["helpdesk.ticket.stage"].search(
@@ -246,25 +255,62 @@ class HelpdeskTicketDoneWizard(models.TransientModel):
                     [("closed", "=", True)], limit=1
                 )
 
+            fl_submitter = ticket.review_submitted_by_id
+            if not fl_submitter and ticket.is_under_review:
+                fl_submitter = (
+                    (
+                        ticket.contact_center_agent_id.user_id
+                        if ticket.contact_center_agent_id and ticket.contact_center_agent_id.user_id
+                        else False
+                    )
+                    or (
+                        ticket.create_uid
+                        if ticket.create_uid and not ticket.create_uid.share and ticket.create_uid.id not in (1, 2)
+                        else False
+                    )
+                )
+
             if done_stage:
                 vals["stage_id"] = done_stage.id
             vals["is_resolved"] = True
-            vals["resolved_by_id"] = user.id
+            vals["is_under_review"] = False
             vals["closed_date"] = fields.Datetime.now()
-            if is_frontline and ticket.review_submitted_by_id:
-                vals["user_id"] = ticket.review_submitted_by_id.id
+
+            is_backline_confirming_fl = bool(
+                is_backline
+                and fl_submitter
+                and fl_submitter.id != user.id
+                and not ticket.is_escalated
+                and ticket.escalation_level <= 1
+            )
+            if is_backline_confirming_fl:
+                # Back-line auditing/confirming a Front-line resolution:
+                # Back-line gets reviewed_by_id credit; Front-line keeps resolved_by_id and assignee.
+                vals["reviewed_by_id"] = user.id
+                vals["reviewed_at"] = fields.Datetime.now()
+                vals["review_decision"] = "approved"
+                vals["is_audit_approved"] = True
+                vals["resolved_by_id"] = fl_submitter.id
+                vals["user_id"] = fl_submitter.id
+                resolver_user = fl_submitter
+            else:
+                resolver_user = fl_submitter if (is_frontline and fl_submitter) else user
+                vals["resolved_by_id"] = resolver_user.id
+                if fl_submitter and (is_frontline or not ticket.is_escalated):
+                    vals["user_id"] = fl_submitter.id
 
             ticket.sudo().with_context(from_done_wizard=True, skip_ou_user_constraint=True).write(vals)
 
-            auditor_info = f"<br/>• <strong>Audit Verified By:</strong> {ticket.reviewed_by_id.name}" if ticket.reviewed_by_id else ""
-            ticket.sudo().message_post(
+            auditor_user = user if is_backline_confirming_fl else ticket.reviewed_by_id
+            auditor_info = f"<br/>• <strong>Audit Verified By:</strong> {auditor_user.name}" if auditor_user else ""
+            ticket.with_context(mail_notify_force_send=False).sudo().message_post(
                 body=_(
-                    "<div><strong>🎉 Ticket Officially Resolved by Front-line Agent %s</strong><br/>"
-                    "• <strong>Resolved By:</strong> %s (Front-line)%s<br/>"
+                    "<div><strong>🎉 Ticket Officially Resolved by Agent %s</strong><br/>"
+                    "• <strong>Resolved By:</strong> %s%s<br/>"
                     "• <strong>Root Case:</strong> %s<br/>"
                     "• <strong>Resolution:</strong> %s<br/>"
                     "• <strong>Status:</strong> Case transitioned to <strong>Resolved</strong>.</div>"
-                ) % (user.name, user.name, auditor_info, root_case_val, response_text),
+                ) % (resolver_user.name, resolver_user.name, auditor_info, root_case_val, response_text),
                 author_id=user.partner_id.id,
                 subtype_xmlid="mail.mt_comment",
                 body_is_html=True,
@@ -307,13 +353,13 @@ class HelpdeskTicketDoneWizard(models.TransientModel):
                 "content": full_content,
                 "state": "published",
             })
-            ticket.kb_article_id = kb_article.id
+            ticket.with_context(mail_notrack=True, skip_ou_user_constraint=True).sudo().write({"kb_article_id": kb_article.id})
 
         # Post chatter note
         kb_note = f"<br/>• <strong>Knowledge Base Article:</strong> {kb_article.name} (Published)" if kb_article else ""
         if is_esc:
             escalater_note = f"<br/>• <strong>Initial Escalater Response:</strong> {ticket.agent_action_taken}" if ticket.agent_action_taken else ""
-            ticket.sudo().message_post(
+            ticket.with_context(bunna_suppress_follower_notify=True, mail_notify_force_send=False).sudo().message_post(
                 body=f"<div><strong>✅ Ticket Resolved</strong><br/>"
                      f"• <strong>Resolved By (Escalated Specialist):</strong> {self.env.user.name}"
                      f"{escalater_note}<br/>"
@@ -324,7 +370,7 @@ class HelpdeskTicketDoneWizard(models.TransientModel):
                 body_is_html=True,
             )
         else:
-            ticket.sudo().message_post(
+            ticket.with_context(bunna_suppress_follower_notify=True, mail_notify_force_send=False).sudo().message_post(
                 body=f"<div><strong>✅ Ticket Resolved</strong><br/>"
                      f"• <strong>Resolved By:</strong> {self.env.user.name}<br/>"
                      f"• <strong>Agent Response:</strong> {response_text}"

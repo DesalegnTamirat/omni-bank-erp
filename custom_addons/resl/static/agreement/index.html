@@ -36,7 +36,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:16p
 .slot .ln span{white-space:nowrap}
 .sig{position:absolute;border:1.5px dashed #2a7a2a;background:rgba(93,240,93,.35);display:flex;align-items:center;justify-content:center;color:#155;font:600 11px system-ui;cursor:pointer;text-align:center;overflow:hidden;line-height:1.2}
 .sig.ok{background:transparent;border-color:transparent;color:#0a1f6b;font:700 12px system-ui,sans-serif}
-.sig.todo{cursor:pointer}
+.sig.todo{cursor:pointer;transition:filter .12s,transform .08s}
 .sig.err{outline:2px solid var(--bad)}
 .sig img{max-width:100%;max-height:100%;display:block}
 aside{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -55,7 +55,6 @@ button.p:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 button.p.busy,button.p:disabled{opacity:.75;cursor:progress;pointer-events:none}
 button.p.busy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-2px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:rslspin .6s linear infinite}
 @keyframes rslspin{to{transform:rotate(360deg)}}
-.sig.todo{transition:filter .12s,transform .08s}
 .sig.todo:hover{filter:brightness(.95);box-shadow:0 0 0 2px #2a7a2a inset}
 .sig.todo:active{transform:scale(.97)}
 .sig.busy{opacity:.6;cursor:progress;pointer-events:none}

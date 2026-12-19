@@ -6,6 +6,7 @@
             <field name="name">Helpdesk Ticket — Rating Request</field>
             <field name="model_id" ref="bunna_helpdesk.model_helpdesk_ticket" />
             <field name="email_from">{{object.company_id.partner_id.email or 'support@bunnabanksc.com'}}</field>
+            <field name="email_to">{{object.partner_email or object.partner_id.email or ''}}</field>
             <field name="subject">Bunna Bank: How was your experience? (Ticket {{object.number}})</field>
             <field name="partner_to">{{object.partner_id.id}}</field>
             <field name="auto_delete" eval="False" />
@@ -73,12 +74,12 @@
                                         <tr>
                                             <td valign="top" style="font-size: 14px; line-height: 1.6; color: #334155;">
                                                 <p style="margin-top: 0; margin-bottom: 16px; font-size: 15px;">
-                                                    Hello <strong style="color: #0f172a;"><t t-out="object.partner_id.name or 'Valued Customer'" /></strong>,
+                                                    Hello <strong style="color: #0f172a;"><t t-out="object.partner_id.name or object.partner_name or 'Valued Customer'" /></strong>,
                                                 </p>
                                                 <p style="margin-bottom: 20px;">
                                                     Your support ticket <strong style="color: #541718;"><t t-out="object.number" /> — "<t t-out="object.name" />"</strong> has recently been resolved. Your satisfaction is our highest priority, and we would greatly value your brief feedback!
                                                 </p>
-                                                <t t-set="access_token" t-value="object._rating_get_access_token()"/>
+                                                <t t-set="access_token" t-value="object.sudo()._rating_get_access_token()"/>
                                                 <div style="text-align: center; margin: 28px 0; background-color: #fdfaf7; border: 1px solid #f3d7c5; border-radius: 8px; padding: 20px;">
                                                     <p style="font-weight: 600; font-size: 14px; margin-top: 0; margin-bottom: 14px; color: #541718;">
                                                         How was your support experience?

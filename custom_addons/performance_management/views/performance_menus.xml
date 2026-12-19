@@ -28,6 +28,13 @@
               parent="menu_performance_management_root"
               sequence="20"/>
 
+    <menuitem id="menu_supervisor_feedback"
+              name="Feedback"
+              parent="menu_performance_management_root"
+              action="action_supervisor_feedback"
+              groups="performance_management.group_performance_user"
+              sequence="25"/>
+
     <menuitem id="menu_automation"
               name="Automation"
               parent="menu_performance_management_root"

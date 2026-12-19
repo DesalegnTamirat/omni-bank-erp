@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ── Module Access Policy: List View ──────────────────────────────── -->
+    <record id="view_audit_module_access_policy_tree" model="ir.ui.view">
+        <field name="name">audit.module.access.policy.tree</field>
+        <field name="model">audit.module.access.policy</field>
+        <field name="arch" type="xml">
+            <list string="Module Access Policies"
+                  decoration-danger="access_enabled == False"
+                  decoration-warning="denied_group_ids != False">
+                <header>
+                    <button name="action_sync_modules"
+                            string="Sync Installed Modules"
+                            type="object"
+                            class="btn-primary"
+                            display="always"/>
+                </header>
+                <field name="module_id" readonly="1" optional="hide"/>
+                <field name="name" string="Module Name" readonly="1"/>
+                <field name="module_name" string="Module Technical Name" readonly="1"/>
+                <field name="application" string="App" widget="boolean" readonly="1" optional="show"/>
+                <field name="allowed_group_ids" widget="many2many_tags" string="Allowed Groups"/>
+                <field name="denied_group_ids" widget="many2many_tags" string="Denied Groups"/>
+                <field name="access_enabled" string="Access Enabled" widget="boolean_toggle"/>
+                <field name="description" string="Description" optional="show"/>
+                <field name="active" string="Active" widget="boolean_toggle" optional="show"/>
+                <field name="menu_count" string="Menus" optional="hide"/>
+                <button name="action_view_module_menus"
+                        string="Menus"
+                        type="object"
+                        icon="fa-sitemap"
+                        class="btn-link"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- ── Module Access Policy: Form View ──────────────────────────────── -->
+    <record id="view_audit_module_access_policy_form" model="ir.ui.view">
+        <field name="name">audit.module.access.policy.form</field>
+        <field name="model">audit.module.access.policy</field>
+        <field name="arch" type="xml">
+            <form string="Module Access Policy">
+                <header>
+                    <button name="action_sync_modules"
+                            string="Sync Installed Modules"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-refresh"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_module_menus"
+                                type="object"
+                                icon="fa-sitemap"
+                                class="oe_stat_button">
+                            <field name="menu_count" widget="statinfo" string="Menus"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Disabled" bg_color="text-bg-danger"
+                            invisible="access_enabled == True"/>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-secondary"
+                            invisible="active == True"/>
+                    <group>
+                        <group string="Module Details">
+                            <field name="module_id" options="{'no_create': True}"/>
+                            <field name="name"/>
+                            <field name="module_name"/>
+                            <field name="application"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Access Authorization Rules">
+                            <field name="access_enabled"/>
+                            <field name="allowed_group_ids" widget="many2many_tags"/>
+                            <field name="denied_group_ids" widget="many2many_tags"/>
+                        </group>
+                    </group>
+                    <group string="Policy Purpose">
+                        <field name="description" nolabel="1" placeholder="Describe why access to this module is restricted or allowed..."/>
+                    </group>
+                    <div class="alert alert-warning mt-2" role="alert">
+                        <strong>Conflict Resolution Precedence:</strong>
+                        <ul class="mb-0 mt-1">
+                            <li><b>Access Enabled = False</b> blocks all non-privileged access to this module.</li>
+                            <li><b>Denied Groups</b> ALWAYS take priority over <b>Allowed Groups</b> and implied group inheritance.</li>
+                            <li><b>Tip:</b> Avoid adding baseline group <i>Internal User</i> to Denied Groups unless all internal users should be blocked; use <b>Allowed Groups</b> to restrict a module solely to specific administrator groups.</li>
+                        </ul>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- ── Module Access Policy: Search View ────────────────────────────── -->
+    <record id="view_audit_module_access_policy_search" model="ir.ui.view">
+        <field name="name">audit.module.access.policy.search</field>
+        <field name="model">audit.module.access.policy</field>
+        <field name="arch" type="xml">
+            <search string="Search Module Access Policies">
+                <field name="name" string="Module Name"/>
+                <field name="module_name" string="Technical Name"/>
+                <field name="description"/>
+                <filter name="filter_apps" string="Applications Only" domain="[('application', '=', True)]"/>
+                <filter name="filter_restricted" string="With Group Restrictions"
+                        domain="['|', '|', ('allowed_group_ids', '!=', False), ('denied_group_ids', '!=', False), ('access_enabled', '=', False)]"/>
+                <filter name="filter_disabled" string="Access Disabled" domain="[('access_enabled', '=', False)]"/>
+                <filter name="filter_archived" string="Inactive Policies" domain="[('active', '=', False)]"/>
+                <separator/>
+                <filter name="group_by_app" string="Group by Application" context="{'group_by': 'application'}"/>
+                <filter name="group_by_enabled" string="Group by Access Enabled" context="{'group_by': 'access_enabled'}"/>
+            </search>
+        </field>
+    </record>
+
+    <!-- ── Window Action ────────────────────────────────────────────────── -->
+    <record id="action_audit_module_access_policy" model="ir.actions.act_window">
+        <field name="name">Module Access Policies</field>
+        <field name="res_model">audit.module.access.policy</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_audit_module_access_policy_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No module access policies configured yet.
+            </p>
+            <p>
+                Click <b>Sync Installed Modules</b> to populate all installed Odoo and custom modules and configure
+                <b>Allowed Groups</b>, <b>Denied Groups</b>, or <b>Access Enabled</b>.
+            </p>
+        </field>
+    </record>
+
+    <!-- ── Settings -> Users & Companies -> Module Access Policies ──────── -->
+    <menuitem id="menu_settings_module_access_policies"
+              name="Module Access Policies"
+              parent="base.menu_users"
+              action="action_audit_module_access_policy"
+              sequence="35"
+              groups="base.group_system,audit_trail.group_audit_manager"/>
+
+    <!-- Auto-populate installed modules on install / upgrade -->
+    <function model="audit.module.access.policy" name="_sync_modules_internal"/>
+
+</odoo>

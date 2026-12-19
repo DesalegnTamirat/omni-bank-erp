@@ -13,3 +13,20 @@ tr.o_group_header {
         margin-inline-end: 0.35rem;
     }
 }
+
+td.o_pbms_month_copy_range {
+    background-color: rgba(84, 23, 24, 0.14) !important;
+    box-shadow: inset 0 0 0 1px rgba(84, 23, 24, 0.55);
+}
+
+.o_pbms_copy_month_button,
+.o_pbms_paste_month_button {
+    color: #541718;
+    vertical-align: middle;
+
+    &:hover,
+    &:focus {
+        color: #7a2729;
+        background-color: rgba(84, 23, 24, 0.08);
+    }
+}

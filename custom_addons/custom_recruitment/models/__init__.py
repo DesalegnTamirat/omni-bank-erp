@@ -39,6 +39,9 @@ from . import transfer_assessment
 from . import ats_news
 from . import recruitment_selection_minute
 from . import recruitment_manpower_dashboard_service
+from . import operating_unit_job_position
+from . import recruitment_efficiency_analytics
+from . import movement_tracking_reports
 from . import recruitment_employment_letter
 from . import recruitment_signatory_config
 from . import ir_ui_menu

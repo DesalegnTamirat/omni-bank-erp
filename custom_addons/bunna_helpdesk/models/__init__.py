@@ -29,3 +29,6 @@ from . import hr_employee
 from . import helpdesk_ticket_policy
 from . import helpdesk_ticket_escalation_popup
 from . import hr_org_cache
+from . import helpdesk_team_hierarchy
+from . import helpdesk_report_fields
+from . import helpdesk_knowledge_hierarchy

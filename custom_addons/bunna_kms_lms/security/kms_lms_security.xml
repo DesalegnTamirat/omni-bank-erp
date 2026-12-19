@@ -72,6 +72,7 @@
     <!-- Enforce Record Rules & Multi-Company Isolation (always updated on module upgrade) -->
     <data noupdate="0">
         <function model="kms.lms.config" name="_reset_kms_rule_noupdate"/>
+        <function model="kms.lms.config" name="_migrate_binary_attachments_to_base64"/>
         <!-- Multi-Company Isolation Rules -->
         <record id="rule_kms_document_company" model="ir.rule">
             <field name="name">KMS Documents: Multi-Company</field>
@@ -293,16 +294,18 @@
             <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
         </record>
 
-        <!-- Allow KMS/LMS users to read SME Directory Experts & Approved Mentors despite strict HR hierarchy -->
+        <!-- Deactivated: KMS Directory/Mentor views use scoped context & sudo computed/related fields;
+             keeping a direct hr.employee rule leaked Experts/Mentors into Employee Master for all staff. -->
         <record id="rule_hr_employee_kms_public_profiles" model="ir.rule">
-            <field name="name">HR Employee: Read Directory Experts &amp; Approved Mentors for KMS</field>
+            <field name="name">HR Employee: Read Directory Experts &amp; Approved Mentors for KMS (Disabled)</field>
             <field name="model_id" ref="hr.model_hr_employee"/>
             <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="active" eval="False"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
-            <field name="domain_force">['|', ('id', 'in', user.env['kms.expert.directory'].sudo().search([]).mapped('employee_id').ids if 'kms.expert.directory' in user.env else []), ('id', 'in', user.env['kms.mentor.profile'].sudo().search([('state', '=', 'approved')]).mapped('employee_id').ids if 'kms.mentor.profile' in user.env else [])]</field>
+            <field name="domain_force">[('id', '=', False)]</field>
         </record>
 
         <!-- Allow KMS/LMS Content Owners, Reviewers, Managers & Auditors to select/read employees for Target Groups & Capture -->

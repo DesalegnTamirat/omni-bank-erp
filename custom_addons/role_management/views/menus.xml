@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Top-level app, visible to Role Management Viewer and above -->
+    <menuitem id="menu_auto_role_root" name="Role Management" sequence="95"
+              groups="role_management.group_role_viewer"
+              web_icon="role_management,static/description/icon.png"/>
+
+    <!-- 0. Dashboard -->
+    <menuitem id="menu_auto_role_dashboard" name="Dashboard" parent="menu_auto_role_root"
+              action="action_role_overview_dashboard" sequence="5"/>
+
+    <!-- 1. Rules -->
+    <menuitem id="menu_auto_role_rules" name="Rules" parent="menu_auto_role_root"
+              action="action_auto_role_rule" sequence="10"/>
+
+    <!-- 1.5 Combined Header: Role Assignment (Assign Employee Roles, Temporary Roles, Role Bundles) -->
+    <menuitem id="menu_auto_role_assignment" name="Role Assignment" parent="menu_auto_role_root"
+              sequence="15"/>
+        <menuitem id="menu_hr_role_assign_wizard" name="Assign Employee Roles" parent="menu_auto_role_assignment"
+                  groups="role_management.group_role_user"
+                  action="action_hr_role_assign_wizard" sequence="10"/>
+        <menuitem id="menu_auto_role_temporary" name="Temporary Roles" parent="menu_auto_role_assignment"
+                  action="action_auto_role_temporary" sequence="20"/>
+        <menuitem id="menu_hr_role_user_status_wizard" name="Enable / Disable Users" parent="menu_auto_role_assignment"
+                  groups="role_management.group_role_admin"
+                  action="action_hr_role_user_status_wizard" sequence="25"/>
+        <menuitem id="menu_auto_role_bundles" name="Role Bundles" parent="menu_auto_role_assignment"
+                  action="action_auto_role_bundle" sequence="30"/>
+
+    <!-- 2. Combined Header: Access & Audit Logs (Viewer and above) -->
+    <menuitem id="menu_auto_role_monitoring" name="Access &amp; Audit Logs" parent="menu_auto_role_root"
+              sequence="20"/>
+        <menuitem id="menu_auto_role_group_access" name="Employees by Role" parent="menu_auto_role_monitoring"
+                  action="action_auto_role_employee_summary" sequence="5"/>
+        <menuitem id="menu_auto_role_log" name="Role Activity Logs" parent="menu_auto_role_monitoring"
+                  action="action_auto_role_log" sequence="20"/>
+
+    <!-- 3. Configuration Header (Administrator only) -->
+    <menuitem id="menu_auto_role_configuration" name="Configuration" parent="menu_auto_role_root"
+              groups="role_management.group_role_admin"
+              sequence="30"/>
+        <menuitem id="menu_auto_role_config" name="Sync Settings" parent="menu_auto_role_configuration"
+                  action="action_auto_role_config" sequence="10"/>
+        <menuitem id="menu_auto_role_notification_config" name="Role Notification Configuration"
+                  parent="menu_auto_role_configuration"
+                  action="action_auto_role_notification_config" sequence="20"/>
+        <menuitem id="menu_role_mgmt_model_access" name="Model Access Rights (ACLs)"
+                  parent="menu_auto_role_configuration"
+                  action="action_role_mgmt_model_access" sequence="30"/>
+        <menuitem id="menu_role_mgmt_record_rules" name="Record Rules"
+                  parent="menu_auto_role_configuration"
+                  action="action_role_mgmt_record_rules" sequence="40"/>
+        <menuitem id="menu_role_mgmt_security_groups" name="Security Groups &amp; Permissions"
+                  parent="menu_auto_role_configuration"
+                  action="action_role_mgmt_security_groups" sequence="50"/>
+</odoo>

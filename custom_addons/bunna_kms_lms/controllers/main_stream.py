@@ -1906,6 +1906,69 @@ button {{ background:#2563eb; color:#fff; border:none; padding:10px 18px; border
 </body></html>"""
         return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8')])
 
+    @http.route('/bunna_kms_lms/employee_avatar/<int:emp_id>', type='http', auth='user', methods=['GET'], readonly=True)
+    def kms_lms_employee_avatar(self, emp_id):
+        """Serve employee photo from employee_profile_photo, ir.attachment, or avatar_128 SVG fallback."""
+        if not request.env.user.has_group('bunna_kms_lms.group_kms_lms_employee'):
+            return Response("Access Denied", status=403)
+        emp = request.env['hr.employee'].sudo().browse(emp_id).exists()
+        if not emp:
+            return request.not_found()
+
+        raw_bytes = None
+        # 1. Check custom employee_profile_photo table directly (since /web/image bypasses hr.employee.read)
+        try:
+            from odoo.addons.hr_employee_custom.models.employee_profile import _clean_b64
+            request.env.cr.execute(
+                """
+                SELECT profile_picture
+                FROM employee_profile_photo
+                WHERE employee_id = %s
+                  AND profile_picture IS NOT NULL
+                  AND length(profile_picture) > 0
+                LIMIT 1
+                """,
+                (emp.id,),
+            )
+            row = request.env.cr.fetchone()
+            if row and row[0]:
+                cleaned = _clean_b64(row[0])
+                if cleaned:
+                    raw_bytes = base64.b64decode(cleaned)
+        except Exception as exc:
+            _logger.debug("KMS avatar employee_profile_photo lookup skipped for emp %s: %s", emp.id, exc)
+
+        # 2. Fallback to standard Odoo image attachment or initial-letter avatar_128 SVG
+        if not raw_bytes:
+            b64_data = emp.image_128 or emp.image_1920 or emp.avatar_128
+            if b64_data:
+                try:
+                    raw_bytes = base64.b64decode(b64_data)
+                except Exception:
+                    raw_bytes = None
+
+        if not raw_bytes:
+            return request.not_found()
+
+        if raw_bytes.startswith(b'\x89PNG'):
+            mimetype = 'image/png'
+        elif raw_bytes.startswith(b'GIF8'):
+            mimetype = 'image/gif'
+        elif raw_bytes.startswith(b'RIFF'):
+            mimetype = 'image/webp'
+        elif raw_bytes.lstrip().startswith((b'<svg', b'<?xml')):
+            mimetype = 'image/svg+xml'
+        else:
+            mimetype = 'image/jpeg'
+
+        return Response(
+            raw_bytes,
+            headers=[
+                ('Content-Type', mimetype),
+                ('Cache-Control', 'private, max-age=3600'),
+            ],
+        )
+
 
 class KmsWatermarkedBinary(Binary):
     """

@@ -19,7 +19,7 @@
             <field name="name">succession.critical.position.report.job.pivot</field>
             <field name="model">succession.critical.position</field>
             <field name="arch" type="xml">
-                <pivot string="Successor Pipeline by Job Position" sample="1">
+                <pivot string="Successor Pipeline by Job Position">
                     <field name="department_id" type="row"/>
                     <field name="job_id" type="row"/>
                     <field name="candidate_count" type="measure" string="Total Candidates"/>
@@ -34,7 +34,7 @@
             <field name="name">succession.critical.position.report.job.graph</field>
             <field name="model">succession.critical.position</field>
             <field name="arch" type="xml">
-                <graph string="Succession Talent Pool Strength by Job Position" type="bar" sample="1">
+                <graph string="Succession Talent Pool Strength by Job Position" type="bar">
                     <field name="job_id"/>
                     <field name="ready_now_count" type="measure"/>
                     <field name="ready_soon_count" type="measure"/>
@@ -72,7 +72,7 @@
             <field name="name">succession.candidate.report.assessment.pivot</field>
             <field name="model">succession.candidate</field>
             <field name="arch" type="xml">
-                <pivot string="Candidate Assessment Report" sample="1">
+                <pivot string="Candidate Assessment Report">
                     <field name="critical_position_id" type="row"/>
                     <field name="assessment_result" type="col"/>
                     <field name="final_assessment_score" type="measure" string="Avg Final Score"/>
@@ -86,7 +86,7 @@
             <field name="name">succession.candidate.report.assessment.graph</field>
             <field name="model">succession.candidate</field>
             <field name="arch" type="xml">
-                <graph string="Assessment Scores by Critical Position" type="bar" sample="1">
+                <graph string="Assessment Scores by Critical Position" type="bar">
                     <field name="critical_position_id"/>
                     <field name="final_assessment_score" type="measure"/>
                 </graph>
@@ -150,7 +150,7 @@
             <field name="name">succession.candidate.report.readiness.pivot</field>
             <field name="model">succession.candidate</field>
             <field name="arch" type="xml">
-                <pivot string="Candidate Readiness Report" sample="1">
+                <pivot string="Candidate Readiness Report">
                     <field name="critical_position_id" type="row"/>
                     <field name="readiness_level_id" type="col"/>
                     <field name="final_assessment_score" type="measure" string="Avg Assessment Score"/>
@@ -162,7 +162,7 @@
             <field name="name">succession.candidate.report.readiness.graph</field>
             <field name="model">succession.candidate</field>
             <field name="arch" type="xml">
-                <graph string="Talent Pool Readiness by Critical Position" type="bar" sample="1">
+                <graph string="Talent Pool Readiness by Critical Position" type="bar">
                     <field name="critical_position_id"/>
                     <field name="readiness_level_id"/>
                 </graph>
@@ -218,7 +218,7 @@
             <field name="name">succession.development.plan.report.pivot</field>
             <field name="model">succession.development.plan</field>
             <field name="arch" type="xml">
-                <pivot string="Successor Development Plans Report" sample="1">
+                <pivot string="Successor Development Plans Report">
                     <field name="department_id" type="row"/>
                     <field name="critical_position_id" type="row"/>
                     <field name="state" type="col"/>
@@ -233,7 +233,7 @@
             <field name="name">succession.development.plan.report.graph</field>
             <field name="model">succession.development.plan</field>
             <field name="arch" type="xml">
-                <graph string="Development Plans by Status &amp; Position" type="bar" sample="1">
+                <graph string="Development Plans by Status &amp; Position" type="bar">
                     <field name="critical_position_id"/>
                     <field name="state"/>
                 </graph>

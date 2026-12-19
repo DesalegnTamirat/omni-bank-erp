@@ -335,8 +335,23 @@ class InternalJobPosition(models.Model):
                     ) % "\n".join(active_cases))
 
                 # Check 1-year tenure restriction on position and location for movements:
-                # Promotion, Lateral Transfer, Transfer, Assignment, Placement
-                CONSIDERED_MOVEMENTS = ['promotion', 'lateral_transfer', 'transfer', 'assignment', 'placement']
+                # Transfer / Lateral Transfer: Promotion, Lateral Transfer, Transfer, Assignment, Placement
+                # Promotion: ONLY Promotion, Assignment, Placement
+                vac = rec.job_vacancy_id
+                vac_ref = rec.vacancy_reference or (getattr(vac, 'reference', '') if vac else '')
+                is_transfer = bool(
+                    (vac and (
+                        getattr(vac, 'internal_movement_type', False) in ('lateral', 'transfer')
+                        or getattr(vac, 'is_lateral_transfer', False)
+                    ))
+                    or any(x in (vac_ref or '').upper() for x in ('LAT', 'TRF', 'TRANS'))
+                )
+                if is_transfer:
+                    CONSIDERED_MOVEMENTS = ['promotion', 'lateral_transfer', 'transfer', 'assignment', 'placement']
+                    movement_label = _("Promotion, Lateral Transfer, Transfer, Assignment, or Placement")
+                else:
+                    CONSIDERED_MOVEMENTS = ['promotion', 'assignment', 'placement']
+                    movement_label = _("Promotion, Assignment, or Placement")
                 pos_id = emp_rec.job_position.id if emp_rec.job_position else (emp_rec.job_id.id if getattr(emp_rec, 'job_id', False) else False)
                 ou_id = emp_rec.default_operating_unit_id.id if getattr(emp_rec, 'default_operating_unit_id', False) else False
                 pos_date = False
@@ -376,32 +391,23 @@ class InternalJobPosition(models.Model):
                         if curr_loc_hist and curr_loc_hist.job_history_start_date:
                             loc_date = curr_loc_hist.job_history_start_date
 
-                if not loc_date and ou_id and 'hr.employee.transfer.history' in self.env:
-                    trans_hist = self.env['hr.employee.transfer.history'].sudo().search([
-                        ('employee_id', '=', emp_rec.id),
-                        ('to_operating_unit_id', '=', ou_id),
-                        ('reason_for_movement', 'in', CONSIDERED_MOVEMENTS),
-                    ], order='is_current desc, start_date desc, date desc, id desc', limit=1)
-                    if trans_hist and (trans_hist.start_date or trans_hist.date):
-                        loc_date = trans_hist.start_date or trans_hist.date
-
                 if pos_date:
                     pos_years = round((today - pos_date).days / 365.25, 2)
                     if pos_years < 1.0:
                         raise ValidationError(_(
                             "You cannot apply for this vacancy. Employees must have at least 1 full year of service "
-                            "in their current position following a Promotion, Lateral Transfer, Transfer, Assignment, or Placement. "
+                            "in their current position following a %s. "
                             "Current position tenure: %.2f years (since %s)."
-                        ) % (pos_years, pos_date))
+                        ) % (movement_label, pos_years, pos_date))
 
                 if loc_date:
                     loc_years = round((today - loc_date).days / 365.25, 2)
                     if loc_years < 1.0:
                         raise ValidationError(_(
                             "You cannot apply for this vacancy. Employees must have at least 1 full year of service "
-                            "in their current location following a Promotion, Lateral Transfer, Transfer, Assignment, or Placement. "
+                            "in their current location following a %s. "
                             "Current location tenure: %.2f years (since %s)."
-                        ) % (loc_years, loc_date))
+                        ) % (movement_label, loc_years, loc_date))
 
         # Validate required and unique work unit preferences based on hiring work unit count
         for rec in self:
@@ -429,35 +435,124 @@ class InternalJobPosition(models.Model):
             # Synchronize preferences into employee_vacancy_ids for internal_application SQL
             rec._sync_preferences_to_vacancy_lines()
 
+        # Ensure up-to-date internal_application routine is present before invoking
+        self.env.cr.execute(
+            "SELECT prosrc FROM pg_proc WHERE proname = 'internal_application' LIMIT 1"
+        )
+        proc_row = self.env.cr.fetchone()
+        if not proc_row or 'selected_recruitment_id' not in (proc_row[0] or ''):
+            with self.env.cr.savepoint():
+                self._ensure_internal_application_procedure()
+
         self.env.cr.execute('SELECT internal_application(%s)', (p_id,))
         self.env.invalidate_all()
 
-        # Link candidate.workunit.preference records to the newly created hr.applicant
-        if 'candidate.workunit.preference' in self.env:
-            for rec in self:
-                emp_id = rec.employee_id or self.env['hr.employee'].search([('user_id', '=', self.env.uid)], limit=1).id
-                app = self.env['hr.applicant'].search([
-                    ('internal_employee_id', '=', emp_id),
-                    '|', ('vacancy_reference', '=', rec.vacancy_reference),
-                         ('app_reference.reference', '=', rec.vacancy_reference)
-                ], order='id desc', limit=1)
+        SelectedCand = self.env['new.internal.recruitment.selected.candidates'].sudo().with_context(
+            active_test=False,
+            bypass_panel_check=True,
+        )
+        for rec in self:
+            vac = rec.job_vacancy_id
+            if (not vac or not vac.exists()) and rec.vacancy_id:
+                vac = self.env['job.vacancy'].sudo().browse(rec.vacancy_id)
+            if (not vac or not vac.exists()) and rec.vacancy_reference:
+                vac = self.env['job.vacancy'].sudo().search([('reference', '=', rec.vacancy_reference)], limit=1)
+
+            emp = self.env['hr.employee'].sudo().browse(rec.employee_id) if rec.employee_id else False
+            if (not emp or not emp.exists()) and rec.employee_user_id:
+                emp = self.env['hr.employee'].sudo().search([('user_id', '=', rec.employee_user_id)], limit=1)
+            if not emp or not emp.exists():
+                emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.uid)], limit=1)
+            emp_id = emp.id if emp and emp.exists() else False
+
+            app = False
+            if emp_id:
+                app_domain = [('internal_employee_id', '=', emp_id)]
+                if vac and vac.exists():
+                    app_domain += ['|', ('app_reference', '=', vac.id), ('vacancy_reference', '=', vac.reference or rec.vacancy_reference)]
+                elif rec.vacancy_reference:
+                    app_domain.append(('vacancy_reference', '=', rec.vacancy_reference))
+                app = self.env['hr.applicant'].sudo().with_context(active_test=False).search(app_domain, order='active desc, id desc', limit=1)
                 if app:
-                    self.env['candidate.workunit.preference'].search([('applicant_id', '=', app.id)]).unlink()
-                    pref_list = [
-                        rec.preference_1_work_unit_id, rec.preference_2_work_unit_id,
-                        rec.preference_3_work_unit_id, rec.preference_4_work_unit_id,
-                        rec.preference_5_work_unit_id, rec.preference_6_work_unit_id,
-                        rec.preference_7_work_unit_id, rec.preference_8_work_unit_id,
-                        rec.preference_9_work_unit_id, rec.preference_10_work_unit_id,
-                    ]
-                    for idx, ou in enumerate(pref_list, start=1):
-                        if ou:
-                            self.env['candidate.workunit.preference'].create({
-                                'applicant_id': app.id,
-                                'operating_unit_id': ou.id,
-                                'preference_rank': idx,
-                                'vacancy_id': rec.job_vacancy_id.id if rec.job_vacancy_id else False,
-                            })
+                    app_write = {}
+                    if not app.active:
+                        app_write['active'] = True
+                    if vac and vac.exists() and app.app_reference != vac:
+                        app_write['app_reference'] = vac.id
+                    if rec.vacancy_reference and not app.vacancy_reference:
+                        app_write['vacancy_reference'] = rec.vacancy_reference
+                    if app.bunna_app_status in (False, 'draft'):
+                        app_write['bunna_app_status'] = 'shortlisted'
+                    if app_write:
+                        app.write(app_write)
+
+            # Ensure Selected Candidates pipeline exists, is active, and contains this registered candidate
+            if vac and vac.exists():
+                vac.sudo()._sync_selected_recruitment_records()
+                sel_rec = vac.sudo().selected_recruitment_id
+                if not sel_rec:
+                    raise ValidationError(_(
+                        "Candidate registration could not be synchronized with the Selected Candidates list for vacancy %s."
+                    ) % (vac.reference or vac.id))
+                if emp_id:
+                    cand = SelectedCand.search([
+                        ('new_int_sel_cand', '=', sel_rec.id),
+                        ('emp_name', '=', emp_id),
+                    ], order='active desc, id desc', limit=1)
+                    if not cand:
+                        cand = SelectedCand.search([
+                            ('emp_name', '=', emp_id),
+                            '|', ('vacancy_id', '=', vac.id),
+                                 ('new_int_sel_cand.vacancy_reference', '=', vac.reference),
+                        ], order='active desc, id desc', limit=1)
+                    pref_loc = rec.preference_1_work_unit_id.name if rec.preference_1_work_unit_id else (rec.preference_summary or False)
+                    cand_vals = {
+                        'new_int_sel_cand': sel_rec.id,
+                        'vacancy_id': vac.id,
+                        'active': True,
+                        'select_flag': True,
+                    }
+                    if rec.preference_1_work_unit_id:
+                        cand_vals['assigned_work_unit_id'] = rec.preference_1_work_unit_id.id
+                    if pref_loc:
+                        cand_vals['preferred_location'] = pref_loc
+                    if cand:
+                        if not cand.selection_type or cand.selection_type == 'pending':
+                            cand_vals['selection_type'] = 'shortlisted'
+                        cand.write(cand_vals)
+                    else:
+                        cand_vals.update({
+                            'emp_name': emp_id,
+                            'position_id': emp.job_position.id if emp.job_position else (emp.job_id.id if getattr(emp, 'job_id', False) else False),
+                            'workunit_id': emp.default_operating_unit_id.id if getattr(emp, 'default_operating_unit_id', False) else False,
+                            'grade_id': emp.job_grade.id if getattr(emp, 'job_grade', False) else False,
+                            'emp_grade': emp.job_grade.grade_name if getattr(emp, 'job_grade', False) else False,
+                            'selection_type': 'shortlisted',
+                        })
+                        cand = SelectedCand.create(cand_vals)
+                    if not cand or not cand.active or cand.new_int_sel_cand.id != sel_rec.id:
+                        raise ValidationError(_(
+                            "Failed to register candidate %s under Selected Candidates for vacancy %s."
+                        ) % (emp.name, vac.reference or vac.id))
+
+            # Link candidate.workunit.preference records to the active hr.applicant
+            if 'candidate.workunit.preference' in self.env and app:
+                self.env['candidate.workunit.preference'].sudo().search([('applicant_id', '=', app.id)]).unlink()
+                pref_list = [
+                    rec.preference_1_work_unit_id, rec.preference_2_work_unit_id,
+                    rec.preference_3_work_unit_id, rec.preference_4_work_unit_id,
+                    rec.preference_5_work_unit_id, rec.preference_6_work_unit_id,
+                    rec.preference_7_work_unit_id, rec.preference_8_work_unit_id,
+                    rec.preference_9_work_unit_id, rec.preference_10_work_unit_id,
+                ]
+                for idx, ou in enumerate(pref_list, start=1):
+                    if ou:
+                        self.env['candidate.workunit.preference'].sudo().create({
+                            'applicant_id': app.id,
+                            'operating_unit_id': ou.id,
+                            'preference_rank': idx,
+                            'vacancy_id': vac.id if vac and vac.exists() else False,
+                        })
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -546,6 +641,14 @@ class InternalJobPosition(models.Model):
         }
 
     def init(self):
+        super().init()
+        try:
+            with self.env.cr.savepoint():
+                self._ensure_internal_application_procedure()
+        except Exception:
+            pass
+
+    def _ensure_internal_application_procedure(self):
         self.env.cr.execute("""
             CREATE OR REPLACE FUNCTION public.internal_application(p_id integer)
              RETURNS void
@@ -561,20 +664,23 @@ class InternalJobPosition(models.Model):
                 max_vacancy_id integer;
                 pref_loc_id integer;
                 v_nirs_id integer;
+                v_nirs_active boolean;
+                v_app_id integer;
+                v_cand_id integer;
                 combined_pref_location Text;
             BEGIN
                 SELECT MAX(COALESCE(location_preference,0)) INTO max_loc_id 
                 FROM employee_vacancy_available eva
-                WHERE vacancy_id = p_id; 
+                WHERE vacancy_id = p_id AND COALESCE(active, TRUE) IS TRUE; 
                 
                 SELECT MIN(location_preference) INTO min_loc_id 
                 FROM employee_vacancy_available eva
-                WHERE vacancy_id = p_id AND location_preference > 0;
+                WHERE vacancy_id = p_id AND location_preference > 0 AND COALESCE(active, TRUE) IS TRUE;
                 IF min_loc_id IS NULL THEN min_loc_id := 0; END IF;
             
                 SELECT MAX(id) INTO max_vacancy_id 
                 FROM employee_vacancy_available 
-                WHERE vacancy_id = p_id;
+                WHERE vacancy_id = p_id AND COALESCE(active, TRUE) IS TRUE;
             
                 SELECT STRING_AGG(a.operating_unit, ',') INTO combined_pref_location
                 FROM (
@@ -582,6 +688,7 @@ class InternalJobPosition(models.Model):
                     FROM employee_vacancy_available
                     WHERE COALESCE(location_preference,0) > 0
                       AND vacancy_id = p_id
+                      AND COALESCE(active, TRUE) IS TRUE
                     ORDER BY location_preference
                 ) a;
             
@@ -593,6 +700,7 @@ class InternalJobPosition(models.Model):
                     FROM employee_vacancy_available 
                     WHERE location_preference = min_loc_id
                       AND vacancy_id = p_id
+                      AND COALESCE(active, TRUE) IS TRUE
                     ORDER BY id LIMIT 1;
                 END IF;
             
@@ -649,57 +757,132 @@ class InternalJobPosition(models.Model):
                     LEFT JOIN job_vacancy jv ON (era.vacancy_id = jv.id OR (era.vacancy_reference IS NOT NULL AND jv.reference = era.vacancy_reference))
                     LEFT JOIN hr_employee he_responsible ON jv.responsible = he_responsible.id
                     LEFT JOIN operating_unit ou ON he.default_operating_unit_id = ou.id
-                    LEFT JOIN new_internal_recruitment_selected nirs ON (
-                        (era.vacancy_reference IS NOT NULL AND nirs.vacancy_reference = era.vacancy_reference)
-                        OR (era.vacancy_id IS NOT NULL AND nirs.vacancy_id = era.vacancy_id)
-                    )
+                    LEFT JOIN LATERAL (
+                        SELECT s.id
+                        FROM new_internal_recruitment_selected s
+                        WHERE (
+                            (jv.selected_recruitment_id IS NOT NULL AND s.id = jv.selected_recruitment_id)
+                            OR (era.vacancy_id IS NOT NULL AND s.vacancy_id = era.vacancy_id)
+                            OR (era.vacancy_reference IS NOT NULL AND s.vacancy_reference = era.vacancy_reference)
+                        )
+                        ORDER BY (jv.selected_recruitment_id IS NOT NULL AND s.id = jv.selected_recruitment_id) DESC,
+                                 COALESCE(s.active, TRUE) DESC,
+                                 s.id DESC
+                        LIMIT 1
+                    ) nirs ON TRUE
                     WHERE era.id = p_id
                 LOOP
-                    INSERT INTO hr_applicant (
-                        id, job_id, active, stage_id, company_id, user_id,
-                        partner_name, partner_phone, department_id, internal_employee_id, kanban_state,
-                        create_uid, create_date, write_uid, write_date,
-                        date_of_birth, place_of_birth, gender,
-                        current_company, working_status, willing_to_join_immediately,
-                        employee_grade, employee_position, internal_employee_name, application_type,
-                        vacancy_reference, preferred_location
-                    ) VALUES (
-                        NEXTVAL('hr_applicant_id_seq'), rec_h.job_position_id,
-                        rec_h.active, rec_h.stage_id, rec_h.company_id, rec_h.employee_user_id,
-                        rec_h.partner_name, rec_h.mobile_phone, rec_h.department_id, rec_h.emp_id, rec_h.kanban_state,
-                        rec_h.create_uid, (NOW()::TIMESTAMP(0)), rec_h.write_uid, (NOW()::TIMESTAMP(0)),
-                        rec_h.birthday, rec_h.place_of_birth, rec_h.gender,
-                        rec_h.current_company, rec_h.working_status, rec_h.willing_to_join_immediately,
-                        rec_h.employee_grade, rec_h.employee_position,
-                        rec_h.internal_employee_name, 'Internal', rec_h.vacancy_reference, combined_pref_location
-                    );
+                    -- Upsert hr_applicant without creating duplicates across reapplication
+                    v_app_id := NULL;
+                    SELECT id INTO v_app_id
+                    FROM hr_applicant
+                    WHERE internal_employee_id = rec_h.emp_id
+                      AND (
+                          (rec_h.vacancy_id IS NOT NULL AND app_reference = rec_h.vacancy_id)
+                          OR (rec_h.vacancy_reference IS NOT NULL AND vacancy_reference = rec_h.vacancy_reference)
+                      )
+                    ORDER BY COALESCE(active, TRUE) DESC, id DESC
+                    LIMIT 1;
 
-                    -- Ensure header record exists in new_internal_recruitment_selected
+                    IF v_app_id IS NOT NULL THEN
+                        UPDATE hr_applicant
+                        SET active = TRUE,
+                            app_reference = COALESCE(rec_h.vacancy_id, app_reference),
+                            vacancy_reference = COALESCE(rec_h.vacancy_reference, vacancy_reference),
+                            preferred_location = COALESCE(combined_pref_location, preferred_location),
+                            bunna_app_status = CASE
+                                WHEN bunna_app_status IS NULL OR bunna_app_status IN ('', 'draft') THEN 'shortlisted'
+                                ELSE bunna_app_status
+                            END,
+                            write_uid = COALESCE(rec_h.write_uid, write_uid, 1),
+                            write_date = (NOW()::TIMESTAMP(0))
+                        WHERE id = v_app_id;
+                    ELSE
+                        INSERT INTO hr_applicant (
+                            id, job_id, active, stage_id, company_id, user_id,
+                            partner_name, partner_phone, department_id, internal_employee_id, kanban_state,
+                            create_uid, create_date, write_uid, write_date,
+                            date_of_birth, place_of_birth, gender,
+                            current_company, working_status, willing_to_join_immediately,
+                            employee_grade, employee_position, internal_employee_name, application_type,
+                            vacancy_reference, app_reference, preferred_location, bunna_app_status
+                        ) VALUES (
+                            NEXTVAL('hr_applicant_id_seq'), rec_h.job_position_id,
+                            rec_h.active, rec_h.stage_id, rec_h.company_id, rec_h.employee_user_id,
+                            rec_h.partner_name, rec_h.mobile_phone, rec_h.department_id, rec_h.emp_id, rec_h.kanban_state,
+                            rec_h.create_uid, (NOW()::TIMESTAMP(0)), rec_h.write_uid, (NOW()::TIMESTAMP(0)),
+                            rec_h.birthday, rec_h.place_of_birth, rec_h.gender,
+                            rec_h.current_company, rec_h.working_status, rec_h.willing_to_join_immediately,
+                            rec_h.employee_grade, rec_h.employee_position,
+                            rec_h.internal_employee_name, 'Internal', rec_h.vacancy_reference,
+                            rec_h.vacancy_id, combined_pref_location, 'shortlisted'
+                        );
+                    END IF;
+
+                    -- Ensure active header record exists in new_internal_recruitment_selected
                     v_nirs_id := rec_h.new_int_sel_cand;
                     IF v_nirs_id IS NULL THEN
                         SELECT id INTO v_nirs_id
                         FROM new_internal_recruitment_selected
-                        WHERE (rec_h.vacancy_reference IS NOT NULL AND vacancy_reference = rec_h.vacancy_reference)
-                           OR (rec_h.vacancy_id IS NOT NULL AND vacancy_id = rec_h.vacancy_id)
+                        WHERE (rec_h.vacancy_id IS NOT NULL AND vacancy_id = rec_h.vacancy_id)
+                           OR (rec_h.vacancy_reference IS NOT NULL AND vacancy_reference = rec_h.vacancy_reference)
+                        ORDER BY COALESCE(active, TRUE) DESC, id DESC
                         LIMIT 1;
+                    END IF;
 
-                        IF v_nirs_id IS NULL THEN
-                            v_nirs_id := NEXTVAL('new_internal_recruitment_selected_id_seq');
-                            INSERT INTO new_internal_recruitment_selected (
-                                id, vacancy_reference, vacancy_id, job_position, recruitment_reference,
-                                create_uid, create_date, write_uid, write_date, active
-                            ) VALUES (
-                                v_nirs_id, rec_h.vacancy_reference, rec_h.vacancy_id, rec_h.job_position_id,
-                                rec_h.recruitment_reference, rec_h.create_uid, (NOW()::TIMESTAMP(0)),
-                                rec_h.write_uid, (NOW()::TIMESTAMP(0)), TRUE
-                            );
+                    IF v_nirs_id IS NULL THEN
+                        v_nirs_id := NEXTVAL('new_internal_recruitment_selected_id_seq');
+                        INSERT INTO new_internal_recruitment_selected (
+                            id, vacancy_reference, vacancy_id, job_position, recruitment_reference,
+                            create_uid, create_date, write_uid, write_date, active
+                        ) VALUES (
+                            v_nirs_id, rec_h.vacancy_reference, rec_h.vacancy_id, rec_h.job_position_id,
+                            rec_h.recruitment_reference, rec_h.create_uid, (NOW()::TIMESTAMP(0)),
+                            rec_h.write_uid, (NOW()::TIMESTAMP(0)), TRUE
+                        );
+                    ELSE
+                        SELECT COALESCE(active, FALSE) INTO v_nirs_active
+                        FROM new_internal_recruitment_selected
+                        WHERE id = v_nirs_id;
+                        IF NOT v_nirs_active THEN
+                            UPDATE new_internal_recruitment_selected
+                            SET active = TRUE,
+                                write_uid = COALESCE(rec_h.write_uid, write_uid, 1),
+                                write_date = (NOW()::TIMESTAMP(0))
+                            WHERE id = v_nirs_id;
                         END IF;
                     END IF;
 
-                    IF NOT EXISTS (
-                        SELECT 1 FROM new_internal_recruitment_selected_candidates
-                        WHERE new_int_sel_cand = v_nirs_id AND emp_name = rec_h.emp_id
-                    ) THEN
+                    IF rec_h.vacancy_id IS NOT NULL THEN
+                        UPDATE job_vacancy
+                        SET selected_recruitment_id = v_nirs_id
+                        WHERE id = rec_h.vacancy_id
+                          AND (selected_recruitment_id IS NULL OR selected_recruitment_id != v_nirs_id);
+                    END IF;
+
+                    -- Upsert candidate line in new_internal_recruitment_selected_candidates (reactivating archived lines)
+                    v_cand_id := NULL;
+                    SELECT id INTO v_cand_id
+                    FROM new_internal_recruitment_selected_candidates
+                    WHERE new_int_sel_cand = v_nirs_id AND emp_name = rec_h.emp_id
+                    ORDER BY COALESCE(active, TRUE) DESC, id DESC
+                    LIMIT 1;
+
+                    IF v_cand_id IS NOT NULL THEN
+                        UPDATE new_internal_recruitment_selected_candidates
+                        SET active = TRUE,
+                            vacancy_id = COALESCE(rec_h.vacancy_id, vacancy_id),
+                            preferred_location = COALESCE(combined_pref_location, preferred_location),
+                            pms_score = COALESCE(NULLIF(rec_h.pms_score, 0), pms_score),
+                            select_flag = TRUE,
+                            selection_type = CASE
+                                WHEN selection_type IS NULL OR selection_type IN ('', 'pending') THEN 'shortlisted'
+                                ELSE selection_type
+                            END,
+                            write_uid = COALESCE(rec_h.write_uid, write_uid, 1),
+                            write_date = (NOW()::TIMESTAMP(0))
+                        WHERE id = v_cand_id;
+                    ELSE
                         INSERT INTO new_internal_recruitment_selected_candidates (
                             id, new_int_sel_cand, emp_name, position_id, workunit_id,
                             grade_id, emp_grade, vacancy_id, pms_score,
@@ -710,7 +893,7 @@ class InternalJobPosition(models.Model):
                             rec_h.emp_id, rec_h.current_position_id, rec_h.current_workunit_id,
                             rec_h.current_grade_id, rec_h.employee_grade, rec_h.vacancy_id, rec_h.pms_score,
                             COALESCE(rec_h.create_uid, 1), (NOW()::TIMESTAMP(0)), COALESCE(rec_h.write_uid, 1), (NOW()::TIMESTAMP(0)),
-                            FALSE, combined_pref_location, TRUE, 'pending'
+                            TRUE, combined_pref_location, TRUE, 'shortlisted'
                         );
                     END IF;
 

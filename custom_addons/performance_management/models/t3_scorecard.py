@@ -14,6 +14,14 @@ class T3Scorecard(models.Model):
 
     employee_id = fields.Many2one("hr.employee", string="Employee", readonly=True, default=lambda self: self.env.user.employee_id)
     manager_id = fields.Many2one("hr.employee", string="Manager")
+    manager_job_id = fields.Many2one(
+        'hr.job',
+        string='Manager Job Position',
+        related='manager_id.job_id',
+        compute_sudo=True,
+        store=True,
+        readonly=True,
+    )
 
     planning_name = fields.Char(readonly=True)
     name = fields.Char(
@@ -61,7 +69,7 @@ class T3Scorecard(models.Model):
     )
 
     company_id = fields.Many2one("res.company", readonly=True)
-    operating_unit_id = fields.Many2one("operating.unit", readonly=True)
+    operating_unit_id = fields.Many2one("operating.unit")
 
     department_id = fields.Many2one(
         "hr.department",
@@ -280,6 +288,7 @@ class T3Scorecard(models.Model):
         string='Is Admin Role',
     )
 
+    @api.depends_context('uid')
     def _compute_current_user_roles(self):
         user = self.env.user
         is_planning = user.has_group('performance_management.group_performance_planning') or user.has_group('base.group_system')
@@ -575,18 +584,27 @@ class T3Scorecard(models.Model):
             rec.message_post(body='Tier 3 Scorecard has been reset to draft.')
 
     def write(self, vals):
+        user = self.env.user
+        is_hr_or_admin = (
+            user.has_group('performance_management.group_performance_hr')
+            or user.has_group('performance_management.group_performance_admin')
+            or self.env.is_admin()
+        )
         for rec in self:
             if rec.state == 'rejected' and vals.get('state') in ('notified', 'draft'):
                 reply = vals.get('manager_rejection_reply') or rec.manager_rejection_reply
                 if not reply or not str(reply).strip():
                     raise UserError("You must provide a reply/response to the employee's rejection reason before re-notifying or resetting to draft.")
-            if rec.is_current_employee and not (rec.is_current_manager or rec.is_hr_role or rec.is_admin_role or self.env.is_admin()):
+            if not self.env.su and ({'manager_id', 'operating_unit_id'} & set(vals.keys())):
+                if not is_hr_or_admin:
+                    raise UserError('Only the HR role or Administrator can change the Manager or Operating Unit on a Tier 3 Scorecard.')
+            if rec.is_current_employee and not (rec.is_current_manager or is_hr_or_admin):
                 allowed_fields = {'state', 'accepted_by', 'rejection_reason', 'manager_rejection_reply'}
                 if not set(vals.keys()).issubset(allowed_fields):
                     raise UserError('Employees are not permitted to edit scorecards.')
             if rec.state in ('accepted', 'auto_accepted', 'appraisal_started'):
                 allowed_fields = {'state', 'accepted_by', 'rejection_reason', 'manager_rejection_reply'}
-                if rec.is_hr_role or rec.is_admin_role or self.env.is_admin():
+                if is_hr_or_admin:
                     allowed_fields |= {'manager_id', 'employee_id', 'job_id', 'operating_unit_id', 'fiscal_year_id', 'appraisal_period_id'}
                 if not set(vals.keys()).issubset(allowed_fields):
                     raise UserError(
@@ -611,10 +629,28 @@ class T3Scorecard(models.Model):
         """ For each Tier3 Scorecard in self, find every Job Measurement
             configured for this scorecard's Operating Unit + Job Position
             combination, and create one line per Measurement. """
-        Template = self.env['performance.job.template']
+        Template = self.env['performance.job.template'].sudo()
+        EmpTemplate = self.env['performance.employee.template'].sudo()
         Line = self.env['t3.scorecard.line']
 
-        # Pre-cache active complete templates
+        # Pre-cache active complete templates (employee overrides + position templates)
+        emp_ids = [sc.employee_id.id for sc in self if sc.employee_id]
+        all_emp_templates = EmpTemplate.search([
+            ('active', '=', True),
+            ('employee_id', 'in', emp_ids),
+        ]) if emp_ids else EmpTemplate.browse()
+        if all_emp_templates:
+            all_emp_templates._sync_to_job_measures()
+        emp_template_map = {}
+        incomplete_emp_ids = set()
+        for et in all_emp_templates:
+            if et.weight_status == 'complete':
+                emp_template_map[et.employee_id.id] = et.line_ids.mapped('job_measure_id').filtered(
+                    lambda m: m and m.exists() and m.active
+                )
+            else:
+                incomplete_emp_ids.add(et.employee_id.id)
+
         active_templates = Template.search([
             ('active', '=', True),
             ('weight_status', '=', 'complete'),
@@ -649,34 +685,43 @@ class T3Scorecard(models.Model):
         for scorecard in self:
             emp_unit = scorecard.operating_unit_id
             emp_job = scorecard.job_id
-            if not emp_job:
-                continue
+            emp_id = scorecard.employee_id.id if scorecard.employee_id else False
+            if emp_id and emp_id in incomplete_emp_ids:
+                raise UserError(
+                    f"The Employee Scorecard Template for '{scorecard.employee_id.name}' does not equal 100% weight yet."
+                )
 
             measures = self.env['performance.job.measure']
-            if emp_unit and (emp_unit.id, emp_job.id) in direct_template_map:
-                measures = direct_template_map[(emp_unit.id, emp_job.id)]
-            else:
-                is_branch = emp_unit and hasattr(emp_unit, 'work_unit_type') and emp_unit.work_unit_type in branch_types
-                if not is_branch and scorecard.employee_id:
-                    emp_ou = scorecard.employee_id.default_operating_unit_id
-                    if emp_ou and hasattr(emp_ou, 'work_unit_type') and emp_ou.work_unit_type in branch_types:
-                        is_branch = True
-                if is_branch and emp_job.id in branch_template_map:
-                    measures = branch_template_map[emp_job.id]
+            if emp_id and emp_id in emp_template_map:
+                measures = emp_template_map[emp_id]
+            elif emp_job:
+                if emp_unit and (emp_unit.id, emp_job.id) in direct_template_map:
+                    measures = direct_template_map[(emp_unit.id, emp_job.id)]
                 else:
-                    is_dist_area = _is_dist_area(emp_unit)
-                    if not is_dist_area and scorecard.employee_id:
-                        is_dist_area = _is_dist_area(scorecard.employee_id.default_operating_unit_id)
-                    if is_dist_area and emp_job.id in district_area_template_map:
-                        measures = district_area_template_map[emp_job.id]
+                    is_branch = emp_unit and hasattr(emp_unit, 'work_unit_type') and emp_unit.work_unit_type in branch_types
+                    if not is_branch and scorecard.employee_id:
+                        emp_ou = scorecard.employee_id.default_operating_unit_id
+                        if emp_ou and hasattr(emp_ou, 'work_unit_type') and emp_ou.work_unit_type in branch_types:
+                            is_branch = True
+                    if is_branch and emp_job.id in branch_template_map:
+                        measures = branch_template_map[emp_job.id]
+                    else:
+                        is_dist_area = _is_dist_area(emp_unit)
+                        if not is_dist_area and scorecard.employee_id:
+                            is_dist_area = _is_dist_area(scorecard.employee_id.default_operating_unit_id)
+                        if is_dist_area and emp_job.id in district_area_template_map:
+                            measures = district_area_template_map[emp_job.id]
 
-            if not measures:
-                # Fallback to direct JobMeasures if configured outside templates
-                measures = self.env['performance.job.measure'].search([
-                    ('operating_unit_id', '=', emp_unit.id if emp_unit else False),
-                    ('job_id', '=', emp_job.id),
-                    ('active', '=', True),
-                ])
+                if not measures:
+                    # Fallback to direct JobMeasures if configured outside templates (shared position only)
+                    measures = self.env['performance.job.measure'].search([
+                        ('operating_unit_id', '=', emp_unit.id if emp_unit else False),
+                        ('job_id', '=', emp_job.id),
+                        ('employee_id', '=', False),
+                        ('active', '=', True),
+                    ])
+            else:
+                continue
 
             existing_measure_ids = set(scorecard.line_ids.mapped('job_measure_id').ids)
             for measure in measures:
@@ -723,6 +768,9 @@ class T3ScorecardLine(models.Model):
     scorecard_job_id = fields.Many2one(
         related='scorecard_id.job_id', store=True, readonly=True,
     )
+    scorecard_employee_id = fields.Many2one(
+        related='scorecard_id.employee_id', store=True, readonly=True,
+    )
     period_name = fields.Char(
         related='scorecard_id.planning_name',
         store=True,
@@ -763,19 +811,26 @@ class T3ScorecardLine(models.Model):
         'performance.job.measure',
         string='Measurement',
         required=True,
-        ondelete='cascade',
-        domain="['|', '|', ('operating_unit_id', '=', scorecard_operating_unit_id), ('operating_unit_id.work_unit_type', 'in', ('branch', 'sub_branch', 'service_center', 'district_office', 'area_office')), ('job_id', '=', scorecard_job_id)]",
+        ondelete='restrict',
+        domain="['&', '|', ('employee_id', '=', False), ('employee_id', '=', scorecard_employee_id), '|', '|', ('operating_unit_id', '=', scorecard_operating_unit_id), ('operating_unit_id.work_unit_type', 'in', ('branch', 'sub_branch', 'service_center', 'district_office', 'area_office')), ('job_id', '=', scorecard_job_id)]",
     )
     job_objective_id = fields.Many2one(
-        related='job_measure_id.job_objective_id', store=True, readonly=True,
+        'performance.job.objective',
+        compute='_compute_measure_snapshot',
+        store=True, readonly=True,
         string='Key Performance Indicator',
     )
     parent_objective_id = fields.Many2one(
-        related='job_measure_id.parent_objective_id', store=True, readonly=True,
+        'performance.objective',
+        compute='_compute_measure_snapshot',
+        store=True, readonly=True,
         string='Objective',
     )
     perspective_id = fields.Many2one(
-        related='job_measure_id.perspective_id', store=True, readonly=True,
+        'performance.perspective',
+        compute='_compute_measure_snapshot',
+        store=True, readonly=True,
+        string='Perspective',
     )
     perspective_name = fields.Char(
         related='perspective_id.name',
@@ -783,11 +838,34 @@ class T3ScorecardLine(models.Model):
         readonly=True,
     )
     weight = fields.Float(
-        related='job_measure_id.weight', store=True, readonly=True, digits=(16, 2), string='Weight (%)',
+        compute='_compute_measure_snapshot',
+        store=True, readonly=True, digits=(16, 2), string='Weight (%)',
     )
-    target_type = fields.Selection(
-        related='job_measure_id.target_type', store=True, readonly=True,
-    )
+    target_type = fields.Selection([
+        ('number', 'Number'),
+        ('percent', 'Percent'),
+        ('expense', 'Expense'),
+        ('hours', 'Hours'),
+        ('days', 'Days'),
+        ('text', 'Text'),
+    ], compute='_compute_measure_snapshot', store=True, readonly=True, string='Target Type')
+
+    @api.depends('job_measure_id')
+    def _compute_measure_snapshot(self):
+        for line in self:
+            jm = line.job_measure_id.sudo()
+            if jm:
+                line.job_objective_id = jm.job_objective_id.id if jm.job_objective_id else False
+                line.parent_objective_id = jm.parent_objective_id.id if jm.parent_objective_id else False
+                line.perspective_id = jm.perspective_id.id if jm.perspective_id else False
+                line.weight = jm.weight or 0.0
+                line.target_type = jm.target_type or 'number'
+            else:
+                line.job_objective_id = False
+                line.parent_objective_id = False
+                line.perspective_id = False
+                line.weight = 0.0
+                line.target_type = False
 
     baseline = fields.Float(string='Baseline')
     q1_target = fields.Float(string='Q1 Target')
@@ -802,20 +880,21 @@ class T3ScorecardLine(models.Model):
             'baseline', 'q1_target', 'h1_target', 'q3_target', 'h2_target',
             'annual_target', 'target_description', 'sequence'
         }
-        for rec in self:
-            sc = rec.scorecard_id
-            if sc:
-                if sc.is_current_employee and not (sc.is_current_manager or sc.is_hr_role or sc.is_admin_role or self.env.is_admin()):
-                    raise UserError('Employees are not permitted to edit scorecard lines.')
-                if sc.state != 'draft':
-                    raise UserError('Scorecard lines and targets can only be edited when the Scorecard is in Draft state.')
-                # Block editing structural fields like weight, target_type, job_measure_id
-                disallowed = set(vals.keys()) - allowed_target_fields
-                if disallowed and not (sc.is_admin_role or self.env.is_admin()):
-                    raise UserError(
-                        f"Editing measurement definitions or weights is not allowed on scorecard lines. "
-                        f"Only targets may be adjusted during draft."
-                    )
+        if not self.env.su:
+            for rec in self:
+                sc = rec.scorecard_id
+                if sc:
+                    if sc.is_current_employee and not (sc.is_current_manager or sc.is_hr_role or sc.is_admin_role or self.env.is_admin()):
+                        raise UserError('Employees are not permitted to edit scorecard lines.')
+                    if sc.state != 'draft':
+                        raise UserError('Scorecard lines and targets can only be edited when the Scorecard is in Draft state.')
+                    # Block editing structural fields like weight, target_type, job_measure_id
+                    disallowed = set(vals.keys()) - allowed_target_fields
+                    if disallowed and not (sc.is_admin_role or self.env.is_admin()):
+                        raise UserError(
+                            f"Editing measurement definitions or weights is not allowed on scorecard lines. "
+                            f"Only targets may be adjusted during draft."
+                        )
         return super().write(vals)
 
     def unlink(self):

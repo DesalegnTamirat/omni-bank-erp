@@ -26,8 +26,11 @@
                                 <field name="component_ids" context="{'active_test': False}">
                                     <list editable="bottom">
                                         <field name="sequence" widget="handle"/>
+                                        <field name="is_system_component" column_invisible="1"/>
+                                        <field name="source" column_invisible="1"/>
                                         <field name="name" string="Assessment Component"/>
-                                        <field name="evaluation_type" string="Evaluation Type" required="1"/>
+                                        <field name="evaluation_type" string="Evaluation Type" required="1"
+                                               readonly="is_system_component" force_save="1"/>
                                         <field name="description" string="Definition &amp; Scope"/>
                                         <field name="enabled" widget="boolean_toggle" string="Active"/>
                                     </list>
@@ -62,22 +65,200 @@ action = {
         </record>
 
         <!-- ================================================================
-             REOPEN ASSESSMENT WIZARD
+             REOPEN / RE-ASSESSMENT WIZARD (PLAN-STYLE FLEXIBLE)
         ================================================================ -->
         <record id="view_succession_assessment_reopen_wizard_form" model="ir.ui.view">
             <field name="name">succession.assessment.reopen.wizard.form</field>
             <field name="model">succession.assessment.reopen.wizard</field>
             <field name="arch" type="xml">
-                <form string="Reopen Assessment">
-                    <group>
-                        <field name="candidate_id"/>
-                        <field name="reason" placeholder="Why must the results be corrected?"/>
+                <form string="Re-Assess Candidate">
+                    <field name="candidate_id" invisible="1"/>
+                    <field name="current_cycle" invisible="1"/>
+                    <field name="has_competency_selected" invisible="1"/>
+                    <group string="Candidates to Re-Assess">
+                        <field name="select_all_candidates"/>
+                        <field name="candidate_ids" widget="many2many_tags"
+                               options="{'no_create': True}"
+                               placeholder="Select one, multiple, or all eligible candidates..."/>
+                    </group>
+                    <group string="Current Assessment Snapshot (Will Be Archived)">
+                        <group>
+                            <field name="employee_id" readonly="1"/>
+                            <field name="critical_position_id" readonly="1"/>
+                            <field name="current_state" widget="badge" readonly="1"/>
+                            <field name="previous_manager_id" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="current_assessment_display" readonly="1"/>
+                            <field name="previous_score" readonly="1"/>
+                            <field name="previous_readiness_id" readonly="1"/>
+                            <field name="previous_spmc_assessor_ids" widget="many2many_tags" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Re-Assessment Mode">
+                        <field name="reopen_mode" widget="radio"/>
+                    </group>
+
+                    <div invisible="reopen_mode != 'new_cycle'" class="p-3 bg-light rounded border mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                            <h6 class="mb-0 fw-bold text-primary">
+                                <i class="fa fa-list-check me-2"/>1. Select Assessment Components to Re-Assess
+                            </h6>
+                        </div>
+                        <field name="line_ids" nolabel="1">
+                            <list editable="bottom" create="0" delete="0"
+                                  decoration-warning="reassess"
+                                  decoration-muted="waived">
+                                <field name="result_id" column_invisible="1" force_save="1"/>
+                                <field name="component_id" column_invisible="1" force_save="1"/>
+                                <field name="component_source" column_invisible="1" force_save="1"/>
+                                <field name="waived" column_invisible="1" force_save="1"/>
+                                <field name="component_name" readonly="1" force_save="1" string="Assessment Component" class="fw-bold"/>
+                                <field name="weight" readonly="1" force_save="1" string="Weight (%)"/>
+                                <field name="current_score" readonly="1" force_save="1" string="Current Score"/>
+                                <field name="reassess" widget="boolean_toggle" string="Re-Assess?"
+                                       readonly="waived"/>
+                                <field name="justification" string="Justification (if unchecked)"
+                                       readonly="waived or reassess"
+                                       placeholder="Required if unchecked..."/>
+                            </list>
+                        </field>
+                    </div>
+
+                    <div invisible="not has_competency_selected" class="p-3 bg-light rounded border mb-3">
+                        <h6 class="fw-bold text-primary border-bottom pb-2 mb-2">
+                            <i class="fa fa-users me-2"/>2. Competency Assessment — Evaluators for This Re-Assessment
+                        </h6>
+                        <group>
+                            <field name="evaluator_assignment_mode" widget="radio"/>
+                            <field name="plan_include_manager" widget="boolean_toggle"
+                                   invisible="evaluator_assignment_mode != 'reassign'"/>
+                            <field name="plan_include_spmc" widget="boolean_toggle"
+                                   invisible="evaluator_assignment_mode != 'reassign'"/>
+                            <field name="spmc_assessor_ids" widget="many2many_tags"
+                                   options="{'no_create': True, 'color_field': 'color'}"
+                                   placeholder="Select SPMC committee assessors..."
+                                   invisible="evaluator_assignment_mode != 'reassign' or not plan_include_spmc"
+                                   required="has_competency_selected and evaluator_assignment_mode == 'reassign' and plan_include_spmc"/>
+                        </group>
+                    </div>
+
+                    <div class="alert alert-secondary small py-2 px-3 mb-3" invisible="has_competency_selected" role="status">
+                        <i class="fa fa-info-circle me-2" title="Info"/>
+                        <strong>Competency Assessment Not Selected:</strong> Line Manager &amp; SPMC evaluators will not be reassigned; your PPDD team can enter the selected manual exam/test score(s) normally.
+                    </div>
+
+                    <group string="Justification">
+                        <field name="reason" nolabel="1" colspan="2" placeholder="Document why re-assessment or revision is required..."/>
                     </group>
                     <footer>
-                        <button name="action_confirm" string="Reopen Assessment"
-                                type="object" class="btn-primary"/>
-                        <button string="Cancel" special="cancel"/>
+                        <button name="action_confirm" string="Start Re-Assessment"
+                                type="object" class="btn-warning fw-bold" icon="fa-refresh"/>
+                        <button string="Cancel" special="cancel" class="btn-secondary"/>
                     </footer>
+                </form>
+            </field>
+        </record>
+
+        <!-- ================================================================
+             CANDIDATE ASSESSMENT HISTORY VIEWS (Read-Only Archive)
+        ================================================================ -->
+        <record id="view_succession_candidate_assessment_history_list" model="ir.ui.view">
+            <field name="name">succession.candidate.assessment.history.list</field>
+            <field name="model">succession.candidate.assessment.history</field>
+            <field name="arch" type="xml">
+                <list string="Assessment History" create="0" edit="0" delete="0"
+                      default_order="cycle_number desc, id desc">
+                    <field name="cycle_display" widget="badge" string="Assessment"/>
+                    <field name="employee_id" string="Candidate"/>
+                    <field name="critical_position_id" string="Critical Position"/>
+                    <field name="previous_state" widget="badge" string="Status at Archive"/>
+                    <field name="final_assessment_score" string="Final Score (%)" class="fw-bold text-primary"/>
+                    <field name="assessment_result" widget="badge" string="Result"
+                           decoration-success="assessment_result == 'pass'"
+                           decoration-info="assessment_result == 'waived'"
+                           decoration-danger="assessment_result == 'fail'"/>
+                    <field name="readiness_level_id" widget="badge" string="Readiness Level"/>
+                    <field name="reset_components_summary" string="Re-Assessed Components" optional="show"/>
+                    <field name="reopen_mode" string="Mode"/>
+                    <field name="reopened_by_id" string="Re-Assessed By"/>
+                    <field name="reopened_date" string="Archived On"/>
+                    <field name="reason" string="Reason"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="view_succession_candidate_assessment_history_form" model="ir.ui.view">
+            <field name="name">succession.candidate.assessment.history.form</field>
+            <field name="model">succession.candidate.assessment.history</field>
+            <field name="arch" type="xml">
+                <form string="Archived Assessment" create="0" edit="0" delete="0">
+                    <sheet>
+                        <div class="alert alert-secondary mb-3 d-flex justify-content-between align-items-center" role="status">
+                            <div>
+                                <i class="fa fa-lock me-2" title="Immutable Archive"/>
+                                <strong>Immutable Assessment Archive:</strong>
+                                <field name="cycle_display" readonly="1" class="d-inline fw-bold ms-1"/>
+                            </div>
+                            <field name="assessment_result" widget="badge"
+                                   decoration-success="assessment_result == 'pass'"
+                                   decoration-info="assessment_result == 'waived'"
+                                   decoration-danger="assessment_result == 'fail'"/>
+                        </div>
+                        <group>
+                            <group string="Candidate &amp; Assessment Result">
+                                <field name="employee_id"/>
+                                <field name="critical_position_id"/>
+                                <field name="cycle_display"/>
+                                <field name="previous_state" widget="badge"/>
+                                <field name="final_assessment_score" class="fw-bold text-primary"/>
+                                <field name="readiness_level_id" widget="badge"/>
+                            </group>
+                            <group string="Pillar Metrics &amp; Re-Assessment Audit">
+                                <field name="latest_pms_score"/>
+                                <field name="competency_eval_score"/>
+                                <field name="spmc_score"/>
+                                <field name="succession_competency_score"/>
+                                <field name="competency_match_percent"/>
+                                <field name="reopen_mode"/>
+                                <field name="reset_components_summary"/>
+                                <field name="evaluator_assignment_mode" invisible="not evaluator_assignment_mode"/>
+                                <field name="line_manager_id"/>
+                                <field name="spmc_assessor_ids" widget="many2many_tags"/>
+                                <field name="reopened_by_id"/>
+                                <field name="reopened_date"/>
+                            </group>
+                        </group>
+                        <group string="Governance Sign-Off &amp; Reason">
+                            <group>
+                                <field name="assessed_by_id"/>
+                                <field name="assessed_date"/>
+                                <field name="spmc_approved_by_id"/>
+                                <field name="spmc_approved_date"/>
+                            </group>
+                            <group>
+                                <field name="reason"/>
+                            </group>
+                        </group>
+                        <notebook>
+                            <page string="Archived Scorecard Breakdown" name="scorecard_lines">
+                                <field name="line_ids" readonly="1">
+                                    <list create="0" edit="0" delete="0" decoration-muted="applicability_status == 'not_applicable'">
+                                        <field name="component_name" string="Component"/>
+                                        <field name="evaluation_type_label" string="Evaluation Type"/>
+                                        <field name="weight" string="Weight (%)"/>
+                                        <field name="max_score" string="Max"/>
+                                        <field name="applicability_status" widget="badge" string="Applicability"
+                                               decoration-success="applicability_status == 'applicable'"
+                                               decoration-muted="applicability_status == 'not_applicable'"/>
+                                        <field name="score" string="Score (0–100)" class="fw-bold text-primary"/>
+                                        <field name="contribution" string="Contribution (%)"/>
+                                        <field name="waiver_reason" string="Exemption Reason"/>
+                                    </list>
+                                </field>
+                            </page>
+                        </notebook>
+                    </sheet>
                 </form>
             </field>
         </record>

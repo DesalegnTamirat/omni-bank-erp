@@ -30,6 +30,7 @@ export class ManpowerDashboard extends Component {
             workUnits: [],
             cycles: [],
             matchedOuIds: [],
+            exceptionalListViewId: false,
             summary: {
                 total_authorized: 0,
                 total_baseline: 0,
@@ -102,6 +103,7 @@ export class ManpowerDashboard extends Component {
             );
 
             this.state.matchedOuIds = res.matched_ou_ids || [];
+            this.state.exceptionalListViewId = res.exceptional_list_view_id || false;
             this.state.summary = {
                 ...this.state.summary,
                 ...(res.summary || {}),
@@ -379,17 +381,18 @@ export class ManpowerDashboard extends Component {
 
     onClickExceptionalApproved() {
         const matchingIds = (this.state.tableRows || [])
-            .filter(r => (r.exceptional_approved_count || 0) > 0)
+            .filter(r => (r.exceptional_vacant_count || 0) > 0)
             .map(r => r.id);
         const domain = [["id", "in", matchingIds.length > 0 ? matchingIds : [-1]]];
         if (this.state.matchedOuIds && this.state.matchedOuIds.length > 0) {
             domain.push(["operating_unit_id", "in", this.state.matchedOuIds]);
         }
+        const listViewId = this.state.exceptionalListViewId || false;
         this.actionService.doAction({
             name: _t("Approved Exceptional Workforce Positions"),
             type: "ir.actions.act_window",
             res_model: "operating.unit.job.position",
-            views: [[false, "list"], [false, "form"]],
+            views: [[listViewId, "list"], [false, "form"]],
             domain: domain,
             target: "current",
         });

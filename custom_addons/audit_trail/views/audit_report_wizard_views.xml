@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_audit_report_wizard_form" model="ir.ui.view">
+        <field name="name">audit.report.wizard.form</field>
+        <field name="model">audit.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Consolidated Audit Report">
+                <header>
+                    <button name="action_view_on_page"
+                            string="View on Page"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-eye"/>
+                    <button name="action_open_filtered_list"
+                            string="Open Interactive List"
+                            type="object"
+                            class="btn-secondary"
+                            icon="fa-list"/>
+                    <button name="action_export_pdf"
+                            string="Export PDF Report"
+                            type="object"
+                            class="btn-secondary"
+                            icon="fa-file-pdf-o"/>
+                    <button name="action_export_excel"
+                            string="Export Excel (.xlsx)"
+                            type="object"
+                            class="btn-secondary"
+                            icon="fa-file-excel-o"/>
+                    <button name="action_discard_wizard"
+                            string="Discard"
+                            type="object"
+                            class="btn-secondary"
+                            icon="fa-times"/>
+                </header>
+                <sheet>
+                    <field name="lock_mode" invisible="1"/>
+                    <field name="has_preview" invisible="1"/>
+                    <div class="alert mb-3" style="background:#FDFBF7;border:1px solid #D4B996;border-left:4px solid #3B2F2F;color:#3B2F2F;">
+                        <h4 class="mb-1" style="color:#3B2F2F;font-weight:700;">
+                            Bunna Bank S.C. — Consolidated Audit Report
+                        </h4>
+                        <p class="mb-0">
+                            Filter current active logs and archived audit history, view the executive summary &amp; details right on the page,
+                            or export to PDF / Excel (.xlsx). Selecting Employees automatically fills &amp; locks Users (and vice versa).
+                        </p>
+                    </div>
+                    <group>
+                        <group string="Date &amp; Source Scope">
+                            <field name="date_from"/>
+                            <field name="date_to"/>
+                            <field name="source" widget="radio"/>
+                            <field name="max_rows"/>
+                        </group>
+                        <group string="Filters (Leave empty for all)">
+                            <field name="employee_ids"
+                                   widget="many2many_tags"
+                                   options="{'no_create': True}"
+                                   readonly="lock_mode == 'lock_employees'"
+                                   force_save="1"/>
+                            <field name="user_ids"
+                                   widget="many2many_tags"
+                                   options="{'no_create': True}"
+                                   readonly="lock_mode == 'lock_users'"
+                                   force_save="1"/>
+                            <field name="event_type_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                            <field name="model_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        </group>
+                    </group>
+                    <div class="mt-3" invisible="not has_preview">
+                        <field name="preview_html" nolabel="1" readonly="1"/>
+                    </div>
+                </sheet>
+                <footer>
+                    <button name="action_view_on_page"
+                            string="View on Page"
+                            type="object"
+                            class="btn-primary"/>
+                    <button string="Discard" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_audit_report_wizard" model="ir.actions.act_window">
+        <field name="name">Consolidated Audit Report</field>
+        <field name="res_model">audit.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="context">{'open_in_dialog': True}</field>
+    </record>
+
+    <record id="action_open_audit_report_wizard" model="ir.actions.server">
+        <field name="name">Consolidated Audit Report</field>
+        <field name="model_id" ref="model_audit_report_wizard"/>
+        <field name="state">code</field>
+        <field name="code">
+            action = model.action_open_report_wizard()
+        </field>
+    </record>
+
+</odoo>

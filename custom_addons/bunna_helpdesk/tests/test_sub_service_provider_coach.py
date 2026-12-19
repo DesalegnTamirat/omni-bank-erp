@@ -53,7 +53,15 @@ class TestSubServiceProviderCoach(common.TransactionCase):
         # Create employees without triggering OU manager hierarchy overwrite or AD sync during setup
         ctx_no_sync = {"_in_ou_hierarchy_sync": True, "skip_ad_provision": True}
         Emp = cls.env["hr.employee"].with_context(ctx_no_sync).sudo()
-        cls.job_ead_mgr = cls.env["hr.job"].sudo().create({"name": "Enterprise Application Manager"})
+        Job = cls.env["hr.job"].sudo()
+        cls.job_ead_mgr = Job.create({"name": "Enterprise Application Manager"})
+        cls.job_c1 = Job.create({"name": "Application Support Lead"})
+        cls.job_c2 = Job.create({"name": "Core Systems Lead"})
+        cls.job_c3 = Job.create({"name": "Integration Lead"})
+        cls.job_dev = Job.create({"name": "Software Developer"})
+        cls.job_other = Job.create({"name": "Other Unit Division Lead"})
+        cls.job_no_hd = Job.create({"name": "Operations Division Lead"})
+
         cls.emp_mgr = Emp.create({
             "name": "Unit Manager Emp",
             "user_id": cls.user_mgr.id,
@@ -67,18 +75,21 @@ class TestSubServiceProviderCoach(common.TransactionCase):
             "name": "Division Coach 1 Emp",
             "user_id": cls.user_c1.id,
             "default_operating_unit_id": cls.ou_ead.id,
+            "job_id": cls.job_c1.id,
             "coach_id": cls.emp_mgr.id,
         })
         cls.emp_c2 = Emp.create({
             "name": "Division Coach 2 Emp",
             "user_id": cls.user_c2.id,
             "default_operating_unit_id": cls.ou_ead.id,
+            "job_id": cls.job_c2.id,
             "coach_id": cls.emp_mgr.id,
         })
         cls.emp_c3 = Emp.create({
             "name": "Division Coach 3 Emp",
             "user_id": cls.user_c3.id,
             "default_operating_unit_id": cls.ou_ead.id,
+            "job_id": cls.job_c3.id,
             "coach_id": cls.emp_mgr.id,
         })
 
@@ -89,6 +100,7 @@ class TestSubServiceProviderCoach(common.TransactionCase):
             "name": "Dev 1 Emp",
             "user_id": cls.user_dev.id,
             "default_operating_unit_id": cls.ou_ead.id,
+            "job_id": cls.job_dev.id,
         })
         cls.emp_dev1.write({"coach_id": cls.emp_c1.id})
         cls.emp_dev2 = Emp.create({
@@ -102,74 +114,88 @@ class TestSubServiceProviderCoach(common.TransactionCase):
         })
         cls.emp_dev3.write({"coach_id": cls.emp_c3.id})
 
-        # Unauthorized coach in EAD (has coachee, but no Helpdesk access)
-        cls.emp_unauth_coach = Emp.create({
-            "name": "Unauthorized Coach Emp",
+        # Coach in EAD WITH job position & subordinate, WITHOUT Helpdesk groups -> IS in Divisions tab
+        cls.emp_div_no_hd = Emp.create({
+            "name": "Division Coach Without Helpdesk Group",
             "user_id": cls.user_unauth_coach.id,
             "default_operating_unit_id": cls.ou_ead.id,
+            "job_id": cls.job_no_hd.id,
         })
-        cls.emp_unauth_sub = Emp.create({
-            "name": "Unauthorized Sub Emp",
+        cls.emp_div_no_hd_sub = Emp.create({
+            "name": "Division Sub Without Helpdesk Group",
             "default_operating_unit_id": cls.ou_ead.id,
-            "coach_id": cls.emp_unauth_coach.id,
         })
+        cls.emp_div_no_hd_sub.write({"coach_id": cls.emp_div_no_hd.id})
+
+        # Coach in EAD with coachee but NO job position -> NOT in Divisions tab
+        cls.emp_no_pos_coach = Emp.create({
+            "name": "No Position Coach Emp",
+            "default_operating_unit_id": cls.ou_ead.id,
+        })
+        cls.emp_no_pos_sub = Emp.create({
+            "name": "No Position Sub Emp",
+            "default_operating_unit_id": cls.ou_ead.id,
+        })
+        cls.emp_no_pos_sub.write({"coach_id": cls.emp_no_pos_coach.id})
 
         # Coach in another Operating Unit
         cls.emp_other_coach = Emp.create({
             "name": "Other OU Coach Emp",
             "user_id": cls.user_other_coach.id,
             "default_operating_unit_id": cls.ou_other.id,
+            "job_id": cls.job_other.id,
         })
         cls.emp_other_sub = Emp.create({
             "name": "Other OU Sub Emp",
             "default_operating_unit_id": cls.ou_other.id,
-            "coach_id": cls.emp_other_coach.id,
         })
+        cls.emp_other_sub.write({"coach_id": cls.emp_other_coach.id})
 
     def test_01_coach_eligibility_and_ou_scoping(self):
-        """Only authorized Coach/Manager subordinates strictly below the OU Manager are eligible."""
-        self.assertTrue(self.emp_mgr.is_eligible_sub_service_provider)
+        """Eligibility matches Operating Unit Divisions tab strictly (same-OU coach with position, excluding OU Manager)."""
+        self.assertFalse(self.emp_mgr.is_eligible_sub_service_provider)
         self.assertTrue(self.emp_c1.is_eligible_sub_service_provider)
         self.assertTrue(self.emp_c2.is_eligible_sub_service_provider)
         self.assertTrue(self.emp_c3.is_eligible_sub_service_provider)
+        self.assertTrue(self.emp_div_no_hd.is_eligible_sub_service_provider)
         self.assertFalse(self.emp_dev1.is_eligible_sub_service_provider)
-        self.assertFalse(self.emp_unauth_coach.is_eligible_sub_service_provider)
+        self.assertFalse(self.emp_no_pos_coach.is_eligible_sub_service_provider)
         self.assertTrue(self.emp_other_coach.is_eligible_sub_service_provider)
 
-        # Create an authorized coach in the SAME OU who is NOT a subordinate of emp_mgr
-        grp_tl = self.env.ref("bunna_helpdesk.group_helpdesk_team_leader")
-        user_peer = self.env["res.users"].sudo().create({
-            "name": "Same OU Non-Sub Coach",
-            "login": "ssp_peer_nonsub",
-            "email": "ssp_peer_nonsub@bunnabank.test",
-            "group_ids": [(6, 0, [grp_tl.id])],
-        })
+        # Coach in ou_ead whose subordinate belongs to ou_other does NOT appear in ou_ead Divisions
         Emp = self.env["hr.employee"].with_context({"_in_ou_hierarchy_sync": True, "skip_ad_provision": True}).sudo()
-        emp_peer_coach = Emp.create({
-            "name": "Same OU Non-Sub Emp",
-            "user_id": user_peer.id,
-            "operating_unit_ids": [(6, 0, [self.ou_ead.id])],
-        })
-        emp_peer_sub = Emp.create({
-            "name": "Same OU Non-Sub Leaf",
+        emp_cross_coach = Emp.create({
+            "name": "Cross OU Coach Emp",
             "default_operating_unit_id": self.ou_ead.id,
+            "job_id": self.job_c1.id,
         })
-        emp_peer_sub.write({"coach_id": emp_peer_coach.id, "parent_id": emp_peer_coach.id})
+        emp_cross_sub = Emp.create({
+            "name": "Cross OU Sub Emp",
+            "default_operating_unit_id": self.ou_other.id,
+        })
+        emp_cross_sub.write({"coach_id": emp_cross_coach.id})
 
         svc = self.env["helpdesk.service"].sudo().create({
             "name": "EAD Application Support",
             "operating_unit_id": self.ou_ead.id,
         })
         eligible_ids = svc.eligible_sub_service_provider_ids.ids
-        # Only subordinate Coaches/Managers below ou_ead.manager_id (emp_mgr) appear
-        for coach in (self.emp_c1, self.emp_c2, self.emp_c3):
+        # Exactly coaches listed in ou_ead's Divisions tab appear (including non-helpdesk-group division coaches)
+        for coach in (self.emp_c1, self.emp_c2, self.emp_c3, self.emp_div_no_hd):
             self.assertIn(coach.id, eligible_ids)
-        # OU Manager himself, leaf staff, non-subordinate same-OU coach, unauthorized coach, and other-OU coach are excluded
+        # OU Manager, leaf staff, cross-OU coach, no-position coach, and other-OU coach are excluded
         self.assertNotIn(self.emp_mgr.id, eligible_ids)
         self.assertNotIn(self.emp_dev1.id, eligible_ids)
-        self.assertNotIn(emp_peer_coach.id, eligible_ids)
-        self.assertNotIn(self.emp_unauth_coach.id, eligible_ids)
+        self.assertNotIn(emp_cross_coach.id, eligible_ids)
+        self.assertNotIn(self.emp_no_pos_coach.id, eligible_ids)
         self.assertNotIn(self.emp_other_coach.id, eligible_ids)
+
+        # Match operating.unit.division rows directly for ou_ead
+        divisions = self.env["operating.unit.division"].sudo().search([("operating_unit_id", "=", self.ou_ead.id)])
+        self.assertEqual(
+            set(divisions.mapped("job_position_id").ids),
+            {self.job_c1.id, self.job_c2.id, self.job_c3.id, self.job_no_hd.id},
+        )
 
     def test_02_dynamic_coach_assignment_and_removal(self):
         """Assigning or removing coach_id dynamically updates Sub-Service Provider eligibility."""
@@ -195,8 +221,8 @@ class TestSubServiceProviderCoach(common.TransactionCase):
         self.assertTrue(self.emp_dev1.is_eligible_sub_service_provider)
         self.assertIn(self.emp_dev1.id, svc.eligible_sub_service_provider_ids.ids)
 
-    def test_03_validation_blocks_unauthorized_non_coach_and_wrong_ou(self):
-        """Backend constraints prevent non-coaches, unauthorized coaches, or cross-OU coaches."""
+    def test_03_validation_blocks_non_division_and_wrong_ou(self):
+        """Backend constraints prevent non-coaches, missing-position coaches, OU Managers, or cross-OU coaches."""
         with self.assertRaises(ValidationError):
             self.env["helpdesk.service"].sudo().create({
                 "name": "Invalid Non-Coach Service",
@@ -205,9 +231,9 @@ class TestSubServiceProviderCoach(common.TransactionCase):
             })
         with self.assertRaises(ValidationError):
             self.env["helpdesk.service"].sudo().create({
-                "name": "Invalid Unauthorized Coach Service",
+                "name": "Invalid No Position Coach Service",
                 "operating_unit_id": self.ou_ead.id,
-                "sub_service_provider_id": self.emp_unauth_coach.id,
+                "sub_service_provider_id": self.emp_no_pos_coach.id,
             })
         with self.assertRaises(ValidationError):
             self.env["helpdesk.service"].sudo().create({
@@ -279,40 +305,52 @@ class TestSubServiceProviderCoach(common.TransactionCase):
         svc.write({"default_sdt_hours": 16.0})
         self.assertEqual(svc.default_sdt_hours, 16.0)
 
-    def test_05_access_rights_helpdesk_user_reads_authorized_coaches_only(self):
-        """Helpdesk user without HR officer privilege can read authorized coaches on hr.employee.public, not unauthorized ones."""
+    def test_05_access_rights_helpdesk_user_reads_division_coaches_only(self):
+        """Helpdesk user without HR officer privilege can read Division coaches on hr.employee.public, not non-division employees."""
         pub_ids = self.env["hr.employee.public"].with_user(self.user_dev).search([]).ids
         self.assertIn(self.emp_c1.id, pub_ids)
-        self.assertIn(self.emp_mgr.id, pub_ids)
-        self.assertNotIn(self.emp_unauth_coach.id, pub_ids)
+        self.assertIn(self.emp_c2.id, pub_ids)
+        self.assertIn(self.emp_div_no_hd.id, pub_ids)
+        self.assertNotIn(self.emp_no_pos_coach.id, pub_ids)
+        self.assertNotIn(self.emp_dev2.id, pub_ids)
 
     def test_06_sub_service_provider_displays_and_searches_by_position(self):
-        """Sub-Service Provider dropdowns display and search by employee job position, while default employee display stays unchanged."""
-        self.emp_c1.sudo().write({"job_title": "Division Lead - Core Banking"})
+        """Sub-Service Provider dropdowns display and search by Division Position (hr.job), while default display stays unchanged."""
+        job_core = self.env["hr.job"].sudo().create({"name": "Division Lead - Core Banking"})
+        self.emp_c1.current_version_id.sudo().write({"job_id": job_core.id})
 
         Public = self.env["hr.employee.public"].with_user(self.user_dev)
-        mgr_pub = Public.browse(self.emp_mgr.id)
         c1_pub = Public.browse(self.emp_c1.id)
+        c2_pub = Public.browse(self.emp_c2.id)
 
         # Default context still displays personal name (HR / Contact Center Agent unchanged)
-        mgr_pub.invalidate_recordset(["display_name"])
-        self.assertEqual(mgr_pub.display_name, self.emp_mgr.name)
+        c1_pub.invalidate_recordset(["display_name"])
+        self.assertEqual(c1_pub.display_name, self.emp_c1.name)
 
-        # Sub-Service Provider context displays Operating Unit for OU Managers and job position for non-OU-Managers
-        mgr_pos_pub = mgr_pub.with_context(show_sub_service_provider_position=True)
-        c1_pos_pub = c1_pub.with_context(show_sub_service_provider_position=True)
-        mgr_pos_pub.invalidate_recordset(["display_name"])
+        # Sub-Service Provider context displays exact Divisions Position (hr.job name), never OU name or personal name
+        c1_pos_pub = c1_pub.with_context(
+            show_sub_service_provider_position=True,
+            sub_service_provider_parent_ou_id=self.ou_ead.id,
+        )
+        c2_pos_pub = c2_pub.with_context(
+            show_sub_service_provider_position=True,
+            sub_service_provider_parent_ou_id=self.ou_ead.id,
+        )
         c1_pos_pub.invalidate_recordset(["display_name"])
-        self.assertEqual(mgr_pos_pub.display_name, self.ou_ead.name)
+        c2_pos_pub.invalidate_recordset(["display_name"])
         self.assertEqual(c1_pos_pub.display_name, "Division Lead - Core Banking")
+        self.assertEqual(c2_pos_pub.display_name, self.job_c2.name)
 
-        # name_search in position context matches and returns job position
+        # name_search in position context matches and returns Division job position
         svc = self.env["helpdesk.service"].sudo().create({
             "name": "Position Search Service",
             "operating_unit_id": self.ou_ead.id,
             "sub_service_provider_id": self.emp_c1.id,
         })
-        res = Public.with_context(show_sub_service_provider_position=True).name_search(
+        res = Public.with_context(
+            show_sub_service_provider_position=True,
+            sub_service_provider_parent_ou_id=self.ou_ead.id,
+        ).name_search(
             name="Core Banking",
             domain=[("id", "in", svc.eligible_sub_service_provider_ids.ids)],
         )
@@ -327,58 +365,62 @@ class TestSubServiceProviderCoach(common.TransactionCase):
         read_res = ticket.web_read({
             "sub_service_provider_coach_id": {
                 "fields": {"display_name": {}},
-                "context": {"show_sub_service_provider_position": True},
+                "context": {
+                    "show_sub_service_provider_position": True,
+                    "sub_service_provider_parent_ou_id": self.ou_ead.id,
+                },
             }
         })
         self.assertEqual(read_res[0]["sub_service_provider_coach_id"]["display_name"], "Division Lead - Core Banking")
 
-    def test_07_manager_parent_id_and_org_chart_downward_scoping(self):
-        """Managers via parent_id under OU Manager's Org Chart are eligible and return Org Chart hierarchy data."""
+    def test_07_parent_id_without_division_entry_excluded(self):
+        """Employees with only parent_id (not coach_id -> not in Divisions tab) are excluded from Sub-Service Provider."""
         grp_fl = self.env.ref("bunna_helpdesk.group_helpdesk_front_line")
-        grp_own = self.env.ref("bunna_helpdesk.group_helpdesk_user_own")
-        user_div_mgr = self.env["res.users"].with_context(no_reset_password=True).sudo().create({
-            "name": "Division Manager User",
-            "login": "ssp_div_mgr_test",
-            "email": "ssp_div_mgr_test@bunnabank.test",
-            "group_ids": [(6, 0, [grp_fl.id, grp_own.id])],
+        user_parent_only = self.env["res.users"].with_context(no_reset_password=True).sudo().create({
+            "name": "Parent Only Manager User",
+            "login": "ssp_parent_only_test",
+            "email": "ssp_parent_only_test@bunnabank.test",
+            "group_ids": [(6, 0, [grp_fl.id])],
         })
 
         ctx_no_sync = {"_in_ou_hierarchy_sync": True, "skip_ad_provision": True}
         Emp = self.env["hr.employee"].with_context(ctx_no_sync).sudo()
-        # Division manager has no OU set directly, but sits under ou_ead's manager (emp_mgr) in Org Chart
-        emp_div_mgr = Emp.create({
-            "name": "Org Chart Div Manager",
-            "user_id": user_div_mgr.id,
-            "job_title": "Manager - Integration Division",
+        job_div_mgr = self.env["hr.job"].sudo().create({"name": "Manager - Integration Division"})
+        emp_parent_mgr = Emp.create({
+            "name": "Parent Only Div Manager",
+            "user_id": user_parent_only.id,
+            "default_operating_unit_id": self.ou_ead.id,
+            "job_id": job_div_mgr.id,
             "parent_id": self.emp_mgr.id,
         })
         emp_sub_staff = Emp.create({
-            "name": "Org Chart Sub Staff",
-            "parent_id": emp_div_mgr.id,
+            "name": "Parent Only Sub Staff",
+            "default_operating_unit_id": self.ou_ead.id,
+            "parent_id": emp_parent_mgr.id,
         })
-        # Clear coach_id in DB directly to guarantee parent_id-only manager detection is verified
+        # Clear coach_id in DB directly so no row exists in operating.unit.division
         self.env.cr.execute(
             "UPDATE hr_employee SET coach_id = NULL WHERE id IN %s",
-            ((emp_div_mgr.id, emp_sub_staff.id),),
+            ((emp_parent_mgr.id, emp_sub_staff.id),),
         )
-        (emp_div_mgr | emp_sub_staff).invalidate_recordset(["coach_id", "parent_id"])
+        (emp_parent_mgr | emp_sub_staff).invalidate_recordset(["coach_id", "parent_id"])
 
-        svc = self.env["helpdesk.service"].sudo().create({
-            "name": "Org Chart Scoped Service",
+        svc = self.env["helpdesk.service"].sudo().new({
+            "name": "Division Only Scoped Service",
             "operating_unit_id": self.ou_ead.id,
-            "sub_service_provider_id": emp_div_mgr.id,
         })
-        self.assertIn(emp_div_mgr.id, svc.eligible_sub_service_provider_ids.ids)
-        self.assertEqual(svc.sub_service_provider_id.id, emp_div_mgr.id)
+        svc._onchange_operating_unit_id_sub_service_provider()
+        self.assertNotIn(emp_parent_mgr.id, svc.eligible_sub_service_provider_ids.ids)
         self.assertNotIn(emp_sub_staff.id, svc.eligible_sub_service_provider_ids.ids)
+        with self.assertRaises(ValidationError):
+            self.env["helpdesk.service"].sudo().create({
+                "name": "Blocked Parent Only Service",
+                "operating_unit_id": self.ou_ead.id,
+                "sub_service_provider_id": emp_parent_mgr.id,
+            })
 
     def test_08_selecting_sub_service_provider_autofills_service_provider(self):
-        """Selecting Sub-Service Provider on blank Service, Ticket, or OLA auto-fills the Manager's Service Provider OU."""
-        # Make sure even if emp_c1 has an unrelated OU in operating_unit_ids, auto-fill chooses ou_ead (managed by emp_mgr)
-        self.emp_c1.with_context(_in_ou_hierarchy_sync=True).sudo().write({
-            "operating_unit_ids": [(4, self.ou_other.id)],
-        })
-
+        """Selecting Sub-Service Provider on blank Service, Ticket, or OLA auto-fills the Division's Work Unit OU."""
         # 1. Service Catalogue (helpdesk.service)
         svc_form = self.env["helpdesk.service"].sudo().new({"name": "Auto Fill Service"})
         self.assertIn(self.emp_c1.id, svc_form.eligible_sub_service_provider_ids.ids)
@@ -857,204 +899,139 @@ class TestSubServiceProviderCoach(common.TransactionCase):
                 self.assertNotIn(uid, perf_ids, f"{test_user.name} Agent Performance must NOT include non-subordinate {uid}")
                 self.assertNotIn(uid, user_dd_ids, f"{test_user.name} Users dropdown must NOT include non-subordinate {uid}")
 
-    def test_14_ou_without_manager_id_resolves_subordinate_coaches_by_job_and_hierarchy(self):
-        """When operating.unit.manager_id is empty, Sub-Service Provider resolves the OU Manager
-        from HR job title/department/OU leadership and returns their subordinate coaches (plus auto-fill)."""
-        Users = self.env["res.users"].with_context(no_reset_password=True)
+    def test_14_operating_unit_divisions_tab_direct_match(self):
+        """Even when operating.unit.manager_id is empty, Sub-Service Provider matches that OU's Divisions tab directly."""
         ctx_no_sync = {"_in_ou_hierarchy_sync": True, "skip_ad_provision": True}
         Emp = self.env["hr.employee"].with_context(ctx_no_sync).sudo()
         OU = self.env["operating.unit"].with_context(ctx_no_sync).sudo()
+        Job = self.env["hr.job"].sudo()
         Service = self.env["helpdesk.service"]
         Ticket = self.env["helpdesk.ticket"]
         OLA = self.env["helpdesk.ola"]
-        grp_tl = self.env.ref("bunna_helpdesk.group_helpdesk_team_leader")
-        grp_chief = self.env.ref("bunna_helpdesk.group_helpdesk_chief")
 
-        ou_top = OU.create({
-            "name": "Executive Office T14",
-            "sol_id": 9913,
-            "work_unit_type": "head_office",
-        })
         ou_parent = OU.create({
-            "name": "Chief Information and Digital Office",
+            "name": "Chief Information and Digital Office T14",
             "sol_id": 9914,
-            "parent_unit": ou_top.id,
             "work_unit_type": "head_office",
         })
         ou_tech = OU.create({
-            "name": "Deputy Chief-Technology Office",
+            "name": "Deputy Chief-Technology Office T14",
             "sol_id": 9915,
             "parent_unit": ou_parent.id,
             "work_unit_type": "head_office",
         })
         self.assertFalse(ou_tech.manager_id)
-        self.assertFalse(ou_parent.manager_id)
 
-        u_mulu = Users.create({"name": "Mulugeta T14", "login": "mulu_t14", "email": "mulu14@b.test", "default_operating_unit_id": ou_top.id, "group_ids": [(6, 0, [grp_chief.id])]})
-        u_yesh = Users.create({"name": "Yeshanew T14", "login": "yesh_t14", "email": "yesh14@b.test", "default_operating_unit_id": ou_parent.id, "group_ids": [(6, 0, [grp_chief.id])]})
-        u_tad = Users.create({"name": "Tadesse Dabi T14", "login": "tad_t14", "email": "tad14@b.test", "default_operating_unit_id": ou_tech.id, "group_ids": [(6, 0, [grp_chief.id])]})
-        u_adm = Users.create({"name": "Admasie T14", "login": "adm_t14", "email": "adm14@b.test", "default_operating_unit_id": ou_tech.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_der = Users.create({"name": "Derese T14", "login": "der_t14", "email": "der14@b.test", "default_operating_unit_id": ou_tech.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_seb = Users.create({"name": "Seblewongale T14", "login": "seb_t14", "email": "seb14@b.test", "default_operating_unit_id": ou_tech.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_sel = Users.create({"name": "Selamawit T14", "login": "sel_t14", "email": "sel14@b.test", "default_operating_unit_id": ou_tech.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_sub1 = Users.create({"name": "Sub Admasie", "login": "sub_adm14", "email": "subadm14@b.test", "default_operating_unit_id": ou_tech.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_sub2 = Users.create({"name": "Sub Derese", "login": "sub_der14", "email": "subder14@b.test", "default_operating_unit_id": ou_tech.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_sub3 = Users.create({"name": "Sub Seb", "login": "sub_seb14", "email": "subseb14@b.test", "default_operating_unit_id": ou_tech.id, "group_ids": [(6, 0, [grp_tl.id])]})
+        j_infra = Job.create({"name": "Director - Infrastructure"})
+        j_core = Job.create({"name": "Director - Core Banking"})
+        j_ent = Job.create({"name": "Director - Enterprise Systems"})
+        j_ea = Job.create({"name": "Executive Assistant"})
 
-        e_mulu = Emp.create({"name": "Mulugeta Alemayehu", "user_id": u_mulu.id, "job_title": "Chief Executive Officer"})
-        e_yesh = Emp.create({"name": "Yeshanew Ayalew", "user_id": u_yesh.id, "parent_id": e_mulu.id, "job_title": "Chief Information and Digital Officer"})
-        e_tad = Emp.create({"name": "Tadesse Dabi Abebe", "user_id": u_tad.id, "parent_id": e_yesh.id, "job_title": "Deputy Chief-Technology Office"})
-        e_adm = Emp.create({"name": "Admasie Weiza Wenta", "user_id": u_adm.id, "parent_id": e_tad.id, "job_title": "Director - Infrastructure"})
-        e_der = Emp.create({"name": "Derese Wudu Mekonen", "user_id": u_der.id, "parent_id": e_tad.id, "job_title": "Director - Core Banking"})
-        e_seb = Emp.create({"name": "Seblewongale Zerihun Tamirat", "user_id": u_seb.id, "parent_id": e_tad.id, "job_title": "Director - Enterprise Systems"})
-        e_sel = Emp.create({"name": "Selamawit Biratu Asfaw", "user_id": u_sel.id, "parent_id": e_tad.id, "job_title": "Executive Assistant"})
-        Emp.create({"name": "Tech Sub 1", "user_id": u_sub1.id, "parent_id": e_adm.id})
-        Emp.create({"name": "Tech Sub 2", "user_id": u_sub2.id, "parent_id": e_der.id})
-        Emp.create({"name": "Tech Sub 3", "user_id": u_sub3.id, "parent_id": e_seb.id})
+        e_adm = Emp.create({"name": "Admasie T14", "default_operating_unit_id": ou_tech.id, "job_id": j_infra.id})
+        e_der = Emp.create({"name": "Derese T14", "default_operating_unit_id": ou_tech.id, "job_id": j_core.id})
+        e_seb = Emp.create({"name": "Seblewongale T14", "default_operating_unit_id": ou_tech.id, "job_id": j_ent.id})
+        e_sel = Emp.create({"name": "Selamawit T14", "default_operating_unit_id": ou_tech.id, "job_id": j_ea.id})
 
-        # Unsaved helpdesk.service form with Service Provider = Deputy Chief-Technology Office
+        e_sub1 = Emp.create({"name": "Tech Sub 1", "default_operating_unit_id": ou_tech.id})
+        e_sub1.write({"coach_id": e_adm.id})
+        e_sub2 = Emp.create({"name": "Tech Sub 2", "default_operating_unit_id": ou_tech.id})
+        e_sub2.write({"coach_id": e_der.id})
+        e_sub3 = Emp.create({"name": "Tech Sub 3", "default_operating_unit_id": ou_tech.id})
+        e_sub3.write({"coach_id": e_seb.id})
+
+        divisions = self.env["operating.unit.division"].sudo().search([("operating_unit_id", "=", ou_tech.id)])
+        self.assertEqual(set(divisions.mapped("job_position_id").ids), {j_infra.id, j_core.id, j_ent.id})
+
         srv_new = Service.new({"name": "CXCC", "operating_unit_id": ou_tech.id})
         srv_new._onchange_operating_unit_id_sub_service_provider()
-        eligible_ids = set(srv_new.eligible_sub_service_provider_ids.ids)
-        self.assertIn(e_adm.id, eligible_ids)
-        self.assertIn(e_der.id, eligible_ids)
-        self.assertIn(e_seb.id, eligible_ids)
-        self.assertNotIn(e_sel.id, eligible_ids, "Leaf employee without subordinates must not appear")
-        self.assertNotIn(e_tad.id, eligible_ids, "OU Manager themselves must not appear")
-        self.assertNotIn(e_yesh.id, eligible_ids, "Upper boss must not appear")
-        self.assertNotIn(e_mulu.id, eligible_ids, "Top CEO must not appear")
+        self.assertEqual(set(srv_new.eligible_sub_service_provider_ids.ids), {e_adm.id, e_der.id, e_seb.id})
+        self.assertNotIn(e_sel.id, srv_new.eligible_sub_service_provider_ids.ids)
 
-        # Saved Service, Ticket, and OLA share the exact same eligible list
         srv = Service.create({"name": "CXCC Saved", "operating_unit_id": ou_tech.id, "sub_service_provider_id": e_adm.id})
         self.assertEqual(srv.parent_operating_unit_id, ou_parent)
-        self.assertEqual(set(srv.eligible_sub_service_provider_ids.ids) & {e_adm.id, e_der.id, e_seb.id, e_sel.id, e_tad.id}, {e_adm.id, e_der.id, e_seb.id})
 
         ticket = Ticket.new({"name": "CXCC Ticket", "operating_unit_id": ou_tech.id})
-        self.assertTrue({e_adm.id, e_der.id, e_seb.id}.issubset(set(ticket.eligible_sub_service_provider_coach_ids.ids)))
-        self.assertNotIn(e_tad.id, ticket.eligible_sub_service_provider_coach_ids.ids)
+        self.assertEqual(set(ticket.eligible_sub_service_provider_coach_ids.ids), {e_adm.id, e_der.id, e_seb.id})
 
         ola = OLA.new({"name": "CXCC OLA", "operating_unit_id": ou_tech.id})
-        self.assertTrue({e_adm.id, e_der.id, e_seb.id}.issubset(set(ola.eligible_sub_service_provider_coach_ids.ids)))
+        self.assertEqual(set(ola.eligible_sub_service_provider_coach_ids.ids), {e_adm.id, e_der.id, e_seb.id})
 
-        # Picking Sub-Service Provider first on Service auto-fills Deputy Chief-Technology Office
+        # Picking Sub-Service Provider first on Service auto-fills ou_tech
         srv_pick = Service.new({"name": "Auto Fill Service", "sub_service_provider_id": e_der.id})
         srv_pick._onchange_sub_service_provider_id()
         self.assertEqual(srv_pick.operating_unit_id, ou_tech)
-        self.assertEqual(srv_pick.parent_operating_unit_id, ou_parent)
 
-        # Tier 2 (no job title match, topmost leader belongs to OU) and Tier 3 (child OU fallback on parent OU)
-        ou_tier2 = OU.create({"name": "Operations Analytics Unit", "sol_id": 9916, "parent_unit": ou_parent.id, "work_unit_type": "head_office"})
-        u_t2_head = Users.create({"name": "T2 Head", "login": "t2h14", "email": "t2h14@b.test", "default_operating_unit_id": ou_tier2.id, "group_ids": [(6, 0, [grp_chief.id])]})
-        u_t2_coach = Users.create({"name": "T2 Coach", "login": "t2c14", "email": "t2c14@b.test", "default_operating_unit_id": ou_tier2.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_t2_leaf = Users.create({"name": "T2 Leaf", "login": "t2l14", "email": "t2l14@b.test", "default_operating_unit_id": ou_tier2.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        e_t2_head = Emp.create({"name": "T2 Head Emp", "user_id": u_t2_head.id, "parent_id": e_yesh.id})
-        e_t2_coach = Emp.create({"name": "T2 Coach Emp", "user_id": u_t2_coach.id, "parent_id": e_t2_head.id})
-        Emp.create({"name": "T2 Leaf Emp", "user_id": u_t2_leaf.id, "parent_id": e_t2_coach.id})
-
-        srv_t2 = Service.new({"name": "OAU Srv", "operating_unit_id": ou_tier2.id})
-        srv_t2._onchange_operating_unit_id_sub_service_provider()
-        self.assertIn(e_t2_coach.id, srv_t2.eligible_sub_service_provider_ids.ids)
-        self.assertNotIn(e_t2_head.id, srv_t2.eligible_sub_service_provider_ids.ids)
-
-        # Parent OU without manager_id resolves Yeshanew (topmost leader in ou_parent) -> includes Tadesse & Admasie
-        srv_parent = Service.new({"name": "CIDO Srv", "operating_unit_id": ou_parent.id})
+        # Parent OU without its own Division rows shows empty (no child OU leakage)
+        srv_parent = Service.new({"name": "CIDO Empty Divisions", "operating_unit_id": ou_parent.id})
         srv_parent._onchange_operating_unit_id_sub_service_provider()
-        self.assertIn(e_tad.id, srv_parent.eligible_sub_service_provider_ids.ids)
-        self.assertIn(e_adm.id, srv_parent.eligible_sub_service_provider_ids.ids)
-        self.assertNotIn(e_yesh.id, srv_parent.eligible_sub_service_provider_ids.ids)
+        self.assertFalse(srv_parent.eligible_sub_service_provider_ids)
 
-    def test_15_parent_ou_includes_child_ou_managers_like_branches_and_sub_units(self):
-        """Selecting a District/Parent Service Provider includes authorized Managers of its child
-        Operating Units (e.g., branches/main units) and their deeper coaches, even with 0 direct HR children."""
+    def test_15_selected_ou_does_not_leak_child_ou_divisions_or_managers(self):
+        """Selecting a parent Operating Unit uses strictly its own Divisions tab without child OU managers or child divisions."""
         Users = self.env["res.users"].with_context(no_reset_password=True)
         ctx_no_sync = {"_in_ou_hierarchy_sync": True, "skip_ad_provision": True}
         Emp = self.env["hr.employee"].with_context(ctx_no_sync).sudo()
         OU = self.env["operating.unit"].with_context(ctx_no_sync).sudo()
+        Job = self.env["hr.job"].sudo()
         Service = self.env["helpdesk.service"]
         grp_tl = self.env.ref("bunna_helpdesk.group_helpdesk_team_leader")
         grp_dir = self.env.ref("bunna_helpdesk.group_helpdesk_director")
-        grp_fl = self.env.ref("bunna_helpdesk.group_helpdesk_front_line")
 
         ou_retail = OU.create({"name": "Retail Operation T15", "sol_id": 9920, "work_unit_type": "head_office"})
         ou_south = OU.create({"name": "South District T15", "sol_id": 9921, "parent_unit": ou_retail.id, "work_unit_type": "head_office"})
         ou_bole = OU.create({"name": "Bole Branch T15", "sol_id": 9922, "parent_unit": ou_south.id, "work_unit_type": "branch"})
-        ou_main = OU.create({"name": "Main Operating Unit T15", "sol_id": 9923, "parent_unit": ou_south.id, "work_unit_type": "head_office"})
-        ou_cmc = OU.create({"name": "CMC Branch T15", "sol_id": 9924, "parent_unit": ou_south.id, "work_unit_type": "branch"})
 
-        u_upper = Users.create({"name": "Upper Boss T15", "login": "up_t15", "email": "up15@b.test", "default_operating_unit_id": ou_retail.id, "group_ids": [(6, 0, [grp_dir.id])]})
+        j_dist_mgr = Job.create({"name": "Director - South District"})
+        j_dist_div = Job.create({"name": "Division Lead - South Ops"})
+        j_bole_mgr = Job.create({"name": "Manager - Bole Branch"})
+        j_bole_div = Job.create({"name": "Supervisor - Bole Cash"})
+
         u_dist = Users.create({"name": "South Mgr T15", "login": "dist_t15", "email": "dist15@b.test", "default_operating_unit_id": ou_south.id, "group_ids": [(6, 0, [grp_dir.id])]})
+        u_dist_div = Users.create({"name": "South Div T15", "login": "sdiv_t15", "email": "sdiv15@b.test", "default_operating_unit_id": ou_south.id, "group_ids": [(6, 0, [grp_tl.id])]})
         u_bole = Users.create({"name": "Bole Mgr T15", "login": "bole_t15", "email": "bole15@b.test", "default_operating_unit_id": ou_bole.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_main = Users.create({"name": "Main Mgr T15", "login": "main_t15", "email": "main15@b.test", "default_operating_unit_id": ou_main.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_cmc = Users.create({"name": "CMC Mgr T15", "login": "cmc_t15", "email": "cmc15@b.test", "default_operating_unit_id": ou_cmc.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_sub_coach = Users.create({"name": "Main Coach T15", "login": "mcoach_t15", "email": "mcoach15@b.test", "default_operating_unit_id": ou_main.id, "group_ids": [(6, 0, [grp_tl.id])]})
-        u_sub_leaf = Users.create({"name": "Main Leaf T15", "login": "mleaf_t15", "email": "mleaf15@b.test", "default_operating_unit_id": ou_main.id, "group_ids": [(6, 0, [grp_fl.id])]})
+        u_bole_div = Users.create({"name": "Bole Div T15", "login": "bdiv_t15", "email": "bdiv15@b.test", "default_operating_unit_id": ou_bole.id, "group_ids": [(6, 0, [grp_tl.id])]})
 
-        # Create cycle on u_cmc -> u_upper -> u_dist similar to real branch/unit data, and leave e_bole with 0 HR children
-        e_cmc = Emp.create({"name": "CMC Mgr Emp", "user_id": u_cmc.id, "job_title": "Manager - CMC Branch"})
-        e_upper = Emp.create({"name": "Upper Boss Emp", "user_id": u_upper.id, "parent_id": e_cmc.id, "job_title": "Director - Retail"})
-        e_dist = Emp.create({"name": "South Dist Emp", "user_id": u_dist.id, "parent_id": e_upper.id, "job_title": "Director - South District"})
-        e_bole = Emp.create({"name": "Bole Mgr Emp", "user_id": u_bole.id, "job_title": "Manager - Bole Branch"})
-        e_main = Emp.create({"name": "Main Mgr Emp", "user_id": u_main.id, "parent_id": e_dist.id, "job_title": "Manager - Main OU"})
-        e_sub_coach = Emp.create({"name": "Main Coach Emp", "user_id": u_sub_coach.id, "parent_id": e_main.id, "job_title": "Team Leader - Main"})
-        e_sub_leaf = Emp.create({"name": "Main Leaf Emp", "user_id": u_sub_leaf.id, "parent_id": e_sub_coach.id, "job_title": "Front Line Staff"})
+        e_dist = Emp.create({"name": "South Dist Emp", "user_id": u_dist.id, "default_operating_unit_id": ou_south.id, "job_id": j_dist_mgr.id})
+        e_dist_div = Emp.create({"name": "South Div Emp", "user_id": u_dist_div.id, "default_operating_unit_id": ou_south.id, "job_id": j_dist_div.id})
+        e_dist_sub = Emp.create({"name": "South Leaf Emp", "default_operating_unit_id": ou_south.id})
+        e_dist_sub.write({"coach_id": e_dist_div.id})
 
-        ou_retail.write({"manager_id": e_upper.id})
+        e_bole = Emp.create({"name": "Bole Mgr Emp", "user_id": u_bole.id, "default_operating_unit_id": ou_bole.id, "job_id": j_bole_mgr.id})
+        e_bole_div = Emp.create({"name": "Bole Div Emp", "user_id": u_bole_div.id, "default_operating_unit_id": ou_bole.id, "job_id": j_bole_div.id})
+        e_bole_sub = Emp.create({"name": "Bole Leaf Emp", "default_operating_unit_id": ou_bole.id})
+        e_bole_sub.write({"coach_id": e_bole_div.id})
+
         ou_south.write({"manager_id": e_dist.id})
         ou_bole.write({"manager_id": e_bole.id})
-        ou_main.write({"manager_id": e_main.id})
-        ou_cmc.write({"manager_id": e_cmc.id})
 
-        srv = Service.new({"name": "atm", "operating_unit_id": ou_south.id})
-        srv._onchange_operating_unit_id_sub_service_provider()
-        eligible_ids = set(srv.eligible_sub_service_provider_ids.ids)
-        self.assertIn(e_bole.id, eligible_ids, "Child OU manager (Bole Branch) must appear under South District")
-        self.assertIn(e_main.id, eligible_ids, "Child OU manager (Main OU) must appear under South District")
-        self.assertIn(e_cmc.id, eligible_ids, "Child OU manager (CMC Branch) must appear despite upper cycle")
-        self.assertIn(e_sub_coach.id, eligible_ids, "Deeper coach inside child OU must appear under South District")
-        self.assertNotIn(e_sub_leaf.id, eligible_ids, "Non-leader staff must not appear")
-        self.assertNotIn(e_dist.id, eligible_ids, "South District own manager must not appear")
-        self.assertNotIn(e_upper.id, eligible_ids, "Retail upper manager must remain blocked")
+        # Selecting South District populates ONLY South District's Divisions tab
+        srv_south = Service.new({"name": "south srv", "operating_unit_id": ou_south.id})
+        srv_south._onchange_operating_unit_id_sub_service_provider()
+        self.assertEqual(srv_south.eligible_sub_service_provider_ids.ids, [e_dist_div.id])
+        self.assertNotIn(e_bole.id, srv_south.eligible_sub_service_provider_ids.ids)
+        self.assertNotIn(e_bole_div.id, srv_south.eligible_sub_service_provider_ids.ids)
+        self.assertNotIn(e_dist.id, srv_south.eligible_sub_service_provider_ids.ids)
 
-        # Saving Service with Bole Branch Manager as Sub-Service Provider of South District succeeds
-        saved = Service.create({"name": "atm saved", "operating_unit_id": ou_south.id, "sub_service_provider_id": e_bole.id})
-        self.assertEqual(saved.parent_operating_unit_id, ou_retail)
-
-        # Selecting Bole Branch itself excludes Bole Branch's own manager
-        srv_bole = Service.new({"name": "bole atm", "operating_unit_id": ou_bole.id})
+        # Selecting Bole Branch populates ONLY Bole Branch's Divisions tab
+        srv_bole = Service.new({"name": "bole srv", "operating_unit_id": ou_bole.id})
         srv_bole._onchange_operating_unit_id_sub_service_provider()
+        self.assertEqual(srv_bole.eligible_sub_service_provider_ids.ids, [e_bole_div.id])
         self.assertNotIn(e_bole.id, srv_bole.eligible_sub_service_provider_ids.ids)
+        self.assertNotIn(e_dist_div.id, srv_bole.eligible_sub_service_provider_ids.ids)
 
-        # Selecting Bole Branch Manager first auto-fills parent OU (South District) even without HR parent_id
-        srv_auto = Service.new({"name": "auto south", "sub_service_provider_id": e_bole.id})
-        srv_auto._onchange_sub_service_provider_id()
-        self.assertEqual(srv_auto.operating_unit_id, ou_south)
-
-        # Dropdown displays Operating Unit name for OU Managers and Job Position for non-OU-Manager coaches
-        ou_extra_top = OU.create({"name": "Unrelated Top OU T15", "sol_id": 9925, "work_unit_type": "head_office", "manager_id": e_cmc.id})
-        self.assertTrue(ou_extra_top)
+        # Dropdown displays Position from Divisions tab (not Operating Unit names)
         Public = self.env["hr.employee.public"].with_user(u_dist).with_context(
             show_sub_service_provider_position=True,
             sub_service_provider_parent_ou_id=ou_south.id,
         )
-        dd_map = dict(Public.name_search(name="", domain=[("id", "in", list(eligible_ids))]))
-        self.assertEqual(dd_map.get(e_bole.id), "Bole Branch T15")
-        self.assertEqual(dd_map.get(e_main.id), "Main Operating Unit T15")
-        self.assertEqual(dd_map.get(e_cmc.id), "CMC Branch T15")
-        self.assertEqual(dd_map.get(e_sub_coach.id), "Team Leader - Main")
-        bole_search = Public.name_search(name="Bole Branch", domain=[("id", "in", list(eligible_ids))])
-        self.assertEqual(bole_search, [(e_bole.id, "Bole Branch T15")])
+        dd_south = Public.name_search(name="", domain=[("id", "in", srv_south.eligible_sub_service_provider_ids.ids)])
+        self.assertEqual(dd_south, [(e_dist_div.id, "Division Lead - South Ops")])
 
-        # Ticket form fields behave identically to Service form fields
+        # Ticket form matches Service form strictly
         Ticket = self.env["helpdesk.ticket"]
-        tkt_new = Ticket.new({"name": "Ticket Match Service", "operating_unit_id": ou_south.id})
-        tkt_new._onchange_operating_unit_id()
-        self.assertEqual(tkt_new.parent_operating_unit_id, ou_retail)
-        self.assertEqual(set(tkt_new.eligible_sub_service_provider_coach_ids.ids), eligible_ids)
-
-        tkt_pick = Ticket.new({"name": "Ticket Pick Coach", "sub_service_provider_coach_id": e_bole.id})
-        tkt_pick._onchange_sub_service_provider_coach_id()
-        self.assertEqual(tkt_pick.operating_unit_id, ou_south)
-        self.assertEqual(tkt_pick.parent_operating_unit_id, ou_retail)
+        tkt_south = Ticket.new({"name": "South Ticket", "operating_unit_id": ou_south.id})
+        tkt_south._compute_eligible_sub_service_provider_coach_ids()
+        self.assertEqual(tkt_south.eligible_sub_service_provider_coach_ids.ids, [e_dist_div.id])
 
     def test_16_ticket_creation_without_hr_employee_rights(self):
         """Users without HR Employee rights can open, onchange, save, and read tickets without AccessError."""
@@ -1166,3 +1143,720 @@ class TestSubServiceProviderCoach(common.TransactionCase):
             t.invalidate_recordset(["eligible_sub_service_provider_coach_ids", "contact_center_agent_ids"])
             self.assertEqual(set(t.eligible_sub_service_provider_coach_ids.ids), batch_coaches)
             self.assertEqual(set(t.contact_center_agent_ids.ids), batch_agents)
+
+    def test_18_sequential_escalation_level_per_journey_track(self):
+        """Escalation level counts sequentially per journey track and resets to 1 on Cross-Unit Transfer."""
+        Users = self.env["res.users"].with_context(no_reset_password=True).sudo()
+        Emp = self.env["hr.employee"].with_context({"_in_ou_hierarchy_sync": True, "skip_ad_provision": True}).sudo()
+        OU = self.env["operating.unit"].with_context({"_in_ou_hierarchy_sync": True, "skip_ad_provision": True}).sudo()
+        Ticket = self.env["helpdesk.ticket"].sudo()
+        Wiz = self.env["helpdesk.ticket.escalate.wizard"]
+
+        grp_cc_fl = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+        grp_cc_tl = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+        grp_cc_dir = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center_director")
+        grp_tl = self.env.ref("bunna_helpdesk.group_helpdesk_team_leader")
+        grp_dir = self.env.ref("bunna_helpdesk.group_helpdesk_director")
+
+        ou_cc = OU.create({"name": "Contact Center T18", "sol_id": 9930, "work_unit_type": "head_office"})
+        ou_other_u = OU.create({"name": "Digital Ops T18", "sol_id": 9931, "work_unit_type": "head_office"})
+        ou_third_u = OU.create({"name": "Cards Ops T18", "sol_id": 9932, "work_unit_type": "head_office"})
+
+        u_cc_fl = Users.create({"name": "CC FL T18", "login": "cc_fl_18", "email": "ccfl18@b.test", "default_operating_unit_id": ou_cc.id, "operating_unit_ids": [(6, 0, [ou_cc.id])], "group_ids": [(6, 0, [grp_cc_fl.id])]})
+        u_cc_tl = Users.create({"name": "CC TL T18", "login": "cc_tl_18", "email": "cctl18@b.test", "default_operating_unit_id": ou_cc.id, "operating_unit_ids": [(6, 0, [ou_cc.id])], "group_ids": [(6, 0, [grp_cc_tl.id])]})
+        u_cc_dir = Users.create({"name": "CC Dir T18", "login": "cc_dir_18", "email": "ccdir18@b.test", "default_operating_unit_id": ou_cc.id, "operating_unit_ids": [(6, 0, [ou_cc.id])], "group_ids": [(6, 0, [grp_cc_dir.id])]})
+        u_ou2_tl = Users.create({"name": "OU2 TL T18", "login": "ou2_tl_18", "email": "ou2tl18@b.test", "default_operating_unit_id": ou_other_u.id, "operating_unit_ids": [(6, 0, [ou_other_u.id])], "group_ids": [(6, 0, [grp_tl.id])]})
+        u_ou2_dir = Users.create({"name": "OU2 Dir T18", "login": "ou2_dir_18", "email": "ou2dir18@b.test", "default_operating_unit_id": ou_other_u.id, "operating_unit_ids": [(6, 0, [ou_other_u.id])], "group_ids": [(6, 0, [grp_dir.id])]})
+        u_ou3_tl = Users.create({"name": "OU3 TL T18", "login": "ou3_tl_18", "email": "ou3tl18@b.test", "default_operating_unit_id": ou_third_u.id, "operating_unit_ids": [(6, 0, [ou_third_u.id])], "group_ids": [(6, 0, [grp_tl.id])]})
+
+        e_cc_dir = Emp.create({"name": "Emp CC Dir 18", "user_id": u_cc_dir.id, "default_operating_unit_id": ou_cc.id})
+        e_cc_tl = Emp.create({"name": "Emp CC TL 18", "user_id": u_cc_tl.id, "default_operating_unit_id": ou_cc.id, "parent_id": e_cc_dir.id})
+        Emp.create({"name": "Emp CC FL 18", "user_id": u_cc_fl.id, "default_operating_unit_id": ou_cc.id, "parent_id": e_cc_tl.id})
+
+        e_ou2_dir = Emp.create({"name": "Emp OU2 Dir 18", "user_id": u_ou2_dir.id, "default_operating_unit_id": ou_other_u.id})
+        Emp.create({"name": "Emp OU2 TL 18", "user_id": u_ou2_tl.id, "default_operating_unit_id": ou_other_u.id, "parent_id": e_ou2_dir.id})
+        Emp.create({"name": "Emp OU3 TL 18", "user_id": u_ou3_tl.id, "default_operating_unit_id": ou_third_u.id})
+
+        ou_cc.write({"user_ids": [(4, u_cc_fl.id), (4, u_cc_tl.id), (4, u_cc_dir.id)]})
+        ou_other_u.write({"user_ids": [(4, u_ou2_tl.id), (4, u_ou2_dir.id)]})
+        ou_third_u.write({"user_ids": [(4, u_ou3_tl.id)]})
+        self.env.registry.clear_cache()
+
+        ticket = Ticket.create({
+            "name": "Journey Count Test T18",
+            "operating_unit_id": ou_cc.id,
+            "user_id": u_cc_fl.id,
+        })
+        self.assertEqual(ticket.escalation_level, 0)
+
+        # 1. Contact Center Frontline -> Contact Center Team Leader (Primary Track) => Level 1
+        w1 = Wiz.with_user(u_cc_fl).with_context(active_id=ticket.id).create({
+            "ticket_id": ticket.id,
+            "escalation_journey": "primary_journey",
+            "escalation_type": "contact_center_team_leader",
+            "escalation_type_primary_cc_frontline": "contact_center_team_leader",
+            "target_user_id": u_cc_tl.id,
+            "reason": "Escalating from CC Frontline to CC Team Leader",
+        })
+        w1.action_escalate()
+        ticket.invalidate_recordset(["escalation_history_ids"])
+        self.assertEqual(ticket.escalation_level, 1)
+        self.assertEqual(ticket.escalation_journey, "primary_journey")
+        self.assertEqual(ticket.escalation_history_ids[0].previous_escalation_level, 0)
+        self.assertEqual(ticket.escalation_history_ids[0].level_name, "Contact Center Team Leader (Level 1)")
+
+        # 2. Contact Center Team Leader -> Contact Center Director (Primary Track) => Level 2
+        w2 = Wiz.with_user(u_cc_tl).with_context(active_id=ticket.id).create({
+            "ticket_id": ticket.id,
+            "escalation_journey": "primary_journey",
+            "escalation_type": "contact_center_director",
+            "escalation_type_primary_cc_team_leader": "contact_center_director",
+            "target_user_id": u_cc_dir.id,
+            "reason": "Escalating from CC Team Leader to CC Director",
+        })
+        w2.action_escalate()
+        ticket.invalidate_recordset(["escalation_history_ids"])
+        self.assertEqual(ticket.escalation_level, 2)
+        self.assertEqual(ticket.escalation_history_ids[0].previous_escalation_level, 1)
+        self.assertEqual(ticket.escalation_history_ids[0].level_name, "Contact Center Director (Level 2)")
+
+        # 3. Contact Center Director -> Other Operating Unit Journey Track (Team Leader in ou_other_u) => Resets to Level 1
+        w3 = Wiz.with_user(u_cc_dir).with_context(active_id=ticket.id).create({
+            "ticket_id": ticket.id,
+            "escalation_journey": "other_work_journey",
+            "escalation_type": "other_manager_team_leader",
+            "escalation_type_other": "other_manager_team_leader",
+            "target_operating_unit_id": ou_other_u.id,
+            "target_user_id": u_ou2_tl.id,
+            "reason": "Cross-unit transfer to Digital Ops Team Leader",
+        })
+        w3.action_escalate()
+        ticket.invalidate_recordset(["escalation_history_ids"])
+        self.assertEqual(ticket.operating_unit_id, ou_other_u)
+        self.assertEqual(ticket.escalation_journey, "other_work_journey")
+        self.assertEqual(ticket.escalation_level, 1)
+        self.assertEqual(ticket.escalation_history_ids[0].previous_escalation_level, 2)
+        self.assertEqual(ticket.escalation_history_ids[0].level_name, "Other Operating Unit: Team Leader (Level 1)")
+
+        # 4. Digital Ops Team Leader -> Digital Ops Director (within same OU) => Increments to Level 2
+        w4 = Wiz.with_user(u_ou2_tl).with_context(active_id=ticket.id).create({
+            "ticket_id": ticket.id,
+            "escalation_journey": "primary_journey",
+            "escalation_type": "directorate",
+            "escalation_type_primary_non_director": "directorate",
+            "target_user_id": u_ou2_dir.id,
+            "reason": "Escalating within Digital Ops to Director",
+        })
+        w4.action_escalate()
+        ticket.invalidate_recordset(["escalation_history_ids"])
+        self.assertEqual(ticket.escalation_level, 2)
+        self.assertEqual(ticket.escalation_history_ids[0].previous_escalation_level, 1)
+        self.assertEqual(ticket.escalation_history_ids[0].level_name, "Directorate Director Escalation (Level 2)")
+
+        # 5. Digital Ops Director -> Third Operating Unit (Cards Ops) via Cross-Unit Transfer => Resets to Level 1
+        w5 = Wiz.with_user(u_ou2_dir).with_context(active_id=ticket.id).create({
+            "ticket_id": ticket.id,
+            "escalation_journey": "other_work_journey",
+            "escalation_type": "other_manager_team_leader",
+            "escalation_type_other": "other_manager_team_leader",
+            "target_operating_unit_id": ou_third_u.id,
+            "target_user_id": u_ou3_tl.id,
+            "reason": "Transferring to Cards Ops Team Leader",
+        })
+        w5.action_escalate()
+        ticket.invalidate_recordset(["escalation_history_ids"])
+        self.assertEqual(ticket.operating_unit_id, ou_third_u)
+        self.assertEqual(ticket.escalation_level, 1)
+        self.assertEqual(ticket.escalation_history_ids[0].previous_escalation_level, 2)
+
+    def test_19_external_rating_api(self):
+        """External Rating API methods on helpdesk.ticket work end-to-end by ticket ref and token."""
+        from odoo.exceptions import ValidationError
+
+        Ticket = self.env["helpdesk.ticket"].sudo()
+        partner = self.env["res.partner"].sudo().create({
+            "name": "External API Customer",
+            "email": "ext_cust@b.test",
+            "phone": "0911223344",
+        })
+        ticket = Ticket.create({
+            "name": "External Rating API Case",
+            "partner_id": partner.id,
+        })
+
+        # 1. Generate survey URL via api_send_rating_survey(send_email=False)
+        survey_res = Ticket.api_send_rating_survey(ticket_ref=ticket.number, send_email=False)
+        self.assertEqual(survey_res["status"], "success")
+        self.assertEqual(survey_res["ticket_id"], ticket.id)
+        self.assertFalse(survey_res["email_sent"])
+        self.assertFalse(survey_res["is_rated"])
+        self.assertTrue(survey_res["access_token"])
+        self.assertIn(f"/rate/{survey_res['access_token']}/5", survey_res["survey_url"])
+
+        # 2. Submit rating using ticket number
+        submit_res = Ticket.api_submit_rating(
+            ticket_ref=ticket.number,
+            rate=4,
+            feedback="Very helpful support",
+        )
+        self.assertEqual(submit_res["status"], "success")
+        self.assertTrue(submit_res["is_rated"])
+        self.assertEqual(submit_res["rating_count"], 1)
+        self.assertEqual(submit_res["applied_rate"], 4.0)
+        self.assertEqual(submit_res["applied_feedback"], "Very helpful support")
+        self.assertEqual(ticket.rating_last_value, 4.0)
+
+        # 3. Read back rating details using numeric ID
+        get_res = Ticket.api_get_rating(ticket_ref=str(ticket.id))
+        self.assertTrue(get_res["is_rated"])
+        self.assertEqual(get_res["rating_avg"], 4.0)
+        self.assertEqual(get_res["ratings"][0]["feedback"], "Very helpful support")
+
+        # 4. Submit rating using access token
+        tok_res = Ticket.api_submit_rating(
+            token=survey_res["access_token"],
+            rate=5,
+            feedback="Updated via token",
+        )
+        self.assertEqual(tok_res["applied_rate"], 5.0)
+        self.assertEqual(tok_res["applied_feedback"], "Updated via token")
+
+        # 5. Reject out-of-range rating scores
+        with self.assertRaises(ValidationError):
+            Ticket.api_submit_rating(ticket_ref=ticket.number, rate=0)
+        with self.assertRaises(ValidationError):
+            Ticket.api_submit_rating(ticket_ref=ticket.number, rate=6)
+
+        # 6. Odoo built-in rating_apply (shown under 'rating' in Runtime Doc) works with ids + token=None or token + ids=[]
+        applied_by_id = ticket.rating_apply("5", token=None, rating=None, feedback="Direct rating_apply via ids")
+        self.assertEqual(applied_by_id.rating, 5.0)
+        self.assertEqual(applied_by_id.feedback, "Direct rating_apply via ids")
+        tok_r = ticket.sudo()._rating_get_access_token(ticket.partner_id)
+        applied_by_tok = Ticket.browse().rating_apply(3, token=tok_r, feedback="Direct rating_apply via token")
+        self.assertEqual(applied_by_tok.rating, 3.0)
+        self.assertEqual(applied_by_tok.res_id, ticket.id)
+
+    def test_20_rating_link_in_done_notifications_and_public_feedback(self):
+        """Resolved/Done SMS & email include survey URL, Send Rating Survey works via Bunna gateway, and public feedback saves."""
+        from unittest.mock import patch
+
+        Ticket = self.env["helpdesk.ticket"].sudo()
+        ticket = Ticket.create({
+            "name": "ATM Dispenser Resolved Case",
+            "partner_name": "Solomon Bekele",
+            "partner_phone": "0912345678",
+            "partner_email": "solomon.test@b.test",
+        })
+
+        # 1. Resolved/Done SMS body automatically includes /rate/<token>/5
+        sms_body = ticket._bunna_sms_body("completion")
+        _tok, expected_url = ticket._get_or_create_rating_survey_url()
+        self.assertTrue(_tok)
+        self.assertIn(expected_url, sms_body)
+
+        # 2. Completion email template and Rating email template render cleanly even without partner_id
+        done_tmpl = self.env.ref("bunna_helpdesk.email_template_service_request_completed")
+        done_html = done_tmpl._render_field("body_html", [ticket.id])[ticket.id]
+        self.assertIn(f"/rate/{_tok}/5", done_html)
+        self.assertIn(f"/rate/{_tok}/1", done_html)
+
+        rating_tmpl = self.env.ref("bunna_helpdesk.helpdesk_rating_request_template")
+        rating_html = rating_tmpl._render_field("body_html", [ticket.id])[ticket.id]
+        self.assertIn(f"/rate/{_tok}/5", rating_html)
+
+        # 3. action_send_rating dispatches via Bunna Email & SMS gateways without requiring partner_id
+        SmsSvc = type(self.env["bunna.sms.service"])
+        with patch.object(SmsSvc, "send_email", return_value={"success": True, "detail": "mock email"}) as m_email, \
+             patch.object(SmsSvc, "send_sms", return_value={"success": True, "mobile": "251912345678", "detail": "mock sms"}) as m_sms:
+            notif = ticket.action_send_rating()
+            self.assertEqual(notif["params"]["type"], "success")
+            self.assertTrue(m_email.called)
+            self.assertTrue(m_sms.called)
+            self.assertIn(expected_url, m_sms.call_args[0][1])
+
+        # 4. Public user opens /rate/<token>/4 and submits feedback -> exact 4.0 rating & feedback saved
+        public_user = self.env.ref("base.public_user")
+        rating_rec = self.env["rating.rating"].sudo().search([("access_token", "=", _tok)], limit=1)
+        self.assertTrue(rating_rec.exists())
+        record_sudo = self.env["helpdesk.ticket"].sudo().browse(rating_rec.res_id)
+        record_sudo.rating_apply(4.0, rating=rating_rec, feedback="Resolved fast via SMS link", subtype_xmlid=None)
+        self.assertEqual(rating_rec.rating, 4.0)
+        self.assertTrue(rating_rec.consumed)
+        self.assertEqual(rating_rec.feedback, "Resolved fast via SMS link")
+        self.assertEqual(ticket.rating_last_value, 4.0)
+
+        # 5. Verify public QWeb templates and controller route definitions exist cleanly
+        tmpl_form = self.env.ref("bunna_helpdesk.public_rating_form")
+        tmpl_thanks = self.env.ref("bunna_helpdesk.public_rating_thank_you")
+        self.assertTrue(tmpl_form.exists())
+        self.assertTrue(tmpl_thanks.exists())
+        self.assertIn("submit_feedback", tmpl_form.arch_db)
+        self.assertIn("Thank You for Your Feedback", tmpl_thanks.arch_db)
+
+        # 6. Verify rating auto-dispatch & button target Resolved stage (not Closed stage)
+        Stage = self.env["helpdesk.ticket.stage"].sudo()
+        resolved_stage = Stage.search([("closed", "=", False), ("name", "ilike", "resolv")], limit=1) or Stage.create({
+            "name": "Resolved",
+            "closed": False,
+        })
+        closed_stage = Stage.search([("closed", "=", True)], limit=1) or Stage.create({
+            "name": "Closed",
+            "closed": True,
+        })
+        # Reset sent flags to verify stage triggers cleanly
+        ticket.with_context(bunna_skip_notifications=True).write({
+            "rating_email_sent": False,
+            "rating_sms_sent": False,
+            "completion_email_sent": False,
+            "completion_sms_sent": False,
+        })
+        with patch.object(SmsSvc, "send_email", return_value={"success": True, "detail": "ok"}) as m_res_email, \
+             patch.object(SmsSvc, "send_sms", return_value={"success": True, "mobile": "251912345678", "detail": "ok"}) as m_res_sms:
+            ticket.write({"stage_id": resolved_stage.id})
+            self.env.flush_all()
+            self.assertTrue(ticket.is_resolved)
+            self.assertTrue(m_res_email.called or m_res_sms.called)
+
+        ticket.with_context(bunna_skip_notifications=True).write({
+            "rating_email_sent": False,
+            "rating_sms_sent": False,
+            "completion_email_sent": False,
+            "completion_sms_sent": False,
+        })
+        with patch.object(SmsSvc, "send_email", return_value={"success": True, "detail": "ok"}) as m_cls_email, \
+             patch.object(SmsSvc, "send_sms", return_value={"success": True, "mobile": "251912345678", "detail": "ok"}) as m_cls_sms:
+            ticket.write({"stage_id": closed_stage.id})
+            self.env.flush_all()
+            self.assertFalse(ticket.is_resolved)
+            self.assertFalse(m_cls_email.called)
+            self.assertFalse(m_cls_sms.called)
+
+        form_view = self.env.ref("bunna_helpdesk.ticket_view_form", raise_if_not_found=False)
+        if form_view:
+            self.assertIn("not id or not is_resolved", form_view.arch_db)
+
+    def test_21_sub_service_autofills_sub_service_provider_on_onchange_and_create(self):
+        """Selecting Sub Service or creating a ticket with Sub Service auto-fills Sub-Service Provider."""
+        Service = self.env["helpdesk.service"].sudo()
+        SubCat = self.env["helpdesk.service.sub.category"].sudo()
+        OLA = self.env["helpdesk.ola"].sudo()
+        Ticket = self.env["helpdesk.ticket"].sudo()
+
+        # 1. Sub Service inheriting Sub-Service Provider from Service
+        svc_with_coach = Service.create({
+            "name": "Service With Coach",
+            "operating_unit_id": self.ou_ead.id,
+            "sub_service_provider_id": self.emp_c1.id,
+        })
+        sub_with_coach = SubCat.create({
+            "name": "Sub Service With Coach",
+            "service_id": svc_with_coach.id,
+        })
+
+        t_form = Ticket.new({
+            "name": "Onchange Sub Service Test",
+            "service_sub_category_id": sub_with_coach.id,
+        })
+        t_form._onchange_service_sub_category_id()
+        self.assertEqual(t_form.service_id, svc_with_coach)
+        self.assertEqual(t_form.operating_unit_id, self.ou_ead)
+        self.assertEqual(t_form.sub_service_provider_coach_id.id, self.emp_c1.id)
+
+        t_created = Ticket.create({
+            "name": "Create Sub Service Test",
+            "service_sub_category_id": sub_with_coach.id,
+        })
+        self.assertEqual(t_created.service_id, svc_with_coach)
+        self.assertEqual(t_created.operating_unit_id, self.ou_ead)
+        self.assertEqual(t_created.sub_service_provider_coach_id.id, self.emp_c1.id)
+
+        # 2. Sub Service without coach on Service, resolved via matching OLA
+        svc_via_ola = Service.create({
+            "name": "Service With OLA Coach",
+            "operating_unit_id": self.ou_ead.id,
+        })
+        sub_via_ola = SubCat.create({
+            "name": "Sub Service OLA Coach",
+            "service_id": svc_via_ola.id,
+        })
+        OLA.create({
+            "name": "OLA Sub Service Coach",
+            "service_id": svc_via_ola.id,
+            "sub_category_id": sub_via_ola.id,
+            "operating_unit_id": self.ou_ead.id,
+            "sub_service_provider_coach_id": self.emp_c2.id,
+        })
+
+        t_ola_form = Ticket.new({
+            "name": "Onchange OLA Sub Service Test",
+            "service_sub_category_id": sub_via_ola.id,
+        })
+        t_ola_form._onchange_service_sub_category_id()
+        self.assertEqual(t_ola_form.sub_service_provider_coach_id.id, self.emp_c2.id)
+
+        t_ola_created = Ticket.create({
+            "name": "Create OLA Sub Service Test",
+            "service_sub_category_id": sub_via_ola.id,
+        })
+        self.assertEqual(t_ola_created.sub_service_provider_coach_id.id, self.emp_c2.id)
+
+        # 3. OU with a single eligible coach auto-fills even without explicit coach on Service/OLA
+        svc_single_ou = Service.create({
+            "name": "Single Coach OU Service",
+            "operating_unit_id": self.ou_other.id,
+        })
+        sub_single_ou = SubCat.create({
+            "name": "Single Coach OU Sub Service",
+            "service_id": svc_single_ou.id,
+        })
+        t_single = Ticket.create({
+            "name": "Create Single Coach OU Test",
+            "service_sub_category_id": sub_single_ou.id,
+        })
+        self.assertEqual(t_single.operating_unit_id, self.ou_other)
+        self.assertEqual(t_single.sub_service_provider_coach_id.id, self.emp_other_coach.id)
+
+    def test_22_helpdesk_admin_escalation_wizard_non_director_and_cc_routing(self):
+        """Helpdesk Administrator never gets is_director=True and resolves CC candidates on CC tickets."""
+        from odoo.exceptions import ValidationError
+
+        Users = self.env["res.users"].with_context(no_reset_password=True).sudo()
+        OU = self.env["operating.unit"].with_context({"_in_ou_hierarchy_sync": True, "skip_ad_provision": True}).sudo()
+        Ticket = self.env["helpdesk.ticket"].sudo()
+
+        grp_admin = self.env.ref("bunna_helpdesk.group_helpdesk_manager")
+        grp_cc_fl = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+        grp_cc_bl = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+        grp_dir = self.env.ref("bunna_helpdesk.group_helpdesk_director")
+
+        ou_cc = OU.create({"name": "Contact Center T22", "sol_id": 9940, "work_unit_type": "head_office"})
+        u_cc_fl = Users.create({
+            "name": "CC FL T22", "login": "cc_fl_22", "email": "ccfl22@b.test",
+            "default_operating_unit_id": ou_cc.id, "operating_unit_ids": [(6, 0, [ou_cc.id])],
+            "group_ids": [(6, 0, [grp_cc_fl.id])],
+        })
+        u_cc_bl = Users.create({
+            "name": "CC BL T22", "login": "cc_bl_22", "email": "ccbl22@b.test",
+            "default_operating_unit_id": ou_cc.id, "operating_unit_ids": [(6, 0, [ou_cc.id])],
+            "group_ids": [(6, 0, [grp_cc_bl.id])],
+        })
+        u_hd_admin = Users.create({
+            "name": "HD Admin T22", "login": "hd_admin_22", "email": "hdadmin22@b.test",
+            "default_operating_unit_id": self.ou_other.id, "operating_unit_ids": [(6, 0, [self.ou_other.id])],
+            "group_ids": [(6, 0, [grp_admin.id])],
+        })
+        u_dir = Users.create({
+            "name": "Real Director T22", "login": "real_dir_22", "email": "realdir22@b.test",
+            "default_operating_unit_id": self.ou_ead.id, "operating_unit_ids": [(6, 0, [self.ou_ead.id])],
+            "group_ids": [(6, 0, [grp_dir.id])],
+        })
+        ou_cc.write({"user_ids": [(4, u_cc_fl.id), (4, u_cc_bl.id)]})
+        self.env.registry.clear_cache()
+
+        ticket = Ticket.create({
+            "name": "CC Ticket T22",
+            "operating_unit_id": ou_cc.id,
+            "user_id": u_cc_fl.id,
+        })
+
+        WizAdmin = self.env["helpdesk.ticket.escalate.wizard"].with_user(u_hd_admin).with_context(active_id=ticket.id)
+        defaults = WizAdmin.default_get(list(WizAdmin._fields))
+        self.assertEqual(defaults.get("escalation_journey"), "primary_journey")
+        self.assertEqual(defaults.get("escalation_type_primary_non_director"), "back_line")
+        self.assertEqual(defaults.get("target_user_id"), u_cc_bl.id)
+
+        wiz = WizAdmin.create({"ticket_id": ticket.id})
+        self.assertFalse(wiz.is_director, "Helpdesk Administrator must NOT see Deputy Chief/Chief/CEO")
+        self.assertFalse(wiz.is_frontline)
+        self.assertIn(u_cc_bl.id, wiz.operating_unit_user_ids.ids)
+        self.assertNotIn(u_hd_admin.id, wiz.operating_unit_user_ids.ids)
+
+        # Attempting to force a director-only escalation as Helpdesk Admin must raise ValidationError
+        wiz.write({
+            "escalation_type": "deputy_chief",
+            "escalation_type_primary": "deputy_chief",
+            "escalation_type_primary_non_director": False,
+            "reason": "Blocked test",
+        })
+        with self.assertRaises(ValidationError):
+            wiz.action_escalate()
+
+        # Real Directorate Director must still have is_director=True
+        wiz_dir = self.env["helpdesk.ticket.escalate.wizard"].with_user(u_dir).with_context(active_id=ticket.id).create({"ticket_id": ticket.id})
+        self.assertTrue(wiz_dir.is_director)
+
+    def test_23_escalation_notification_unread_high_priority_first(self):
+        """Escalation notifications order unread first, then highest priority first."""
+        Ticket = self.env["helpdesk.ticket"].sudo()
+        Popup = self.env["helpdesk.ticket.escalation.popup"].sudo()
+
+        t_low = Ticket.create({"name": "Notif Low T23", "priority": "1"})
+        t_high = Ticket.create({"name": "Notif High T23", "priority": "2"})
+        t_urgent = Ticket.create({"name": "Notif Urgent T23", "priority": "3"})
+        t_read_urgent = Ticket.create({"name": "Notif Read Urgent T23", "priority": "3"})
+
+        p_read_urgent = Popup.create({"ticket_id": t_read_urgent.id, "user_id": self.user_c1.id, "is_acknowledged": True})
+        p_low = Popup.create({"ticket_id": t_low.id, "user_id": self.user_c1.id, "is_acknowledged": False})
+        p_high = Popup.create({"ticket_id": t_high.id, "user_id": self.user_c1.id, "is_acknowledged": False})
+        p_urgent = Popup.create({"ticket_id": t_urgent.id, "user_id": self.user_c1.id, "is_acknowledged": False})
+
+        ordered = Popup.search([("user_id", "=", self.user_c1.id), ("id", "in", [p_read_urgent.id, p_low.id, p_high.id, p_urgent.id])])
+        self.assertEqual(ordered.ids, [p_urgent.id, p_high.id, p_low.id, p_read_urgent.id])
+
+    def test_24_auto_finacle_cbs_search_on_create(self):
+        """Ticket creation with identifiers automatically searches Finacle CBS; missing identifiers still raises ValidationError."""
+        from unittest.mock import patch
+        from odoo.exceptions import ValidationError
+
+        grp_base = self.env.ref("base.group_user")
+        grp_user = self.env.ref("bunna_helpdesk.group_helpdesk_user_own")
+        u_agent = self.env["res.users"].with_context(no_reset_password=True).sudo().create({
+            "name": "API CBS Agent T24",
+            "login": "api_cbs_agent_24",
+            "email": "apicbs24@b.test",
+            "group_ids": [(6, 0, [grp_base.id, grp_user.id])],
+        })
+        Ticket = self.env["helpdesk.ticket"].with_user(u_agent)
+
+        mock_customer = {
+            "name": "Abebe Finacle Verified",
+            "account_number": "99990011223344",
+            "cif_number": "CIF889900",
+            "fayda_number": "FAN778899",
+            "phone": "+251911223344",
+            "email": "abebe.cbs@b.test",
+            "account_type": "Savings Account",
+            "customer_type": "Individual",
+        }
+        with patch(
+            "odoo.addons.bunna_helpdesk.models.cbs_service.query_cbs_api",
+            return_value=(True, mock_customer, "Finacle CBS profile retrieved"),
+        ) as m_cbs:
+            ticket = Ticket.create({
+                "name": "ATM Card Retained via API",
+                "account_number": "99990011223344",
+                "channel_type": "",
+                "company_id": False,
+                "customer_inquires": None,
+            })
+            self.assertTrue(m_cbs.called)
+            self.assertTrue(ticket.cbs_searched)
+            self.assertEqual(ticket.cbs_lookup_status, "verified")
+            self.assertEqual(ticket.customer_status, "existing")
+            self.assertEqual(ticket.cif_number, "CIF889900")
+            self.assertEqual(ticket.partner_id.name, "Abebe Finacle Verified")
+            self.assertTrue(ticket.channel_type)
+            self.assertTrue(ticket.company_id)
+            self.assertFalse(ticket.description)
+
+        with self.assertRaises(ValidationError):
+            Ticket.create({"name": "Missing Customer Identifiers"})
+
+    def test_25_rating_appears_in_dashboard_satisfaction_and_ticket(self):
+        """Customer ratings sync ticket fields, attribute agent/team, and appear in Dashboard Today + Satisfaction Analysis."""
+        from datetime import timedelta
+        from odoo import fields
+
+        Ticket = self.env["helpdesk.ticket"].sudo()
+        Team = self.env["helpdesk.ticket.team"].sudo()
+        team = Team.create({"name": "Rating Dashboard Team T25", "use_rating": True})
+        ticket = Ticket.create({
+            "name": "Older Ticket Rated Today T25",
+            "operating_unit_id": self.ou_ead.id,
+            "team_id": team.id,
+            "user_id": self.user_c1.id,
+        })
+        # Backdate ticket create_date by 10 days to verify Dashboard 'Today' still counts ratings submitted today
+        old_dt = fields.Datetime.now() - timedelta(days=10)
+        self.env.cr.execute("UPDATE helpdesk_ticket SET create_date = %s WHERE id = %s", (old_dt, ticket.id))
+        ticket.invalidate_recordset(["create_date"])
+
+        # Create an unconsumed token on another ticket to verify Satisfaction domain excludes unsubmitted 0.0 rows
+        unrated = Ticket.create({"name": "Unrated Token T25", "team_id": team.id})
+        unrated.sudo()._rating_get_access_token(unrated.partner_id)
+
+        applied = ticket.rating_apply(5, token=None, feedback="Great work on Dashboard CSAT")
+        self.assertEqual(ticket.customer_rating, "very_satisfied")
+        self.assertEqual(ticket.customer_feedback, "Great work on Dashboard CSAT")
+        self.assertEqual(applied.rated_partner_id, self.user_c1.partner_id)
+        self.assertEqual(applied.parent_res_id, team.id)
+        self.assertTrue(applied.rated_on)
+
+        # Satisfaction Analysis action domain must include applied rating and exclude unconsumed token
+        sat_action = self.env.ref("bunna_helpdesk.helpdesk_satisfaction_analysis_action")
+        found_ratings = self.env["rating.rating"].sudo().search([
+            ("res_model", "=", "helpdesk.ticket"),
+            ("consumed", "=", True),
+            ("res_id", "in", [ticket.id, unrated.id]),
+        ])
+        self.assertEqual(found_ratings.ids, [applied.id])
+        self.assertIn("kanban", sat_action.view_mode)
+
+        # Dashboard 'Today' must surface the rating submitted today for the 10-day-old ticket
+        dash = Team.retrieve_dashboard(period="today", team_id=team.id)
+        self.assertGreaterEqual(dash["csat"]["rating_count"], 1)
+        self.assertEqual(dash["csat"]["rating_avg"], 5.0)
+        self.assertGreaterEqual(dash["kpi"]["rating_count"], 1)
+
+    def test_26_escalate_wizard_with_unset_helpdesk_role(self):
+        """Opening escalate wizard must not fail when escalater or assignee has helpdesk_role=False."""
+        Users = self.env["res.users"].sudo()
+        Ticket = self.env["helpdesk.ticket"].sudo()
+        Wiz = self.env["helpdesk.ticket.escalate.wizard"]
+
+        plain_user = Users.create({
+            "name": "Plain No Role User T26",
+            "login": "plain_no_role_t26@test.local",
+            "email": "plain_no_role_t26@test.local",
+            "default_operating_unit_id": self.ou_ead.id,
+            "assigned_operating_unit_ids": [(6, 0, [self.ou_ead.id])],
+            "group_ids": [(6, 0, [
+                self.env.ref("base.group_user").id,
+                self.env.ref("bunna_helpdesk.group_helpdesk_user_own").id,
+            ])],
+        })
+        self.assertFalse(plain_user.helpdesk_role)
+
+        ticket = Ticket.create({
+            "name": "Escalate Unset Role T26",
+            "operating_unit_id": self.ou_ead.id,
+            "user_id": plain_user.id,
+        })
+        field_names = list(Wiz._fields)
+
+        # Case 1: non-admin escalater with helpdesk_role=False (line 1059)
+        defaults_user = Wiz.with_user(plain_user).with_context(default_ticket_id=ticket.id).default_get(field_names)
+        self.assertEqual(defaults_user.get("ticket_id"), ticket.id)
+
+        # Case 2: admin escalater on ticket whose assignee has helpdesk_role=False (line 1075)
+        defaults_admin = Wiz.sudo().with_context(default_ticket_id=ticket.id).default_get(field_names)
+        self.assertEqual(defaults_admin.get("ticket_id"), ticket.id)
+
+    def test_27_reporting_menu_visibility_for_team_leaders(self):
+        """Reporting menu must be visible to CC Team Leader, Team Leader, and Helpdesk Admin, but hidden from Backline."""
+        Users = self.env["res.users"].sudo()
+        reporting_menu = self.env.ref("bunna_helpdesk.helpdesk_ticket_reporting_menu")
+
+        def _visible_menus_for(group_xmlid, suffix):
+            u = Users.create({
+                "name": f"Menu User {suffix}",
+                "login": f"menu_user_{suffix}@test.local",
+                "email": f"menu_user_{suffix}@test.local",
+                "group_ids": [(6, 0, [
+                    self.env.ref("base.group_user").id,
+                    self.env.ref(group_xmlid).id,
+                ])],
+            })
+            return self.env["ir.ui.menu"].with_user(u).load_web_menus(False)
+
+        cc_tl_menus = _visible_menus_for("bunna_helpdesk.group_helpdesk_contact_center_team_leader", "cc_tl")
+        self.assertIn(reporting_menu.id, cc_tl_menus)
+
+        tl_menus = _visible_menus_for("bunna_helpdesk.group_helpdesk_team_leader", "tl")
+        self.assertIn(reporting_menu.id, tl_menus)
+
+        adm_menus = _visible_menus_for("bunna_helpdesk.group_helpdesk_manager", "adm")
+        self.assertIn(reporting_menu.id, adm_menus)
+
+        bl_menus = _visible_menus_for("bunna_helpdesk.group_helpdesk_back_line", "bl")
+        self.assertNotIn(reporting_menu.id, bl_menus)
+
+        cc_bl_menus = _visible_menus_for("bunna_helpdesk.group_helpdesk_contact_center_back_line", "cc_bl")
+        self.assertNotIn(reporting_menu.id, cc_bl_menus)
+
+    def test_28_api_optional_customer_name_and_empty_inquiries(self):
+        """API ticket creation keeps customer_name empty unless given a real name, and keeps inquiries/description optional."""
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from odoo.http import Response
+        from odoo.addons.bunna_helpdesk.controllers.api import HelpdeskApiController
+
+        Ticket = self.env["helpdesk.ticket"].sudo()
+
+        # 1. Direct model create (JSON-2 RPC path): phone only, no customer_name, no description
+        t_rpc = Ticket.with_context(bunna_skip_cbs_check=True).create({
+            "partner_phone": "+251988225757",
+            "channel_type": "phone",
+        })
+        self.assertFalse(t_rpc.customer_name)
+        self.assertFalse(t_rpc.description)
+        self.assertFalse(t_rpc.customer_inquires)
+
+        # 2. Phone number passed as customer_name must be rejected -> empty customer_name
+        t_phone_as_name = Ticket.with_context(bunna_skip_cbs_check=True).create({
+            "customer_name": "+251988225757",
+            "partner_phone": "+251988225757",
+            "channel_type": "phone",
+        })
+        self.assertFalse(t_phone_as_name.customer_name)
+
+        # 3. Real customer_name is preserved
+        t_real_name = Ticket.with_context(bunna_skip_cbs_check=True).create({
+            "customer_name": "Almaz Tadesse",
+            "partner_phone": "+251988225758",
+            "channel_type": "phone",
+        })
+        self.assertEqual(t_real_name.customer_name, "Almaz Tadesse")
+        self.assertFalse(t_real_name.description)
+
+        # 4. REST API (/api/v1/helpdesk/ticket/create) via controller
+        ctrl = HelpdeskApiController()
+        fake_env = MagicMock(wraps=self.env)
+        fake_env.cr = MagicMock()
+        fake_env.cr.commit = MagicMock()
+        fake_env.cr.rollback = MagicMock()
+        fake_env.__getitem__ = lambda _s, k: self.env[k]
+
+        def _call_api_create(body_dict):
+            fake_req = SimpleNamespace(
+                env=fake_env,
+                httprequest=SimpleNamespace(
+                    host_url="http://localhost:8069/",
+                    headers={},
+                ),
+                params={},
+                make_response=lambda body, headers=None, status=200: Response(body, headers=headers, status=status),
+            )
+            with patch("odoo.addons.bunna_helpdesk.controllers.api.request", fake_req), \
+                 patch.object(ctrl, "_authenticate_request", return_value=(self.env.user, None, 200)), \
+                 patch.object(ctrl, "_parse_json_payload", return_value=body_dict), \
+                 patch("odoo.addons.bunna_helpdesk.models.cbs_service.query_cbs_api", return_value=(False, None, "Not found")):
+                resp = ctrl.api_ticket_create()
+                return resp.status_code, json.loads(resp.get_data(as_text=True))
+
+        # 4a. Phone only, no customer_name, no description, no subject -> 201 with empty name & empty inquiries
+        status_a, resp_a = _call_api_create({
+            "phone_number": "+251988225759",
+            "channel_type": "phone",
+        })
+        self.assertEqual(status_a, 201)
+        t_api_a = Ticket.browse(resp_a["ticket"]["id"])
+        self.assertFalse(t_api_a.customer_name)
+        self.assertFalse(t_api_a.description)
+        self.assertFalse(t_api_a.customer_inquires)
+        self.assertIsNone(resp_a["ticket"]["customer"]["name"])
+
+        # 4b. Subject without description -> description stays empty (no subject copy into Customer Inquiries)
+        status_b, resp_b = _call_api_create({
+            "subject": "Incoming Call from +251988225760",
+            "phone_number": "+251988225760",
+            "customer_name": "+251988225760",
+            "channel_type": "phone",
+        })
+        self.assertEqual(status_b, 201)
+        t_api_b = Ticket.browse(resp_b["ticket"]["id"])
+        self.assertFalse(t_api_b.customer_name)
+        self.assertFalse(t_api_b.description)
+
+        # 4c. Real customer name provided in REST API -> preserved
+        status_c, resp_c = _call_api_create({
+            "phone_number": "+251988225761",
+            "customer_name": "Dawit Mekonnen",
+            "channel_type": "api",
+        })
+        self.assertEqual(status_c, 201)
+        t_api_c = Ticket.browse(resp_c["ticket"]["id"])
+        self.assertEqual(t_api_c.customer_name, "Dawit Mekonnen")
+        self.assertEqual(resp_c["ticket"]["customer"]["name"], "Dawit Mekonnen")
+        self.assertFalse(t_api_c.description)

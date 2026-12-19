@@ -46,23 +46,20 @@ export class ReslAgreementDialog extends Component {
 
 registry.category("actions").add("resl_agreement_popup", async (env, action) => {
     const params = action.params || {};
-    let dirty = false;
     env.services.dialog.add(
         ReslAgreementDialog,
         {
             url: params.url,
             title: params.title || "Loan Agreement",
             onSaved: () => {
-                dirty = true;
+                // nothing to track: the page is always reloaded on close
             },
         },
         {
             onClose: () => {
                 // Always reload: just opening the agreement counts as "viewed"
                 // (mandatory before requesting / doing the disbursement).
-                if (dirty || true) {
-                    env.services.action.doAction({ type: "ir.actions.client", tag: "reload" });
-                }
+                env.services.action.doAction({ type: "ir.actions.client", tag: "reload" });
             },
         }
     );

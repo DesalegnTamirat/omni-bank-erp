@@ -15,11 +15,12 @@
                         name="operating_unit_ids"
                         groups="hr_employee_custom.group_multi_operating_unit"
                         widget="many2many_tags"
+                        options="{'no_create': True}"
                     />
 
                     <field
                         name="default_operating_unit_id"
-                        domain="[('id','in',operating_unit_ids)]"
+                        options="{'no_create': True}"
                     />
                 </group>
             </xpath>

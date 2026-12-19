@@ -21,6 +21,7 @@ export class PerformanceDashboard extends Component {
                 department_id: null,
             },
             data: null,
+            error: null,
             watchlist_tab: 'pending',
             coverageModal: {
                 isOpen: false,
@@ -67,6 +68,7 @@ export class PerformanceDashboard extends Component {
 
     async loadData() {
         this.state.loading = true;
+        this.state.error = null;
         try {
             const data = await this.orm.call(
                 "performance.dashboard",
@@ -91,6 +93,7 @@ export class PerformanceDashboard extends Component {
             }
         } catch (error) {
             console.error("Failed to load dashboard data", error);
+            this.state.error = (error && (error.data?.message || error.message)) || "Unable to load performance dashboard data.";
         } finally {
             this.state.loading = false;
         }
@@ -133,6 +136,8 @@ export class PerformanceDashboard extends Component {
             }
         });
         this.charts = {};
+        const gridColor = '#f1f3f6';
+        const tickColor = '#64748b';
 
         // 1. Bell Curve Chart (Doughnut)
         if (this.bellCurveCanvas.el) {
@@ -142,7 +147,7 @@ export class PerformanceDashboard extends Component {
 
             const labels = totalRankings === 0 ? ['No Evaluated Records Yet'] : bc.labels;
             const data = totalRankings === 0 ? [1] : bc.data;
-            const bgColors = totalRankings === 0 ? ['#e2e8f0'] : ['#2e7d32', '#0288d1', '#ed6c02', '#d32f2f'];
+            const bgColors = totalRankings === 0 ? ['#e6e8ec'] : ['#425727', '#c8922d', '#b85d32', '#7f1d1d'];
 
             this.charts.bellCurve = new Chart(ctx, {
                 type: 'doughnut',
@@ -151,14 +156,26 @@ export class PerformanceDashboard extends Component {
                     datasets: [{
                         data: data,
                         backgroundColor: bgColors,
-                        borderWidth: 2,
+                        borderColor: '#ffffff',
+                        borderWidth: 3,
+                        hoverOffset: 6,
                     }]
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
+                    cutout: '66%',
                     plugins: {
-                        legend: { position: 'bottom' }
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                usePointStyle: true,
+                                pointStyle: 'circle',
+                                padding: 16,
+                                color: '#334155',
+                                font: { size: 11.5, weight: '600' },
+                            }
+                        }
                     }
                 }
             });
@@ -180,24 +197,47 @@ export class PerformanceDashboard extends Component {
                         {
                             label: 'Target Value',
                             data: target,
-                            backgroundColor: 'rgba(66, 87, 39, 0.75)',
-                            borderColor: '#425727',
-                            borderWidth: 1,
+                            backgroundColor: 'rgba(200, 146, 45, 0.35)',
+                            borderColor: '#c8922d',
+                            borderWidth: 1.5,
+                            borderRadius: 6,
                         },
                         {
                             label: 'Accomplished Value',
                             data: accomplished,
-                            backgroundColor: 'rgba(84, 23, 24, 0.75)',
-                            borderColor: '#541718',
+                            backgroundColor: 'rgba(66, 87, 39, 0.88)',
+                            borderColor: '#425727',
                             borderWidth: 1,
+                            borderRadius: 6,
                         }
                     ]
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            align: 'end',
+                            labels: {
+                                usePointStyle: true,
+                                pointStyle: 'circle',
+                                color: '#334155',
+                                font: { size: 11.5, weight: '600' },
+                            }
+                        }
+                    },
                     scales: {
-                        y: { beginAtZero: true, suggestedMax: 100 }
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: tickColor, font: { size: 11, weight: '600' } },
+                        },
+                        y: {
+                            beginAtZero: true,
+                            suggestedMax: 100,
+                            grid: { color: gridColor },
+                            ticks: { color: tickColor, font: { size: 11 } },
+                        }
                     }
                 }
             });
@@ -218,15 +258,28 @@ export class PerformanceDashboard extends Component {
                         label: 'Avg Score (%)',
                         data: data,
                         backgroundColor: '#425727',
-                        borderRadius: 4,
+                        borderRadius: 5,
+                        maxBarThickness: 22,
                     }]
                 },
                 options: {
                     indexAxis: 'y',
                     responsive: true,
                     maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                    },
                     scales: {
-                        x: { beginAtZero: true, max: 100 }
+                        x: {
+                            beginAtZero: true,
+                            max: 100,
+                            grid: { color: gridColor },
+                            ticks: { color: tickColor, font: { size: 11 } },
+                        },
+                        y: {
+                            grid: { display: false },
+                            ticks: { color: '#334155', font: { size: 11, weight: '600' } },
+                        }
                     }
                 }
             });
@@ -246,16 +299,29 @@ export class PerformanceDashboard extends Component {
                     datasets: [{
                         label: 'Avg Score (%)',
                         data: data,
-                        backgroundColor: '#541718',
-                        borderRadius: 4,
+                        backgroundColor: '#7c321a',
+                        borderRadius: 5,
+                        maxBarThickness: 22,
                     }]
                 },
                 options: {
                     indexAxis: 'y',
                     responsive: true,
                     maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                    },
                     scales: {
-                        x: { beginAtZero: true, max: 100 }
+                        x: {
+                            beginAtZero: true,
+                            max: 100,
+                            grid: { color: gridColor },
+                            ticks: { color: tickColor, font: { size: 11 } },
+                        },
+                        y: {
+                            grid: { display: false },
+                            ticks: { color: '#334155', font: { size: 11, weight: '600' } },
+                        }
                     }
                 }
             });
@@ -281,6 +347,51 @@ export class PerformanceDashboard extends Component {
             views: [[false, 'list'], [false, 'kanban'], [false, 'form']],
             target: 'current',
         });
+    }
+
+    openMyScorecard() {
+        const sc = this.state.data && this.state.data.employee_data && this.state.data.employee_data.scorecard;
+        if (sc && sc.id) {
+            this.openRecord('t3.scorecard', sc.id);
+        } else {
+            this.openFilteredList('t3.scorecard', [], 'My Tier 3 Scorecards');
+        }
+    }
+
+    openMyAppraisal() {
+        const app = this.state.data && this.state.data.employee_data && this.state.data.employee_data.appraisal;
+        if (app && app.id) {
+            this.openRecord('t3.appraisal', app.id);
+        } else {
+            this.openFilteredList('t3.appraisal', [], 'My Tier 3 Appraisals');
+        }
+    }
+
+    openMyFeedbacks() {
+        const fb = this.state.data && this.state.data.employee_data && this.state.data.employee_data.feedback;
+        if (fb && fb.id && fb.state === 'submitted') {
+            this.openRecord('supervisor.feedback', fb.id);
+        } else {
+            this.openFilteredList('supervisor.feedback', [], 'My Supervisor Feedback');
+        }
+    }
+
+    openMyStatusList(model, stateKey, title) {
+        const domain = [];
+        if (this.state.filters.fiscal_year_id) {
+            domain.push(['fiscal_year_id', '=', this.state.filters.fiscal_year_id]);
+        }
+        if (this.state.filters.appraisal_period_id) {
+            domain.push(['appraisal_period_id', '=', this.state.filters.appraisal_period_id]);
+        }
+        if (stateKey === 'accepted') {
+            domain.push(['state', 'in', ['accepted', 'auto_accepted']]);
+        } else if (stateKey === 'confirmed' && model === 't3.scorecard') {
+            domain.push(['state', 'in', ['confirmed', 'appraisal_started', 'completed']]);
+        } else if (stateKey) {
+            domain.push(['state', '=', stateKey]);
+        }
+        this.openFilteredList(model, domain, title);
     }
 
     openScorecardsCard() {

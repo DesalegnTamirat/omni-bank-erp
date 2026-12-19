@@ -66,6 +66,7 @@ Key Features:
         'web.assets_backend': [
             'discipline_management/static/src/css/discipline_dashboard.css',
             'discipline_management/static/src/js/discipline_dashboard.js',
+            'discipline_management/static/src/js/discipline_login_alert.js',
             'discipline_management/static/src/xml/discipline_dashboard.xml',
         ],
     },

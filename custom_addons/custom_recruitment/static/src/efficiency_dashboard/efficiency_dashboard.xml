@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="custom_recruitment.RecruitmentEfficiencyDashboard">
+        <div class="o_recruitment_dashboard o_action">
+            <!-- Header & Filters -->
+            <div class="o_dashboard_header px-4 pt-3 pb-3 mb-4 bg-white shadow-sm">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+                    <div>
+                        <div class="o_dashboard_title">Recruitment Efficiency &amp; Time-to-Fill Analytics</div>
+<!--                        <div class="text-muted small">-->
+<!--                            Target Source: <strong t-esc="state.summary.target_source"/>-->
+<!--                        </div>-->
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-outline-secondary btn-sm" t-on-click="onResetFilters">
+                            <i class="fa fa-undo me-1"/> Reset
+                        </button>
+                        <button class="btn btn-primary btn-sm" t-on-click="onExportExcel">
+                            <i class="fa fa-file-excel-o me-1"/> Export Excel (.xlsx)
+                        </button>
+                    </div>
+                </div>
+
+                <div class="row g-2">
+                    <div class="col-6 col-md-3 col-xl">
+                        <select class="form-select form-select-sm o_period_select" t-model="state.selectedVacancyType" t-on-change="onVacancyTypeChange">
+                            <option value="">All Scoped Types (Promo &amp; Ext)</option>
+                            <t t-foreach="state.filters.vacancy_types" t-as="vt" t-key="vt.value">
+                                <option t-att-value="vt.value" t-esc="vt.label"/>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl">
+                        <select class="form-select form-select-sm o_period_select" t-model="state.selectedVacancyId" t-on-change="onFilterChange">
+                            <option value="">All Vacancy References</option>
+                            <t t-foreach="filteredVacancyReferences" t-as="vr" t-key="vr.id">
+                                <option t-att-value="vr.id" t-esc="vr.label"/>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl">
+                        <select class="form-select form-select-sm o_period_select" t-model="state.selectedYear" t-on-change="onFilterChange">
+                            <option value="">All Fiscal Years</option>
+                            <t t-foreach="state.filters.years" t-as="yr" t-key="yr">
+                                <option t-att-value="yr">FY <t t-esc="yr"/>/<t t-esc="(yr + 1) % 100"/></option>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl">
+                        <select class="form-select form-select-sm o_period_select" t-model="state.selectedQuarter" t-on-change="onFilterChange">
+                            <option value="">All Quarters</option>
+                            <t t-foreach="state.filters.quarters" t-as="q" t-key="q.value">
+                                <option t-att-value="q.value" t-esc="q.label"/>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl">
+                        <select class="form-select form-select-sm o_period_select" t-model="state.selectedStatus" t-on-change="onFilterChange">
+                            <option value="">All Statuses</option>
+                            <t t-foreach="state.filters.statuses" t-as="st" t-key="st.value">
+                                <option t-att-value="st.value" t-esc="st.label"/>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl">
+                        <select class="form-select form-select-sm o_period_select" t-model="state.selectedOperatingUnit" t-on-change="onFilterChange">
+                            <option value="">All Hiring Work Units</option>
+                            <t t-foreach="state.filters.operating_units" t-as="ou" t-key="ou.id">
+                                <option t-att-value="ou.id" t-esc="ou.name"/>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl">
+                        <select class="form-select form-select-sm o_period_select" t-model="state.selectedDepartment" t-on-change="onFilterChange">
+                            <option value="">All Directorates / Depts</option>
+                            <t t-foreach="state.filters.departments" t-as="d" t-key="d.id">
+                                <option t-att-value="d.id" t-esc="d.name"/>
+                            </t>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div t-if="state.loading" class="text-center py-5 text-muted">
+                <i class="fa fa-spinner fa-spin fa-2x mb-2"/>
+                <div>Loading Recruitment Efficiency Metrics...</div>
+            </div>
+
+            <div t-else="" class="px-4 pb-5 mb-5">
+                <!-- KPI Cards -->
+                <div class="o_dashboard_section_title mb-2">Recruitment Efficiency &amp; Time-to-Fill KPIs</div>
+                <div class="row g-3 mb-4">
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
+                        <div class="o_stat_card o_stat_total">
+                            <div class="o_stat_label">Targeted Vacancies</div>
+                            <div class="o_stat_value v-total"><t t-esc="state.summary.total_targeted"/></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
+                        <div class="o_stat_card">
+                            <div class="o_stat_label">Vacancies Opened</div>
+                            <div class="o_stat_value v-draft"><t t-esc="state.summary.total_opened"/></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
+                        <div class="o_stat_card o_stat_total">
+                            <div class="o_stat_label">Vacancies Filled</div>
+                            <div class="o_stat_value v-internal"><t t-esc="state.summary.total_filled"/></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
+                        <div class="o_stat_card">
+                            <div class="o_stat_label">In Progress</div>
+                            <div class="o_stat_value v-published"><t t-esc="state.summary.total_in_progress"/></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
+                        <div class="o_stat_card o_stat_positive">
+                            <div class="o_stat_label">Cancelled / Closed</div>
+                            <div class="o_stat_value v-closed"><t t-esc="state.summary.total_cancelled_closed"/></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
+                        <div class="o_stat_card o_stat_total">
+                            <div class="o_stat_label">Efficiency Rate</div>
+                            <div class="o_stat_value v-external"><t t-esc="state.summary.efficiency_rate"/>%</div>
+                            <div class="small text-muted mt-1" style="line-height: 1.25;">
+                                <t t-if="!state.selectedVacancyType">
+                                    <div>Target: <t t-esc="state.summary.target_efficiency_rate"/>% | Overall: <t t-esc="state.summary.vacancy_fill_rate"/>%</div>
+                                    <div>Promo: <t t-esc="state.summary.promo_efficiency_rate"/>% (<t t-esc="state.summary.promo_filled"/>/<t t-esc="state.summary.promo_opened"/>) | Ext: <t t-esc="state.summary.external_efficiency_rate"/>% (<t t-esc="state.summary.external_filled"/>/<t t-esc="state.summary.external_opened"/>)</div>
+                                </t>
+                                <t t-elif="state.selectedVacancyType === 'internal_promotion'">
+                                    <div>Promo: <t t-esc="state.summary.promo_filled"/> / <t t-esc="state.summary.promo_opened"/></div>
+                                </t>
+                                <t t-else="">
+                                    <div>External: <t t-esc="state.summary.external_filled"/> / <t t-esc="state.summary.external_opened"/></div>
+                                </t>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
+                        <div class="o_stat_card">
+                            <div class="o_stat_label">Avg Time-to-Fill</div>
+                            <div class="o_stat_value v-progress">
+                                <t t-esc="state.summary.avg_time_to_fill"/> <span style="font-size:13px;">days</span>
+                            </div>
+                            <div class="small text-muted mt-1">
+                                Min: <t t-esc="state.summary.min_time_to_fill"/>d | Max: <t t-esc="state.summary.max_time_to_fill"/>d
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Scope & Lifecycle Health Strip -->
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-4 bg-white rounded-3 shadow-sm border small">
+                    <div class="text-muted">
+                        <strong>Reporting Scope:</strong> Internal Promotion &amp; External Vacancies only (Transfers excluded)
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <span class="badge bg-primary-subtle text-primary border">
+                            Internal Promotion: <t t-esc="state.summary.promo_count"/>
+                        </span>
+                        <span class="badge bg-info-subtle text-info border">
+                            External Vacancy: <t t-esc="state.summary.external_count"/>
+                        </span>
+                        <span class="badge bg-success-subtle text-success border">
+                            Lifecycle Complete: <t t-esc="state.summary.complete_lifecycle_count"/>
+                        </span>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border">
+                            Missing Milestones: <t t-esc="state.summary.missing_milestone_vac_count"/>
+                        </span>
+                        <span class="badge bg-danger-subtle text-danger border">
+                            Delayed: <t t-esc="state.summary.delayed_vac_count"/>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Charts Row 1 -->
+                <div class="row g-3 mb-4">
+                    <div class="col-12 col-md-6">
+                        <div class="o_chart_card">
+                            <div class="o_chart_title">Time-to-Fill Trends</div>
+                            <div style="position:relative; height:250px; width:100%;">
+                                <canvas t-ref="ttfChart"/>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <div class="o_chart_card">
+                            <div class="o_chart_title">Target vs Actual Filled Vacancies (Quarterly)</div>
+                            <div style="position:relative; height:250px; width:100%;">
+                                <canvas t-ref="targetChart"/>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Charts Row 2 -->
+                <div class="row g-3 mb-4">
+                    <div class="col-12 col-md-4">
+                        <div class="o_chart_card">
+                            <div class="o_chart_title">Vacancy Status Distribution</div>
+                            <div style="position:relative; height:240px; width:100%;">
+                                <canvas t-ref="statusChart"/>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-8">
+                        <div class="o_chart_card">
+                            <div class="o_chart_title">Directorate Performance Comparison</div>
+                            <div style="position:relative; height:240px; width:100%;">
+                                <canvas t-ref="orgChart"/>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Vacancy Time-to-Fill Details (Collapsible Expand / Contract) -->
+                <div class="bg-white rounded-3 shadow-sm p-3">
+                    <div t-att-class="'d-flex flex-wrap justify-content-between align-items-center ' + (state.showVacancyDetails ? 'mb-3 pb-2 border-bottom' : '')"
+                         style="cursor: pointer; user-select: none;"
+                         t-on-click="toggleVacancyDetails">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="btn btn-sm btn-outline-secondary py-0 px-2">
+                                <i t-att-class="'fa ' + (state.showVacancyDetails ? 'fa-chevron-down' : 'fa-chevron-right')"/>
+                            </span>
+                            <h6 class="fw-bold mb-0">
+                                Vacancy Time-to-Fill Details (<t t-esc="state.vacancyRows.length"/>)
+                            </h6>
+                            <span class="badge bg-light text-dark border small">
+                                <t t-if="state.showVacancyDetails">Collapse</t>
+                                <t t-else="">Expand</t>
+                            </span>
+                        </div>
+                        <span class="text-muted small">
+                            Vacancy Creation (Open Date) up to Issue Letter / Permanent Letter based on active filters
+                        </span>
+                    </div>
+
+                    <div t-if="state.showVacancyDetails" class="table-responsive">
+                        <table class="table table-sm table-hover align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Vacancy</th>
+                                    <th t-if="!state.selectedVacancyType">Type</th>
+                                    <th>Position</th>
+                                    <th>Department</th>
+                                    <th>Operating Unit</th>
+                                    <th>Vacancy Creation (Open Date)</th>
+                                    <th>Vacancy End Date</th>
+                                    <th>Assessment Date</th>
+                                    <th>Interview Date</th>
+                                    <th>Minute Generate Date</th>
+                                    <th t-if="state.selectedVacancyType !== 'external'">Issue Letter Date</th>
+                                    <th t-if="state.selectedVacancyType !== 'internal_promotion'">Offer Letter Send Date</th>
+                                    <th t-if="state.selectedVacancyType !== 'internal_promotion'">Permanent Letter Date</th>
+                                    <th class="text-end">Total Duration</th>
+                                    <th>Current Stage</th>
+                                    <th class="text-center">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="state.vacancyRows" t-as="vr" t-key="vr.id">
+                                    <tr style="cursor:pointer;" t-on-click="() => this.openVacancy(vr.id)">
+                                        <td class="fw-semibold text-primary text-nowrap" t-esc="vr.reference"/>
+                                        <td t-if="!state.selectedVacancyType" class="text-nowrap">
+                                            <span t-att-class="'badge ' + (vr.scope_type === 'external' ? 'bg-info text-dark' : 'bg-primary')"
+                                                  t-esc="vr.vacancy_type"/>
+                                        </td>
+                                        <td t-esc="vr.job_title"/>
+                                        <td t-esc="vr.department"/>
+                                        <td t-esc="vr.operating_unit"/>
+                                        <td class="text-nowrap" t-esc="vr.vacancy_date || vr.opening_date || '-'"/>
+                                        <td class="text-nowrap" t-esc="vr.vacancy_end_date || '-'"/>
+                                        <td class="text-nowrap">
+                                            <t t-if="vr.assessment_date === 'N/A'"><span class="text-muted">N/A</span></t>
+                                            <t t-else="" t-esc="vr.assessment_date || '-'"/>
+                                        </td>
+                                        <td class="text-nowrap" t-esc="vr.interview_assessment_date || '-'"/>
+                                        <td class="text-nowrap" t-esc="vr.generate_minute_date || '-'"/>
+                                        <td t-if="state.selectedVacancyType !== 'external'" class="text-nowrap">
+                                            <t t-if="vr.scope_type === 'internal_promotion'"><span t-esc="vr.letter_issue_date || '-'"/></t>
+                                            <t t-else=""><span class="text-muted">N/A</span></t>
+                                        </td>
+                                        <td t-if="state.selectedVacancyType !== 'internal_promotion'" class="text-nowrap">
+                                            <t t-if="vr.scope_type === 'external'"><span t-esc="vr.offer_send_date || '-'"/></t>
+                                            <t t-else=""><span class="text-muted">N/A</span></t>
+                                        </td>
+                                        <td t-if="state.selectedVacancyType !== 'internal_promotion'" class="text-nowrap">
+                                            <t t-if="vr.scope_type === 'external'"><span t-esc="vr.employment_letter_date || '-'"/></t>
+                                            <t t-else=""><span class="text-muted">N/A</span></t>
+                                        </td>
+                                        <td class="text-end fw-bold text-nowrap">
+                                            <t t-if="vr.time_to_fill_days !== null">
+                                                <t t-esc="vr.time_to_fill_days"/> days
+                                            </t>
+                                            <t t-else="">-</t>
+                                        </td>
+                                        <td>
+                                            <span class="small" t-esc="vr.current_stage"/>
+                                            <t t-if="vr.has_missing_milestones">
+                                                <span class="badge bg-warning text-dark ms-1" t-att-title="'Missing: ' + vr.missing_milestones.join(', ')">
+                                                    Missing (<t t-esc="vr.missing_milestones.length"/>)
+                                                </span>
+                                            </t>
+                                            <t t-if="vr.is_delayed">
+                                                <span class="badge bg-danger ms-1" t-att-title="vr.delay_reason">Delayed</span>
+                                            </t>
+                                        </td>
+                                        <td class="text-center">
+                                            <span t-att-class="'badge ' + (vr.status === 'filled' ? 'bg-success' : (vr.status === 'cancelled_closed' ? 'bg-danger' : 'bg-warning text-dark'))"
+                                                  t-esc="vr.status_label"/>
+                                        </td>
+                                    </tr>
+                                </t>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </t>
+</templates>

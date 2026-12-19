@@ -1,0 +1,15 @@
+/* Bunna backend tweaks for the survey question form */
+.o_survey_question_validation_parameters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+
+    // 11. Min/Max limits must be wide enough to read decimals such as 2.5 or 12.375
+    .o_bunna_decimal_input,
+    .o_survey_question_validation_inline {
+        width: 9rem !important;
+        min-width: 9rem;
+        flex: 0 0 9rem;
+    }
+}

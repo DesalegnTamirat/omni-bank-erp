@@ -1149,7 +1149,8 @@ class RecruitmentRequest(models.Model):
 
         # Calculate opening date and closing date according to sourcing policy
         opening_date = fields.Date.today()
-        days = 3 if self.sourcing_type == "internal" else 5
+        # Internal vacancies run 3 calendar days inclusive of opening and closing dates (open + 2 days)
+        days = 2 if self.sourcing_type == "internal" else 5
         last_date = getattr(self, 'last_date_to_apply', False) or (opening_date + timedelta(days=days))
 
         # Build competency lines from job position / mapping if available

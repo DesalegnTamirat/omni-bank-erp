@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="default_performance_eligibility_config" model="performance.eligibility.config">
+            <field name="name">Default Scorecard Eligibility Policy</field>
+            <field name="active" eval="True"/>
+            <field name="enforce_min_service" eval="True"/>
+            <field name="min_service_months">3</field>
+            <field name="exclude_probation" eval="True"/>
+            <field name="probation_cutoff">period_end</field>
+            <field name="fallback_probation_months">0</field>
+            <field name="require_h1_accepted_for_h2" eval="True"/>
+            <field name="notes">Applies across Tiers 1, 2, and 3 when populating scorecards and H2 appraisals.</field>
+        </record>
+    </data>
+</odoo>

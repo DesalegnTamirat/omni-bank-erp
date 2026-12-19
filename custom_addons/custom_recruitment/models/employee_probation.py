@@ -281,15 +281,16 @@ class HrEmployeeProbation(models.Model):
     @api.depends("employee_id", "employee_id.work_email", "employee_id.private_email", "supervisor_id", "supervisor_id.work_email")
     def _compute_emails(self):
         for rec in self:
-            if not rec.employee_email and rec.employee_id:
+            emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
+            if not rec.employee_email and emp_sudo:
                 rec.employee_email = (
-                    rec.employee_id.work_email
-                    or rec.employee_id.private_email
-                    or (rec.employee_id.user_id.email if rec.employee_id.user_id else False)
+                    emp_sudo.work_email
+                    or emp_sudo.private_email
+                    or (emp_sudo.user_id.email if emp_sudo.user_id else False)
                     or ""
                 )
             if not rec.supervisor_email:
-                sup = rec.supervisor_id or rec.employee_id.parent_id or rec.employee_id.coach_id
+                sup = (rec.supervisor_id or emp_sudo.parent_id or emp_sudo.coach_id).sudo() if (rec.supervisor_id or emp_sudo) else False
                 rec.supervisor_email = (
                     (sup.work_email if sup else False)
                     or (sup.private_email if sup else False)
@@ -314,20 +315,22 @@ class HrEmployeeProbation(models.Model):
             self.permanent_letter_ref = f"{prefix}/{seq}/{year}"
 
         # 2. Resolve recipient email addresses
+        emp_sudo = self.employee_id.sudo() if self.employee_id else False
         emp_email = (
             self.employee_email
-            or self.employee_id.work_email
-            or self.employee_id.private_email
-            or (self.employee_id.user_id.email if self.employee_id.user_id else False)
+            or (emp_sudo.work_email if emp_sudo else False)
+            or (emp_sudo.private_email if emp_sudo else False)
+            or (emp_sudo.user_id.email if (emp_sudo and emp_sudo.user_id) else False)
             or ''
         ).strip()
 
-        sup = self.supervisor_id or self.employee_id.parent_id or self.employee_id.coach_id
+        sup = (self.supervisor_id or (emp_sudo.parent_id if emp_sudo else False) or (emp_sudo.coach_id if emp_sudo else False))
+        sup_sudo = sup.sudo() if sup else False
         sup_email = (
             self.supervisor_email
-            or (sup.work_email if sup else False)
-            or (sup.private_email if sup else False)
-            or (sup.user_id.email if (sup and sup.user_id) else False)
+            or (sup_sudo.work_email if sup_sudo else False)
+            or (sup_sudo.private_email if sup_sudo else False)
+            or (sup_sudo.user_id.email if (sup_sudo and sup_sudo.user_id) else False)
             or ''
         ).strip()
 
@@ -1061,9 +1064,10 @@ class HrEmployeeProbation(models.Model):
 
     def _notify_supervisor(self, body):
         self.ensure_one()
-        if self.supervisor_id and self.supervisor_id.user_id and self.supervisor_id.user_id.partner_id:
-            partner = self.supervisor_id.user_id.partner_id
-            channel = self.env["discuss.channel"]._get_or_create_chat(partners_to=[partner.id])
+        sup_sudo = self.supervisor_id.sudo() if self.supervisor_id else False
+        if sup_sudo and sup_sudo.user_id and sup_sudo.user_id.partner_id:
+            partner = sup_sudo.user_id.partner_id
+            channel = self.env["discuss.channel"].sudo()._get_or_create_chat(partners_to=[partner.id])
             channel.message_post(body=body, message_type="comment", subtype_xmlid="mail.mt_comment")
 
     def action_notify_supervisor(self):

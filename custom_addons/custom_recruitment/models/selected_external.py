@@ -991,9 +991,10 @@ class ExternalRecruitmentSelected(models.Model):
         for val in self.ext_rec_panel:
             if val.emp_name:
                 val.write({'response_status': 'pending'})
-                usr = val.emp_name.user_id.partner_id if (val.emp_name and val.emp_name.user_id) else False
+                emp_sudo = val.emp_name.sudo() if val.emp_name else False
+                usr = emp_sudo.user_id.partner_id if (emp_sudo and emp_sudo.user_id) else False
                 if usr:
-                    self.mail_channel_msgs_panel(usr.id, val.emp_name.name, pos_title, str(self.interview_date), self.interview_location or 'Head Office', work_unit=work_unit_str)
+                    self.mail_channel_msgs_panel(usr.id, emp_sudo.name, pos_title, str(self.interview_date), self.interview_location or 'Head Office', work_unit=work_unit_str)
         try:
             with self.env.cr.savepoint():
                 self.env.cr.execute('SELECT notify_panel_external_interview(%s)', (self.id,))

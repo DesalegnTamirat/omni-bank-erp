@@ -6,7 +6,7 @@ Uses standard OpenXML (zipfile + XML) so it runs with zero external dependencies
 """
 import os
 import zipfile
-from xml.sax.saxutils import escape
+from html import escape
 
 
 def _w_p(text="", style=None, bold=False, color=None, size_pt=11, space_after=120):

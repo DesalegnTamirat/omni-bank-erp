@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- ── Top-level Audit Menu ──────────────────────────────────────── -->
+    <!-- ── Top-level Audit Menu (Visible ONLY to Audit Viewers & Managers) ── -->
     <menuitem id="menu_audit_root"
               name="Audit"
               sequence="99"
+              web_icon="audit_trail,static/description/icon.png"
               groups="audit_trail.group_audit_user"/>
+
+    <!-- Ensure any previously attached base.group_user is replaced on upgrade -->
+    <record id="menu_audit_root" model="ir.ui.menu">
+        <field name="group_ids" eval="[(6, 0, [ref('audit_trail.group_audit_user')])]"/>
+    </record>
 
     <!-- ── Dashboard ─────────────────────────────────────────────────── -->
     <menuitem id="menu_audit_dashboard"
@@ -15,15 +21,113 @@
               sequence="5"
               groups="audit_trail.group_audit_user"/>
 
-    <!-- ── Audit Logs ────────────────────────────────────────────────── -->
-    <menuitem id="menu_audit_log"
-              name="Audit Logs"
+    <!-- ── Logs Sub-Menu ─────────────────────────────────────────────── -->
+    <menuitem id="menu_audit_logs_parent"
+              name="Logs"
               parent="menu_audit_root"
+              sequence="10"
+              groups="audit_trail.group_audit_user"/>
+
+    <menuitem id="menu_audit_log"
+              name="Active Audit Logs"
+              parent="menu_audit_logs_parent"
               action="action_audit_log_dashboard"
               sequence="10"
               groups="audit_trail.group_audit_user"/>
 
-    <!-- ── Configuration sub-menu (Managers only) ────────────────────── -->
+    <menuitem id="menu_audit_history"
+              name="Audit History"
+              parent="menu_audit_logs_parent"
+              action="action_audit_log_archive"
+              sequence="20"
+              groups="audit_trail.group_audit_user"/>
+
+    <menuitem id="menu_audit_privacy_acceptances"
+              name="Privacy Policy Acceptances"
+              parent="menu_audit_logs_parent"
+              action="action_audit_privacy_acceptance"
+              sequence="30"
+              groups="audit_trail.group_audit_user"/>
+
+    <menuitem id="menu_audit_unified_logs"
+              name="Unified Logs (Current + Archived)"
+              parent="menu_audit_logs_parent"
+              action="action_audit_log_unified_report"
+              sequence="40"
+              groups="audit_trail.group_audit_user"/>
+
+    <menuitem id="menu_audit_access_denied_logs"
+              name="Module Access Denials"
+              parent="menu_audit_logs_parent"
+              action="action_audit_access_denied_logs"
+              sequence="50"
+              groups="audit_trail.group_audit_user"/>
+
+    <!-- ── Reports Sub-Menu ──────────────────────────────────────────── -->
+    <menuitem id="menu_audit_reports_parent"
+              name="Reports"
+              parent="menu_audit_root"
+              sequence="15"
+              groups="audit_trail.group_audit_user"/>
+
+    <menuitem id="menu_audit_consolidated_report"
+              name="Consolidated Audit Report"
+              parent="menu_audit_reports_parent"
+              action="action_open_audit_report_wizard"
+              sequence="10"
+              groups="audit_trail.group_audit_user"/>
+
+    <!-- ── Profile Validation Sub-Menu (Auditors/Managers only inside Audit app) ── -->
+    <menuitem id="menu_audit_profile_parent"
+              name="Profile Validation"
+              parent="menu_audit_root"
+              sequence="20"
+              groups="audit_trail.group_audit_user"/>
+
+    <menuitem id="menu_audit_profile_status"
+              name="Employee Confirmation Status"
+              parent="menu_audit_profile_parent"
+              action="action_audit_profile_confirmation"
+              sequence="10"
+              groups="audit_trail.group_audit_user"/>
+
+    <menuitem id="menu_audit_my_profile_confirmation"
+              name="My Profile Confirmation"
+              parent="menu_audit_profile_parent"
+              action="action_my_profile_confirmation"
+              sequence="20"
+              groups="audit_trail.group_audit_user"/>
+
+    <!-- ── Cron Management Sub-Menu (Managers only) ──────────────────── -->
+    <menuitem id="menu_audit_cron_parent"
+              name="Cron Management"
+              parent="menu_audit_root"
+              sequence="30"
+              groups="audit_trail.group_audit_manager"/>
+
+    <menuitem id="menu_audit_cron_jobs"
+              name="Scheduled Jobs"
+              parent="menu_audit_cron_parent"
+              action="action_audit_cron_jobs"
+              sequence="10"
+              groups="audit_trail.group_audit_manager"/>
+
+    <menuitem id="menu_audit_cron_history"
+              name="Execution History"
+              parent="menu_audit_cron_parent"
+              action="action_audit_cron_history"
+              sequence="20"
+              groups="audit_trail.group_audit_manager"/>
+
+    <!-- ── Archived Records (Existing Soft-Delete Registry) ──────────── -->
+    <menuitem id="menu_audit_archived_records"
+              name="Archived Records"
+              parent="menu_audit_root"
+              action="action_audit_archived_record"
+              sequence="40"
+              groups="audit_trail.group_audit_user"/>
+
+    <!-- ── Configuration sub-menu (Managers only, standalone UI) ────── -->
     <menuitem id="menu_audit_config"
               name="Configuration"
               parent="menu_audit_root"
@@ -37,11 +141,32 @@
               sequence="10"
               groups="audit_trail.group_audit_manager"/>
 
+    <menuitem id="menu_audit_delete_policies"
+              name="Deletion Policies"
+              parent="menu_audit_config"
+              action="action_open_audit_delete_policies"
+              sequence="15"
+              groups="audit_trail.group_audit_manager"/>
+
+    <menuitem id="menu_audit_module_access_policies"
+              name="Module Access Policies"
+              parent="menu_audit_config"
+              action="action_audit_module_access_policy"
+              sequence="18"
+              groups="audit_trail.group_audit_manager"/>
+
     <menuitem id="menu_audit_settings"
               name="Settings"
               parent="menu_audit_config"
               action="action_audit_config"
               sequence="20"
+              groups="audit_trail.group_audit_manager"/>
+
+    <menuitem id="menu_audit_help"
+              name="Help"
+              parent="menu_audit_config"
+              action="action_audit_help_client"
+              sequence="99"
               groups="audit_trail.group_audit_manager"/>
 
 </odoo>

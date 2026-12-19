@@ -188,7 +188,7 @@
                             <i class="fa fa-check-circle fa-2x me-3 text-success" title="Full Payment"/>
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center flex-wrap gap-2">
-                                    <span class="badge bg-success px-2 py-1"><i class="fa fa-check me-1"/>Full Payment</span>
+                                    <span class="badge px-2 py-1 text-white" style="background-color: #425727 !important; color: #ffffff !important;"><i class="fa fa-check me-1"/>Full Payment</span>
                                     <strong class="text-dark">Full Month Salary (<field name="proportional_days" readonly="1" class="oe_inline"/> / 30 Days Basis)</strong>
                                 </div>
                                 <div class="small text-muted mt-1">Standard 30-day payroll computation without mid-period movements.</div>
@@ -196,18 +196,23 @@
                         </div>
 
                         <!-- Proportional Payment Banner (Movement: Promotion, Demotion, or Branch Transfer) -->
-                        <div class="alert alert-primary d-flex align-items-center mb-3 shadow-sm rounded-3 py-2 px-3 border-0" role="alert" invisible="payment_type != 'proportional'">
-                            <i class="fa fa-sliders fa-2x me-3 text-primary" title="Proportional Payment"/>
+                        <div class="alert d-flex align-items-center mb-3 shadow-sm rounded-3 py-2 px-3 border-0" role="alert" invisible="payment_type != 'proportional'" style="background-color: #fbf5ef !important; border-left: 4px solid #c17540 !important;">
+                            <i class="fa fa-sliders fa-2x me-3" style="color: #c17540 !important;" title="Proportional Payment"/>
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center flex-wrap gap-2">
-                                    <span class="badge bg-primary px-2 py-1"><i class="fa fa-exchange me-1"/>Proportional Payment</span>
+                                    <span class="badge px-2 py-1 text-white" style="background-color: #015a84 !important; color: #ffffff !important;"><i class="fa fa-exchange me-1"/>Proportional Payment</span>
                                     <strong class="text-dark"><field name="proportional_note" readonly="1" class="oe_inline"/></strong>
+                                </div>
+                                <div class="small text-muted mt-1">
+                                    <span>Old Wage: </span><strong class="text-dark"><field name="old_wage" readonly="1" class="oe_inline"/></strong>
+                                    <span class="mx-2">|</span>
+                                    <span>New Wage: </span><strong class="text-dark"><field name="new_wage" readonly="1" class="oe_inline"/></strong>
                                 </div>
                                 <div class="small text-muted mt-1" invisible="not has_ou_transfer">
                                     <span>Branch Transfer: </span>
-                                    <span class="badge bg-secondary me-1"><field name="transfer_from_ou_id" readonly="1" class="oe_inline"/> (<field name="transfer_days_from" readonly="1" class="oe_inline"/> days)</span>
-                                    <i class="fa fa-arrow-right mx-1 text-primary"/>
-                                    <span class="badge bg-primary ms-1"><field name="transfer_to_ou_id" readonly="1" class="oe_inline"/> (<field name="transfer_days_to" readonly="1" class="oe_inline"/> days)</span>
+                                    <span class="badge me-1" style="background-color: #e9ecef !important; color: #212529 !important;"><field name="transfer_from_ou_id" readonly="1" class="oe_inline"/> (<field name="transfer_days_from" readonly="1" class="oe_inline"/> days)</span>
+                                    <i class="fa fa-arrow-right mx-1" style="color: #c17540 !important;"/>
+                                    <span class="badge ms-1 text-white" style="background-color: #015a84 !important; color: #ffffff !important;"><field name="transfer_to_ou_id" readonly="1" class="oe_inline"/> (<field name="transfer_days_to" readonly="1" class="oe_inline"/> days)</span>
                                 </div>
                             </div>
                         </div>
@@ -222,6 +227,10 @@
                                 </div>
                                 <div class="small text-muted mt-1">
                                     <span>Calculated for </span><strong><field name="proportional_days" readonly="1" class="oe_inline"/></strong><span> days worked out of 30-day month basis.</span>
+                                    <span class="mx-2">|</span>
+                                    <span>Old Wage: </span><strong><field name="old_wage" readonly="1" class="oe_inline"/></strong>
+                                    <span class="mx-2">|</span>
+                                    <span>New Wage: </span><strong><field name="new_wage" readonly="1" class="oe_inline"/></strong>
                                 </div>
                             </div>
                         </div>
@@ -276,6 +285,8 @@
                                                    decoration-info="payment_type == 'proportional'"
                                                    decoration-warning="payment_type == 'partial'"/>
                                             <field name="proportional_days" string="Days (30 Basis)" readonly="1"/>
+                                            <field name="old_wage" string="Old Wage" readonly="1" invisible="payment_type == 'full'"/>
+                                            <field name="new_wage" string="New Wage" readonly="1" invisible="payment_type == 'full'"/>
                                             <field name="payment_date" string="Date of Payment" readonly="state != 'draft'"/>
                                             <field name="name" string="Payslip Name" readonly="state != 'draft'"/>
                                         </group>

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import ValidationError
 
 
 class HelpdeskServiceFamily(models.Model):
@@ -103,15 +104,14 @@ class HelpdeskService(models.Model):
         string="Eligible Sub-Service Providers",
         compute="_compute_eligible_sub_service_provider_ids",
         compute_sudo=True,
-        help="Authorized active Coach employees belonging to the Service Provider Operating Unit.",
+        help="Coach employees listed in the Divisions tab of the Service Provider Operating Unit.",
     )
     sub_service_provider_id = fields.Many2one(
         comodel_name="hr.employee.public",
         string="Sub-Service Provider",
-        domain="[('id', 'in', eligible_sub_service_provider_ids)]",
         context={"show_sub_service_provider_position": True},
         index=True,
-        help="Authorized Coach employee selected as Sub-Service Provider for this Service.",
+        help="Division Coach employee selected as Sub-Service Provider from the Service Provider Operating Unit's Divisions tab.",
     )
     operating_unit_hierarchy = fields.Char(
         string="Operating Unit Hierarchy (to CEO)",
@@ -283,6 +283,38 @@ class HelpdeskServiceSubCategory(models.Model):
         help="Step-by-step guidance for CC agents and support staff to troubleshoot and resolve this issue.",
     )
     active = fields.Boolean(default=True)
+
+    _NO_PARENT_MSG = "A Sub Service must have a parent Service. Select one before you save."
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Do not allow a sub service without a parent Service."""
+        for vals in vals_list:
+            if not vals.get("service_id"):
+                raise ValidationError(_(self._NO_PARENT_MSG))
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if "service_id" in vals and not vals.get("service_id"):
+            raise ValidationError(_(self._NO_PARENT_MSG))
+        return super().write(vals)
+
+    @api.constrains("name", "service_id")
+    def _check_unique_name_per_service(self):
+        """Do not allow two sub services with the same name under one Service."""
+        for rec in self:
+            if not rec.service_id or not rec.name:
+                continue
+            wanted = rec.name.strip().casefold()
+            siblings = self.sudo().search([
+                ("service_id", "=", rec.service_id.id),
+                ("id", "!=", rec.id),
+            ])
+            if any((other.name or "").strip().casefold() == wanted for other in siblings):
+                raise ValidationError(
+                    _("Sub Service '%(name)s' already exists under '%(service)s'. Use a different name.")
+                    % {"name": rec.name.strip(), "service": rec.service_id.name}
+                )
 
     def name_get(self):
         return [(rec.id, f"{rec.service_id.name} → {rec.name}" if rec.service_id else rec.name) for rec in self]

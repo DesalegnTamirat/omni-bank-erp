@@ -12,6 +12,7 @@
                        context="{'default_operating_unit_id': operating_unit_id, 'default_job_id': job_id}"/>
                 <field name="name" string="Measurement"/>
                 <field name="weight" string="Weight %" sum="Total Weight"/>
+                <field name="max_score" string="Max Score"/>
                 <field name="target_type"/>
                 <field name="operating_unit_id" column_invisible="1"/>
                 <field name="job_id" column_invisible="1"/>

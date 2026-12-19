@@ -11,7 +11,7 @@ Then on the production DB:
     psql -U odoo -d ERP_TEST3 -f import_discipline_data.sql
 """
 
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 import re
 import os
 

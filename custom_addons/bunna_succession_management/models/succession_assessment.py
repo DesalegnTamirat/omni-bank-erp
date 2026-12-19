@@ -416,7 +416,7 @@ class SuccessionCandidateEvalLine(models.Model):
                 avg_val = round(sum(active_scores) / len(active_scores))
                 avg_val = max(1, min(4, int(avg_val)))
                 rec.score = str(avg_val)
-            elif not rec.score:
+            else:
                 rec.score = False
 
     @api.depends('manager_score', 'self_score', 'spmc_score', 'score')
@@ -895,7 +895,7 @@ class SuccessionAssessmentConfig(models.Model):
     _description = 'Succession Assessment Configuration'
     _inherit = ['mail.thread']
 
-    name = fields.Char(default='Global Assessment Configuration', required=True, index=True)
+    name = fields.Char(default='Assessment Configuration', required=True, index=True)
     scoring_method = fields.Selection([
         ('average', 'Simple Average of Active Components'),
         ('weighted', 'Weighted Distribution (%)'),
@@ -956,9 +956,11 @@ class SuccessionAssessmentConfig(models.Model):
                 cfg = records[0]
         if not cfg:
             cfg = self.sudo().create({
-                'name': 'Global Assessment Configuration',
+                'name': 'Assessment Configuration',
                 'scoring_method': 'average',
             })
+        elif cfg.name == 'Global Assessment Configuration':
+            cfg.sudo().write({'name': 'Assessment Configuration'})
         # Ensure any inactive components are reactivated (active=True) so they stay visible
         # in the catalog table with their enabled toggle preserved.
         inactive_comps = self.env['succession.assessment.component'].sudo().with_context(active_test=False).search([('active', '=', False)])
@@ -969,7 +971,30 @@ class SuccessionAssessmentConfig(models.Model):
         # because the config was already created before the data file ran).
         if not cfg.component_ids:
             cfg.sudo()._ensure_default_components()
+        cfg.sudo()._normalize_system_components()
         return cfg
+
+    def _normalize_system_components(self):
+        """Ensure the 4 standard system components stay bound to their canonical scoring engines."""
+        self.ensure_one()
+        spec = {
+            'bunna_succession_management.assessment_component_exam': ('exam', 'manual'),
+            'bunna_succession_management.assessment_component_interview': ('interview', 'manual'),
+            'bunna_succession_management.assessment_component_pms': ('pms', 'pms'),
+            'bunna_succession_management.assessment_component_competency': ('competency_eval', 'competency_eval'),
+        }
+        for xmlid, (etype, src) in spec.items():
+            comp = self.env.ref(xmlid, raise_if_not_found=False)
+            if comp and comp.exists() and (comp.evaluation_type != etype or comp.source != src):
+                comp.sudo().with_context(skip_system_lock=True).write({
+                    'evaluation_type': etype,
+                    'source': src,
+                })
+        comp_matrix = self.env.ref('bunna_succession_management.assessment_component_competency', raise_if_not_found=False)
+        if comp_matrix and comp_matrix.exists() and comp_matrix.description and 'Self' in comp_matrix.description:
+            comp_matrix.sudo().with_context(skip_system_lock=True).write({
+                'description': 'Evaluates candidate against target role competencies via Manager and SPMC multi-rater evaluation.',
+            })
 
     def _ensure_default_components(self):
         """Create the 4 standard assessment components when the config has none.
@@ -1047,7 +1072,7 @@ class SuccessionAssessmentConfig(models.Model):
                 'active': True,
                 'description': (
                     'Evaluates candidate against target role competencies via '
-                    'Manager, Self, and SPMC multi-rater evaluation.'
+                    'Manager and SPMC multi-rater evaluation.'
                 ),
             },
         ]
@@ -1164,11 +1189,42 @@ class SuccessionAssessmentComponent(models.Model):
     # Note: 'enabled' is the operational toggle governing candidate plans and dropdown availability.
     # 'active' is kept True so disabled components remain visible in the configuration catalog table.
     description = fields.Text(string='Definition & Criteria')
+    is_system_component = fields.Boolean(
+        string='Built-in System Component',
+        compute='_compute_system_component_info',
+        help='Built-in core components have their Evaluation Type locked to preserve scoring integrity.')
 
     _name_config_uniq = models.Constraint(
         'unique(config_id, name)',
         'An assessment component with this name already exists.',
     )
+
+    def _get_canonical_system_spec(self):
+        """Return (evaluation_type, source) if this record is one of the 4 core components, else None."""
+        self.ensure_one()
+        xmlid_specs = (
+            ('bunna_succession_management.assessment_component_exam', ('exam', 'manual')),
+            ('bunna_succession_management.assessment_component_interview', ('interview', 'manual')),
+            ('bunna_succession_management.assessment_component_pms', ('pms', 'pms')),
+            ('bunna_succession_management.assessment_component_competency', ('competency_eval', 'competency_eval')),
+        )
+        for xmlid, spec in xmlid_specs:
+            rec = self.env.ref(xmlid, raise_if_not_found=False)
+            if rec and self.id and rec.id == self.id:
+                return spec
+        name_norm = (self.name or '').strip().lower()
+        name_specs = {
+            'written exam': ('exam', 'manual'),
+            'interview exam': ('interview', 'manual'),
+            'performance appraisal (pms)': ('pms', 'pms'),
+            'succession competency assessment': ('competency_eval', 'competency_eval'),
+        }
+        return name_specs.get(name_norm)
+
+    @api.depends('name', 'evaluation_type', 'source')
+    def _compute_system_component_info(self):
+        for rec in self:
+            rec.is_system_component = bool(rec._get_canonical_system_spec())
 
     @api.constrains('weight', 'max_score')
     def _check_values(self):
@@ -1178,17 +1234,60 @@ class SuccessionAssessmentComponent(models.Model):
             if rec.max_score <= 0.0:
                 raise ValidationError(_('The max score must be greater than zero.'))
 
+    @api.constrains('evaluation_type', 'source', 'name')
+    def _check_evaluation_type_policy(self):
+        if self.env.context.get('install_mode') or self.env.context.get('skip_system_lock'):
+            return
+        for rec in self:
+            spec = rec._get_canonical_system_spec()
+            if spec:
+                exp_type, exp_src = spec
+                if rec.evaluation_type != exp_type or rec.source != exp_src:
+                    raise ValidationError(_(
+                        'Evaluation Type is locked for the core component "%s". '
+                        'It must remain configured for its designated scoring engine.'
+                    ) % rec.name)
+            elif rec.evaluation_type in ('competency_eval', 'pms'):
+                raise ValidationError(_(
+                    'Invalid Evaluation Type for "%s":\n'
+                    '• Multi-Rater Evaluation is reserved exclusively for Succession Competency Assessment.\n'
+                    '• PMS Appraisal is reserved exclusively for Performance Appraisal (PMS).\n\n'
+                    'Custom assessment components must use Written Examination or Interview Exam (PPDD Manual Score Entry).'
+                ) % (rec.name or _('New Component')))
+
     # ---- change history on the configuration chatter ----
-    _WATCH = ('name', 'source', 'weight', 'max_score', 'mandatory', 'waivable', 'enabled')
+    _WATCH = ('name', 'evaluation_type', 'source', 'weight', 'max_score', 'mandatory', 'waivable', 'enabled')
 
     @api.onchange('evaluation_type')
     def _onchange_evaluation_type(self):
-        if self.evaluation_type == 'pms':
-            self.source = 'pms'
-        elif self.evaluation_type == 'competency_eval':
-            self.source = 'competency_eval'
-        else:
+        spec = self._get_canonical_system_spec() if self else None
+        if spec:
+            exp_type, exp_src = spec
+            if self.evaluation_type != exp_type:
+                self.evaluation_type = exp_type
+                self.source = exp_src
+                return {
+                    'warning': {
+                        'title': _('Locked Evaluation Type'),
+                        'message': _('The Evaluation Type for core component "%s" is locked and cannot be changed.') % self.name,
+                    }
+                }
+            self.source = exp_src
+            return
+        if self.evaluation_type in ('competency_eval', 'pms'):
+            self.evaluation_type = 'exam'
             self.source = 'manual'
+            return {
+                'warning': {
+                    'title': _('Restricted Evaluation Type'),
+                    'message': _(
+                        'Multi-Rater Evaluation is reserved exclusively for Succession Competency Assessment, '
+                        'and PMS Appraisal is reserved for Performance Appraisal (PMS). '
+                        'Custom components use PPDD Manual Entry (Written Examination or Interview Exam).'
+                    ),
+                }
+            }
+        self.source = 'manual'
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -1216,7 +1315,7 @@ class SuccessionAssessmentComponent(models.Model):
             elif etype == 'competency_eval':
                 vals['source'] = 'competency_eval'
             else:
-                vals.setdefault('source', 'manual')
+                vals['source'] = 'manual'
         recs = super().create(vals_list)
         if not self.env.context.get('install_mode'):
             for rec in recs:
@@ -1226,10 +1325,19 @@ class SuccessionAssessmentComponent(models.Model):
         return recs
 
     def write(self, vals):
+        vals = dict(vals)
         if 'enabled' in vals and 'active' not in vals:
             vals['active'] = vals['enabled']
         elif 'active' in vals and 'enabled' not in vals:
             vals['enabled'] = vals['active']
+        if 'evaluation_type' in vals:
+            etype = vals['evaluation_type']
+            if etype == 'pms':
+                vals['source'] = 'pms'
+            elif etype == 'competency_eval':
+                vals['source'] = 'competency_eval'
+            else:
+                vals['source'] = 'manual'
         watch = set(self._WATCH) & set(vals)
         old = {r.id: {f: r[f] for f in watch} for r in self} if watch else {}
         res = super().write(vals)
@@ -1242,6 +1350,12 @@ class SuccessionAssessmentComponent(models.Model):
         return res
 
     def unlink(self):
+        if not (self.env.context.get('install_mode') or self.env.context.get('force_unlink')):
+            for rec in self:
+                if rec._get_canonical_system_spec():
+                    raise UserError(_(
+                        'Core component "%s" cannot be deleted. Use the Active toggle to disable it instead.'
+                    ) % rec.name)
         # Cleanly remove any candidate result lines linked to this component before deletion
         results = self.env['succession.candidate.assessment.result'].sudo().search([
             ('component_id', 'in', self.ids)
@@ -1401,7 +1515,7 @@ class SuccessionCandidateAssessmentResult(models.Model):
                 rec.effective_score = calc_score
                 lines = cand.eval_line_ids
                 total_cnt = len(lines)
-                mgr_done = not cand.plan_include_manager or (total_cnt and all(bool(l.score or l.manager_score) for l in lines))
+                mgr_done = not cand.plan_include_manager or (total_cnt and all(bool(l.manager_score) for l in lines))
                 self_done = not cand.plan_include_self or (total_cnt and all(bool(l.self_score) for l in lines))
                 spmc_done = not cand.plan_include_spmc or (total_cnt and all(bool(l.spmc_score) for l in lines)) or bool(cand.spmc_eval_ids and any(e.submitted for e in cand.spmc_eval_ids))
                 rec.is_scored = bool(total_cnt and mgr_done and self_done and spmc_done)
@@ -1690,6 +1804,27 @@ class SuccessionCandidateSpmcEval(models.Model):
             rec.candidate_id.sudo()._compute_spmc_score()
             rec.candidate_id.sudo()._compute_succession_competency_score()
             rec.candidate_id.sudo()._refresh_assessment_scores()
+
+            cand = rec.candidate_id
+            emp_name = cand.employee_id.name if cand.employee_id else cand.display_name
+            ppdd_mgrs = cand._get_group_users('bunna_succession_management.group_succession_ppdd_manager')
+            targets = ((rec.user_id | ppdd_mgrs) - user).filtered(lambda u: u.active and not u.share)
+            if targets:
+                cand._send_succession_notification(
+                    targets,
+                    summary=_('SPMC Evaluation Reopened: %s') % emp_name,
+                    body_text=_(
+                        'SPMC evaluation for %(emp)s (Position: %(pos)s) was reopened for revision by %(user)s.'
+                    ) % {
+                        'emp': emp_name,
+                        'pos': cand.critical_position_id.display_name if cand.critical_position_id else '',
+                        'user': user.name,
+                    },
+                    button_label=_('Open Candidate'),
+                    schedule_todo=False,
+                    send_discuss=True,
+                    send_inbox=True,
+                )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -1729,3 +1864,127 @@ class SuccessionCandidateSpmcEvalLine(models.Model):
         ('4', 'Level 4 – Expert'),
     ], string='Assessor Rating')
     evidence = fields.Text(string='Observations')
+
+
+class SuccessionCandidateAssessmentHistory(models.Model):
+    """
+    Immutable archive snapshot of a completed/prior Succession Candidate Assessment Cycle.
+    Created automatically right before a candidate is reopened / re-assessed so all prior
+    scores, readiness levels, approvals, and component breakdowns remain permanently preserved.
+    """
+    _name = 'succession.candidate.assessment.history'
+    _description = 'Candidate Assessment Cycle History'
+    _order = 'cycle_number desc, id desc'
+    _rec_name = 'cycle_display'
+
+    candidate_id = fields.Many2one(
+        'succession.candidate', string='Candidate',
+        required=True, ondelete='cascade', readonly=True, index=True)
+    employee_id = fields.Many2one(
+        'hr.employee', string='Employee', readonly=True, index=True)
+    critical_position_id = fields.Many2one(
+        'succession.critical.position', string='Critical Position', readonly=True, index=True)
+    cycle_number = fields.Integer(string='Assessment #', required=True, default=1, readonly=True)
+    cycle_display = fields.Char(
+        string='Assessment', compute='_compute_cycle_display', store=True)
+
+    previous_state = fields.Selection([
+        ('draft', 'Draft'),
+        ('nominated', 'Nominated'),
+        ('assessed', 'Assessed'),
+        ('approved', 'SPMC Approved'),
+        ('placed', 'Deployed / Placed'),
+        ('rejected', 'Rejected'),
+        ('waitlisted', 'Waitlisted'),
+    ], string='Status at Archive', readonly=True)
+
+    final_assessment_score = fields.Float(string='Final Score (%)', digits=(16, 2), readonly=True)
+    assessment_result = fields.Selection([
+        ('pass', 'Pass'),
+        ('fail', 'Below Pass Mark'),
+        ('waived', 'All Components Not Applicable (N/A)'),
+    ], string='Result', readonly=True)
+    readiness_level_id = fields.Many2one(
+        'succession.readiness.level', string='Readiness Level', readonly=True, ondelete='set null')
+    competency_match_percent = fields.Float(string='Competency Match (%)', digits=(16, 2), readonly=True)
+    latest_pms_score = fields.Float(string='PMS Score', digits=(16, 2), readonly=True)
+    competency_eval_score = fields.Float(string='Manager Competency (%)', digits=(16, 2), readonly=True)
+    spmc_score = fields.Float(string='SPMC Competency (%)', digits=(16, 2), readonly=True)
+    succession_competency_score = fields.Float(string='Overall Competency (%)', digits=(16, 2), readonly=True)
+
+    assessed_by_id = fields.Many2one('res.users', string='Assessed By', readonly=True)
+    assessed_date = fields.Datetime(string='Assessed On', readonly=True)
+    spmc_approved_by_id = fields.Many2one('res.users', string='SPMC Approved By', readonly=True)
+    spmc_approved_date = fields.Datetime(string='SPMC Approved On', readonly=True)
+
+    reopened_by_id = fields.Many2one('res.users', string='Re-Assessed By', readonly=True)
+    reopened_date = fields.Datetime(string='Re-Assessed On', readonly=True)
+    reopen_mode = fields.Selection([
+        ('new_cycle', 'New Re-Assessment'),
+        ('revise', 'Revise Existing Scores'),
+    ], string='Re-Assessment Mode', readonly=True)
+    reopen_scope = fields.Selection([
+        ('all', 'All Assessment Components'),
+        ('exams', 'Exams & Manual Tests Only'),
+        ('competency', 'Competency Assessment Only'),
+    ], string='Reset Scope', readonly=True)
+    reset_components_summary = fields.Char(string='Re-Assessed Components', readonly=True)
+    evaluator_assignment_mode = fields.Selection([
+        ('keep_previous', 'Kept Previous Evaluators'),
+        ('reassign', 'Reassigned Evaluators'),
+    ], string='Competency Evaluators', readonly=True)
+    line_manager_id = fields.Many2one('hr.employee', string='Line Manager', readonly=True)
+    spmc_assessor_ids = fields.Many2many(
+        'res.users', 'succ_hist_spmc_user_rel', 'history_id', 'user_id',
+        string='SPMC Assessors', readonly=True)
+    assigned_ppdd_id = fields.Many2one('res.users', string='Assigned PPDD Owner', readonly=True)
+    reason = fields.Text(string='Reason for Re-Assessment', readonly=True)
+    breakdown_summary = fields.Char(string='Scorecard Summary', readonly=True)
+
+    line_ids = fields.One2many(
+        'succession.candidate.assessment.history.line', 'history_id',
+        string='Archived Component Scores', readonly=True)
+
+    @api.depends('cycle_number')
+    def _compute_cycle_display(self):
+        for rec in self:
+            rec.cycle_display = _('Assessment #%d') % (rec.cycle_number or 1)
+
+    def write(self, vals):
+        if not (self.env.su or self.env.context.get('force_write')):
+            raise UserError(_('Archived assessment history records are immutable and cannot be modified.'))
+        return super().write(vals)
+
+    def unlink(self):
+        if not (self.env.su or self.env.context.get('force_write')):
+            raise UserError(_('Archived assessment history records cannot be deleted for audit compliance.'))
+        return super().unlink()
+
+
+class SuccessionCandidateAssessmentHistoryLine(models.Model):
+    """Static snapshot of one scorecard component line from an archived assessment cycle."""
+    _name = 'succession.candidate.assessment.history.line'
+    _description = 'Candidate Assessment History Component Line'
+    _order = 'sequence, id'
+
+    history_id = fields.Many2one(
+        'succession.candidate.assessment.history', string='Assessment History',
+        required=True, ondelete='cascade', readonly=True, index=True)
+    sequence = fields.Integer(default=10, readonly=True)
+    component_name = fields.Char(string='Assessment Component', required=True, readonly=True)
+    evaluation_type_label = fields.Char(string='Evaluation Type', readonly=True)
+    component_source = fields.Selection([
+        ('manual', 'Manual Score Entry'),
+        ('pms', 'PMS Integration'),
+        ('competency_eval', 'Multi-Rater Matrix'),
+    ], string='Source', readonly=True)
+    weight = fields.Float(string='Weight (%)', digits=(16, 2), readonly=True)
+    max_score = fields.Float(string='Max Score', digits=(16, 2), readonly=True)
+    applicability_status = fields.Selection([
+        ('applicable', 'Applicable'),
+        ('not_applicable', 'Not Applicable (N/A)'),
+    ], string='Applicability', readonly=True)
+    score = fields.Float(string='Score (0–100)', digits=(16, 2), readonly=True)
+    contribution = fields.Float(string='Contribution (%)', digits=(16, 2), readonly=True)
+    waiver_reason = fields.Char(string='Exemption Justification', readonly=True)
+

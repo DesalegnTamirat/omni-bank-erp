@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+        <record id="view_hr_career_discussion_clarification_wizard_form" model="ir.ui.view">
+            <field name="name">hr.career.discussion.clarification.wizard.form</field>
+            <field name="model">hr.career.discussion.clarification.wizard</field>
+            <field name="arch" type="xml">
+                <form string="Request Clarification / Disagree">
+                    <sheet>
+                        <div class="alert alert-warning mb-3" role="alert">
+                            <div class="d-flex align-items-center mb-1">
+                                <i class="fa fa-exclamation-triangle fa-lg me-2 text-warning" title="Clarification Requested"/>
+                                <strong class="fs-6">Request Clarification or Note Disagreement</strong>
+                            </div>
+                            <div class="mt-1 ms-4 small text-muted">
+                                Explain which recorded points do not match what was discussed or require clarification.
+                                Your Coach/Manager will be notified to review and update the discussion record.
+                            </div>
+                        </div>
+
+                        <group string="Discussion Details">
+                            <group>
+                                <field name="discussion_id" readonly="1"/>
+                                <field name="employee_id" readonly="1"/>
+                            </group>
+                            <group>
+                                <field name="manager_id" readonly="1"/>
+                                <field name="discussion_date" readonly="1"/>
+                            </group>
+                        </group>
+
+                        <group string="Your Comments / Concerns">
+                            <field name="feedback" required="1" nolabel="1"
+                                   placeholder="Describe clearly which points you disagree with or what needs clarification..."/>
+                        </group>
+                    </sheet>
+                    <footer>
+                        <button name="action_submit_clarification"
+                                string="Submit Clarification Request"
+                                type="object"
+                                class="btn-warning"/>
+                        <button string="Cancel" class="btn-secondary" special="cancel"/>
+                    </footer>
+                </form>
+            </field>
+        </record>
+    </data>
+</odoo>

@@ -9,6 +9,9 @@
     <record id="survey.menu_surveys" model="ir.ui.menu">
         <field name="name">Surveys</field>
         <field name="action" ref="action_bunna_survey_dashboard"/>
+        <!-- Explicitly restore the stock icon (an earlier version overrode it; removing the
+             field alone would leave the old value stored in the database) -->
+        <field name="web_icon">survey,static/description/icon.png</field>
     </record>
 
     <!-- Restrict stock Surveys & Participants menus by privilege -->
@@ -25,25 +28,30 @@
     <menuitem id="menu_bunna_my_surveys" name="My Surveys" parent="survey.menu_surveys"
               action="action_bunna_my_surveys" sequence="20"/>
     <menuitem id="menu_bunna_assignments" name="Assignments" parent="survey.menu_surveys"
-              action="action_bunna_assignments" sequence="30" groups="survey.group_survey_manager"/>
+              action="action_bunna_assignments" sequence="30"
+              groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_survey_owner"/>
     <menuitem id="menu_bunna_responses" name="Responses" parent="survey.menu_surveys"
-              action="action_bunna_responses" sequence="40" groups="survey.group_survey_manager"/>
+              action="action_bunna_responses" sequence="40"
+              groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_survey_owner"/>
 
     <!-- Survey Configuration -->
     <menuitem id="menu_bunna_survey_config" name="Configuration" parent="survey.menu_surveys"
-              sequence="95" groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_senior_management"/>
+              sequence="95"
+              groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_senior_management,custom_bunna_survey.group_bunna_survey_owner"/>
     <menuitem id="menu_bunna_export" name="Export Responses" parent="menu_bunna_survey_config"
-              action="action_bunna_survey_export_wizard" sequence="5" groups="survey.group_survey_manager"/>
+              action="action_bunna_survey_export_wizard" sequence="5"
+              groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_survey_owner"/>
     <record id="survey.survey_menu_questions" model="ir.ui.menu">
         <field name="parent_id" ref="menu_bunna_survey_config"/>
         <field name="sequence" eval="15"/>
+        <field name="group_ids" eval="[(6, 0, [ref('survey.group_survey_manager')])]"/>
     </record>
     <menuitem id="menu_bunna_target_audience_config" name="Target Audience Configuration"
               parent="menu_bunna_survey_config" action="action_bunna_target_audience_config"
               sequence="10" groups="survey.group_survey_manager"/>
     <menuitem id="menu_bunna_question_bank" name="Question Bank"
               parent="menu_bunna_survey_config" action="action_bunna_question_bank"
-              sequence="20" groups="survey.group_survey_manager"/>
+              sequence="20" groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_survey_owner"/>
     <menuitem id="menu_bunna_question_bank_category" name="Question Bank Categories"
               parent="menu_bunna_survey_config" action="action_bunna_question_bank_category"
               sequence="25" groups="survey.group_survey_manager"/>
@@ -57,7 +65,7 @@
     <!-- Anonymous feedback (inside Surveys app) -->
     <menuitem id="menu_bunna_feedback_root" name="Anonymous Feedback"
               parent="survey.menu_surveys" sequence="50"
-              groups="custom_bunna_survey.group_bunna_feedback_handler"/>
+              groups="custom_bunna_survey.group_bunna_feedback_manager"/>
     <menuitem id="menu_bunna_feedback" name="Feedback" parent="menu_bunna_feedback_root"
               action="action_bunna_feedback" sequence="10"/>
     <menuitem id="menu_bunna_feedback_analysis" name="Analysis" parent="menu_bunna_feedback_root"

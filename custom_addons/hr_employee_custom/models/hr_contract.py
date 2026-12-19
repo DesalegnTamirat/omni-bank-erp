@@ -171,7 +171,7 @@ class HrContract(models.Model):
         ('monthly', 'Monthly Fixed'),
         ('hourly',  'Hourly'),
     ], string='Wage Type', default='monthly')
-    base_salary = fields.Float(string='Base Salary', digits=(16, 2))
+    base_salary = fields.Float(string='Base Salary', digits=(16, 0))
     factor      = fields.Float(string='Factor',       digits=(16, 3), default=1.0)
 
     # ─────────────────────────────────────────────────────────────────────────

@@ -1215,24 +1215,25 @@ class RecruitmentSelectionMinute(models.Model):
 
             notified_partners = []
             for sig in rec.committee_signature_ids:
-                if sig.user_id and sig.state == 'pending':
-                    if sig.user_id.partner_id:
-                        notified_partners.append(sig.user_id.partner_id.id)
+                sig_user = sig.user_id.sudo() if sig.user_id else False
+                if sig_user and sig.state == 'pending':
+                    if sig_user.partner_id:
+                        notified_partners.append(sig_user.partner_id.id)
 
                     # Schedule Activity Task for Panel Member in Odoo Systray / Inbox
-                    existing_act = self.env['mail.activity'].search([
+                    existing_act = self.env['mail.activity'].sudo().search([
                         ('res_model', '=', 'recruitment.selection.minute'),
                         ('res_id', '=', rec.id),
-                        ('user_id', '=', sig.user_id.id)
+                        ('user_id', '=', sig_user.id)
                     ], limit=1)
                     if not existing_act and todo_act_type and model_id:
-                        self.env['mail.activity'].create({
+                        self.env['mail.activity'].sudo().create({
                             'activity_type_id': todo_act_type.id,
                             'note': _("Selection Minute %s for vacancy %s requires your digital signature.") % (
                                 rec.name, rec.vacancy_id.display_name or rec.vacancy_id.name or ''
                             ),
                             'summary': _("Digitally Sign Selection Minute %s") % rec.name,
-                            'user_id': sig.user_id.id,
+                            'user_id': sig_user.id,
                             'res_model_id': model_id.id,
                             'res_id': rec.id,
                             'date_deadline': fields.Date.context_today(self),
@@ -1241,7 +1242,7 @@ class RecruitmentSelectionMinute(models.Model):
             # Subscribe partners as followers
             if notified_partners:
                 try:
-                    rec.message_subscribe(partner_ids=notified_partners)
+                    rec.sudo().message_subscribe(partner_ids=notified_partners)
                 except Exception:
                     pass
 
@@ -1249,7 +1250,7 @@ class RecruitmentSelectionMinute(models.Model):
             notif_msg = None
             if notified_partners:
                 try:
-                    notif_msg = rec.message_notify(
+                    notif_msg = rec.sudo().message_notify(
                         partner_ids=notified_partners,
                         subject=_("Pending Digital Signature: Selection Minute %s") % rec.name,
                         body=_(
@@ -1264,7 +1265,7 @@ class RecruitmentSelectionMinute(models.Model):
 
             mentions_html = ' '.join([
                 f'<a href="#" data-oe-model="res.partner" data-oe-id="{p.id}">@{p.name}</a>'
-                for p in rec.committee_signature_ids.mapped('user_id.partner_id')
+                for p in rec.committee_signature_ids.sudo().mapped('user_id.partner_id')
             ])
             posted_msg = rec.message_post(
                 body=_(
@@ -1502,7 +1503,7 @@ class RecruitmentSelectionMinute(models.Model):
                     )
                     if unsigned_tcm:
                         remaining = [
-                            f"• {s.user_id.name or 'Unknown User'} ({s.role_label or s.role_type}) — Status: Pending Signature"
+                            f"• {s.sudo().user_id.name or 'Unknown User'} ({s.role_label or s.role_type}) — Status: Pending Signature"
                             for s in unsigned_tcm
                         ]
                         raise UserError(_(
@@ -1540,7 +1541,8 @@ class RecruitmentSelectionMinute(models.Model):
         if unsigned_sigs:
             remaining_members = []
             for sig in unsigned_sigs:
-                member_name = sig.user_id.name or sig.user_id.login or _("Unknown User")
+                sig_user = sig.user_id.sudo() if sig.user_id else False
+                member_name = (sig_user.name or sig_user.login) if sig_user else _("Unknown User")
                 role_title = sig.role_label or sig.role or _("Committee Member")
                 state_val = sig.state or "pending"
                 state_desc = dict(sig._fields['state'].selection).get(state_val, state_val.capitalize())
@@ -2238,7 +2240,7 @@ class RecruitmentCommitteeSignature(models.Model):
         return res
 
     def _generate_digital_signature_badge(self):
-        name = self.user_id.name or "Committee Member"
+        name = (self.user_id.sudo().name if self.user_id else False) or "Committee Member"
         role = self.role_label or self.role or "Committee Member"
         date_str = fields.Datetime.to_string(fields.Datetime.now())
         svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100" viewBox="0 0 300 100">
@@ -2263,10 +2265,11 @@ class RecruitmentCommitteeSignature(models.Model):
         if (has_sig or "digital_signature" in vals or "signature_img" in vals or vals.get("state") == "signed") and not self.env.su:
             for line in self:
                 if line.user_id and line.user_id != self.env.user:
+                    line_user_name = line.user_id.sudo().name
                     raise UserError(_(
                         "Unauthorized Signature Error: The signature line for '%s' is strictly assigned to '%s'. "
                         "You are logged in as '%s'. Only '%s' can digitally sign this line."
-                    ) % (line.role_label or line.role or 'Committee Member', line.user_id.name, self.env.user.name, line.user_id.name))
+                    ) % (line.role_label or line.role or 'Committee Member', line_user_name, self.env.user.name, line_user_name))
 
         # 2. Auto-mark state as 'signed' and set timestamp when signature data is entered
         if has_sig and vals.get("state") != "signed":
@@ -2299,10 +2302,11 @@ class RecruitmentCommitteeSignature(models.Model):
         """Immediately update state to signed in the UI when signature is drawn or uploaded."""
         if self.digital_signature or self.signature_img:
             if self.user_id and self.user_id != self.env.user and not self.env.su:
+                user_name = self.user_id.sudo().name
                 raise UserError(_(
                     "Unauthorized Signature Error: The signature line for '%s' is strictly assigned to '%s'. "
                     "You are logged in as '%s'. Only '%s' is authorized to digitally sign this line."
-                ) % (self.role_label or self.role or 'Committee Member', self.user_id.name, self.env.user.name, self.user_id.name))
+                ) % (self.role_label or self.role or 'Committee Member', user_name, self.env.user.name, user_name))
             self.state = 'signed'
             now_dt = fields.Datetime.now()
             self.signed_on = now_dt
@@ -2316,10 +2320,11 @@ class RecruitmentCommitteeSignature(models.Model):
         """Record digital signature and sync to recruitment committee delegation."""
         for line in self:
             if line.user_id and line.user_id != self.env.user and not self.env.su:
+                line_user_name = line.user_id.sudo().name
                 raise UserError(_(
                     "Unauthorized Signature Error: The signature line for '%s' is strictly assigned to '%s'. "
                     "You are logged in as '%s'. Only '%s' is authorized to sign their name on this line."
-                ) % (line.role_label or line.role or 'Committee Member', line.user_id.name, self.env.user.name, line.user_id.name))
+                ) % (line.role_label or line.role or 'Committee Member', line_user_name, self.env.user.name, line_user_name))
 
             now_dt = fields.Datetime.now()
             vals = {
@@ -2346,7 +2351,7 @@ class RecruitmentCommitteeSignature(models.Model):
 
             if line.minute_id:
                 line.minute_id.sudo().message_post(
-                    body=_("Digital signature recorded for %s (%s).") % (line.role_label or line.role or 'Committee Member', line.user_id.name)
+                    body=_("Digital signature recorded for %s (%s).") % (line.role_label or line.role or 'Committee Member', line.user_id.sudo().name)
                 )
                 line.minute_id._check_auto_approval()
         return True
@@ -2355,10 +2360,11 @@ class RecruitmentCommitteeSignature(models.Model):
         """Open the Digital Signature Modal Wizard strictly for the designated signatory user."""
         self.ensure_one()
         if self.user_id and self.user_id != self.env.user and not self.env.is_superuser():
+            user_name = self.user_id.sudo().name
             raise UserError(_(
                 "Unauthorized Signature Access: The signature line for '%s' is strictly designated for '%s'. "
                 "You are currently logged in as '%s'. Only '%s' can digitally sign this line."
-            ) % (self.role_label or self.role or 'Committee Member', self.user_id.name, self.env.user.name, self.user_id.name))
+            ) % (self.role_label or self.role or 'Committee Member', user_name, self.env.user.name, user_name))
 
         return {
             'name': _('Committee Digital Signature - %s') % (self.role_label or self.role or 'Sign'),

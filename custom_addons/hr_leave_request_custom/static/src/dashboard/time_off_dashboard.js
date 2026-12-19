@@ -17,6 +17,10 @@ patch(TimeOffDashboard.prototype, {
         this.state.capPercentage = 0.0;
         this.state.accrualStatus = "active";
         this.state.accrualStatusLabel = "Actively Accruing";
+        this.state.capStoppedDays = 0;
+        this.state.capStoppedSince = false;
+        this.state.daysToResume = 0.0;
+        this.state.capYears = 2;
         this.state.employeeCategory = "";
         this.state.isRefreshing = false;
 
@@ -36,6 +40,7 @@ patch(TimeOffDashboard.prototype, {
         this.state.teamPendingCount = 0;
         this.state.teamOnLeaveCount = 0;
         this.state.teamMembersCount = 0;
+        this.state.delegatedSubordinateIds = [];
 
         // Admin / HR Counts
         this.state.companyPendingCount = 0;
@@ -97,6 +102,11 @@ patch(TimeOffDashboard.prototype, {
         return val.toFixed(1);
     },
 
+    get daysToResumeFormatted() {
+        const val = Number(this.state.daysToResume) || 0.0;
+        return val.toFixed(2);
+    },
+
     getContext() {
         const context = { from_dashboard: true };
         if (this.props && this.props.employeeId) {
@@ -135,6 +145,10 @@ patch(TimeOffDashboard.prototype, {
                 this.state.capPercentage = parseFloat(balances.cap_percentage) || 0.0;
                 this.state.accrualStatus = balances.accrual_status || "active";
                 this.state.accrualStatusLabel = balances.accrual_status_label || "Actively Accruing";
+                this.state.capStoppedDays = parseInt(balances.cap_stopped_days) || 0;
+                this.state.capStoppedSince = balances.cap_stopped_since || false;
+                this.state.daysToResume = parseFloat(balances.days_to_resume) || 0.0;
+                this.state.capYears = parseInt(balances.cap_years) || 2;
                 this.state.employeeCategory = balances.employee_category || "";
 
                 // Roles
@@ -153,6 +167,9 @@ patch(TimeOffDashboard.prototype, {
                 this.state.teamPendingCount = parseInt(balances.team_pending_count) || 0;
                 this.state.teamOnLeaveCount = parseInt(balances.team_on_leave_today_count) || 0;
                 this.state.teamMembersCount = parseInt(balances.team_members_count) || 0;
+                this.state.delegatedSubordinateIds = Array.isArray(balances.delegated_subordinate_ids)
+                    ? balances.delegated_subordinate_ids
+                    : [];
 
                 // Admin / HR Counts
                 this.state.companyPendingCount = parseInt(balances.company_pending_count) || 0;
@@ -222,12 +239,24 @@ patch(TimeOffDashboard.prototype, {
 
     async actionOpenTeamRequests(type = 'pending') {
         const todayStr = new Date().toISOString().slice(0, 10);
-        let domain = [
-            ["custom_saved", "=", true],
-            "|",
-            ["employee_id.coach_id.user_id", "=", user.userId],
-            ["employee_id.parent_id.user_id", "=", user.userId]
-        ];
+        const delSubIds = this.state.delegatedSubordinateIds || [];
+        let domain = [["custom_saved", "=", true]];
+        if (delSubIds.length > 0) {
+            domain.push(
+                "|", "|", "|",
+                ["employee_id.coach_id.user_id", "=", user.userId],
+                ["employee_id.parent_id.user_id", "=", user.userId],
+                ["delegated_employee_id.user_id", "=", user.userId],
+                ["employee_id", "in", delSubIds]
+            );
+        } else {
+            domain.push(
+                "|", "|",
+                ["employee_id.coach_id.user_id", "=", user.userId],
+                ["employee_id.parent_id.user_id", "=", user.userId],
+                ["delegated_employee_id.user_id", "=", user.userId]
+            );
+        }
         let title = "Team Requests";
 
         if (type === 'pending') {

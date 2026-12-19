@@ -41,7 +41,7 @@ class LmsVideoAsset(models.Model):
     asset_code = fields.Char(string='Asset Code', copy=False, default=lambda self: _('New'))
 
     # Internal Binary storage (stored in filestore or internal storage)
-    video_file = fields.Binary(string='Primary Video File (MP4/WebM)', attachment=True, required=True)
+    video_file = fields.Binary(string='Primary Video File (MP4/WebM)', attachment=False, required=True)
     video_filename = fields.Char(string='Original Filename')
     file_size_mb = fields.Float(string='File Size (MB)', compute='_compute_file_size', store=True)
 
@@ -163,7 +163,7 @@ class LmsVideoRendition(models.Model):
         ('360p', '360p Low-Bandwidth'),
     ], string='Quality Profile', required=True)
     bitrate_kbps = fields.Integer(string='Target Bitrate (kbps)', default=1200)
-    video_file = fields.Binary(string='Rendition File', attachment=True, required=True)
+    video_file = fields.Binary(string='Rendition File', attachment=False, required=True)
     video_filename = fields.Char(string='Filename')
     file_size_mb = fields.Float(string='File Size (MB)', compute='_compute_file_size_mb')
 

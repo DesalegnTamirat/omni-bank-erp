@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 import logging
 import os
-from markupsafe import Markup
+from markupsafe import Markup, escape
 from odoo import api, fields, models, tools, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.float_utils import float_is_zero
 
 _logger = logging.getLogger(__name__)
 
-ALLOWED_PBMS_ATTACHMENT_EXTENSIONS = (".pdf", ".doc", ".docx")
+ALLOWED_PBMS_ATTACHMENT_EXTENSIONS = (".pdf", ".doc", ".docx", ".csv", ".xlsx")
 
 def _validate_pbms_attachment_filename(filename):
     if not filename:
@@ -16,7 +16,7 @@ def _validate_pbms_attachment_filename(filename):
     _base, ext = os.path.splitext(filename.lower())
     if ext not in ALLOWED_PBMS_ATTACHMENT_EXTENSIONS:
         raise ValidationError(_(
-            "Invalid file format for '%(filename)s'. Only PDF (.pdf) and Word documents (.doc, .docx) are allowed as attachments in PBMS.",
+            "Invalid file format for '%(filename)s'. Only PDF (.pdf), Word (.doc, .docx), CSV (.csv), and Excel (.xlsx) files are allowed as attachments in PBMS.",
             filename=filename,
         ))
 
@@ -32,6 +32,11 @@ class IrAttachmentPbms(models.Model):
                     if vals.get("res_field") in ("excel_export", "export_file") or self.env.context.get("in_excel_export"):
                         continue
                     name = vals.get("name") or ""
+                    # Odoo stores a binary field attachment with the field name
+                    # (for example "file_data") first. The real file name comes
+                    # later in a write. Skip the placeholder name here.
+                    if name and name == vals.get("res_field"):
+                        continue
                     _validate_pbms_attachment_filename(name)
         return super().create(vals_list)
 
@@ -40,6 +45,8 @@ class IrAttachmentPbms(models.Model):
             for att in self:
                 if att.res_model and att.res_model.startswith("pbms."):
                     if vals.get("res_field") in ("excel_export", "export_file") or self.env.context.get("in_excel_export"):
+                        continue
+                    if att.res_field and vals["name"] == att.res_field:
                         continue
                     _validate_pbms_attachment_filename(vals["name"])
         return super().write(vals)
@@ -75,16 +82,16 @@ class PbmsWorkflowMixin(models.AbstractModel):
                     if isinstance(item, dict) and "id" in item:
                         try:
                             clean_ids.append(int(item["id"]))
-                        except (ValueError, TypeError):
-                            pass
+                        except (ValueError, TypeError) as err:
+                            _logger.debug("Skipping non-integer id dict item in browse: %s", err)
                     else:
                         clean_ids.append(item)
                 return super().browse(clean_ids)
         elif isinstance(ids, dict) and "id" in ids:
             try:
                 return super().browse(int(ids["id"]))
-            except (ValueError, TypeError):
-                pass
+            except (ValueError, TypeError) as err:
+                _logger.debug("Skipping non-integer id dict in browse: %s", err)
         return super().browse(ids)
 
     cycle_id = fields.Many2one(
@@ -369,7 +376,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
             rec.with_context(bypass_plan_lock=True, in_review_comment_sync=True).write(stage_vals)
             if comment:
                 rec._log_audit_action("review_comment", rec.state, rec.state, comment)
-                rec.message_post(body=Markup(f"<b>Reviewer Comment:</b><br/>{comment}"))
+                rec.message_post(body=Markup("<b>Reviewer Comment:</b><br/>%s") % comment)
 
     can_use_reviewer_actions = fields.Boolean(
         string="Can Use Reviewer Actions",
@@ -377,22 +384,18 @@ class PbmsWorkflowMixin(models.AbstractModel):
         compute_sudo=False,
     )
 
-    @api.depends("state", "org_unit_type", "category", "submitted_by", "chief_approver_id", "district_reviewer_id")
+    @api.depends("state", "org_unit_type", "category", "submitted_by", "create_uid", "chief_approver_id", "district_reviewer_id")
     @api.depends_context("uid")
     def _compute_reviewer_actions_access(self):
         for rec in self:
             cat = getattr(rec, "category", False)
-            if rec.state in ("draft", "returned", "approved", "rejected", "closed"):
+            if rec.state in ("draft", "returned", "approved", "rejected", "closed", "rejection_recommended"):
                 rec.can_use_reviewer_actions = False
                 continue
             if cat == "fixed_asset" and rec.state in ("committee_review", "approved", "rejected"):
                 rec.can_use_reviewer_actions = False
                 continue
             if cat == "manpower" and rec.state in ("ho_endorse", "cpco_endorse", "approved"):
-                rec.can_use_reviewer_actions = False
-                continue
-            is_branch = rec.org_unit_type in ("branch", "sub_branch", "service_center", "other") or (rec.org_unit_type not in ("head_office", "district_office"))
-            if is_branch and cat in ("deposit", "customer_base", "fx", "digital_banking") and rec.state in ("district_approved", "district_endorsed"):
                 rec.can_use_reviewer_actions = False
                 continue
             rec.can_use_reviewer_actions = rec._pbms_can_use_reviewer_wizards()
@@ -854,12 +857,12 @@ class PbmsWorkflowMixin(models.AbstractModel):
             # If district reviewer has no explicit operating units configured, allow reviewing child branches
             if user._pbms_is_district_reviewer() and self.org_unit_id.work_unit_type in ("branch", "sub_branch", "service_center"):
                 return True
-            if user.has_group("bunna_pbms.group_pbms_respective_chief"):
+            if user.has_group("bunna_pbms.group_pbms_respective_chief") or user.has_group("bunna_pbms.group_pbms_deputy_chief"):
                 return bool(self.org_unit_id and self.org_unit_id.id in user._pbms_child_operating_unit_ids())
             return False
 
         # Respective Chief scoping is strictly BY MANAGER, not by parent operating unit!
-        if user.has_group("bunna_pbms.group_pbms_respective_chief") and not user.has_group("bunna_pbms.group_pbms_district_reviewer"):
+        if (user.has_group("bunna_pbms.group_pbms_respective_chief") or user.has_group("bunna_pbms.group_pbms_deputy_chief")) and not user.has_group("bunna_pbms.group_pbms_district_reviewer"):
             return bool(self.org_unit_id and self.org_unit_id.id in user._pbms_child_operating_unit_ids())
 
         # 1. Direct parent check
@@ -938,15 +941,61 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 cache.pop("_pbms_chief_memo", None)
         return _scope()
 
+    def _get_direct_manager_for_user(self, actor_user):
+        """Resolve an actor's direct manager res.users record from employee.parent_id.user_id."""
+        self.ensure_one()
+        if not actor_user:
+            return self.env["res.users"].sudo()
+        actor_sudo = actor_user.sudo()
+        emp = actor_sudo.employee_id or (actor_sudo.employee_ids and actor_sudo.employee_ids[0])
+        if not emp:
+            emp = self.env["hr.employee"].sudo().search([("user_id", "=", actor_sudo.id)], limit=1)
+        if emp:
+            emp = emp.sudo()
+            if emp.parent_id:
+                mgr_user = emp.parent_id.user_id or self.env["res.users"].sudo().search([("employee_id", "=", emp.parent_id.id)], limit=1)
+                if mgr_user and mgr_user.id != actor_sudo.id:
+                    return mgr_user.sudo()
+
+        # Fallback to operating unit manager only when employee.parent_id is unset
+        submitter = (self.submitted_by or self.create_uid).sudo()
+        if submitter and actor_sudo.id == submitter.id and self.org_unit_id:
+            unit_mgr = self.org_unit_id.sudo().manager_id.sudo()
+            if unit_mgr:
+                unit_mgr_user = unit_mgr.user_id or self.env["res.users"].sudo().search([("employee_id", "=", unit_mgr.id)], limit=1)
+                if unit_mgr_user and unit_mgr_user.id != actor_sudo.id:
+                    return unit_mgr_user.sudo()
+                if emp and unit_mgr.id == emp.id and unit_mgr.parent_id:
+                    parent_user = unit_mgr.parent_id.user_id or self.env["res.users"].sudo().search([("employee_id", "=", unit_mgr.parent_id.id)], limit=1)
+                    if parent_user and parent_user.id != actor_sudo.id:
+                        return parent_user.sudo()
+        return self.env["res.users"].sudo()
+
+    def _classify_manager_chief_role(self, mgr_user):
+        """Return (eligible_user, role) for Deputy Chief / Respective Chief routing.
+        Precedence when a manager holds both roles: Respective Chief > Deputy Chief."""
+        if not mgr_user:
+            return self.env["res.users"].sudo(), False
+        if mgr_user._pbms_is_actual_chief():
+            return mgr_user, "respective_chief"
+        if mgr_user._pbms_is_deputy_chief():
+            return mgr_user, "deputy_chief"
+        return self.env["res.users"].sudo(), False
+
     def _get_plan_chief_user_uncached(self):
-        """Resolve the manager / Respective Chief user for this plan:
+        """Resolve the current designated Respective Chief for this plan.
         - For Branch Workforce plans: strictly resolves to the District's Respective Chief.
-        - For Head Office / District Office plans: follows the reporting hierarchy.
-        """
+        - For District non-workforce plans: returns False (does not reach Respective Chief).
+        - For Deputy-endorsed Initiative Budget: resolves strictly to Deputy Chief's direct Respective Chief manager.
+        - Otherwise: resolves strictly from submitter's direct manager; returns False when manager is Deputy Chief or has no role."""
         self.ensure_one()
         self = self.sudo()
         cat = getattr(self, "category", False)
         is_branch = self.org_unit_type in ("branch", "sub_branch", "service_center", "other") or (self.org_unit_type not in ("head_office", "district_office"))
+        is_dist = self.org_unit_type in ("district_office", "regional_office") or (hasattr(self, "_is_district_plan") and self._is_district_plan())
+
+        if is_dist and cat != "manpower":
+            return self.env["res.users"].sudo()
 
         # For branch workforce plans: resolve strictly the District's Respective Chief!
         if is_branch and cat == "manpower":
@@ -1018,76 +1067,20 @@ class PbmsWorkflowMixin(models.AbstractModel):
 
             return False
 
+        if cat == "initiative_budget" and self.state == "district_endorsed" and self.chief_approver_id:
+            dep_mgr = self._get_direct_manager_for_user(self.chief_approver_id)
+            elig_user, role = self._classify_manager_chief_role(dep_mgr)
+            return elig_user if role == "respective_chief" else self.env["res.users"].sudo()
+
         submitter = (self.submitted_by or self.create_uid or self.env.user).sudo()
-        sub_emp = False
-        if submitter:
-            sub_emp = submitter.employee_id or (submitter.employee_ids and submitter.employee_ids[0])
-            if not sub_emp:
-                sub_emp = self.env["hr.employee"].sudo().search([("user_id", "=", submitter.id)], limit=1)
-        if sub_emp:
-            sub_emp = sub_emp.sudo()
-
-        # 1. Search employee reporting chain upward for a designated Respective Chief
-        if sub_emp and sub_emp.parent_id:
-            curr = sub_emp.parent_id.sudo()
-            visited_sub_emps = {sub_emp.id}
-            while curr and curr.id not in visited_sub_emps:
-                visited_sub_emps.add(curr.id)
-                curr_user = curr.user_id or self.env["res.users"].sudo().search([("employee_id", "=", curr.id)], limit=1)
-                if curr_user and curr_user._pbms_is_respective_chief() and not curr_user.has_group("bunna_pbms.group_pbms_manager") and not curr_user._is_admin():
-                    return curr_user
-                curr = curr.parent_id
-
-        # 2. Operating unit manager's hierarchy
-        unit_mgr = self.org_unit_id.sudo().manager_id.sudo() if (self.org_unit_id and self.org_unit_id.sudo().manager_id) else False
-        if unit_mgr:
-            curr = unit_mgr.parent_id.sudo() if (sub_emp and unit_mgr.id == sub_emp.id and unit_mgr.parent_id) else unit_mgr
-            visited_unit_mgrs = {unit_mgr.id}
-            while curr and curr.id not in visited_unit_mgrs:
-                visited_unit_mgrs.add(curr.id)
-                mgr_user = curr.user_id or self.env["res.users"].sudo().search([("employee_id", "=", curr.id)], limit=1)
-                if mgr_user and mgr_user._pbms_is_respective_chief() and not mgr_user.has_group("bunna_pbms.group_pbms_manager") and not mgr_user._is_admin():
-                    return mgr_user
-                curr = curr.parent_id
-
-        # 3. Parent unit's manager
-        parent_unit = self.org_unit_id.sudo().parent_unit if self.org_unit_id else False
-        visited_pus = {self.org_unit_id.id} if self.org_unit_id else set()
-        while parent_unit and parent_unit.id not in visited_pus:
-            visited_pus.add(parent_unit.id)
-            if parent_unit.manager_id:
-                p_mgr_user = parent_unit.manager_id.user_id or self.env["res.users"].sudo().search([("employee_id", "=", parent_unit.manager_id.id)], limit=1)
-                if p_mgr_user and p_mgr_user._pbms_is_respective_chief() and not p_mgr_user.has_group("bunna_pbms.group_pbms_manager") and not p_mgr_user._is_admin():
-                    return p_mgr_user
-            parent_unit = parent_unit.parent_unit
-
-        # 4. Search active dedicated Respective Chief users whose child units include self.org_unit_id
-        if self.org_unit_id:
-            chief_group = self.env.ref("bunna_pbms.group_pbms_respective_chief", raise_if_not_found=False)
-            chief_users = chief_group.user_ids if chief_group else self._get_users_with_group("bunna_pbms.group_pbms_respective_chief")
-            functional_chiefs = chief_users.filtered(
-                lambda u: u.id != submitter.id and not u.has_group("bunna_pbms.group_pbms_manager") and not u._is_admin() and not u.has_group("base.group_system")
-            )
-            matching_chiefs = functional_chiefs.filtered(
-                lambda u: self.org_unit_id.id in u._pbms_child_operating_unit_ids() or self.org_unit_id.id in u._pbms_operating_unit_ids()
-            )
-            if matching_chiefs:
-                return matching_chiefs[0]
-            if chief_users:
-                matching_any = chief_users.filtered(
-                    lambda u: u.id != submitter.id and self.org_unit_id.id in u._pbms_child_operating_unit_ids()
-                )
-                if matching_any:
-                    return matching_any[0]
-
-        # 5. Plans submitted by a Respective Chief: Chief is already at Chief level, do not route to CEO as chief reviewer
-        if submitter and (submitter._pbms_is_respective_chief() or (sub_emp and sub_emp.user_id and sub_emp.user_id._pbms_is_respective_chief())):
-            return False
-
-        return False
+        direct_mgr = self._get_direct_manager_for_user(submitter)
+        elig_user, role = self._classify_manager_chief_role(direct_mgr)
+        if role == "respective_chief":
+            return elig_user
+        return self.env["res.users"].sudo()
 
     def _is_plan_manager_user(self, user=None):
-        """Check if user is the direct manager of the planner for this plan."""
+        """Check if user is the direct manager responsible for the current plan stage."""
         self.ensure_one()
         user = user or self.env.user
         if not user or not self.org_unit_id:
@@ -1101,6 +1094,12 @@ class PbmsWorkflowMixin(models.AbstractModel):
         is_branch = self.org_unit_type in ("branch", "sub_branch", "service_center", "other") or (self.org_unit_type not in ("head_office", "district_office"))
         chief_user = self._get_plan_chief_user()
         if is_branch and cat == "manpower":
+            if self.district_reviewer_id:
+                if self.district_reviewer_id.id == user.id:
+                    return False
+                rev_mgr = self._get_direct_manager_for_user(self.district_reviewer_id)
+                if rev_mgr and rev_mgr.id == user.id:
+                    return True
             if chief_user and chief_user.id == user.id:
                 return True
             if chief_user:
@@ -1114,43 +1113,16 @@ class PbmsWorkflowMixin(models.AbstractModel):
                     curr_mgr = curr_mgr.parent_id
             return False
 
-        if chief_user and chief_user.id == user.id:
+        # After Deputy Chief or 1st Respective Chief endorses Initiative Budget, only their direct manager holds district_endorsed
+        if cat == "initiative_budget" and self.state == "district_endorsed" and self.chief_approver_id:
+            if self.chief_approver_id.id == user.id:
+                return False
+            dep_mgr = self._get_direct_manager_for_user(self.chief_approver_id)
+            return bool(dep_mgr and dep_mgr.id == user.id)
+
+        direct_mgr = self._get_direct_manager_for_user(submitter)
+        if direct_mgr and direct_mgr.id == user.id:
             return True
-
-        if user._pbms_is_ceo() and submitter and submitter.id != user.id:
-            if submitter._pbms_is_respective_chief():
-                return True
-
-        user_emp = user.sudo().employee_id or (user.sudo().employee_ids and user.sudo().employee_ids[0])
-        if not user_emp:
-            user_emp = self.env["hr.employee"].sudo().search([("user_id", "=", user.id)], limit=1)
-        if user_emp:
-            user_emp = user_emp.sudo()
-
-        if user_emp:
-            # 1. Check submitter's direct manager
-            if submitter:
-                sub_emp = submitter.employee_id or (submitter.employee_ids and submitter.employee_ids[0])
-                if not sub_emp:
-                    sub_emp = self.env["hr.employee"].sudo().search([("user_id", "=", submitter.id)], limit=1)
-                if sub_emp:
-                    sub_emp = sub_emp.sudo()
-                    if sub_emp.id == user_emp.id:
-                        return False
-                    if sub_emp.parent_id and sub_emp.parent_id.id == user_emp.id:
-                        return True
-
-            # 2. Check operating unit manager's hierarchy
-            unit_mgr = self.org_unit_id.sudo().manager_id.sudo() if (self.org_unit_id and self.org_unit_id.sudo().manager_id) else False
-            if unit_mgr:
-                if sub_emp and sub_emp.id == unit_mgr.id:
-                    # Planner is the unit manager; only their supervisor (unit_mgr.parent_id) can approve
-                    if unit_mgr.parent_id and unit_mgr.parent_id.id == user_emp.id:
-                        return True
-                else:
-                    # Planner is a staff member; only the unit manager can approve, not the manager's manager
-                    if unit_mgr.id == user_emp.id:
-                        return True
 
         return False
 
@@ -1213,19 +1185,46 @@ class PbmsWorkflowMixin(models.AbstractModel):
                         return False
                     return True
 
-        # Respective Chief / Manager during chief_review stage on Manpower, General Expense, and Fixed Asset plans
+        # Respective Chief / Deputy Chief / Direct Manager while holding the plan at their review stage
+        cat = getattr(self, "category", False)
+        is_chief_stage = state == "chief_review" or (
+            cat == "initiative_budget"
+            and state == "district_endorsed"
+            and bool(getattr(self, "chief_approver_id", False))
+        )
         is_applicable_chief_unit = (
             self._is_head_office_plan()
             or self._is_district_plan()
             or self.org_unit_type in ("head_office", "district_office")
-            or (state == "chief_review")
+            or is_chief_stage
         )
-        if is_applicable_chief_unit and getattr(self, "category", False) in ("manpower", "general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding", "deposit", "customer_base", "fx", "digital_banking") and state == "chief_review":
+        if is_applicable_chief_unit and cat in ("manpower", "general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding", "deposit", "customer_base", "fx", "digital_banking") and is_chief_stage:
             if user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su:
                 return True
             chief_user = self._get_plan_chief_user()
-            is_designated_chief = (chief_user and chief_user.id == user.id) or not chief_user or user._pbms_is_ceo()
-            if (user._pbms_is_respective_chief() or user._pbms_is_ceo() or self._is_plan_manager_user(user)) and is_designated_chief and not self._is_plan_self_submitted(user):
+            is_deputy_holder = (
+                state == "chief_review"
+                and not self._is_plan_self_submitted(user)
+                and self._is_plan_manager_user(user)
+            )
+            is_designated_chief = bool(
+                (chief_user and chief_user.id == user.id)
+                or (
+                    not (state == "district_endorsed" and cat == "initiative_budget")
+                    and not chief_user
+                    and user._pbms_is_ceo()
+                )
+            )
+            already_acted_init = bool(
+                cat == "initiative_budget"
+                and state == "district_endorsed"
+                and getattr(self, "chief_approver_id", False)
+                and self.chief_approver_id.id == user.id
+            )
+            if not already_acted_init and (
+                is_deputy_holder
+                or ((user._pbms_is_respective_chief() or user._pbms_is_ceo() or self._is_plan_manager_user(user)) and is_designated_chief)
+            ) and not self._is_plan_self_submitted(user):
                 return True
 
         # People Solutions Directorate during people_solutions_review stage on Manpower plans
@@ -1314,13 +1313,27 @@ class PbmsWorkflowMixin(models.AbstractModel):
             return False
         return True
 
+    def _is_deputy_initiative_pending_chief(self):
+        """True while an Initiative Budget plan endorsed by Deputy Chief or a subordinate
+        Respective Chief is in district_endorsed awaiting the next Respective Chief manager."""
+        self.ensure_one()
+        if getattr(self, "category", False) != "initiative_budget" or self.state != "district_endorsed":
+            return False
+        chief_app = self.chief_approver_id.sudo() if self.chief_approver_id else False
+        if chief_app:
+            return bool(self.respective_chief_id or self.plan_manager_id or (chief_app._pbms_is_deputy_chief() and not chief_app._pbms_is_actual_chief()))
+        sub = self.submitted_by.sudo() if self.submitted_by else False
+        return bool(sub and sub._pbms_is_deputy_chief() and not sub._pbms_is_actual_chief())
+
     def _pbms_can_ho_review_plan(self):
         self.ensure_one()
         user = self.env.user
         cat = getattr(self, "category", False)
         if self.state in ("draft", "returned", "approved", "rejected", "closed"):
             return False
-        if cat in ("fixed_asset", "initiative_budget", "manpower") and self.state == "committee_review":
+        if self._is_deputy_initiative_pending_chief():
+            return False
+        if cat in ("fixed_asset", "initiative_budget", "manpower", "general_expense") and self.state == "committee_review":
             return False
         if user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su:
             return self.state in (PBMS_HO_REVIEW_STATES | {"hr_fulfillment", "ho_endorse", "ho_reviewed"})
@@ -1333,12 +1346,16 @@ class PbmsWorkflowMixin(models.AbstractModel):
         # HO functional reviewers review mobilization categories only at District Overview (or direct HO) level
         is_branch = self.org_unit_type in ("branch", "sub_branch", "service_center", "other")
         if is_branch:
-            # Branch mobilization categories roll up to District Overview and do NOT reach HO directly.
-            # Only unit-level general expense, fixed asset, credit portfolio, initiative budget, and loan requests reach HO Functional Reviewer directly.
-            if cat in ("general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding") and self.state in (
-                "district_approved", "district_endorsed", "ho_reviewed",
+            # Branch mobilization categories roll up to District Overview unless explicitly routed to HO in config.
+            is_chief_submitted = bool(self.state == "submitted" and (self.chief_approver_id or (self.submitted_by and self.submitted_by.sudo()._pbms_is_actual_chief())))
+            cat_def = self._get_category_def() if hasattr(self, "_get_category_def") else False
+            branch_routed_to_ho = bool(cat_def and cat_def.branch_submission_destination == "ho_reviewer" and self.state in ("district_endorsed", "ho_reviewed"))
+            if cat in ("general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding") and (
+                self.state in ("district_approved", "district_endorsed", "ho_reviewed") or is_chief_submitted
             ):
                 pass  # allowed — fall through to category check below
+            elif branch_routed_to_ho:
+                pass
             elif cat == "manpower" and self.state == "ho_endorse":
                 return True
             else:
@@ -1366,56 +1383,94 @@ class PbmsWorkflowMixin(models.AbstractModel):
 
         # Branch plans for direct-pass categories
         if self.org_unit_type not in ("head_office", "district_office") and cat in ("general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding"):
+            if self.state == "submitted" and (self.chief_approver_id or (self.submitted_by and self.submitted_by.sudo()._pbms_is_actual_chief())):
+                return True
             return self.state in ("district_approved", "district_endorsed", "ho_reviewed")
 
         return self.state in ((PBMS_HO_REVIEW_STATES - {"ho_endorse"}) | {"ho_reviewed"})
 
     def _pbms_can_sppmd_review_plan(self):
         self.ensure_one()
+        is_allowed_user = (self.env.user._pbms_is_sppmd_approver() or self.env.user._pbms_is_sppmd_admin() or self.env.is_admin())
+        if not is_allowed_user:
+            return False
+        if self.state == "ho_reviewed":
+            return True
         return (
-            (self.env.user._pbms_is_sppmd_approver() or self.env.user._pbms_is_sppmd_admin() or self.env.is_admin())
-            and (self.org_unit_type in ("district_office", "head_office", "regional_office") or getattr(self, "category", False) in ("manpower", "general_expense", "fixed_asset"))
+            (self.org_unit_type in ("district_office", "head_office", "regional_office") or getattr(self, "category", False) in ("manpower", "general_expense", "fixed_asset"))
             and self.state in PBMS_SPPMD_REVIEW_STATES
         )
 
     def _pbms_can_use_reviewer_wizards(self):
         self.ensure_one()
         cat = getattr(self, "category", False)
-        if self.state in ("draft", "returned", "approved", "rejected", "closed"):
+        if self.state in ("draft", "returned", "approved", "rejected", "closed", "rejection_recommended"):
             return False
         if cat == "manpower" and self.state in ("ho_endorse", "cpco_endorse", "approved"):
             return False
-        if self.env.user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su:
-            return True
-        if cat == "manpower" and self.state == "people_solutions_review":
-            return bool(self.env.user._pbms_is_people_solutions())
-        if cat == "manpower" and self.state == "cpco_review":
-            return bool(self.env.user._pbms_is_cpco())
-        if cat == "manpower" and self.state == "hr_fulfillment":
-            return bool(self.env.user._pbms_is_cpco() or self.env.user._pbms_is_people_solutions() or self._pbms_can_ho_review_plan())
-        if cat in ("fixed_asset", "manpower", "initiative_budget") and self.state == "committee_review":
-            return bool(self.env.user._pbms_is_budget_hiring_committee())
-        if cat == "manpower" and self.state in ("ceo_approval", "board_ceo_approval"):
-            return bool(self.env.user._pbms_is_ceo())
-        if self.state == "chief_review":
-            if self._is_plan_self_submitted(self.env.user):
-                return False
-            chief_user = self._get_plan_chief_user()
-            return bool(
-                (self.env.user._pbms_is_respective_chief() and ((chief_user and chief_user.id == self.env.uid) or not chief_user))
-                or self.env.user._pbms_is_ceo()
-                or self._is_plan_manager_user(self.env.user)
-            )
-        if self.submitted_by and self.submitted_by.id == self.env.uid and not (self.chief_approver_id or self.district_reviewer_id):
+        if cat == "fixed_asset" and self.state in ("committee_review", "approved", "rejected"):
             return False
-        is_district_plan = bool(self.is_district_unit or self.org_unit_type in ("district_office", "regional_office") or self._is_district_plan())
-        if is_district_plan and self.state in ("submitted", "district_approved", "district_endorsed", "ho_reviewed"):
-            return bool(self._pbms_can_ho_review_plan() or self._pbms_can_sppmd_review_plan())
-        return bool(
-            self._pbms_can_district_review_plan()
-            or self._pbms_can_ho_review_plan()
-            or self._pbms_can_sppmd_review_plan()
+        if self.env.su:
+            return True
+
+        user = self.env.user
+        reviewer_groups = (
+            "bunna_pbms.group_pbms_district_reviewer",
+            "bunna_pbms.group_pbms_ho_reviewer",
+            "bunna_pbms.group_pbms_approver",
+            "bunna_pbms.group_pbms_respective_chief",
+            "bunna_pbms.group_pbms_deputy_chief",
+            "bunna_pbms.group_pbms_people_solutions",
+            "bunna_pbms.group_pbms_cpco",
+            "bunna_pbms.group_pbms_budget_hiring_committee",
+            "bunna_pbms.group_pbms_ceo",
+            "bunna_pbms.group_pbms_manager",
         )
+        if not any(user.has_group(g) for g in reviewer_groups):
+            return False
+
+        # Never show reviewer actions on a plan submitted/created by the current user
+        if self._is_plan_self_submitted(user):
+            return False
+
+        if user.has_group("bunna_pbms.group_pbms_manager") and not self.env.context.get("pbms_strict_stage_check"):
+            return True
+
+        # Stage-locked checks: only the active holder of the current stage sees reviewer wizards
+        g_chief = (
+            user.has_group("bunna_pbms.group_pbms_respective_chief")
+            or user.has_group("bunna_pbms.group_pbms_deputy_chief")
+            or user.has_group("bunna_pbms.group_pbms_ceo")
+        )
+        if g_chief and self.can_chief_review and self.state in ("chief_review", "district_approved", "district_endorsed"):
+            return True
+        if self.state == "chief_review":
+            return False
+        if cat == "manpower" and self.state == "people_solutions_review":
+            return bool(user._pbms_is_people_solutions())
+        if cat == "manpower" and self.state == "cpco_review":
+            return bool(user._pbms_is_cpco())
+        if cat == "manpower" and self.state == "hr_fulfillment":
+            return bool(user._pbms_is_cpco() or user._pbms_is_people_solutions())
+        if cat in ("manpower", "initiative_budget", "general_expense") and self.state == "committee_review":
+            return bool(user._pbms_is_budget_hiring_committee())
+        if cat == "manpower" and self.state in ("ceo_approval", "board_ceo_approval"):
+            return bool(user._pbms_is_ceo())
+        if self.state == "ho_reviewed":
+            return bool(user._pbms_is_sppmd_approver())
+
+        # Branch mobilization after District approve/endorse has no pending branch wizard
+        is_branch = self.org_unit_type in ("branch", "sub_branch", "service_center", "other") or (
+            self.org_unit_type not in ("head_office", "district_office")
+        )
+        if is_branch and cat in ("deposit", "customer_base", "fx", "digital_banking") and self.state in ("district_approved", "district_endorsed"):
+            return False
+
+        if self._pbms_can_district_review_plan():
+            return True
+        if self._pbms_can_ho_review_plan():
+            return True
+        return False
 
     def _pbms_check_content_write_access(self, vals):
         if (
@@ -1606,7 +1661,28 @@ class PbmsWorkflowMixin(models.AbstractModel):
         stage = target_stage or self.state
         reviewers = self.env["res.users"]
 
-        if stage == "submitted":
+        if stage == "district_approved":
+            deputy_users = self._get_users_with_group("bunna_pbms.group_pbms_deputy_chief")
+            if self.org_unit_id:
+                reviewers |= deputy_users.filtered(lambda u: self.org_unit_id.id in u._pbms_child_operating_unit_ids())
+
+        elif stage == "district_endorsed" and getattr(self, "category", False) == "initiative_budget":
+            submitter = self.submitted_by or self.create_uid
+            actor = False
+            if self.chief_approver_id and (self.respective_chief_id or self.plan_manager_id or (self.chief_approver_id.sudo()._pbms_is_deputy_chief() and not self.chief_approver_id.sudo()._pbms_is_actual_chief())):
+                actor = self.chief_approver_id
+            elif submitter and submitter.sudo()._pbms_is_deputy_chief() and not submitter.sudo()._pbms_is_actual_chief():
+                actor = submitter
+            if actor:
+                if self.plan_manager_id:
+                    reviewers |= self.plan_manager_id
+                else:
+                    dep_mgr = self._get_direct_manager_for_user(actor)
+                    elig_user, role = self._classify_manager_chief_role(dep_mgr)
+                    if elig_user and role == "respective_chief":
+                        reviewers |= elig_user
+
+        elif stage == "submitted":
             if (self.org_unit_type in ("branch", "sub_branch", "service_center", "other") or (self.org_unit_type != "head_office" and self.org_unit_type != "district_office")) and not self.chief_approver_id:
                 # Find District Reviewers for this branch's district (strictly district, not Head Office)
                 district = self.district_id or self._find_district_ancestor(self.org_unit_id)
@@ -1941,20 +2017,19 @@ class PbmsWorkflowMixin(models.AbstractModel):
                                     user_id=u.id,
                                     date_deadline=deadline,
                                 )
-                            except Exception:
-                                pass
+                            except Exception as err:
+                                _logger.debug("Could not schedule PBMS activity for user %s: %s", u.id, err)
 
     def _clear_pbms_activities(self, feedback=False):
-        """Mark existing pending activities on this record as completed rapidly without chatter clutter."""
-        for record in self:
-            if not hasattr(record, "activity_ids"):
-                continue
-            activities = record.activity_ids
-            if activities:
-                try:
-                    activities.sudo().unlink()
-                except Exception:
-                    pass
+        """Mark existing pending activities on this recordset as completed rapidly without chatter clutter."""
+        if not self or "activity_ids" not in self._fields:
+            return
+        activities = self.mapped("activity_ids")
+        if activities:
+            try:
+                activities.sudo().unlink()
+            except Exception as err:
+                _logger.debug("Could not clear PBMS activities on records %s: %s", self.ids, err)
 
     def _send_pbms_mail_template(self, template_xmlid, partner_ids=None, email_values=None):
         """Send formatted HTML email template to specified partners directly without duplicating chatter."""
@@ -2169,19 +2244,24 @@ class PbmsWorkflowMixin(models.AbstractModel):
             title = _("Information Requested from %s") % level_label if is_info_request else _("Plan Returned to %s for Revision") % level_label
             route_desc = _("Returned from Head Office to District Reviewer") if is_district_target else _("Returned to Branch / Work Unit")
 
-            msg = (
-                f"<b>{title}</b><br/>"
-                f"<b>Workflow Stage:</b> {route_desc}<br/>"
-                f"<b>Reviewer Remarks / Reason:</b> {reason or _('Please review and adjust.')}<br/>"
-                f"<b>Work Unit:</b> {line.org_unit_id.display_name if line.org_unit_id else ''}<br/>"
-                f"<b>Action:</b> Please review the reviewer feedback and take necessary action."
-            )
+            msg = Markup(
+                "<b>%(title)s</b><br/>"
+                "<b>Workflow Stage:</b> %(stage)s<br/>"
+                "<b>Reviewer Remarks / Reason:</b> %(reason)s<br/>"
+                "<b>Work Unit:</b> %(unit)s<br/>"
+                "<b>Action:</b> Please review the reviewer feedback and take necessary action."
+            ) % {
+                "title": title,
+                "stage": route_desc,
+                "reason": reason or _("Please review and adjust."),
+                "unit": line.org_unit_id.display_name if line.org_unit_id else "",
+            }
 
-            line.message_post(body=Markup(msg), message_type="notification", subtype_xmlid="mail.mt_note")
+            line.message_post(body=msg, message_type="notification", subtype_xmlid="mail.mt_note")
             recipients = target_users or target_partners
             if recipients:
                 ret_subject = _("↩️ %s: %s") % (title, line.display_name)
-                line._send_inbox_notification(recipients, ret_subject, Markup(msg))
+                line._send_inbox_notification(recipients, ret_subject, msg)
 
     def _notify_approved(self, stage_label, is_final=False):
         """Notify submitters and stakeholders upon final approval."""
@@ -2215,26 +2295,37 @@ class PbmsWorkflowMixin(models.AbstractModel):
             unit_name = line.org_unit_id.display_name if line.org_unit_id else ""
             rej_reason = reason or _("Rejected by reviewer.")
 
-            msg = (
-                f"<b>Plan Rejected</b><br/>"
-                f"<b>Reason for Rejection:</b> {rej_reason}<br/>"
-                f"<b>Work Unit:</b> {unit_name}"
-            )
+            msg = Markup(
+                "<b>Plan Rejected</b><br/>"
+                "<b>Reason for Rejection:</b> %(reason)s<br/>"
+                "<b>Work Unit:</b> %(unit)s"
+            ) % {
+                "reason": rej_reason,
+                "unit": unit_name,
+            }
 
-            line.message_post(body=Markup(msg), message_type="notification", subtype_xmlid="mail.mt_note")
+            line.message_post(body=msg, message_type="notification", subtype_xmlid="mail.mt_note")
             line._send_pbms_mail_template("bunna_pbms.mail_template_plan_rejected", partner_ids=stakeholders.ids)
 
             if stakeholders:
                 cat_title = getattr(line, "plan_category_title", False) or _("Plan Request")
                 req_no = getattr(line, "request_number", "") or "Plan"
+                inbox_body = Markup(
+                    "<b>%(cat)s Status Update: Plan Rejected</b><br/>"
+                    "<b>Plan / Request:</b> %(req)s<br/>"
+                    "<b>Work Unit:</b> %(unit)s<br/>"
+                    "<b>Reason for Rejection:</b> %(reason)s<br/>"
+                    "<p style='margin: 8px 0 0 0; color: #A82020;'>Your plan has been declined by the reviewing authority.</p>"
+                ) % {
+                    "cat": cat_title,
+                    "req": req_no,
+                    "unit": unit_name,
+                    "reason": rej_reason,
+                }
                 line._send_inbox_notification(
                     stakeholders,
                     _("%s Rejected: %s - %s") % (cat_title, req_no, unit_name),
-                    f"<b>{cat_title} Status Update: Plan Rejected</b><br/>"
-                    f"<b>Plan / Request:</b> {req_no}<br/>"
-                    f"<b>Work Unit:</b> {unit_name}<br/>"
-                    f"<b>Reason for Rejection:</b> {rej_reason}<br/>"
-                    f"<p style='margin: 8px 0 0 0; color: #A82020;'>Your plan has been declined by the reviewing authority.</p>"
+                    inbox_body,
                 )
 
     def _notify_recruitment_commencement(self):
@@ -2290,8 +2381,8 @@ class PbmsWorkflowMixin(models.AbstractModel):
 
                 rows_html += (
                     f"<tr>"
-                    f"<td style='padding:6px 10px; border:1px solid #ddd;'><b>{pos_title}</b></td>"
-                    f"<td style='padding:6px 10px; border:1px solid #ddd;'>{pos_type}</td>"
+                    f"<td style='padding:6px 10px; border:1px solid #ddd;'><b>{escape(pos_title)}</b></td>"
+                    f"<td style='padding:6px 10px; border:1px solid #ddd;'>{escape(pos_type)}</td>"
                     f"<td style='padding:6px 10px; border:1px solid #ddd; text-align:center;'>{q1}</td>"
                     f"<td style='padding:6px 10px; border:1px solid #ddd; text-align:center;'>{q2}</td>"
                     f"<td style='padding:6px 10px; border:1px solid #ddd; text-align:center;'>{q3}</td>"
@@ -2313,7 +2404,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
 
             msg = (
                 f"<b>Recruitment Commencement Authorized</b><br/>"
-                f"Final executive approval granted for Workforce Plan of <b>{unit_display}</b> ({cycle_name}). "
+                f"Final executive approval granted for Workforce Plan of <b>{escape(unit_display)}</b> ({escape(cycle_name)}). "
                 f"Recruitment and onboarding activities may now commence for the following approved positions and sourcing allocations:<br/><br/>"
                 f"<table style='width:100%; border-collapse:collapse; font-size:13px;'>"
                 f"<tr style='background-color:#EDF3E8; color:#541718; font-weight:bold; border:1px solid #C8DCB8;'>"
@@ -2607,20 +2698,6 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 ]
                 siblings = self.env[rec._name].search(domain)
                 candidate_plans |= siblings
-                # Reactivate any inadvertently archived sibling cards for enabled categories that have data
-                inactive_siblings = self.env[rec._name].with_context(active_test=False).search([
-                    ("org_unit_id", "=", rec.org_unit_id.id),
-                    ("cycle_id", "=", rec.cycle_id.id),
-                    ("is_consolidated_district_plan", "=", bool(rec.is_consolidated_district_plan)),
-                    ("is_consolidated_ho_plan", "=", bool(rec.is_consolidated_ho_plan)),
-                    ("active", "=", False),
-                ])
-                for inact in inactive_siblings:
-                    inact_has_data = bool(inact.line_ids) or any(getattr(inact, m, 0.0) for m in PBMS_MONTH_FIELDS) or ((getattr(inact, "annual_total", 0.0) or 0.0) > 0.0)
-                    inact_enabled = Config.is_category_enabled(inact.category, inact.org_unit_id) if (Config is not None and inact.category and inact.org_unit_id) else True
-                    if inact_has_data and inact_enabled:
-                        inact.with_context(bypass_plan_lock=True).write({"active": True})
-                        candidate_plans |= inact
 
         # Check if the operating unit has ANY valid planning data across its category plans
         # (including any sibling plans that may already have been submitted or in candidate_plans)
@@ -2641,9 +2718,9 @@ class PbmsWorkflowMixin(models.AbstractModel):
         if not unit_has_any_data:
             raise ValidationError(_("You cannot submit an empty planning request. Please plan at least one planning category before submitting."))
 
-        # A plan can be submitted if:
+        # A plan can be submitted only if:
         # 1. Its category is active / enabled in Planning Configuration for its operating unit
-        # 2. The unit as a whole has planned data (sibling empty placeholder cards submit together so the unit workflow is unified)
+        # 2. It actually contains planned data (never submit empty sibling placeholder cards)
         all_plans = self.env[self._name]
         MOBILIZATION_CATS = {"deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding"}
         for p in candidate_plans:
@@ -2653,9 +2730,10 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 is_enabled = True
             else:
                 is_enabled = Config.is_category_enabled(p.category, p.org_unit_id) if (Config is not None and p.category and p.org_unit_id) else True
-            if not is_enabled:
-                # Clean up / deactivate any phantom draft plans whose category is disabled in config
-                if p.state in ("draft", "returned", "info_requested"):
+            has_plan_data = p._pbms_has_valid_planning_data() if hasattr(p, "_pbms_has_valid_planning_data") else bool(p.line_ids)
+            if not is_enabled or not has_plan_data:
+                # Clean up / deactivate any phantom empty or disabled draft plans
+                if p.state in ("draft", "returned", "info_requested") and not (is_dist_or_ho and p.category in MOBILIZATION_CATS) and not p.line_ids:
                     p.with_context(bypass_plan_lock=True).write({"active": False})
                 continue
             all_plans |= p
@@ -2731,7 +2809,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
         old_states = {p.id: p.state for p in all_plans}
         plans_by_action = {}
         now = fields.Datetime.now()
-        is_submitter_chief = self.env.user._pbms_is_respective_chief()
+        is_submitter_chief = self.env.user._pbms_is_actual_chief()
         for line in all_plans:
             target_cat = getattr(line, "category", False)
             is_ho = line._is_head_office_plan() or line.org_unit_type == "head_office" or (line.org_unit_id and getattr(line.org_unit_id, "work_unit_type", False) == "head_office")
@@ -2744,16 +2822,24 @@ class PbmsWorkflowMixin(models.AbstractModel):
             )
             is_people_ops = self.env.user.has_group("bunna_pbms.group_pbms_people_operations") or (line.org_unit_id and "people" in (line.org_unit_id.name or "").lower() and "operation" in (line.org_unit_id.name or "").lower())
 
-            if is_submitter_chief:
-                # When submitted by a Respective Chief:
+            if is_submitter_chief and (is_ho or is_dist):
+                # When submitted by a Respective Chief for Head Office / District:
                 # - Workforce / Manpower goes directly to People Solutions Directorate review
                 # - All other categories go directly to Head Office Functional Reviewer
                 if target_cat == "manpower":
                     key = ("people_solutions_review", False, True)
                 else:
                     key = ("submitted", False, True)
+            elif is_ho and target_cat in ("general_expense", "fixed_asset"):
+                key = ("submitted", False, False)
             elif (is_ho and is_ho_cascade_cat) or is_people_ops:
-                key = ("chief_review", False, False)
+                _, mgr_role = line._classify_manager_chief_role(line._get_direct_manager_for_user(self.env.user))
+                if mgr_role in ("respective_chief", "deputy_chief"):
+                    key = ("chief_review", False, False)
+                elif target_cat == "manpower":
+                    key = ("people_solutions_review", False, False)
+                else:
+                    key = ("submitted", False, False)
             elif is_dist and target_cat == "manpower":
                 key = ("chief_review", False, False)
             elif is_dist:
@@ -2795,6 +2881,9 @@ class PbmsWorkflowMixin(models.AbstractModel):
                     line._notify_pending_approval("people_solutions_review", _("People Solutions Directorate Review"))
                 elif is_chief_submitted:
                     line._log_audit_action("submit", old_s, "submitted", _("%s submitted by Respective Chief directly to Head Office Functional Reviewer.") % (line.plan_category_title or _("Plan")))
+                    line._notify_pending_approval("submitted", _("Head Office Functional Review"))
+                elif line.is_head_office_unit or line.org_unit_type == "head_office":
+                    line._log_audit_action("submit", old_s, "submitted", _("%s submitted to Head Office Functional Reviewer.") % (line.plan_category_title or _("Plan")))
                     line._notify_pending_approval("submitted", _("Head Office Functional Review"))
                 else:
                     line._log_audit_action("submit", old_s, "submitted", _("%s submitted for district review.") % (line.plan_category_title or _("Plan")))
@@ -2896,7 +2985,6 @@ class PbmsWorkflowMixin(models.AbstractModel):
 
             line.with_context(bypass_plan_lock=True).write({
                 "state": next_state,
-                "active": True,
                 "district_reviewer_id": self.env.uid,
                 "district_review_date": fields.Datetime.now(),
             })
@@ -2921,13 +3009,11 @@ class PbmsWorkflowMixin(models.AbstractModel):
             dist_unit = self.env["operating.unit"].browse(district_id_val)
             sample_line = all_plans.filtered(lambda l: l.category == target_cat_val)[:1] or all_plans[:1]
             if hasattr(sample_line, "_consolidate_district_plan_data"):
-                dist_plan = sample_line.sudo().with_context(
+                sample_line.sudo().with_context(
                     target_category=target_cat_val,
                     category=target_cat_val,
                     skip_sync_category_records=True,
                 )._consolidate_district_plan_data(cycle, dist_unit)
-                if dist_plan and not dist_plan.active:
-                    dist_plan.with_context(bypass_plan_lock=True, skip_sync_category_records=True).write({"active": True})
 
         return {
             'type': 'ir.actions.client',
@@ -2967,20 +3053,22 @@ class PbmsWorkflowMixin(models.AbstractModel):
             if not line._pbms_can_ho_review_plan():
                 raise AccessError(_("Only Head Office Functional Reviewers can approve plans at this stage."))
             target_cat = getattr(line, "category", False)
-            if target_cat not in ("deposit", "customer_base", "fx", "digital_banking", "general_expense", "credit_portfolio", "loan_disbursement_collection", "loan_outstanding"):
-                raise UserError(_("This approval action is only applicable to Mobilization Categories, General Expense, Income Plan, and Loans."))
+            if target_cat not in ("deposit", "customer_base", "fx", "digital_banking", "general_expense", "fixed_asset", "credit_portfolio", "loan_disbursement_collection", "loan_outstanding"):
+                raise UserError(_("This approval action is only applicable to Mobilization Categories, General Expense, Fixed Asset, Income Plan, and Loans."))
             if line.org_unit_type in ("district_office", "regional_office") or line.is_district_unit:
                 if target_cat in ("deposit", "customer_base", "fx", "digital_banking"):
                     if line.state not in ("district_endorsed", "ho_reviewed"):
                         raise UserError(_("District plans must be endorsed by the District Reviewer before Head Office final approval."))
             elif line.org_unit_type == "head_office" or line.is_head_office_unit:
-                if line.state not in ("submitted", "ho_reviewed"):
+                if line.state not in ("submitted", "district_approved", "district_endorsed", "ho_reviewed", "info_requested"):
                     continue
             else:
                 if target_cat in ("deposit", "customer_base", "fx", "digital_banking"):
-                    raise UserError(_("Branch mobilization plans (%s) remain under District Reviewer. Head Office reviewers only review consolidated District plans.") % dict(line._fields["category"].selection).get(target_cat, target_cat))
+                    cat_def = line._get_category_def() if hasattr(line, "_get_category_def") else False
+                    if not (cat_def and cat_def.branch_submission_destination == "ho_reviewer" and line.state in ("district_endorsed", "ho_reviewed")):
+                        raise UserError(_("Branch mobilization plans (%s) remain under District Reviewer. Head Office reviewers only review consolidated District plans.") % dict(line._fields["category"].selection).get(target_cat, target_cat))
                 elif target_cat in ("general_expense", "credit_portfolio", "loan_disbursement_collection", "loan_outstanding"):
-                    if line.state not in ("submitted", "district_approved", "district_endorsed", "committee_review", "board_ceo_approval", "ho_reviewed"):
+                    if line.state not in ("submitted", "district_approved", "district_endorsed", "committee_review", "board_ceo_approval", "ho_reviewed", "info_requested"):
                         continue
                 else:
                     if line.state not in ("district_approved", "district_endorsed", "committee_review", "board_ceo_approval", "ho_reviewed"):
@@ -3003,6 +3091,20 @@ class PbmsWorkflowMixin(models.AbstractModel):
             })
 
             # For General Expense, Credit Portfolio, and Loans: populate approved targets directly on lines
+            if target_cat == "fixed_asset":
+                for fl in (line.fixed_asset_line_ids or line.line_ids):
+                    qty = fl.quantity or 0
+                    unit_price = fl.estimated_unit_price or 0.0
+                    cost = qty * unit_price
+                    fl.with_context(bypass_plan_lock=True).write({
+                        "approved_quantity": qty,
+                        "fa_approved_total_cost": cost,
+                        "approved_annual_total": cost,
+                    })
+                line._log_audit_action("ho_approve", old_state, "approved", line.ho_comment or _("Fixed Asset plan finally approved by Head Office Functional Reviewer."))
+                line._notify_approved(_("Fixed Asset Plan"), is_final=True)
+                continue
+
             if target_cat in ("general_expense", "credit_portfolio", "loan_disbursement_collection", "loan_outstanding"):
                 cat_lines = (
                     line.expense_line_ids if target_cat == "general_expense"
@@ -3261,13 +3363,13 @@ class PbmsWorkflowMixin(models.AbstractModel):
         }
 
     def action_submit_to_committee(self):
-        """Head Office Functional Reviewer reviews Fixed Asset / Initiative Budget
-        and submits to the Review Committee."""
+        """Head Office Functional Reviewer reviews General Expense / Fixed Asset / Initiative Budget
+        and submits to the Budget Hiring Committee."""
         all_plans = self._get_workflow_sibling_plans()
         for line in all_plans:
             cat = getattr(line, "category", False)
-            if cat not in ("fixed_asset", "initiative_budget"):
-                raise UserError(_("This action is only applicable to Fixed Asset and Initiative Budget categories."))
+            if cat not in ("fixed_asset", "initiative_budget", "general_expense"):
+                raise UserError(_("This action is only applicable to General Expense, Fixed Asset, and Initiative Budget categories."))
             if not (line._pbms_can_ho_review_plan() or self.env.user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su):
                 raise AccessError(_("Only authorized Head Office Functional Reviewers or Administrators can submit to the Review Committee."))
             if line.state not in ("district_approved", "district_endorsed", "submitted", "returned", "info_requested", "ho_reviewed"):
@@ -3302,13 +3404,13 @@ class PbmsWorkflowMixin(models.AbstractModel):
         }
 
     def action_committee_approve_resource(self):
-        """Review Committee grants final approval for Fixed Asset and Initiative Budget plans.
+        """Budget Hiring Committee grants final approval for General Expense, Fixed Asset, and Initiative Budget plans.
         Directly moves state to 'approved' without HR fulfillment or CEO approval."""
         all_plans = self._get_workflow_sibling_plans()
         for line in all_plans:
             cat = getattr(line, "category", False)
-            if cat not in ("fixed_asset", "initiative_budget"):
-                raise UserError(_("This action is only applicable to Fixed Asset and Initiative Budget categories."))
+            if cat not in ("fixed_asset", "initiative_budget", "general_expense"):
+                raise UserError(_("This action is only applicable to General Expense, Fixed Asset, and Initiative Budget categories."))
             if not (self.env.user._pbms_is_budget_hiring_committee() or self.env.user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su):
                 raise AccessError(_("Only members of the Review Committee or Administrators can grant final approval at this stage."))
             if line.state != "committee_review":
@@ -3325,6 +3427,29 @@ class PbmsWorkflowMixin(models.AbstractModel):
                         "fa_approved_total_cost": cost,
                         "approved_annual_total": cost,
                     })
+            elif cat == "general_expense":
+                cat_lines = (line.expense_line_ids or line.line_ids)
+                if hasattr(cat_lines, "_populate_approved_targets_batch"):
+                    cat_lines._populate_approved_targets_batch()
+                else:
+                    for pl in cat_lines:
+                        m_appr = {}
+                        for i in range(1, 13):
+                            m_appr[f"approved_m{i:02d}"] = getattr(pl, f"approved_m{i:02d}", 0.0) or getattr(pl, f"m{i:02d}", 0.0) or 0.0
+                        appr_total = (
+                            getattr(pl, "approved_annual_total", 0.0)
+                            or getattr(pl, "annual_total", 0.0)
+                            or getattr(pl, "proposed_annual_total", 0.0)
+                            or sum(m_appr.values())
+                        )
+                        if not appr_total and any(m_appr.values()):
+                            appr_total = sum(m_appr.values())
+                        vals = {
+                            "approved_annual_total": appr_total,
+                            "approved_opening_balance": getattr(pl, "approved_opening_balance", 0.0) or getattr(pl, "opening_balance", 0.0) or 0.0,
+                            **m_appr,
+                        }
+                        pl.with_context(bypass_plan_lock=True).write(vals)
             elif cat == "initiative_budget":
                 for ib in (line.initiative_budget_line_ids or line.line_ids):
                     cost = getattr(ib, "initiative_cost", 0.0) or getattr(ib, "annual_total", 0.0) or 0.0
@@ -3344,7 +3469,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 "approver_id": self.env.uid,
                 "approval_date": now,
             })
-            cat_name = "Fixed Asset" if cat == "fixed_asset" else "Initiative Budget"
+            cat_name = "Fixed Asset" if cat == "fixed_asset" else ("General Expense" if cat == "general_expense" else "Initiative Budget")
             line._log_audit_action("committee_approve", old_state, "approved", line.committee_comment or _("Finally approved by Review Committee."))
             line._notify_approved(_("%s Plan") % cat_name, is_final=True)
 
@@ -3748,13 +3873,13 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 continue
 
             old_state = line.state
-            is_branch = line.org_unit_type in ("branch", "sub_branch", "service_center")
+            is_branch = not line.is_district_unit and not line.is_head_office_unit
 
             if is_branch:
-                # Branch workforce: District approves → Respective Chief Review (chief_review)
+                # Branch workforce: District approves & escalates → Manager & Respective Chief Review (chief_review)
                 next_state = "chief_review"
-                msg = line.district_comment or _("Approved by District. Forwarded to Respective Chief for Workforce review.")
-                notify_label = _("Respective Chief Review")
+                msg = line.district_comment or _("Approved by District. Escalated to Manager and Respective Chief for Workforce review.")
+                notify_label = _("Manager & Respective Chief Review")
                 line.with_context(bypass_plan_lock=True).write({
                     "state": next_state,
                     "district_reviewer_id": self.env.uid,
@@ -3809,9 +3934,8 @@ class PbmsWorkflowMixin(models.AbstractModel):
             if not (self.env.user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su):
                 if line._is_plan_self_submitted(self.env.user):
                     raise AccessError(_("You cannot approve or endorse your own submitted plan."))
-                chief_user = line._get_plan_chief_user()
-                if chief_user and chief_user.id != self.env.uid and not line._is_plan_manager_user(self.env.user) and not self.env.user._pbms_is_ceo():
-                    raise AccessError(_("Only the designated Respective Chief, CEO, or Manager can approve this plan."))
+                if not line.can_chief_review:
+                    raise AccessError(_("Only the designated direct manager / Respective Chief for this stage can approve or endorse this plan."))
             if line.state not in ("chief_review", "district_approved", "district_endorsed"):
                 continue
 
@@ -3854,6 +3978,8 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 })
                 line.sudo()._log_audit_action("chief_approve_escalate", old_state, next_state, audit_msg)
                 line.sudo()._notify_pending_approval(next_state, notify_stage)
+            if hasattr(line, "_compute_plan_routing_users"):
+                line.sudo()._compute_plan_routing_users()
 
         return {
             'type': 'ir.actions.client',
@@ -4389,7 +4515,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
             old_state = line.state
             line.write({"state": "rejection_recommended"})
             line._log_audit_action("recommend_rejection", old_state, "rejection_recommended", comment)
-            line.message_post(body=Markup(f"<b>Rejection Recommended by Reviewer:</b><br/>{comment or ''}"))
+            line.message_post(body=Markup("<b>Rejection Recommended by Reviewer:</b><br/>%s") % (comment or ""))
 
         return {
             'type': 'ir.actions.client',
@@ -4427,7 +4553,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
             if stage_vals:
                 line.with_context(bypass_plan_lock=True, in_review_comment_sync=True).write(stage_vals)
             line._log_audit_action("review_comment", line.state, line.state, comment)
-            line.message_post(body=Markup(f"<b>Reviewer Comment:</b><br/>{comment or ''}"))
+            line.message_post(body=Markup("<b>Reviewer Comment:</b><br/>%s") % (comment or ""))
 
         return {
             'type': 'ir.actions.client',
@@ -4506,10 +4632,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 if ho_plan.state in ("draft", "returned", "info_requested"):
                     ho_plan.with_context(bypass_plan_lock=True).write({
                         "state": "district_endorsed",
-                        "active": True,
                     })
-                elif not ho_plan.active:
-                    ho_plan.with_context(bypass_plan_lock=True).write({"active": True})
                 if hasattr(ho_plan, "_sync_category_records"):
                     ho_plan.with_context(bypass_plan_lock=True)._sync_category_records()
 
@@ -4559,7 +4682,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
                     raise UserError(_(
                         "Plan Reset Locked: You cannot reset this plan to draft because the next reviewer has already taken action on it, or you do not have permission to reset this plan."
                     ))
-                if not (line._is_own_operating_unit_plan() or line._pbms_can_district_review_plan() or line._pbms_can_ho_review_plan() or self.env.user.has_group("bunna_pbms.group_pbms_respective_chief") or (line.submitted_by and line.submitted_by.id == self.env.uid)):
+                if not (line._is_own_operating_unit_plan() or line._pbms_can_district_review_plan() or line._pbms_can_ho_review_plan() or self.env.user.has_group("bunna_pbms.group_pbms_respective_chief") or self.env.user.has_group("bunna_pbms.group_pbms_deputy_chief") or (line.submitted_by and line.submitted_by.id == self.env.uid)):
                     raise AccessError(_("You can only reset plans for your own work unit or work units under your review."))
                 if line.state not in ("submitted", "returned", "info_requested", "chief_review", "district_approved", "district_endorsed", "ho_reviewed", "committee_review"):
                     raise UserError(_("You can only reset plans that are pending review or returned for revision."))

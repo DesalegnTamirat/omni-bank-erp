@@ -23,7 +23,7 @@
         <record id="rule_resl_loan_hide_deleted" model="ir.rule">
             <field name="name">RESL Loan: hide deleted (soft-deleted) requests</field>
             <field name="model_id" ref="model_resl_loan"/>
-            <field name="domain_force">[('del_flag', '!=', True)]</field>
+            <field name="domain_force">[('archive_flag', '!=', True)]</field>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="True"/>
             <field name="perm_create" eval="False"/>

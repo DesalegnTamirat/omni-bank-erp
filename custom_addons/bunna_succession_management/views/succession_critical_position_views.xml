@@ -7,7 +7,7 @@
             <field name="name">succession.critical.position.list</field>
             <field name="model">succession.critical.position</field>
             <field name="arch" type="xml">
-                <list sample="1" default_order="create_date desc, id desc"
+                <list default_order="create_date desc, id desc"
                       decoration-danger="bench_health in ('critical', 'at_risk')"
                       decoration-warning="bench_health == 'deficit'"
                       decoration-success="bench_health in ('strong', 'adequate')">
@@ -51,7 +51,7 @@
                                 string="Submit for SPMC Approval"
                                 type="object" class="oe_highlight"
                                 invisible="state != 'draft'"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc"/>
                         <button name="action_spmc_approve"
                                 string="✓ SPMC Final Approval"
                                 type="object" class="btn-success"
@@ -100,15 +100,15 @@
 
                         <group>
                             <group string="Position Details">
-                                <field name="job_id" readonly="state == 'approved'"/>
-                                <field name="work_unit_id" readonly="state == 'approved'"/>
-                                <field name="department_id" readonly="state == 'approved'"/>
-                                <field name="risk_level_id" widget="selection"/>
-                                <field name="criticality_category_id" widget="selection" required="1"/>
-                                <field name="vacancy_timeframe_id" widget="selection" required="1"/>
+                                <field name="job_id" readonly="state in ('approved', 'placed', 'deactivated')"/>
+                                <field name="work_unit_id" readonly="state in ('approved', 'placed', 'deactivated')"/>
+                                <field name="department_id" readonly="state in ('approved', 'placed', 'deactivated')"/>
+                                <field name="risk_level_id" widget="selection" readonly="state in ('approved', 'placed', 'deactivated')"/>
+                                <field name="criticality_category_id" widget="selection" required="1" readonly="state in ('approved', 'placed', 'deactivated')"/>
+                                <field name="vacancy_timeframe_id" widget="selection" required="1" readonly="state in ('approved', 'placed', 'deactivated')"/>
                             </group>
                             <group string="Succession Metrics">
-                                <field name="min_successor_count"/>
+                                <field name="min_successor_count" readonly="state in ('approved', 'placed', 'deactivated')"/>
                             </group>
                         </group>
 
@@ -126,7 +126,7 @@
                                                     <label for="strategic_plan_review_outcome" class="fw-bold mb-0" style="color: #005662; font-size: 0.95rem;">Strategic Alignment</label>
                                                 </div>
                                                 <div class="text-muted small mb-2 ps-1">How does this position tie into the Bank's strategic goals?</div>
-                                                <field name="strategic_plan_review_outcome" widget="text" class="form-control bg-white" style="min-height: 90px; resize: vertical;" placeholder="e.g. The bank's 3-year strategic plan requires a 50% shift to digital revenue..." nolabel="1"/>
+                                                <field name="strategic_plan_review_outcome" widget="text" class="form-control bg-white" style="min-height: 90px; resize: vertical;" placeholder="e.g. The bank's 3-year strategic plan requires a 50% shift to digital revenue..." nolabel="1" readonly="state in ('approved', 'placed', 'deactivated')"/>
                                             </div>
                                         </div>
                                     </div>
@@ -142,7 +142,7 @@
                                                     <label for="workforce_risk_notes" class="fw-bold mb-0" style="color: #005662; font-size: 0.95rem;">Workforce Risk Notes</label>
                                                 </div>
                                                 <div class="text-muted small mb-2 ps-1">What are the specific risks if this position is vacant?</div>
-                                                <field name="workforce_risk_notes" widget="text" class="form-control bg-white" style="min-height: 90px; resize: vertical;" placeholder="e.g. Flight risks, retirement risks, market scarcity for this role..." nolabel="1"/>
+                                                <field name="workforce_risk_notes" widget="text" class="form-control bg-white" style="min-height: 90px; resize: vertical;" placeholder="e.g. Flight risks, retirement risks, market scarcity for this role..." nolabel="1" readonly="state in ('approved', 'placed', 'deactivated')"/>
                                             </div>
                                         </div>
                                     </div>
@@ -158,7 +158,7 @@
                                                     <label for="emerging_business_needs" class="fw-bold mb-0" style="color: #005662; font-size: 0.95rem;">Emerging Business Needs</label>
                                                 </div>
                                                 <div class="text-muted small mb-2 ps-1">What new business demands or technologies make this role critical?</div>
-                                                <field name="emerging_business_needs" widget="text" class="form-control bg-white" style="min-height: 90px; resize: vertical;" placeholder="e.g. Immediate need to integrate with external Fintech APIs..." nolabel="1"/>
+                                                <field name="emerging_business_needs" widget="text" class="form-control bg-white" style="min-height: 90px; resize: vertical;" placeholder="e.g. Immediate need to integrate with external Fintech APIs..." nolabel="1" readonly="state in ('approved', 'placed', 'deactivated')"/>
                                             </div>
                                         </div>
                                     </div>
@@ -174,7 +174,7 @@
                                                     <label for="future_capability_reqs" class="fw-bold mb-0" style="color: #005662; font-size: 0.95rem;">Future Capability Requirements</label>
                                                 </div>
                                                 <div class="text-muted small mb-2 ps-1">What specific future skills must successors possess?</div>
-                                                <field name="future_capability_reqs" widget="text" class="form-control bg-white" style="min-height: 90px; resize: vertical;" placeholder="e.g. Successors must possess advanced knowledge of Cloud Infrastructure (AWS)..." nolabel="1"/>
+                                                <field name="future_capability_reqs" widget="text" class="form-control bg-white" style="min-height: 90px; resize: vertical;" placeholder="e.g. Successors must possess advanced knowledge of Cloud Infrastructure (AWS)..." nolabel="1" readonly="state in ('approved', 'placed', 'deactivated')"/>
                                             </div>
                                         </div>
                                     </div>
@@ -190,7 +190,7 @@
                                                     <label for="business_impact" class="fw-bold mb-0" style="color: #005662; font-size: 0.95rem;">Business Impact Statement</label>
                                                 </div>
                                                 <div class="text-muted small mb-2 ps-1">Describe the operational, financial, and strategic impact if this position becomes vacant.</div>
-                                                <field name="business_impact" widget="text" class="form-control bg-white" style="min-height: 105px; resize: vertical;" placeholder="Describe the operational and strategic impact of this position being vacant..." nolabel="1"/>
+                                                <field name="business_impact" widget="text" class="form-control bg-white" style="min-height: 105px; resize: vertical;" placeholder="Describe the operational and strategic impact of this position being vacant..." nolabel="1" readonly="state in ('approved', 'placed', 'deactivated')"/>
                                             </div>
                                         </div>
                                     </div>
@@ -199,12 +199,12 @@
                             <page string="Required Competencies">
                                 <group string="Role Baseline Profile (Inherited from Job Position)">
                                     <group>
-                                        <field name="required_grade_id" string="Required Grade"/>
-                                        <field name="required_experience_years" string="Required Experience (Yrs)"/>
+                                        <field name="required_grade_id" string="Required Grade" readonly="state in ('approved', 'placed', 'deactivated')"/>
+                                        <field name="required_experience_years" string="Required Experience (Yrs)" readonly="state in ('approved', 'placed', 'deactivated')"/>
                                     </group>
                                     <group>
-                                        <field name="required_certificate" string="Required Education"/>
-                                        <field name="required_study_field" string="Required Field of Study"/>
+                                        <field name="required_certificate" string="Required Education" readonly="state in ('approved', 'placed', 'deactivated')"/>
+                                        <field name="required_study_field" string="Required Field of Study" readonly="state in ('approved', 'placed', 'deactivated')"/>
                                     </group>
                                 </group>
                                 <separator string="Target Competency Profile"/>
@@ -332,7 +332,7 @@
             <field name="name">succession.critical.position.kanban</field>
             <field name="model">succession.critical.position</field>
             <field name="arch" type="xml">
-                <kanban default_group_by="succession_risk" class="o_kanban_small_column" records_draggable="false" sample="1">
+                <kanban default_group_by="succession_risk" class="o_kanban_small_column" records_draggable="false">
                     <field name="display_name"/>
                     <field name="work_unit_id"/>
                     <field name="department_id"/>
@@ -410,28 +410,7 @@
             <field name="view_mode">list,kanban,form</field>
             <field name="search_view_id" ref="view_succession_critical_position_search"/>
             <field name="context">{}</field>
-            <field name="help" type="html">
-                <p class="o_view_nocontent_smiling_face">
-                    Define and Safeguard Your Bank's Critical Leadership Roles
-                </p>
-                <p>
-                    Critical Positions are high-impact roles essential to Bunna Bank's operational continuity and executive strategy.
-                </p>
-                <div class="row mt-3 text-start">
-                    <div class="col-md-6">
-                        <div class="p-3 border rounded bg-light">
-                            <strong><i class="fa fa-shield text-primary me-2"/>1. Assess Vulnerability</strong>
-                            <div class="small text-muted mt-1">Determine position risk, vacancy impact, and target successor count.</div>
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="p-3 border rounded bg-light">
-                            <strong><i class="fa fa-sliders text-success me-2"/>2. Standardize Assessment Plans</strong>
-                            <div class="small text-muted mt-1">Configure balanced 100% exam, appraisal, and competency weights.</div>
-                        </div>
-                    </div>
-                </div>
-            </field>
+            <field name="help" type="html"><p/></field>
         </record>
 
         <!-- ================================================================
@@ -461,14 +440,21 @@
                                 string="Back to Locked" class="btn-secondary"
                                 invisible="plan_status != 'reopened'"
                                 confirm="Return this assessment plan to Locked status without re-syncing to existing employees? Existing candidate scorecards will remain unchanged."
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
-                        <!-- Active State: Reopen Plan button (Unlocks plan and activates Re-Sync to Employees) -->
+                        <!-- Active State: Reopen Plan button -->
                         <button name="action_unlock_assessment_plan" type="object"
                                 string="Reopen Plan" class="btn-warning"
                                 invisible="plan_status != 'active'"
-                                confirm="Reopening will unlock this assessment plan for revisions and activate 'Re-Sync to Employees'. Proceed?"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"
+                                confirm="Reopening will unlock this assessment plan for revisions and activate 'Re-Sync to Employees'. Proceed?"/>
+
+                        <!-- Separate Reassessment Configuration button -->
+                        <button name="action_configure_reassessment" type="object"
+                                string="Reassessment" class="btn-secondary"
+                                icon="fa-refresh"
+                                invisible="state == 'deactivated'"
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
                         <!-- Active State with New Candidates: Only visible if newly nominated candidates are waiting for scorecards -->
                         <button name="action_apply_plan_to_candidates" type="object"
@@ -592,7 +578,7 @@
                                     <button name="action_reset_assessment_lines" type="object" string="Reset Standard"
                                             class="btn btn-sm btn-outline-secondary" icon="fa-undo"
                                             invisible="plan_locked"
-                                            confirm="This will reload default components from Global Assessment Configuration. Proceed?"/>
+                                            confirm="This will reload default components from Assessment Configuration. Proceed?"/>
                                 </div>
                             </div>
 
@@ -622,6 +608,7 @@
                                 </list>
                             </field>
                         </div>
+
                     </sheet>
                 </form>
             </field>
@@ -630,12 +617,36 @@
         <!-- ================================================================
              STANDALONE LIST: Position Assessment Plans
         ================================================================ -->
+        <!-- DEDICATED DIALOG: Configure Reassessment -->
+        <record id="view_succession_critical_position_reassessment_dialog" model="ir.ui.view">
+            <field name="name">succession.critical.position.reassessment.dialog</field>
+            <field name="model">succession.critical.position</field>
+            <field name="arch" type="xml">
+                <form string="Configure Reassessment">
+                    <sheet>
+                        <group>
+                            <field name="state" invisible="1"/>
+                            <field name="job_id" readonly="1" string="Critical Position"/>
+                            <field name="reassessment_assessor_ids"
+                                   widget="many2many_tags"
+                                   options="{'no_create': True}"
+                                   readonly="state == 'deactivated'"/>
+                        </group>
+                    </sheet>
+                    <footer>
+                        <button string="Save" special="save" class="btn-primary"/>
+                        <button string="Cancel" special="cancel" class="btn-secondary"/>
+                    </footer>
+                </form>
+            </field>
+        </record>
+
         <record id="view_succession_critical_position_assessment_plan_list" model="ir.ui.view">
             <field name="name">succession.critical.position.assessment.plan.list</field>
             <field name="model">succession.critical.position</field>
             <field name="priority">40</field>
             <field name="arch" type="xml">
-                <list string="Assessment &amp; Exam Plans" sample="1"
+                <list string="Assessment &amp; Exam Plans"
                       default_order="create_date desc, id desc"
                       decoration-success="plan_status == 'active'"
                       decoration-warning="plan_status in ('draft', 'reopened')"

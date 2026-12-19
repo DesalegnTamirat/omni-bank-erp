@@ -7,15 +7,15 @@
             <field name="name">succession.report.wizard.form</field>
             <field name="model">succession.report.wizard</field>
             <field name="arch" type="xml">
-                <form string="Succession Reporting &amp; Excel Generator">
+                <form string="Succession Reporting (Excel &amp; PDF Generator)">
                     <sheet>
                         <div class="alert alert-info d-flex align-items-center mb-3" role="alert">
                             <i class="fa fa-info-circle fa-2x me-3 text-info" title="Info"/>
                             <div>
-                                <strong>PPDD Succession Analytics &amp; Printable Excel Reports</strong>
+                                <strong>PPDD Succession Analytics &amp; Printable Excel / PDF Reports</strong>
                                 <div class="text-muted small">
-                                    Generate clean, printable Excel (.xlsx) workbooks configured with Bunna Bank corporate branding,
-                                    landscape print scaling, and automated summary analytics.
+                                    Generate corporate Bunna Bank reports in printable <strong>PDF (.pdf)</strong> or <strong>Excel (.xlsx)</strong> format
+                                    with landscape print scaling and automated summary analytics.
                                 </div>
                             </div>
                         </div>
@@ -53,6 +53,11 @@
                         </group>
                     </sheet>
                     <footer>
+                        <button name="action_print_pdf"
+                                string="Print PDF Report"
+                                type="object"
+                                class="btn-danger"
+                                icon="fa-file-pdf-o"/>
                         <button name="action_export_xlsx"
                                 string="Generate Excel Report"
                                 type="object"
@@ -68,7 +73,7 @@
 
         <!-- Succession Report Wizard Action -->
         <record id="action_succession_report_wizard" model="ir.actions.act_window">
-            <field name="name">Generate Succession Excel Report</field>
+            <field name="name">Generate Succession Report (Excel / PDF)</field>
             <field name="res_model">succession.report.wizard</field>
             <field name="view_mode">form</field>
             <field name="target">new</field>

@@ -1,0 +1,432 @@
+/* Coffee-Branded Compact Executive Theme for Role Management
+ * In Odoo 19 OWL, <kanban class="..."> attaches to .o_kanban_view (root wrapper),
+ * NOT .o_kanban_renderer. All selectors target ".o_role_coffee_dashboard .o_kanban_renderer".
+ */
+
+$coffee-espresso: #3e2723;
+$coffee-roast: #5d4037;
+$coffee-mocha: #6f4e37;
+$coffee-latte: #a67b5b;
+$coffee-crema: #c89d66;
+$coffee-oat: #f5ede4;
+$coffee-cream: #faf6f1;
+$coffee-border: #e5d5c3;
+$coffee-matcha: #3b6e52;
+$coffee-terracotta: #a94438;
+$coffee-caramel: #b87333;
+
+/* =========================================================================
+ * Dashboard Kanban — Stacked full-width sections + multi-column card grids
+ * ========================================================================= */
+.o_kanban_view.o_role_coffee_dashboard {
+    background: linear-gradient(180deg, $coffee-cream 0%, #f3eae0 100%) !important;
+
+    .o_kanban_renderer.o_kanban_grouped {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 0.7rem !important;
+        padding: 0.65rem 0.9rem !important;
+        overflow-x: hidden !important;
+        background: transparent !important;
+
+        .o_kanban_group {
+            display: grid !important;
+            grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)) !important;
+            gap: 0.6rem !important;
+            align-content: start !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            flex: 0 0 auto !important;
+            margin: 0 !important;
+            padding: 0.55rem 0.75rem 0.7rem !important;
+            background: rgba(255, 255, 255, 0.82) !important;
+            border: 1px solid $coffee-border !important;
+            border-radius: 12px !important;
+            box-shadow: 0 2px 10px rgba(62, 39, 35, 0.05);
+
+            &:has(.o_role_kpi_bento) {
+                order: -2 !important;
+                padding: 0.5rem 0.65rem 0.65rem !important;
+            }
+
+            &:has(.o_role_activity_card) {
+                order: -1 !important;
+                grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)) !important;
+            }
+
+            @media (max-width: 1200px) {
+                &:has(.o_role_activity_card) {
+                    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)) !important;
+                }
+            }
+
+            .o_kanban_header {
+                grid-column: 1 / -1 !important;
+                margin-bottom: 0.15rem !important;
+                padding: 0.25rem 0.55rem !important;
+                background: linear-gradient(90deg, #f4ebe1 0%, rgba(250, 246, 241, 0.4) 100%);
+                border-radius: 8px;
+                border-bottom: 1px solid #e6d6c7;
+
+                .o_column_title {
+                    color: $coffee-espresso !important;
+                    font-weight: 700 !important;
+                    font-size: 0.88rem !important;
+                    letter-spacing: 0.015em;
+                }
+            }
+
+            .o_kanban_record {
+                width: 100% !important;
+                min-width: 0 !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                border-radius: 10px !important;
+                border: 1px solid $coffee-border !important;
+                background: #ffffff !important;
+                box-shadow: 0 1px 4px rgba(62, 39, 35, 0.05) !important;
+                transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+
+                &:hover {
+                    transform: translateY(-1px);
+                    box-shadow: 0 4px 12px rgba(62, 39, 35, 0.11) !important;
+                    border-color: $coffee-latte !important;
+                }
+
+                &:has(.o_role_kpi_bento) {
+                    grid-column: 1 / -1 !important;
+                    border: none !important;
+                    background: transparent !important;
+                    box-shadow: none !important;
+                    padding: 0 !important;
+
+                    &:hover {
+                        transform: none;
+                        box-shadow: none !important;
+                    }
+                }
+            }
+        }
+    }
+
+    /* Ungrouped mode (e.g., if user removes Category grouping) */
+    .o_kanban_renderer.o_kanban_ungrouped {
+        padding: 0.65rem 0.9rem !important;
+        gap: 0.6rem !important;
+
+        .o_kanban_record:has(.o_role_kpi_bento) {
+            width: 100% !important;
+            max-width: 100% !important;
+            flex: 1 0 100% !important;
+        }
+    }
+
+    /* Coffee Executive Header Banner */
+    .o_coffee_hero {
+        background: linear-gradient(135deg, #2d1b17 0%, $coffee-espresso 48%, $coffee-mocha 100%);
+        color: #fdf8f2;
+        border-radius: 11px;
+        border: 1px solid rgba(200, 157, 102, 0.35);
+        padding: 0.55rem 0.85rem;
+        box-shadow: 0 4px 14px rgba(62, 39, 35, 0.2);
+    }
+
+    .o_coffee_card_body {
+        padding: 0.55rem 0.7rem;
+    }
+
+    .o_coffee_metric_num {
+        font-size: 1.45rem;
+        font-weight: 700;
+        line-height: 1;
+        color: $coffee-espresso;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .o_coffee_stat_chip_in {
+        color: $coffee-matcha;
+        background: rgba(59, 110, 82, 0.09);
+        padding: 0.12rem 0.45rem;
+        border-radius: 999px;
+    }
+
+    .o_coffee_stat_chip_out {
+        color: $coffee-terracotta;
+        background: rgba(169, 68, 56, 0.09);
+        padding: 0.12rem 0.45rem;
+        border-radius: 999px;
+    }
+
+    .o_coffee_crema_icon {
+        background: linear-gradient(135deg, $coffee-crema 0%, #dfb882 100%);
+        color: $coffee-espresso;
+    }
+
+    .o_coffee_crema_pill {
+        background-color: $coffee-crema !important;
+        color: $coffee-espresso !important;
+        font-weight: 700;
+    }
+
+    .o_coffee_nav_btn {
+        background-color: rgba(255, 255, 255, 0.14) !important;
+        color: #fdf8f2 !important;
+        border: 1px solid rgba(255, 255, 255, 0.28) !important;
+        font-weight: 600;
+        padding: 0.25rem 0.55rem;
+
+        &:hover {
+            background-color: $coffee-crema !important;
+            color: $coffee-espresso !important;
+            border-color: $coffee-crema !important;
+        }
+    }
+
+    /* Compact Coffee Tiles inside KPI Bento */
+    .o_coffee_kpi_tile {
+        background: #fcfaf7;
+        border: 1px solid $coffee-border !important;
+        border-radius: 9px;
+        padding: 0.38rem 0.35rem;
+        color: $coffee-espresso;
+        transition: background-color 0.12s ease, border-color 0.12s ease;
+
+        &:hover {
+            background: $coffee-oat;
+            border-color: $coffee-latte !important;
+        }
+    }
+
+    .o_coffee_tile_espresso { border-top: 3px solid $coffee-espresso !important; }
+    .o_coffee_tile_caramel  { border-top: 3px solid $coffee-caramel !important; }
+    .o_coffee_tile_mocha    { border-top: 3px solid $coffee-mocha !important; }
+    .o_coffee_tile_latte    { border-top: 3px solid $coffee-latte !important; }
+    .o_coffee_tile_matcha   { border-top: 3px solid $coffee-matcha !important; }
+    .o_coffee_tile_roast    { border-top: 3px solid $coffee-terracotta !important; }
+
+    .o_coffee_panel {
+        background: #fdfbf8;
+        border: 1px solid $coffee-border;
+        border-radius: 10px;
+        padding: 0.5rem 0.65rem;
+        height: 100%;
+    }
+
+    .o_coffee_section_title {
+        color: $coffee-roast;
+        font-weight: 700;
+        font-size: 0.76rem;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+    }
+
+    .o_coffee_feed_scroll {
+        max-height: 112px;
+        overflow-y: auto;
+        padding-right: 2px;
+    }
+
+    .o_coffee_pill_active {
+        background-color: $coffee-espresso !important;
+        color: #fdf8f2 !important;
+        border-color: $coffee-espresso !important;
+    }
+
+    .o_coffee_pill_idle {
+        background-color: #ffffff !important;
+        color: $coffee-roast !important;
+        border: 1px solid #d9c5b2 !important;
+
+        &:hover {
+            background-color: $coffee-oat !important;
+        }
+    }
+
+    .o_coffee_progress_track {
+        background-color: #efe5da;
+        height: 6px;
+        border-radius: 999px;
+    }
+
+    .o_coffee_bar_espresso { background-color: $coffee-espresso !important; }
+    .o_coffee_bar_mocha    { background-color: $coffee-mocha !important; }
+    .o_coffee_bar_crema    { background-color: $coffee-crema !important; }
+    .o_coffee_bar_matcha   { background-color: $coffee-matcha !important; }
+    .o_coffee_bar_roast    { background-color: $coffee-terracotta !important; }
+}
+
+/* =========================================================================
+ * Employees by Role — Coffee Card Layout (Grouped & Ungrouped Grids)
+ * ========================================================================= */
+.o_kanban_view.o_role_coffee_access_kanban {
+    background: linear-gradient(180deg, $coffee-cream 0%, #f3eae0 100%) !important;
+
+    .o_coffee_badge_matcha {
+        background-color: #e6f0ea !important;
+        color: $coffee-matcha !important;
+        border: 1px solid #b8d4c3;
+    }
+
+    .o_coffee_badge_caramel {
+        background-color: #f8ede1 !important;
+        color: #8c521f !important;
+        border: 1px solid #e4c6a8;
+    }
+
+    .o_coffee_pill_idle {
+        background-color: $coffee-oat !important;
+        color: $coffee-roast !important;
+        border: 1px solid #dfc9b4 !important;
+    }
+
+    .o_coffee_tile_matcha  { border-top: 3px solid $coffee-matcha !important; }
+    .o_coffee_tile_caramel { border-top: 3px solid $coffee-caramel !important; }
+
+    .o_kanban_renderer.o_kanban_grouped {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 0.65rem !important;
+        padding: 0.65rem 0.9rem !important;
+        background: transparent !important;
+
+        .o_kanban_group {
+            display: grid !important;
+            grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)) !important;
+            gap: 0.55rem !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            flex: 0 0 auto !important;
+            margin: 0 !important;
+            padding: 0.55rem 0.75rem 0.7rem !important;
+            background: rgba(255, 255, 255, 0.85) !important;
+            border: 1px solid $coffee-border !important;
+            border-left: 4px solid $coffee-espresso !important;
+            border-radius: 11px !important;
+            box-shadow: 0 2px 8px rgba(62, 39, 35, 0.05);
+
+            .o_kanban_header {
+                grid-column: 1 / -1 !important;
+                margin-bottom: 0.1rem !important;
+                padding: 0 0 0.25rem 0 !important;
+                border-bottom: 1px solid #eadccf;
+
+                .o_column_title {
+                    color: $coffee-espresso !important;
+                    font-weight: 700 !important;
+                    font-size: 0.92rem !important;
+                }
+            }
+
+            .o_kanban_record {
+                width: 100% !important;
+                min-width: 0 !important;
+                margin: 0 !important;
+                border-radius: 9px !important;
+                border: 1px solid $coffee-border !important;
+                background: #ffffff !important;
+                box-shadow: 0 1px 4px rgba(62, 39, 35, 0.05) !important;
+                transition: transform 0.12s ease, box-shadow 0.12s ease;
+
+                &:hover {
+                    transform: translateY(-1px);
+                    box-shadow: 0 4px 10px rgba(62, 39, 35, 0.1) !important;
+                }
+            }
+        }
+    }
+
+    .o_kanban_renderer.o_kanban_ungrouped {
+        display: grid !important;
+        grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)) !important;
+        gap: 0.6rem !important;
+        padding: 0.65rem 0.9rem !important;
+        background: transparent !important;
+
+        .o_kanban_record {
+            width: 100% !important;
+            min-width: 0 !important;
+            margin: 0 !important;
+            border-radius: 9px !important;
+            border: 1px solid $coffee-border !important;
+            background: #ffffff !important;
+        }
+    }
+}
+
+/* =========================================================================
+ * Coffee-Styled List Views — Crisp fit without awkward horizontal scroll
+ * ========================================================================= */
+.o_list_view.o_role_coffee_list {
+    .o_list_table {
+        font-size: 0.87rem;
+
+        thead th {
+            background-color: #f4ebe1 !important;
+            color: $coffee-espresso !important;
+            border-bottom: 2px solid #d5bfa9 !important;
+            font-weight: 600 !important;
+            padding-top: 0.45rem !important;
+            padding-bottom: 0.45rem !important;
+            white-space: nowrap;
+        }
+
+        tbody tr.o_data_row {
+            td {
+                padding-top: 0.36rem !important;
+                padding-bottom: 0.36rem !important;
+            }
+
+            &:hover {
+                background-color: #faf3eb !important;
+            }
+        }
+    }
+}
+
+/* =========================================================================
+ * Coffee-Styled Forms — Warm sheet framing & espresso accents
+ * ========================================================================= */
+.o_form_view.o_role_coffee_form {
+    background-color: $coffee-cream;
+
+    .o_form_sheet_bg > .o_form_sheet {
+        border: 1px solid $coffee-border;
+        border-radius: 12px;
+        box-shadow: 0 3px 14px rgba(62, 39, 35, 0.06);
+    }
+
+    .o_form_statusbar {
+        background-color: #f6efe7;
+        border-bottom: 1px solid $coffee-border;
+    }
+}
+
+/* =========================================================================
+ * High-Visibility Toast Notifications Across Odoo
+ * ========================================================================= */
+.o_notification_manager {
+    z-index: 2500 !important;
+    width: 390px !important;
+    max-width: calc(100vw - 24px) !important;
+
+    .o_notification {
+        background: #ffffff !important;
+        color: #2b1d19 !important;
+        border: 1px solid #d5bfa9 !important;
+        border-radius: 10px !important;
+        box-shadow: 0 10px 28px rgba(43, 29, 25, 0.24) !important;
+        font-size: 0.92rem !important;
+        line-height: 1.4 !important;
+
+        .o_notification_bar {
+            width: 7px !important;
+        }
+
+        .o_notification_content {
+            font-weight: 500;
+        }
+    }
+}

@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 import base64
-import io
 import logging
-import zipfile
 
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
@@ -10,34 +8,14 @@ from odoo.tools.image import image_process
 
 _logger = logging.getLogger(__name__)
 
-# Number of files and sizes are set in Announcements > Configuration > Website Settings
+# ---- Limits (edit here) ------------------------------------------------
+MAX_FILES = 5                       # attachments per announcement
+MAX_FILE_SIZE_MB = 5                # per file
+MAX_FILE_SIZE = MAX_FILE_SIZE_MB * 1024 * 1024
 IMAGE_MAX_PX = 1600                 # larger images are shrunk on upload
 IMAGE_EXT = {'png', 'jpg', 'jpeg'}
 VIEWABLE_EXT = {'pdf'} | IMAGE_EXT  # can be shown in the browser
 ALLOWED_EXT = VIEWABLE_EXT | {'doc', 'docx', 'xls', 'xlsx'}
-
-
-def _content_matches_extension(ext, raw):
-    """True if the file's real content fits its extension (a renamed program is not a .pdf)."""
-    if ext == 'pdf':
-        return b'%PDF-' in raw[:1024]
-    if ext == 'png':
-        return raw.startswith(b'\x89PNG\r\n\x1a\n')
-    if ext in ('jpg', 'jpeg'):
-        return raw.startswith(b'\xff\xd8\xff')
-    if ext in ('doc', 'xls'):
-        return raw.startswith(b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1')
-    if ext in ('docx', 'xlsx'):
-        if not raw.startswith(b'PK\x03\x04'):
-            return False
-        try:
-            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                names = archive.namelist()
-        except zipfile.BadZipFile:
-            return False
-        folder = 'word/' if ext == 'docx' else 'xl/'
-        return '[Content_Types].xml' in names and any(n.startswith(folder) for n in names)
-    return False
 
 
 class BunnaAnnouncementAttachment(models.Model):
@@ -50,8 +28,8 @@ class BunnaAnnouncementAttachment(models.Model):
         ondelete='cascade', index=True)
     sequence = fields.Integer(default=10)
     # attachment=True stores the content in the filestore, not in the database
-    file = fields.Binary(string='File', attachment=True)
-    file_name = fields.Char(string='File Name')
+    file = fields.Binary(string='File', attachment=True, required=True)
+    file_name = fields.Char(string='File Name', required=True)
 
     extension = fields.Char(compute='_compute_extension')
     file_size = fields.Integer(string='Size (bytes)', compute='_compute_file_size', store=True)
@@ -96,32 +74,20 @@ class BunnaAnnouncementAttachment(models.Model):
     # ---- Validation ----------------------------------------------------
     @api.constrains('file', 'file_name', 'announcement_id')
     def _check_file(self):
-        settings = self.env['bunna.announcement.settings']
-        max_mb = settings.get_value('max_file_mb')
-        max_files = settings.get_value('max_files')
         for rec in self:
-            if not rec.file:
-                # An empty row is reported by the announcement: "Attachments: row N has no file"
-                continue
-            if not rec.file_name:
-                raise ValidationError(_("Attachments: a file was added without a name. Remove it and add it again."))
             if rec.extension not in ALLOWED_EXT:
                 raise ValidationError(_(
-                    "Attachments: '%(name)s' is not an allowed file type. Allowed types: %(allowed)s.",
-                    name=rec.file_name, allowed=', '.join(sorted(ALLOWED_EXT))))
-            if len(rec.file) * 3 // 4 > max_mb * 1024 * 1024:
+                    "File type '.%(ext)s' is not allowed. Allowed types: %(allowed)s.",
+                    ext=rec.extension, allowed=', '.join(sorted(ALLOWED_EXT))))
+            if len(rec.file or b'') * 3 // 4 > MAX_FILE_SIZE:
                 raise ValidationError(_(
-                    "Attachments: '%(name)s' is larger than %(mb)s MB.", name=rec.file_name, mb=max_mb))
-            if not _content_matches_extension(rec.extension, base64.b64decode(rec.file)):
-                raise ValidationError(_(
-                    "Attachments: '%(name)s' is not a real .%(ext)s file (its contents do not match its name).",
-                    name=rec.file_name, ext=rec.extension))
+                    "'%(name)s' is larger than %(mb)s MB.", name=rec.file_name, mb=MAX_FILE_SIZE_MB))
             announcement = rec.announcement_id
-            if len(announcement.attachment_ids) > max_files:
-                raise ValidationError(_("Attachments: an announcement can have at most %s files.", max_files))
+            if len(announcement.attachment_ids) > MAX_FILES:
+                raise ValidationError(_("An announcement can have at most %s attachments.", MAX_FILES))
             if not announcement.allow_download and not rec.is_viewable:
                 raise ValidationError(_(
-                    "Attachments: downloads are disabled for this announcement, so '%s' cannot be shown. "
+                    "Downloads are disabled for this announcement, so '%s' cannot be shown. "
                     "Only PDF and image files can be view-only.", rec.file_name))
 
     # ---- Shrink big images so pages stay light -----------------------------

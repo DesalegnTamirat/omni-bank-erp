@@ -6,7 +6,7 @@ import base64
 import logging
 from datetime import datetime, date
 from odoo import models, fields, api, _
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 _logger = logging.getLogger(__name__)
 
@@ -247,15 +247,18 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 {wage_expr} AS contract_wage,
                 COALESCE(MAX(wd.total_days), 0.0) AS worked_days,
                 SUM(CASE WHEN pl.code = 'BASIC' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS basic,
-                SUM(CASE WHEN pl.code = 'HOUSERENT' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS house_rent,
+                SUM(CASE WHEN pl.code IN ('HOUSERENT', 'HOUSING') THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS house_rent,
+                SUM(CASE WHEN pl.code = 'SPECIAL_CAR' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS special_car,
                 SUM(CASE WHEN pl.code = 'FUEL' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS fuel,
                 SUM(CASE WHEN pl.code = 'RA' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS rep_alw,
                 SUM(CASE WHEN pl.code = 'TRANSPORT' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS transport,
                 SUM(CASE WHEN pl.code = 'HARDSHIP' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS hardship,
-                SUM(CASE WHEN pl.code = 'CIA' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS cia,
+                SUM(CASE WHEN pl.code IN ('CIA', 'CIA-ALL') THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS cia,
                 SUM(CASE WHEN pl.code = 'MOBILE' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS mobile,
                 SUM(CASE WHEN pl.code = 'ACTING' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS acting,
                 SUM(CASE WHEN pl.code = 'DISTURB' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS disturb,
+                SUM(CASE WHEN pl.code = 'WRAPPING' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS wrapping,
+                SUM(CASE WHEN pl.code = 'NO_ACCIDENT' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS no_accident,
                 SUM(CASE WHEN pl.code IN ('OT', 'OVERTIME') THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS overtime,
                 SUM(CASE WHEN pl.code = 'GROSS' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS gross,
                 SUM(CASE WHEN pl.code = 'TOTEXE' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS totexe,
@@ -268,8 +271,9 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 SUM(CASE WHEN pl.code = 'CS' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS cost_sharing,
                 SUM(CASE WHEN pl.code = 'LU' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS labour_union,
                 SUM(CASE WHEN pl.code = 'PENALTY' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS penalty,
+                SUM(CASE WHEN pl.code = 'OD' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS od,
                 SUM(CASE WHEN pl.code = 'COD' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS cod,
-                SUM(CASE WHEN pl.code IN ('OTHER', 'OD', 'ASBEZA') THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS other_ded,
+                SUM(CASE WHEN pl.code IN ('OTHER', 'ASBEZA') THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS other_ded,
                 SUM(CASE WHEN pl.code = 'NET' THEN COALESCE(pl.amount, 0.0) ELSE 0 END) AS net
             FROM hr_payslip p
             JOIN hr_employee e ON e.id = p.employee_id
@@ -345,16 +349,16 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
             r['bank_acc'] = clean_str(r.get('bank_acc'))
 
             all_alw_explicit = (
-                r['basic'] + r['house_rent'] + r['fuel'] + r['rep_alw'] +
+                r['basic'] + r['house_rent'] + r['special_car'] + r['fuel'] + r['rep_alw'] +
                 r['transport'] + r['hardship'] + r['cia'] + r['mobile'] +
-                r['acting'] + r['disturb'] + r['overtime']
+                r['acting'] + r['disturb'] + r['wrapping'] + r['no_accident'] + r['overtime']
             )
             r['other_alw'] = max(0.0, r['gross'] - all_alw_explicit)
 
             ded_sum = (
                 r['income_tax'] + r['pension_emp'] + r['ciab'] +
                 r['cost_sharing'] + r['labour_union'] + r['penalty'] +
-                r['cod'] + r['other_ded']
+                r['od'] + r['cod'] + r['other_ded']
             )
             r['total_ded'] = ded_sum if ded_sum > 0 else max(0.0, r['gross'] - r['net'])
 
@@ -444,6 +448,7 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 'bank_acc': r.get('bank_acc', ''),
                 'basic': r['basic'],
                 'house_rent': r['house_rent'],
+                'special_car': r['special_car'],
                 'fuel': r['fuel'],
                 'rep_alw': r['rep_alw'],
                 'transport': r['transport'],
@@ -452,6 +457,8 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 'mobile': r['mobile'],
                 'acting': r['acting'],
                 'disturb': r['disturb'],
+                'wrapping': r['wrapping'],
+                'no_accident': r['no_accident'],
                 'overtime': r['overtime'],
                 'other_alw': r['other_alw'],
                 'gross': r['gross'],
@@ -469,6 +476,7 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 'cost_sharing': r['cost_sharing'],
                 'labour_union': r['labour_union'],
                 'penalty': r['penalty'],
+                'od': r['od'],
                 'cod': r['cod'],
                 'other_ded': r['other_ded'],
                 'total_ded': r['total_ded'],
@@ -519,12 +527,12 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
         headers = [
             "No.", "Employee ID", "Employee Name", "Pay Type", "Branch / Unit", "Department",
             "Period", "Start Date", "End Date", "Payment Date", "Status", "Bank Account",
-            "Basic Salary", "Housing Alw", "Fuel Alw", "Rep Alw", "Transport Alw",
+            "Basic Salary", "Housing Alw", "Special Car Alw", "Fuel Alw", "Rep Alw", "Transport Alw",
             "Hardship Alw", "CIA", "Mobile Alw", "Acting Alw", "Disturbance",
-            "Overtime", "Other Alw", "Gross Salary", "Tax Exemption", "Taxable Income",
+            "Wrapping Alw", "No Accident Alw", "Overtime", "Other Alw", "Gross Salary", "Tax Exemption", "Taxable Income",
             "Income Tax (PAYE)", "Pension 7% (Emp)", "Pension 11% (Bank)", "Provident Fund (2%)",
             "CIA (Bank)", "Cost Sharing", "Labour Union", "Disciplinary Penalty",
-            "Court / Other Ded", "Other Deductions", "Total Deductions", "Net Salary"
+            "OD Deduction", "Court / Other Ded", "Other Deductions", "Total Deductions", "Net Salary"
         ]
 
         if xlsxwriter:
@@ -593,14 +601,14 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 worksheet.write(row, 10, r['state'].upper(), cell_center_fmt)
                 worksheet.write(row, 11, r.get('bank_acc', ''), cell_fmt)
 
-                # Numbers (col 12 to 38)
+                # Numbers (col 12 to 42)
                 num_vals = [
-                    r['basic'], r['house_rent'], r['fuel'], r['rep_alw'], r['transport'],
+                    r['basic'], r['house_rent'], r['special_car'], r['fuel'], r['rep_alw'], r['transport'],
                     r['hardship'], r['cia'], r['mobile'], r['acting'], r['disturb'],
-                    r['overtime'], r['other_alw'], r['gross'], r['totexe'], r['taxinc'],
+                    r['wrapping'], r['no_accident'], r['overtime'], r['other_alw'], r['gross'], r['totexe'], r['taxinc'],
                     r['income_tax'], r['pension_emp'], r['pension_bnk'], r['pf'],
                     r['ciab'], r['cost_sharing'], r['labour_union'], r['penalty'],
-                    r['cod'], r['other_ded'], r['total_ded'], r['net']
+                    r['od'], r['cod'], r['other_ded'], r['total_ded'], r['net']
                 ]
                 for c_offset, val in enumerate(num_vals):
                     worksheet.write(row, num_start_col + c_offset, float(val or 0.0), cell_num_fmt)
@@ -644,14 +652,15 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                     idx, r['emp_code'], r['emp_name'], r.get('payment_type_label', 'Full'), r.get('ou_name', ''), r.get('dept_name', ''),
                     self.period_id.name, str(r['date_from']), str(r['date_to']),
                     payment_date_str, r['state'].upper(), r.get('bank_acc', ''),
-                    f"{r['basic']:.2f}", f"{r['house_rent']:.2f}", f"{r['fuel']:.2f}",
+                    f"{r['basic']:.2f}", f"{r['house_rent']:.2f}", f"{r['special_car']:.2f}", f"{r['fuel']:.2f}",
                     f"{r['rep_alw']:.2f}", f"{r['transport']:.2f}", f"{r['hardship']:.2f}",
                     f"{r['cia']:.2f}", f"{r['mobile']:.2f}", f"{r['acting']:.2f}",
-                    f"{r['disturb']:.2f}", f"{r['overtime']:.2f}", f"{r['other_alw']:.2f}",
+                    f"{r['disturb']:.2f}", f"{r['wrapping']:.2f}", f"{r['no_accident']:.2f}",
+                    f"{r['overtime']:.2f}", f"{r['other_alw']:.2f}",
                     f"{r['gross']:.2f}", f"{r['totexe']:.2f}", f"{r['taxinc']:.2f}",
                     f"{r['income_tax']:.2f}", f"{r['pension_emp']:.2f}", f"{r['pension_bnk']:.2f}",
                     f"{r['pf']:.2f}", f"{r['ciab']:.2f}", f"{r['cost_sharing']:.2f}",
-                    f"{r['labour_union']:.2f}", f"{r['penalty']:.2f}", f"{r['cod']:.2f}",
+                    f"{r['labour_union']:.2f}", f"{r['penalty']:.2f}", f"{r['od']:.2f}", f"{r['cod']:.2f}",
                     f"{r['other_ded']:.2f}", f"{r['total_ded']:.2f}", f"{r['net']:.2f}",
                 ])
             filename = f"Payroll_Summary_{self.period_id.name.replace(' ', '_')}_{self.date_to}.csv"
@@ -711,6 +720,7 @@ class BunnaPayrollSummaryReportLine(models.TransientModel):
     # Earnings & Allowances
     basic = fields.Float(string='Basic Salary', digits=(16, 2), readonly=True)
     house_rent = fields.Float(string='Housing Alw', digits=(16, 2), readonly=True)
+    special_car = fields.Float(string='Special Car Alw', digits=(16, 2), readonly=True)
     fuel = fields.Float(string='Fuel Alw', digits=(16, 2), readonly=True)
     rep_alw = fields.Float(string='Rep Alw', digits=(16, 2), readonly=True)
     transport = fields.Float(string='Transport Alw', digits=(16, 2), readonly=True)
@@ -719,6 +729,8 @@ class BunnaPayrollSummaryReportLine(models.TransientModel):
     mobile = fields.Float(string='Mobile Alw', digits=(16, 2), readonly=True)
     acting = fields.Float(string='Acting Alw', digits=(16, 2), readonly=True)
     disturb = fields.Float(string='Disturbance', digits=(16, 2), readonly=True)
+    wrapping = fields.Float(string='Wrapping Alw', digits=(16, 2), readonly=True)
+    no_accident = fields.Float(string='No Accident Alw', digits=(16, 2), readonly=True)
     overtime = fields.Float(string='Overtime', digits=(16, 2), readonly=True)
     other_alw = fields.Float(string='Other Alw', digits=(16, 2), readonly=True)
     gross = fields.Float(string='Gross Salary', digits=(16, 2), readonly=True)
@@ -743,6 +755,7 @@ class BunnaPayrollSummaryReportLine(models.TransientModel):
     cost_sharing = fields.Float(string='Cost Sharing', digits=(16, 2), readonly=True)
     labour_union = fields.Float(string='Labour Union', digits=(16, 2), readonly=True)
     penalty = fields.Float(string='Disciplinary Penalty', digits=(16, 2), readonly=True)
+    od = fields.Float(string='OD Deduction', digits=(16, 2), readonly=True)
     cod = fields.Float(string='Court / Other Ded', digits=(16, 2), readonly=True)
     other_ded = fields.Float(string='Other Deductions', digits=(16, 2), readonly=True)
     total_ded = fields.Float(string='Total Deductions', digits=(16, 2), readonly=True)
@@ -776,6 +789,11 @@ class BunnaPayrollSummaryReportLine(models.TransientModel):
 
     def action_mark_period_audited(self):
         """Marks CBS journal entries for the report's payroll period as Audited."""
+        if not (
+            self.env.user.has_group('bunna_hr_payroll.group_hr_payroll_auditor')
+            or self.env.user.has_group('bunna_hr_payroll.group_hr_payroll_manager')
+        ):
+            raise AccessError(_("Only Auditors or Admins can mark a payroll period as Audited."))
         period = self[:1].period_id if self else False
         if not period:
             ctx_period_id = self.env.context.get('default_period_id') or self.env.context.get('period_id')
@@ -852,7 +870,7 @@ class BunnaPayrollSummaryReportLine(models.TransientModel):
             }
 
         now = fields.Datetime.now()
-        entries_to_audit.write({
+        entries_to_audit.sudo().write({
             'state': 'audited',
             'audited_date': now,
             'audited_by': self.env.user.id,

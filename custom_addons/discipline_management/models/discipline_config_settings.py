@@ -506,52 +506,21 @@ class ResUsers(models.Model):
         copy=False,
         help='Saved digital signature used across disciplinary decisions.'
     )
-    discipline_assigned_executive_id = fields.Many2one(
-        'res.users',
-        string='Assigned Executive Principal',
-        help='Legacy executive officer supported by this user. Preferred: automatically tracked via employee Coach.'
-    )
-    discipline_effective_boss_id = fields.Many2one(
-        'res.users',
-        string='Effective Executive Boss',
-        compute='_compute_discipline_effective_boss',
-        store=False,
-        help='Effective executive authority supported by this user, resolved from employee Coach, Manager, or explicit assignment.'
-    )
 
-    def _compute_discipline_effective_boss(self):
-        for user in self:
-            boss = False
-            emp = user.employee_id
-            if emp:
-                # Priority 1: Direct Coach's linked user
-                if emp.coach_id and emp.coach_id.user_id:
-                    boss = emp.coach_id.user_id
-                # Priority 2: Direct Manager/Parent's linked user
-                elif emp.parent_id and emp.parent_id.user_id:
-                    boss = emp.parent_id.user_id
-                # Priority 3: Executive Office Secretary (CEO / President)
-                elif emp.job_id:
-                    job_name = (emp.job_id.name or '').lower()
-                    if 'ceo' in job_name or 'president' in job_name:
-                        boss = self.env['hr.employee'].sudo().get_ceo_user()
-            # Fallback to legacy assigned principal if no coach/manager user found
-            if not boss and user.discipline_assigned_executive_id:
-                boss = user.discipline_assigned_executive_id
-            user.discipline_effective_boss_id = boss
+    def get_followup_coach_user(self):
+        """Return the user's HR Coach user (works uniformly across Manager, Director, Chief, and CEO)."""
+        self.ensure_one()
+        emp = self.employee_id.sudo() if self.employee_id else False
+        return emp.coach_id.user_id if (emp and emp.coach_id and emp.coach_id.user_id) else False
 
     def get_assigned_secretary_users(self):
-        """Find secretaries assigned to this executive user via Coach or Manager hierarchy."""
+        """Find follow-up users whose HR Coach is this user."""
         self.ensure_one()
         sec_group = self.env.ref('discipline_management.group_discipline_secretary', raise_if_not_found=False)
         if not sec_group:
             return self.env['res.users']
         return sec_group.user_ids.filtered(
-            lambda u: (
-                (u.employee_id and u.employee_id.coach_id and u.employee_id.coach_id.user_id == self) or
-                (u.employee_id and u.employee_id.parent_id and u.employee_id.parent_id.user_id == self) or
-                (getattr(u, 'discipline_assigned_executive_id', False) == self)
-            )
+            lambda u: bool(u.employee_id and u.employee_id.coach_id and u.employee_id.coach_id.user_id == self)
         )
 
     def get_effective_digital_signature(self):

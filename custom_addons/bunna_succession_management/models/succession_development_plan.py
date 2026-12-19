@@ -12,7 +12,7 @@ class SuccessionDevelopmentPlan(models.Model):
     """
     _name = 'succession.development.plan'
     _description = 'Succession: Successor Development Plan'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'succession.notify.mixin']
     _order = 'create_date desc, id desc'
 
     # Sudo Access Layer for Employee Relations (Preserves Bank-wide Privacy)
@@ -360,78 +360,6 @@ class SuccessionDevelopmentPlan(models.Model):
         compute='_compute_is_eligible_for_completion',
         help='True when current date is on or after the plan end date.')
 
-    # --- Career Discussion (Aligned After Development Plan Creation) ---
-    career_discussion_ids = fields.One2many(
-        'succession.career.discussion', 'dev_plan_id',
-        string='Career Discussions')
-    career_discussion_count = fields.Integer(
-        string='Career Discussions Count',
-        compute='_compute_career_discussion_count')
-    has_confirmed_career_discussion = fields.Boolean(
-        string='Has Confirmed Career Discussion',
-        compute='_compute_has_confirmed_career_discussion')
-
-    @api.depends('career_discussion_ids.state', 'employee_id')
-    def _compute_career_discussion_count(self):
-        for rec in self:
-            count = self.env['succession.career.discussion'].sudo().search_count([
-                '|', ('dev_plan_id', '=', rec.id),
-                '&', ('employee_id', '=', rec.employee_id.id), ('candidate_id', '=', rec.candidate_id.id)
-            ])
-            rec.career_discussion_count = count
-
-    @api.depends('career_discussion_ids.state', 'employee_id')
-    def _compute_has_confirmed_career_discussion(self):
-        for rec in self:
-            policy = self.env['succession.governance.policy'].sudo().get_policy()
-            if not policy.succ_career_discussion_mandatory:
-                rec.has_confirmed_career_discussion = True
-            elif not rec.employee_id:
-                rec.has_confirmed_career_discussion = False
-            else:
-                confirmed = self.env['succession.career.discussion'].sudo().search_count([
-                    ('state', '=', 'confirmed'),
-                    '|', ('dev_plan_id', '=', rec.id),
-                    '&', ('employee_id', '=', rec.employee_id.id), ('candidate_id', '=', rec.candidate_id.id)
-                ])
-                rec.has_confirmed_career_discussion = bool(confirmed > 0)
-
-    def action_log_career_discussion(self):
-        self.ensure_one()
-        return {
-            'type': 'ir.actions.act_window',
-            'name': _('Career Discussion: %s') % (self.employee_id.name or ''),
-            'res_model': 'succession.career.discussion',
-            'view_mode': 'form',
-            'views': [(False, 'form')],
-            'target': 'current',
-            'context': {
-                'default_employee_id': self.employee_id.id,
-                'default_candidate_id': self.candidate_id.id if self.candidate_id else False,
-                'default_dev_plan_id': self.id,
-                'default_discussion_type': 'career_review',
-            },
-        }
-
-    def action_view_career_discussions(self):
-        self.ensure_one()
-        return {
-            'type': 'ir.actions.act_window',
-            'name': _('Career Discussions: %s') % (self.employee_id.name or ''),
-            'res_model': 'succession.career.discussion',
-            'view_mode': 'list,form',
-            'views': [(False, 'list'), (False, 'form')],
-            'domain': [
-                '|', ('dev_plan_id', '=', self.id),
-                '&', ('employee_id', '=', self.employee_id.id), ('candidate_id', '=', self.candidate_id.id)
-            ],
-            'context': {
-                'default_employee_id': self.employee_id.id,
-                'default_candidate_id': self.candidate_id.id if self.candidate_id else False,
-                'default_dev_plan_id': self.id,
-            },
-        }
-
     # --- Urgency Level ---
     urgency_level_id = fields.Many2one(
         'succession.development.urgency.level',
@@ -469,6 +397,7 @@ class SuccessionDevelopmentPlan(models.Model):
             user.has_group('bunna_succession_management.group_succession_admin') or
             user.has_group('bunna_succession_management.group_succession_ppdd') or
             user.has_group('bunna_succession_management.group_succession_ppdd_manager') or
+            user.has_group('bunna_succession_management.group_succession_spmc') or
             user._is_admin() or user.id in (SUPERUSER_ID, 1)
         )
         if not is_ppdd_or_admin:
@@ -508,6 +437,18 @@ class SuccessionDevelopmentPlan(models.Model):
 
             rec.write({'state': 'submitted'})
             rec.message_post(body=_("Succession Development Plan submitted by Manager %s for PPDD review and approval.") % user.name)
+            ppdd_users = rec._get_ppdd_notify_users()
+            rec._notify_plan_users(
+                ppdd_users,
+                summary=_('Development Plan Approval Required: %s') % rec.name,
+                body=_(
+                    'Succession Development Plan "%(plan)s" for %(emp)s has been submitted by %(mgr)s for PPDD review and approval.'
+                ) % {
+                    'plan': rec.name,
+                    'emp': rec.employee_id.name if rec.employee_id else rec.candidate_id.display_name,
+                    'mgr': user.name,
+                },
+            )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -519,6 +460,65 @@ class SuccessionDevelopmentPlan(models.Model):
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }
+
+    def _get_ppdd_notify_users(self):
+        """Return active internal PPDD Officers and PPDD Managers."""
+        return self._get_group_users(
+            'bunna_succession_management.group_succession_ppdd',
+            'bunna_succession_management.group_succession_ppdd_manager',
+        )
+
+    def _get_manager_and_candidate_users(self, include_candidate=False):
+        """Return active internal Line Manager (or creator fallback) and optionally Candidate users."""
+        users = self.env['res.users'].sudo()
+        for rec in self.sudo():
+            mgr_user = rec.employee_id.parent_id.user_id if (rec.employee_id and rec.employee_id.parent_id) else False
+            if mgr_user and mgr_user.active and not mgr_user.share:
+                users |= mgr_user
+            elif rec.create_uid and rec.create_uid.active and not rec.create_uid.share:
+                users |= rec.create_uid
+            if include_candidate and rec.employee_id and rec.employee_id.user_id:
+                cand_user = rec.employee_id.user_id
+                if cand_user.active and not cand_user.share:
+                    users |= cand_user
+        return users
+
+    def _notify_plan_users(self, users, summary, body, date_deadline=None, schedule_todo=True, send_discuss=True, send_inbox=True, sender_mode='auto'):
+        """Dispatch To-Do, Discuss Inbox, Discuss DM, and Toast notifications for this Development Plan."""
+        return self._send_succession_notification(
+            users,
+            summary=summary,
+            body_text=body,
+            button_label=_('Open Development Plan'),
+            date_deadline=date_deadline,
+            schedule_todo=schedule_todo,
+            send_discuss=send_discuss,
+            send_inbox=send_inbox,
+            sender_mode=sender_mode,
+        )
+
+    def _notify_plan_completed(self, completion_label='Completed', readiness_upgraded=False, readiness_name=''):
+        """Notify PPDD, Line Manager, Candidate, and (when upgraded to Ready Now) SPMC upon plan completion."""
+        for rec in self:
+            targets = (rec._get_ppdd_notify_users() | rec._get_manager_and_candidate_users(include_candidate=True))
+            if readiness_upgraded:
+                targets |= rec._get_group_users('bunna_succession_management.group_succession_spmc')
+            targets = targets - self.env.user
+            if not targets:
+                continue
+            emp_name = rec.employee_id.name if rec.employee_id else (rec.candidate_id.display_name if rec.candidate_id else '')
+            body = _(
+                'Succession Development Plan "%(plan)s" for %(emp)s has been marked as %(status)s by %(user)s.'
+            ) % {'plan': rec.name, 'emp': emp_name, 'status': completion_label, 'user': self.env.user.name}
+            if readiness_upgraded and readiness_name:
+                body += ' ' + _('Candidate readiness was upgraded to "%s".') % readiness_name
+            rec._notify_plan_users(
+                targets,
+                summary=_('Development Plan %(status)s: %(plan)s') % {'status': completion_label, 'plan': rec.name},
+                body=body,
+                schedule_todo=False,
+                send_discuss=True,
+            )
 
     notes = fields.Text(string='Development Focus / Notes')
     overall_progress = fields.Integer(
@@ -851,6 +851,7 @@ class SuccessionDevelopmentPlan(models.Model):
             user.has_group('bunna_succession_management.group_succession_admin') or
             user.has_group('bunna_succession_management.group_succession_ppdd') or
             user.has_group('bunna_succession_management.group_succession_ppdd_manager') or
+            user.has_group('bunna_succession_management.group_succession_spmc') or
             user._is_admin() or user.id in (SUPERUSER_ID, 1)
         )
         if not is_ppdd_or_admin:
@@ -891,7 +892,7 @@ class SuccessionDevelopmentPlan(models.Model):
 
     def action_activate(self):
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager') or user.has_group('bunna_succession_management.group_succession_spmc')
         is_admin = bool(user.has_group('bunna_succession_management.group_succession_admin') or user.has_group('bunna_succession_management.group_succession_ppdd') or user._is_admin() or user.id in (SUPERUSER_ID, 1))
         if not (is_ppdd or is_admin):
             raise AccessError(_('Security Restriction: Only PPDD Officers or Administrators can approve and activate a Succession Development Plan.'))
@@ -921,6 +922,26 @@ class SuccessionDevelopmentPlan(models.Model):
                 'activation_date': today,
             })
             rec.message_post(body=_('Succession Development Plan %s approved and activated by PPDD Officer %s.') % (rec.name, user.name))
+            try:
+                rec.sudo().with_context(
+                    mail_notify_force_send=False, mail_post_autofollow=False
+                ).activity_feedback(['mail.mail_activity_data_todo'])
+            except Exception:
+                pass
+            targets = rec._get_manager_and_candidate_users(include_candidate=True)
+            rec._notify_plan_users(
+                targets,
+                summary=_('Development Plan Activated: %s') % rec.name,
+                body=_(
+                    'Succession Development Plan "%(plan)s" for %(emp)s has been approved and activated by %(user)s.'
+                ) % {
+                    'plan': rec.name,
+                    'emp': rec.employee_id.name if rec.employee_id else rec.candidate_id.display_name,
+                    'user': user.name,
+                },
+                schedule_todo=False,
+                send_discuss=True,
+            )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -935,7 +956,7 @@ class SuccessionDevelopmentPlan(models.Model):
 
     def action_return_to_draft(self):
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager') or user.has_group('bunna_succession_management.group_succession_spmc')
         is_admin = bool(user.has_group('bunna_succession_management.group_succession_admin') or user.has_group('bunna_succession_management.group_succession_ppdd') or user._is_admin() or user.id in (SUPERUSER_ID, 1))
         if not (is_ppdd or is_admin):
             raise AccessError(_("Security Restriction: Only PPDD Officers or Administrators can return a plan for revision."))
@@ -944,6 +965,26 @@ class SuccessionDevelopmentPlan(models.Model):
                 raise ValidationError(_("Only plans in 'Submitted for Review' state can be returned for revision."))
             rec.write({'state': 'draft'})
             rec.message_post(body=_("Succession Development Plan returned to Draft for revision by PPDD Officer %s.") % user.name)
+            try:
+                rec.sudo().with_context(
+                    mail_notify_force_send=False, mail_post_autofollow=False
+                ).activity_feedback(['mail.mail_activity_data_todo'])
+            except Exception:
+                pass
+            mgr_users = rec._get_manager_and_candidate_users(include_candidate=False)
+            rec._notify_plan_users(
+                mgr_users,
+                summary=_('Development Plan Returned for Revision: %s') % rec.name,
+                body=_(
+                    'Succession Development Plan "%(plan)s" for %(emp)s was returned to Draft for revision by %(user)s.'
+                ) % {
+                    'plan': rec.name,
+                    'emp': rec.employee_id.name if rec.employee_id else rec.candidate_id.display_name,
+                    'user': user.name,
+                },
+                schedule_todo=True,
+                send_discuss=True,
+            )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -959,7 +1000,7 @@ class SuccessionDevelopmentPlan(models.Model):
     def action_open_completion_wizard(self):
         self.ensure_one()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager') or user.has_group('bunna_succession_management.group_succession_spmc')
         is_admin = user.has_group('bunna_succession_management.group_succession_admin')
         if not (is_ppdd or is_admin or user._is_admin() or user.id in (SUPERUSER_ID, 1)):
             raise AccessError(_('Security Restriction: Only PPDD Officers or Talent Management Administrators can formally complete a Succession Development Plan.'))
@@ -978,7 +1019,7 @@ class SuccessionDevelopmentPlan(models.Model):
     def action_complete(self):
         today = fields.Date.today()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager') or user.has_group('bunna_succession_management.group_succession_spmc')
         is_admin = user.has_group('bunna_succession_management.group_succession_admin')
         for rec in self:
             if not (is_ppdd or is_admin or user._is_admin() or user.id in (SUPERUSER_ID, 1)):
@@ -1056,6 +1097,8 @@ class SuccessionDevelopmentPlan(models.Model):
             })
 
             # Upgrade Candidate Readiness to Deployment Readiness upon successful plan completion
+            readiness_upgraded = False
+            readiness_name = ''
             if rec.candidate_id:
                 policy = self.env['succession.governance.policy'].get_policy()
                 target_level = policy.deployment_readiness_level_id or self.env['succession.readiness.level'].search([('is_ready_for_deployment', '=', True)], order='sequence asc', limit=1)
@@ -1067,12 +1110,19 @@ class SuccessionDevelopmentPlan(models.Model):
                     rec.candidate_id.sudo().message_post(body=_(
                         'Readiness Level upgraded from "%s" to "%s" following completion of Development Plan %s.'
                     ) % (old_name, target_level.name, rec.name))
+                    readiness_upgraded = True
+                    readiness_name = target_level.name
 
             if hasattr(rec.candidate_id, '_log_candidate_event'):
                 rec.candidate_id._log_candidate_event(
                     'development_completed',
                     'Development Plan %s completed on %s. Evaluated by: %s.' % (rec.name, today, self.env.user.name)
                 )
+            rec._notify_plan_completed(
+                completion_label=_('Completed'),
+                readiness_upgraded=readiness_upgraded,
+                readiness_name=readiness_name,
+            )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -1088,7 +1138,7 @@ class SuccessionDevelopmentPlan(models.Model):
     def action_open_early_completion_wizard(self):
         self.ensure_one()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager') or user.has_group('bunna_succession_management.group_succession_spmc')
         is_admin = user.has_group('bunna_succession_management.group_succession_admin')
         if not (is_ppdd or is_admin or user._is_admin() or user.id in (SUPERUSER_ID, 1)):
             raise AccessError(_(
@@ -1124,6 +1174,7 @@ class SuccessionDevelopmentPlan(models.Model):
         user = self.env.user
         if not (
             user.has_group('bunna_succession_management.group_succession_ppdd')
+            or user.has_group('bunna_succession_management.group_succession_spmc')
             or user.has_group('bunna_succession_management.group_succession_admin')
             or user._is_admin()
             or user.id in (SUPERUSER_ID, 1)
@@ -1185,6 +1236,24 @@ class SuccessionDevelopmentPlan(models.Model):
         ) % (self.env.user.name, self.end_date, days_added, new_count,
              dict(self._fields['extension_root_cause'].selection).get(self.extension_root_cause, ''),
              self.extension_reason or ''))
+        try:
+            self.sudo().with_context(
+                mail_notify_force_send=False, mail_post_autofollow=False
+            ).activity_feedback(['mail.mail_activity_data_todo'])
+        except Exception:
+            pass
+        ext_targets = self._get_manager_and_candidate_users(include_candidate=False)
+        if self.extension_requested_by_id and self.extension_requested_by_id.active and not self.extension_requested_by_id.share:
+            ext_targets |= self.extension_requested_by_id
+        self._notify_plan_users(
+            ext_targets,
+            summary=_('Plan Extension Approved: %s') % self.name,
+            body=_(
+                'Extension request for Succession Development Plan "%(plan)s" has been approved by %(user)s. Revised End Date: %(date)s.'
+            ) % {'plan': self.name, 'user': self.env.user.name, 'date': self.end_date},
+            schedule_todo=False,
+            send_discuss=True,
+        )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -1228,6 +1297,24 @@ class SuccessionDevelopmentPlan(models.Model):
         })
 
         self.message_post(body=_('Plan Extension Request was rejected by %s.') % self.env.user.name)
+        try:
+            self.sudo().with_context(
+                mail_notify_force_send=False, mail_post_autofollow=False
+            ).activity_feedback(['mail.mail_activity_data_todo'])
+        except Exception:
+            pass
+        ext_targets = self._get_manager_and_candidate_users(include_candidate=False)
+        if self.extension_requested_by_id and self.extension_requested_by_id.active and not self.extension_requested_by_id.share:
+            ext_targets |= self.extension_requested_by_id
+        self._notify_plan_users(
+            ext_targets,
+            summary=_('Plan Extension Rejected: %s') % self.name,
+            body=_(
+                'Extension request for Succession Development Plan "%(plan)s" was rejected by %(user)s.'
+            ) % {'plan': self.name, 'user': self.env.user.name},
+            schedule_todo=False,
+            send_discuss=True,
+        )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -1270,7 +1357,7 @@ class SuccessionDevelopmentPlan(models.Model):
     def _cron_check_overdue_development_activities(self):
         """
         Daily Cron Job: Check for overdue development activities in active IDPs
-        and send reminder alert activities to mentors, evaluating managers, and PPDD.
+        and send Discuss Inbox + To-Do reminder alerts to mentors, managers, and PPDD.
         Guarded by succession governance policy `succ_alert_idp_overdue`.
         """
         policy = self.env['succession.governance.policy'].get_policy()
@@ -1279,54 +1366,95 @@ class SuccessionDevelopmentPlan(models.Model):
 
         today = fields.Date.today()
         overdue_activities = self.env['succession.development.activity'].search([
-            ('plan_id.state', 'in', ['in_progress', 'active', 'approved']),
+            ('plan_id.state', 'in', ['in_progress', 'active', 'approved', 'extended', 'extension_pending']),
             ('status', 'not in', ['completed', 'cancelled']),
             ('target_date', '<', today),
         ])
         if not overdue_activities:
             return
 
-        ppdd_group = self.env.ref('bunna_succession_management.group_succession_ppdd', raise_if_not_found=False)
-        ppdd_users = ppdd_group.user_ids if ppdd_group else self.env['res.users']
+        ppdd_users = self._get_group_users(
+            'bunna_succession_management.group_succession_ppdd',
+            'bunna_succession_management.group_succession_ppdd_manager',
+        )
+        Activity = self.env['mail.activity'].sudo()
+        Notification = self.env['mail.notification'].sudo()
+        plan_model_id = self.env['ir.model'].sudo()._get_id('succession.development.plan')
 
         for act in overdue_activities:
             plan = act.plan_id
             emp = plan.employee_id
-            target_pos = plan.target_job_id.name if plan.target_job_id else (plan.candidate_id.critical_position_id.display_name if plan.candidate_id else 'Target Position')
+            target_pos = (
+                plan.critical_position_id.display_name
+                if plan.critical_position_id
+                else (plan.candidate_id.critical_position_id.display_name if plan.candidate_id and plan.candidate_id.critical_position_id else 'Target Position')
+            )
             act_name = act.activity_type_id.name or act.activity_description or _('Development Activity')
 
             notify_users = self.env['res.users']
             if act.mentor_id and act.mentor_id.user_id:
                 notify_users |= act.mentor_id.user_id
-            elif plan.evaluating_manager_id and plan.evaluating_manager_id.user_id:
+            if plan.evaluating_manager_id and plan.evaluating_manager_id.user_id:
                 notify_users |= plan.evaluating_manager_id.user_id
-            elif emp.parent_id and emp.parent_id.user_id:
+            if emp.parent_id and emp.parent_id.user_id:
                 notify_users |= emp.parent_id.user_id
 
-            notify_users |= ppdd_users
+            notify_users = (notify_users | ppdd_users).filtered(lambda u: u.active and not u.share and u.partner_id)
+            if not notify_users:
+                continue
 
-            act_summary = f"Overdue IDP Activity: {emp.name}"
-            for user in notify_users:
-                existing = self.env['mail.activity'].sudo().search([
-                    ('res_model', '=', 'succession.development.plan'),
-                    ('res_id', '=', plan.id),
-                    ('user_id', '=', user.id),
-                    ('summary', '=', act_summary),
-                ], limit=1)
-                if not existing:
-                    plan.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        user_id=user.id,
-                        summary=act_summary,
-                        note=_(
-                            "OVERDUE DEVELOPMENT ACTIVITY ALERT:\n"
-                            "Employee: %s (Targeting: %s)\n"
-                            "Activity: %s\n"
-                            "Target Completion Date: %s (Overdue)\n"
-                            "Please review progress and update the activity outcome or request a plan extension."
-                        ) % (emp.name, target_pos, act_name, act.target_date),
-                        date_deadline=today,
-                    )
+            act_summary = f"Overdue Development Plan Activity: {emp.name}"
+            note = _(
+                "OVERDUE DEVELOPMENT ACTIVITY ALERT: "
+                "Employee %(emp)s (Targeting: %(pos)s) has an overdue activity "
+                "'%(act)s' (Target Completion Date: %(date)s). "
+                "Please review progress and update the activity outcome or request a plan extension."
+            ) % {'emp': emp.name, 'pos': target_pos, 'act': act_name, 'date': act.target_date}
+
+            existing_todo_uids = set(Activity.search([
+                ('res_id', '=', plan.id),
+                ('res_model_id', '=', plan_model_id),
+                ('user_id', 'in', notify_users.ids),
+                ('summary', '=', act_summary),
+            ]).mapped('user_id.id'))
+            todo_users = notify_users.filtered(lambda u: u.id not in existing_todo_uids)
+
+            existing_inbox_pids = set(Notification.search([
+                ('mail_message_id.model', '=', 'succession.development.plan'),
+                ('mail_message_id.res_id', '=', plan.id),
+                ('notification_type', '=', 'inbox'),
+                ('mail_message_id.subject', '=', act_summary),
+                ('res_partner_id', 'in', notify_users.mapped('partner_id').ids),
+            ]).mapped('res_partner_id.id'))
+            msg_users = notify_users.filtered(lambda u: u.partner_id.id not in existing_inbox_pids)
+
+            if msg_users:
+                plan._send_succession_notification(
+                    msg_users,
+                    summary=act_summary,
+                    body_text=note,
+                    button_label=_('Open Development Plan'),
+                    date_deadline=today,
+                    schedule_todo=False,
+                    send_discuss=True,
+                    send_inbox=True,
+                    send_toast=False,
+                    toast_type='warning',
+                    sender_mode='system',
+                )
+            if todo_users:
+                plan._send_succession_notification(
+                    todo_users,
+                    summary=act_summary,
+                    body_text=note,
+                    button_label=_('Open Development Plan'),
+                    date_deadline=today,
+                    schedule_todo=True,
+                    send_discuss=False,
+                    send_inbox=False,
+                    send_toast=False,
+                    sender_mode='system',
+                )
 
     def write(self, vals):
         allowed_submitted_fields = {
@@ -1367,21 +1495,27 @@ class SuccessionDevelopmentPlan(models.Model):
         return super().write(vals)
 
     def unlink(self):
-        is_admin = self.env.is_admin() or self.env.user.has_group('base.group_system') or self.env.user.has_group('bunna_succession_management.group_succession_admin')
+        can_delete = (
+            self.env.is_admin()
+            or self.env.user.has_group('base.group_system')
+            or self.env.user.has_group('bunna_succession_management.group_succession_admin')
+            or self.env.user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+            or self.env.user.has_group('bunna_succession_management.group_succession_spmc')
+        )
+        if not can_delete:
+            raise AccessError(_('Only PPDD Managers and Succession Administrators can delete development plans.'))
+        draft_recs = self.env['succession.development.plan']
+        archive_recs = self.env['succession.development.plan']
         for rec in self:
-            rec_sudo = rec.sudo()
-            if rec_sudo.state == 'draft':
-                if not (rec_sudo.create_uid == self.env.user or is_admin):
-                    raise UserError(_(
-                        "Draft development plan '%s' can only be deleted by its creator (%s) or a Succession Administrator."
-                    ) % (rec_sudo.display_name, rec_sudo.create_uid.name or 'unknown'))
+            if rec.sudo().state == 'draft':
+                draft_recs |= rec
             else:
-                state_label = dict(rec_sudo._fields['state'].selection).get(rec_sudo.state, rec_sudo.state)
-                raise UserError(_(
-                    "Development plan '%s' in status '%s' cannot be permanently deleted. "
-                    "Please archive this record (Action > Archive) to maintain compliance and development records."
-                ) % (rec_sudo.display_name, state_label))
-        return super(SuccessionDevelopmentPlan, self.sudo()).unlink()
+                archive_recs |= rec
+        if archive_recs:
+            archive_recs.sudo().write({'active': False})
+        if draft_recs:
+            return super(SuccessionDevelopmentPlan, draft_recs.sudo()).unlink()
+        return True
 
 
 class SuccessionDevelopmentPlanExtensionLog(models.Model):
@@ -1559,6 +1693,14 @@ class SuccessionDevelopmentActivity(models.Model):
         help='Tangible result, committee report, project delivery, or credential to produce.')
     start_date = fields.Date(string='Start Date', required=True, default=fields.Date.today, index=True)
     target_date = fields.Date(string='Target Completion Date', required=True, index=True)
+
+    @api.constrains('start_date', 'target_date')
+    def _check_activity_dates(self):
+        for rec in self:
+            if rec.start_date and rec.target_date and rec.start_date > rec.target_date:
+                raise ValidationError(_('Activity Start Date cannot be after the Target Completion Date.'))
+            if rec.start_date and rec.plan_id and rec.plan_id.end_date and rec.start_date > rec.plan_id.end_date:
+                raise ValidationError(_('Activity Start Date cannot be after the Plan End Date.'))
     progress_percent = fields.Integer(string='Progress (%)', default=0)
     status = fields.Selection([
         ('planned', 'Planned'),

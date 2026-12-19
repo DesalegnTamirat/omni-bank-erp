@@ -2,7 +2,7 @@
 """
 Generate clean XML data for bunna_regulation_seed_data.xml based on current database state.
 """
-import xml.sax.saxutils as saxutils
+import html
 import odoo
 from odoo import api, SUPERUSER_ID
 from odoo.modules.registry import Registry
@@ -48,13 +48,13 @@ with registry.cursor() as cr:
         xml_lines.append('')
         xml_lines.append(f"        <!-- {a.article_number}: {a.name[:50]} -->")
         xml_lines.append(f'        <record id="{rec_id}" model="discipline.article">')
-        xml_lines.append(f'            <field name="article_number">{saxutils.escape(a.article_number)}</field>')
-        xml_lines.append(f'            <field name="name">{saxutils.escape(a.name)}</field>')
+        xml_lines.append(f'            <field name="article_number">{html.escape(a.article_number)}</field>')
+        xml_lines.append(f'            <field name="name">{html.escape(a.name)}</field>')
         xml_lines.append(f'            <field name="policy_version_id" ref="policy_cba_ch8"/>')
         xml_lines.append(f'            <field name="staff_category">non_managerial</field>')
         xml_lines.append(f'            <field name="severity_level_id" ref="{sev_ref}"/>')
-        xml_lines.append(f'            <field name="statutory_text">{saxutils.escape(a.statutory_text or "")}</field>')
-        xml_lines.append(f'            <field name="description">{saxutils.escape(a.description or "")}</field>')
+        xml_lines.append(f'            <field name="statutory_text">{html.escape(a.statutory_text or "")}</field>')
+        xml_lines.append(f'            <field name="description">{html.escape(a.description or "")}</field>')
         xml_lines.append('        </record>')
         
         for off in a.offense_ids:
@@ -64,15 +64,15 @@ with registry.cursor() as cr:
             off_sev_ref = sev_rec_ids.get(off.severity_level, sev_ref)
             xml_lines.append(f'        <record id="{off_rec_id}" model="discipline.offense">')
             xml_lines.append(f'            <field name="article_id" ref="{rec_id}"/>')
-            xml_lines.append(f'            <field name="sub_article_code">{saxutils.escape(off.sub_article_code or "")}</field>')
-            xml_lines.append(f'            <field name="name">{saxutils.escape(off.name)}</field>')
+            xml_lines.append(f'            <field name="sub_article_code">{html.escape(off.sub_article_code or "")}</field>')
+            xml_lines.append(f'            <field name="name">{html.escape(off.name)}</field>')
             xml_lines.append(f'            <field name="category_id" ref="{cat_ref}"/>')
             xml_lines.append(f'            <field name="staff_category">non_managerial</field>')
             xml_lines.append(f'            <field name="severity_level_id" ref="{off_sev_ref}"/>')
             xml_lines.append(f'            <field name="penalty_mode">{off.penalty_mode}</field>')
             xml_lines.append(f'            <field name="punishment_type">{off.punishment_type}</field>')
             xml_lines.append(f'            <field name="penalty_percentage">{off.penalty_percentage}</field>')
-            xml_lines.append(f'            <field name="full_clause_text">{saxutils.escape(off.full_clause_text or "")}</field>')
+            xml_lines.append(f'            <field name="full_clause_text">{html.escape(off.full_clause_text or "")}</field>')
             xml_lines.append('        </record>')
             
     with open('/mnt/extra-addons/discipline_management/data/non_mgr_snippet.xml', 'w', encoding='utf-8') as f_out:

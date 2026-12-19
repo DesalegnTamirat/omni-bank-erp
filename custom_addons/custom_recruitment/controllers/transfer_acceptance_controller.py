@@ -50,7 +50,7 @@ class TransferAcceptanceController(http.Controller):
                 <body>
                     <div class="card">
                         <h2>Access Restricted</h2>
-                        <p>This transfer offer response portal is only accessible to the selected candidate or HR administrators.</p>
+                        <p>This offer response portal is only accessible to the selected candidate or HR administrators.</p>
                         <a href="/web" class="btn">Return to Odoo</a>
                     </div>
                 </body>
@@ -81,8 +81,10 @@ class TransferAcceptanceController(http.Controller):
         )
         vac_ref = parent_sel.vacancy_reference or (vac.reference if vac else _('N/A'))
 
-        is_lateral = (
-            (vac and getattr(vac, 'internal_movement_type', False) in ('lateral', 'transfer'))
+        is_lateral = bool(
+            getattr(candidate, 'is_lateral_transfer', False)
+            or (parent_sel and getattr(parent_sel, 'is_lateral_transfer', False))
+            or (vac and getattr(vac, 'internal_movement_type', False) in ('lateral', 'transfer'))
             or 'LAT' in vac_ref.upper()
             or (vac and getattr(vac, 'transfer_eval_mode', False) == 'transfer_matrix_only')
             or (parent_sel and getattr(parent_sel, 'transfer_eval_mode', False) == 'transfer_matrix_only')
@@ -98,8 +100,14 @@ class TransferAcceptanceController(http.Controller):
             wiz = request.env['internal.selection.decline.wizard'].create({
                 'candidate_id': candidate.id,
                 'response_action': 'accept',
+                'promotion_response_action': 'accept',
             })
-            action = request.env.ref('custom_recruitment.action_internal_selection_decline_wizard', raise_if_not_found=False)
+            action_xmlid = (
+                'custom_recruitment.action_internal_selection_decline_wizard'
+                if is_lateral
+                else 'custom_recruitment.action_internal_promotion_offer_wizard'
+            )
+            action = request.env.ref(action_xmlid, raise_if_not_found=False)
             if action:
                 return request.redirect(f'/odoo/action-{action.id}/{wiz.id}')
 

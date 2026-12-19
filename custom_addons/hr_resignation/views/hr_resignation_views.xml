@@ -62,7 +62,19 @@
                        widget="badge"
                        decoration-muted="settlement_state == 'draft'"
                        decoration-warning="settlement_state in ('waiting_audit', 'waiting_payment')"
+                       decoration-danger="settlement_state == 'liability_due'"
                        decoration-success="settlement_state == 'paid'"
+                       optional="show"/>
+
+                <field name="settlement_od_recovery_status" string="OD Loan Status"
+                       widget="badge"
+                       decoration-warning="settlement_od_recovery_status == 'partial'"
+                       decoration-success="settlement_od_recovery_status == 'full'"
+                       decoration-info="settlement_od_recovery_status in ('planned_full', 'planned_partial')"
+                       decoration-muted="settlement_od_recovery_status in ('none', 'pending_journal')"
+                       optional="show"/>
+
+                <field name="settlement_unpaid_od" string="Remaining OD"
                        optional="show"/>
 
                 <field name="state" 
@@ -135,15 +147,22 @@
 
                             class="btn-primary"
 
-                            invisible="state != 'approved' or not is_current_manager"
+                            invisible="state != 'approved' or not can_act_as_manager"
 
                             confirm="Are you sure you want to mark task and property handover as completed?"/>
+
+                    <field name="debt_offset_release_requested" invisible="1"/>
+
+                    <button string="Set Release Date (Debt Offsetting)" type="object" name="action_set_release_date_for_debt_offset"
+                            class="btn-warning"
+                            invisible="state != 'approved' or not debt_offset_release_requested or not can_act_as_manager"
+                            confirm="Confirm this Release Date for Debt Offsetting and notify POMD/HR?"/>
 
                     <button string="Set Release Date" type="object" name="action_set_release_date"
 
                             class="btn-primary"
 
-                            invisible="state != 'handover_completed' or not is_current_manager or bypass_handover"
+                            invisible="state != 'handover_completed' or not can_act_as_manager or bypass_handover"
 
                             confirm="Are you sure you want to set the Release Date and proceed to clearance?"/>
 
@@ -151,7 +170,7 @@
                             name="action_open_debt_offset_wizard"
                             class="btn-warning"
                             invisible="state not in ('approved', 'handover_completed', 'release_date_set', 'clearance_in_progress') or settlement_id"
-                            groups="hr_resignation.group_pomd_officer"/>
+                            groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
 
                             
 
@@ -209,13 +228,26 @@
 
                     <field name="settlement_id" invisible="1"/>
 
+                    <field name="is_certificate_blocked_by_debt" invisible="1"/>
+                    <field name="settlement_employee_liability_remaining" invisible="1"/>
+
+                    <button string="Verify Remaining OD in CBS"
+
+                            type="object" name="action_verify_settlement_od_clearance"
+
+                            class="btn-warning" icon="fa-refresh"
+
+                            groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"
+
+                            invisible="state not in ('settled', 'completed') or settlement_od_recovery_status != 'partial' or not is_certificate_blocked_by_debt"/>
+
                     <button string="Issue Certificate &amp; Deactivate Employee"
 
                             type="object" name="action_issue_certificate"
 
                             class="btn-primary"
 
-                            invisible="state != 'settled' or not can_issue_certificate"
+                            invisible="state != 'settled' or not can_issue_certificate or is_certificate_blocked_by_debt"
 
                             confirm="This will deactivate the employee and issue the Certificate of Release. Continue?"/>
 
@@ -227,7 +259,7 @@
 
                             groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"
 
-                            invisible="state != 'completed'"/>
+                            invisible="state != 'completed' or is_certificate_blocked_by_debt"/>
 
                     <button string="Print Acceptance Letter"
 
@@ -254,6 +286,11 @@
                 </header>
 
                 <sheet>
+                    <div class="alert alert-warning mb-3" role="alert"
+                         invisible="state != 'approved' or not debt_offset_release_requested or not can_act_as_manager">
+                        <strong>Release Date Requested for Debt Offsetting:</strong>
+                        POMD requested the Release Date for Debt Offsetting. Please enter the <strong>Release Date</strong> below (handover &amp; exit interview are not required) and click <strong>Set Release Date (Debt Offsetting)</strong>.
+                    </div>
 
                     <field name="is_allowed_to_see_warnings" invisible="1"/>
 
@@ -264,20 +301,31 @@
                         <button type="object" name="action_open_disciplinary_cases" class="btn btn-sm btn-danger" string="View Cases"/>
                     </div>
 
-                    <div class="alert alert-danger d-flex justify-content-between align-items-center" role="alert" invisible="warning_commitment_count == 0 or not is_allowed_to_see_warnings">
-                        <div>
-                            <i title="Icon" class="fa fa-exclamation-triangle me-2"></i> Employee has <field name="warning_commitment_count" class="fw-bold"/> active training/educational contractual commitment(s) from EDS. Please review before POMD approval.
-                        </div>
-                        <button type="object" name="action_open_training_commitments" class="btn btn-sm btn-danger" string="View Commitments"/>
-                    </div>
-
                     <field name="is_current_manager" invisible="1"/>
+                    <field name="can_act_as_manager" invisible="1"/>
 
                     <field name="exit_interview_waived" invisible="1"/>
 
                     <!-- All fields are read-only for managers viewing team records.
 
                          Only the employee (own record, draft state) and HR/POMD can edit. -->
+
+                    <div class="alert alert-danger mb-3" role="alert"
+                         invisible="state not in ('settled', 'completed') or (settlement_state != 'liability_due' and settlement_employee_liability_remaining &lt; 0.01)">
+                        <strong>Certificate of Release Blocked — Employee Liability / Notice Penalty Unpaid:</strong>
+                        The employee owes <strong><field name="settlement_employee_liability_remaining" readonly="1"/> ETB</strong>
+                        to the Bank (Notice Period Liability / Staff Revolving Receivable).
+                    </div>
+
+                    <div class="alert alert-warning mb-3" role="alert"
+                         invisible="state not in ('settled', 'completed') or settlement_od_recovery_status != 'partial' or not is_certificate_blocked_by_debt">
+                        <strong>Certificate of Release Blocked — Partial OD Loan Payment Only:</strong>
+                        Posted to OD A/C (<field name="settlement_cbs_od_account" readonly="1" class="fw-bold"/>):
+                        <strong><field name="settlement_posted_od" readonly="1"/> ETB</strong> |
+                        Remaining Unpaid Amount (Left):
+                        <strong class="text-danger"><field name="settlement_unpaid_od" readonly="1"/> ETB</strong>.
+                        Cover the remaining balance and click <strong>Verify Remaining OD in CBS</strong> before issuing the Certificate of Release.
+                    </div>
 
                     <div class="oe_title">
 
@@ -389,7 +437,7 @@
 
                             <field name="release_date" string="Release Date"
 
-                                   invisible="not show_release_date_to_employee"
+                                   invisible="not show_release_date_to_employee and not (state == 'approved' and debt_offset_release_requested and can_act_as_manager)"
 
                                    required="bypass_handover"
 
@@ -399,9 +447,20 @@
 
                                    placeholder="Select release date..."/>
 
+                            <field name="early_release_requested_by"
+                                   invisible="notice_period_accepted != 'yes' or not release_date or not expected_last_day or release_date &gt;= expected_last_day"
+                                   required="notice_period_accepted == 'yes' and release_date and expected_last_day and release_date &lt; expected_last_day"
+                                   readonly="not can_edit_release_date"/>
+                            <div class="text-danger small mb-2" colspan="2"
+                                 invisible="notice_period_accepted != 'yes' or early_release_requested_by != 'employee' or not release_date or not expected_last_day or release_date &gt;= expected_last_day">
+                                Note: 1 month basic salary will be deducted as Early Release Notice Liability.
+                            </div>
+
                             <field name="release_date_justification"
 
                                    invisible="not release_date or release_date == expected_last_day or bypass_handover"
+
+                                   required="release_date and release_date != expected_last_day and not bypass_handover"
 
                                    readonly="not can_edit_release_date"
 
@@ -455,6 +514,10 @@
 
                     </group>
 
+                    <div class="alert alert-info mb-3" role="alert">
+                        <div class="fw-bold mb-1">External Guarantees</div>
+                        <field name="external_guarantee_display" nolabel="1" readonly="1"/>
+                    </div>
                     <!-- ═══════════════════════════════════════════════
 
                          SECTION 1: Payment Request Declaration
@@ -579,7 +642,7 @@
 
                     <field name="can_edit_handover" invisible="1"/>
 
-                    <notebook>
+                    <notebook class="o_resignation_notebook">
 
                         <!-- HANDOVER TAB — visible once submitted, filled by manager before forwarding to POMD -->
 
@@ -889,7 +952,7 @@
 
                             <div class="mt-4" invisible="not settlement_id">
 
-                                <div class="alert alert-success text-center" role="alert" invisible="settlement_state == 'paid'">
+                                <div class="alert alert-success text-center" role="alert" invisible="settlement_state in ('paid', 'liability_due')">
 
                                     <h3>Settlement is in Progress</h3>
 
@@ -903,11 +966,11 @@
 
                                 </div>
 
-                                <div class="alert alert-info text-center" role="alert" invisible="settlement_state != 'paid'">
+                                <div class="alert alert-info text-center" role="alert" invisible="settlement_state != 'paid' or is_certificate_blocked_by_debt">
 
                                     <h3>Settlement Completed</h3>
 
-                                    <p>The final settlement has been formally approved and paid.</p>
+                                    <p>The final settlement has been formally approved, posted, and all loan obligations are covered. Certificate of Release is ready.</p>
 
                                     <button string="View Settlement Details ➔" type="object" name="action_process_settlement"
 
@@ -917,19 +980,86 @@
 
                                 </div>
 
-                                
+                                <div class="alert alert-danger" role="alert" invisible="settlement_state != 'liability_due' and settlement_employee_liability_remaining &lt; 0.01">
+
+                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                        <div>
+                                            <h4 class="mb-1">Employee Liability Due — Certificate of Release Locked</h4>
+                                            <p class="mb-0">
+                                                No net payout goes to the employee; deductions / Notice Period Liability exceed entitlements by
+                                                <strong><field name="settlement_employee_liability_remaining" readonly="1"/> ETB</strong>.
+                                            </p>
+                                        </div>
+                                        <div class="d-flex gap-2">
+                                            <button string="Open Settlement Details ➔" type="object" name="action_process_settlement"
+                                                    class="btn-secondary" icon="fa-external-link"
+                                                    groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
+                                        </div>
+                                    </div>
+
+                                </div>
+
+                                <div class="alert alert-warning" role="alert" invisible="settlement_state not in ('paid', 'liability_due') or settlement_od_recovery_status != 'partial' or not is_certificate_blocked_by_debt">
+
+                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                        <div>
+                                            <h4 class="mb-1">Settlement Partially Paid — Certificate of Release Locked</h4>
+                                            <p class="mb-0">
+                                                All available settlement net has been posted, but an unpaid OD loan balance still remains.
+                                                The Certificate of Release cannot be issued until the remaining balance is fully covered.
+                                            </p>
+                                        </div>
+                                        <div class="d-flex gap-2">
+                                            <button string="Verify Remaining OD in CBS" type="object" name="action_verify_settlement_od_clearance"
+                                                    class="btn-warning" icon="fa-refresh"
+                                                    groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
+                                            <button string="Open Settlement Details ➔" type="object" name="action_process_settlement"
+                                                    class="btn-secondary" icon="fa-external-link"
+                                                    groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
+                                        </div>
+                                    </div>
+
+                                </div>
 
                                 <group>
 
                                     <group>
 
-                                        <field name="settlement_state" string="Current Status" readonly="1" widget="badge" decoration-info="settlement_state == 'draft'" decoration-warning="settlement_state in ('waiting_audit', 'waiting_payment')" decoration-success="settlement_state == 'paid'"/>
+                                        <field name="settlement_state" string="Current Status" readonly="1" widget="badge" decoration-info="settlement_state == 'draft'" decoration-warning="settlement_state in ('waiting_audit', 'waiting_payment')" decoration-danger="settlement_state == 'liability_due'" decoration-success="settlement_state == 'paid'"/>
+
+                                        <field name="settlement_od_recovery_status" string="OD Loan Status" widget="badge" readonly="1"
+                                               decoration-info="settlement_od_recovery_status == 'pending_journal'"
+                                               decoration-success="settlement_od_recovery_status in ('none', 'full', 'planned_full')"
+                                               decoration-warning="settlement_od_recovery_status in ('partial', 'planned_partial')"
+                                               invisible="not settlement_id"/>
+
+                                        <field name="settlement_cbs_od_account" string="OD/RSSA Account" readonly="1" invisible="not settlement_cbs_od_account"/>
+
+                                        <field name="settlement_cbs_tran_id" string="CBS Finacle Tran ID" readonly="1" invisible="not settlement_cbs_tran_id"/>
+
+                                        <field name="settlement_cbs_tran_date" string="CBS Tran Date" readonly="1" invisible="not settlement_cbs_tran_date"/>
 
                                     </group>
 
                                     <group>
 
-                                        <field name="settlement_net" string="Net Payout Amount" readonly="1" class="fw-bold" invisible="settlement_state != 'paid'"/>
+                                        <field name="settlement_initial_od" string="Total Loan Balance (ETB)" readonly="1" invisible="settlement_initial_od == 0"/>
+
+                                        <field name="settlement_posted_od" string="Paid from Settlement + PF (ETB)" readonly="1" class="text-success fw-bold" invisible="settlement_initial_od == 0"/>
+
+                                        <field name="settlement_unpaid_od" string="Loan Not Paid / Remaining (ETB)" readonly="1"
+                                               decoration-danger="settlement_unpaid_od &gt; 0" decoration-success="settlement_unpaid_od == 0"
+                                               class="fw-bold" invisible="settlement_initial_od == 0 and settlement_unpaid_od == 0"/>
+
+                                        <field name="settlement_pf_amount" string="Available Provident Fund (ETB)" readonly="1" invisible="settlement_unpaid_od == 0"/>
+
+                                        <field name="settlement_posted_salary" string="Posted to Salary A/C (ETB)" readonly="1" class="text-success fw-bold" invisible="settlement_state != 'paid'"/>
+
+                                        <field name="settlement_staff_receivable" string="Employee Liability Due (ETB)" readonly="1" class="text-danger fw-bold" invisible="settlement_staff_receivable == 0"/>
+
+                                        <field name="settlement_od_clearance_notes" string="CBS Clearance Verification" readonly="1" invisible="not settlement_od_clearance_notes"/>
+
+                                        <field name="settlement_liability_notes" string="Liability Recovery Verification" readonly="1" invisible="not settlement_liability_notes"/>
 
                                     </group>
 
@@ -1184,6 +1314,17 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='additional_note']" position="after">
                 <field name="has_approved_resignation" optional="hide" readonly="1"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="hr_employee_form_view_resignation_release" model="ir.ui.view">
+        <field name="name">hr.employee.form.resignation.release</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="hr_employee_custom.hr_employee_inherit_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='resignation_remarks']" position="after">
+                <field name="resignation_release_date"/>
             </xpath>
         </field>
     </record>

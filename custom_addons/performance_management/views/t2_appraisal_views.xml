@@ -16,7 +16,9 @@
                 <field name="start_date" string="Start Date"/>
                 <field name="end_date" string="End Date"/>
                 <field name="accept_by" string="Accept By"/>
-                <field name="employee_score" string="Employee Score"/>
+                <field name="employee_score" string="Own Score"/>
+                <field name="source_score" string="Allocated Source Score" optional="show"/>
+                <field name="average_score" string="Average Score" optional="show"/>
                 <field name="performance_rating" string="Performance Rating" widget="badge"
                        decoration-success="performance_rating in ('Outstanding', 'outstanding')"
                        decoration-info="performance_rating in ('Excellent', 'excellent')"
@@ -227,7 +229,10 @@
                                 <div class="card-body p-3">
                                     <group class="m-0 p-0">
                                         <field name="name" string="Appraisal Name" readonly="1"/>
-                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}" readonly="state != 'draft' or is_current_employee"/>
+                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}" readonly="not is_planning_role and not is_admin_role"/>
+                                        <field name="job_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
+                                        <field name="manager_id" options="{'no_create': True, 'no_open': True}" readonly="not is_planning_role and not is_admin_role"/>
+                                        <field name="manager_job_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="company_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="operating_unit_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="department_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
@@ -250,9 +255,10 @@
                                         <field name="end_date" string="Period End Date" readonly="1"/>
                                         <field name="appraisal_date" string="Appraisal Date" readonly="1"/>
                                         <field name="accept_by" string="Accept By Deadline" readonly="state != 'draft' or is_current_employee"/>
-                                        <field name="manager_id" options="{'no_create': True, 'no_open': True}" readonly="state != 'draft' or is_current_employee"/>
-                                        <field name="job_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
-                                        <field name="employee_score" readonly="1"/>
+                                        <field name="employee_score" string="Own Score" readonly="1"/>
+                                        <field name="t2_allocation_id" string="Score Allocation Rule" readonly="1" invisible="not t2_allocation_id"/>
+                                        <field name="source_score" string="Allocated Source Score" readonly="1" invisible="not t2_allocation_id"/>
+                                        <field name="average_score" string="Average Score" readonly="1" invisible="not t2_allocation_id"/>
                                         <field name="performance_rating" widget="badge"
                                                decoration-success="performance_rating in ('Outstanding', 'outstanding')"
                                                decoration-info="performance_rating in ('Excellent', 'excellent')"

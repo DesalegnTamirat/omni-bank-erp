@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_role_offboard_wizard_form" model="ir.ui.view">
+        <field name="name">hr.role.offboard.wizard.form</field>
+        <field name="model">hr.role.offboard.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Offboarded Employee Access Cleanup">
+                <div class="alert alert-warning mb-3" role="alert">
+                    <h5 class="mb-1"><i class="fa fa-user-times me-1"/> Offboarded Employee Access Review</h5>
+                    Archived employees below still have an active internal user account or extra access roles.
+                    Select the rows to clean up and choose whether to revoke extra roles only or also archive the user login.
+                </div>
+                <field name="total_count" invisible="1"/>
+                <field name="selected_count" invisible="1"/>
+                <group>
+                    <group>
+                        <field name="default_action_mode"/>
+                    </group>
+                    <group>
+                        <field name="note" placeholder="Audit reason logged for this cleanup..."/>
+                    </group>
+                </group>
+                <div invisible="total_count != 0" class="alert alert-success text-center my-4" role="alert">
+                    <strong>All clear.</strong> No archived employees with active internal user accounts or extra roles were found.
+                </div>
+                <field name="line_ids" nolabel="1" invisible="total_count == 0">
+                    <list editable="bottom" create="0" delete="0">
+                        <field name="selected"/>
+                        <field name="employee_id"/>
+                        <field name="user_login"/>
+                        <field name="role_count" string="Extra Roles"/>
+                        <field name="role_summary"/>
+                        <field name="action_mode"/>
+                        <field name="user_id" column_invisible="1"/>
+                        <field name="removable_group_ids" column_invisible="1"/>
+                    </list>
+                </field>
+                <footer>
+                    <button name="action_apply_cleanup" type="object"
+                            string="Clean Up Selected" class="btn-danger" icon="fa-eraser"
+                            groups="role_management.group_role_admin"
+                            invisible="total_count == 0 or selected_count == 0"
+                            confirm="This will revoke extra roles (and archive user accounts where selected) for all checked rows. Continue?"/>
+                    <button string="Close" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_hr_role_offboard_wizard" model="ir.actions.act_window">
+        <field name="name">Offboarding Access Cleanup</field>
+        <field name="res_model">hr.role.offboard.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

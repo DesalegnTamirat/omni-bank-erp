@@ -609,14 +609,6 @@ class EmployeeTransferRequest(models.Model):
                 elif started_matching:
                     break
 
-        if not loc_date and ou_id and 'hr.employee.transfer.history' in self.env:
-            trans_hist = self.env['hr.employee.transfer.history'].sudo().search([
-                ('employee_id', '=', emp.id),
-                ('to_operating_unit_id', '=', ou_id),
-            ], order='start_date desc, date desc, id desc', limit=1)
-            if trans_hist and (trans_hist.start_date or trans_hist.date):
-                loc_date = trans_hist.start_date or trans_hist.date
-
         if not loc_date:
             loc_date = (
                 getattr(emp, 'service_start_date', False)
@@ -671,8 +663,6 @@ class EmployeeTransferRequest(models.Model):
         # 2. Location Start Date (continuous service in current location regardless of position)
         ou_id = emp.default_operating_unit_id.id if getattr(emp, 'default_operating_unit_id', False) else False
         loc_date = self._get_employee_continuous_location_date(emp, ou_id)
-
-        return pos_date or False, loc_date or False
 
         return pos_date or False, loc_date or False
 
@@ -1519,10 +1509,12 @@ class EmployeeTransferRequest(models.Model):
         )
 
         # 1. Post to Chatter & In-App Discuss / Inbox Notification
-        if manager.user_id and manager.user_id.partner_id:
-            partner = manager.user_id.partner_id
-            msg = rec.message_post(
+        manager_sudo = manager.sudo()
+        if manager_sudo.user_id and manager_sudo.user_id.partner_id:
+            partner = manager_sudo.user_id.partner_id
+            msg = rec.sudo().message_post(
                 body=body,
+                author_id=self.env.user.partner_id.id,
                 partner_ids=[partner.id],
                 message_type="notification",
                 subtype_xmlid="mail.mt_comment",
@@ -1565,7 +1557,7 @@ class EmployeeTransferRequest(models.Model):
             rec.message_post(body=body)
 
         # 2. Direct Email to Manager
-        manager_email = manager.work_email or (manager.user_id.email if manager.user_id else False)
+        manager_email = manager_sudo.work_email or (manager_sudo.user_id.email if manager_sudo.user_id else False)
         if manager_email:
             email_from = self.env.company.email or self.env.user.email_formatted or "noreply@bunnabank.com"
             try:
@@ -2030,14 +2022,17 @@ class EmployeeTransferRequest(models.Model):
         if not ou_a or not ou_b:
             raise ValidationError(_("Both employees must have an assigned work unit to execute exchange."))
 
-        # 1. Update Employee A to OU_B
+        # 1. Update Employee A to OU_B (automatically logs to hr.job.history)
         emp_a_vals = {"default_operating_unit_id": ou_b.id}
         if "operating_unit_id" in emp_a._fields:
             emp_a_vals["operating_unit_id"] = ou_b.id
         emp_a.with_context(
             job_history_reason='transfer',
             reason_for_movement='transfer',
-            reason_for_change='transfer'
+            reason_for_change='transfer',
+            from_transfer_request=True,
+            transfer_initiation_type='self_initiated',
+            transfer_reason=_("Mutual Exchange Transfer with %s") % emp_b.name,
         ).sudo().write(emp_a_vals)
         if getattr(emp_a, "contract_id", False) and "operating_unit_id" in emp_a.contract_id._fields:
             emp_a.contract_id.sudo().write({"operating_unit_id": ou_b.id})
@@ -2048,14 +2043,17 @@ class EmployeeTransferRequest(models.Model):
             if ver_a and "operating_unit_id" in ver_a._fields and (not getattr(emp_a, "contract_id", False) or ver_a.id != emp_a.contract_id.id):
                 ver_a.sudo().write({"operating_unit_id": ou_b.id})
 
-        # 2. Update Employee B to OU_A
+        # 2. Update Employee B to OU_A (automatically logs to hr.job.history)
         emp_b_vals = {"default_operating_unit_id": ou_a.id}
         if "operating_unit_id" in emp_b._fields:
             emp_b_vals["operating_unit_id"] = ou_a.id
         emp_b.with_context(
             job_history_reason='transfer',
             reason_for_movement='transfer',
-            reason_for_change='transfer'
+            reason_for_change='transfer',
+            from_transfer_request=True,
+            transfer_initiation_type='self_initiated',
+            transfer_reason=_("Mutual Exchange Transfer with %s") % emp_a.name,
         ).sudo().write(emp_b_vals)
         if getattr(emp_b, "contract_id", False) and "operating_unit_id" in emp_b.contract_id._fields:
             emp_b.contract_id.sudo().write({"operating_unit_id": ou_a.id})
@@ -2066,39 +2064,7 @@ class EmployeeTransferRequest(models.Model):
             if ver_b and "operating_unit_id" in ver_b._fields and (not getattr(emp_b, "contract_id", False) or ver_b.id != emp_b.contract_id.id):
                 ver_b.sudo().write({"operating_unit_id": ou_a.id})
 
-        today = fields.Date.today()
-
-        # 3. Create Transfer History for Employee A
-        self.env["hr.employee.transfer.history"].sudo().create({
-            "employee_id": emp_a.id,
-            "date": today,
-            "transfer_reason": _("Mutual Exchange Transfer with %s") % emp_b.name,
-            "from_operating_unit_id": ou_a.id,
-            "from_department_id": emp_a.department_id.id if emp_a.department_id else False,
-            "from_job_id": emp_a.job_position.id if emp_a.job_position else False,
-            "from_grade_id": emp_a.job_grade.id if emp_a.job_grade else False,
-            "to_operating_unit_id": ou_b.id,
-            "to_department_id": emp_a.department_id.id if emp_a.department_id else False,
-            "to_job_id": emp_a.job_position.id if emp_a.job_position else False,
-            "to_grade_id": emp_a.job_grade.id if emp_a.job_grade else False,
-        })
-
-        # 4. Create Transfer History for Employee B
-        self.env["hr.employee.transfer.history"].sudo().create({
-            "employee_id": emp_b.id,
-            "date": today,
-            "transfer_reason": _("Mutual Exchange Transfer with %s") % emp_a.name,
-            "from_operating_unit_id": ou_b.id,
-            "from_department_id": emp_b.department_id.id if emp_b.department_id else False,
-            "from_job_id": emp_b.job_position.id if emp_b.job_position else False,
-            "from_grade_id": emp_b.job_grade.id if emp_b.job_grade else False,
-            "to_operating_unit_id": ou_a.id,
-            "to_department_id": emp_b.department_id.id if emp_b.department_id else False,
-            "to_job_id": emp_b.job_position.id if emp_b.job_position else False,
-            "to_grade_id": emp_b.job_grade.id if emp_b.job_grade else False,
-        })
-
-        # 5. Mark Request A as Transferred
+        # 3. Mark Request A as Transferred (all transfers are recorded in hr.job.history)
         self.sudo().write({"state": "transferred"})
         self.message_post(body=_(
             "<b>Mutual Exchange Transfer Completed</b><br/>"
@@ -2245,6 +2211,7 @@ class EmployeeTransferRequest(models.Model):
                             reason_for_change="transfer" if determined_movement in ("transfer", "lateral_transfer") else determined_movement,
                             movement_effective_date=eff_date,
                             from_transfer_request=True,
+                            transfer_reason=rec.reason_for_transfer or False,
                         ).write(emp_vals)
 
                     contract_vals = {}
@@ -2285,36 +2252,6 @@ class EmployeeTransferRequest(models.Model):
                             ])
                             if ou_lines:
                                 ou_lines._recompute_all_counts()
-
-                    if not grade_changed and not pos_changed and ou_changed:
-                        TransferHist = self.env["hr.employee.transfer.history"].sudo()
-                        existing_th = TransferHist.search([
-                            ("employee_id", "=", emp.id),
-                            ("start_date", "=", eff_date),
-                            ("to_operating_unit_id", "=", target_ou.id if target_ou else False),
-                        ], limit=1)
-                        if existing_th:
-                            if rec.reason_for_transfer and existing_th.transfer_reason != rec.reason_for_transfer:
-                                existing_th.with_context(skip_job_history_sync=True).write({
-                                    "transfer_reason": rec.reason_for_transfer,
-                                })
-                        else:
-                            TransferHist.with_context(skip_job_history_sync=True).create({
-                                "employee_id": emp.id,
-                                "date": eff_date,
-                                "start_date": eff_date,
-                                "transfer_reason": rec.reason_for_transfer or "Transfer",
-                                "reason_for_movement": "transfer",
-                                "transfer_initiation_type": "self_initiated",
-                                "from_operating_unit_id": rec.current_operating_unit_id.id if rec.current_operating_unit_id else False,
-                                "from_department_id": rec.department_id.id if rec.department_id else False,
-                                "from_job_id": rec.current_job_position_id.id if rec.current_job_position_id else False,
-                                "from_grade_id": rec.current_job_grade_id.id if rec.current_job_grade_id else False,
-                                "to_operating_unit_id": target_ou.id if target_ou else False,
-                                "to_department_id": emp.department_id.id if emp.department_id else False,
-                                "to_job_id": target_pos.id if target_pos else False,
-                                "to_grade_id": target_grade.id if target_grade else False,
-                            })
             except Exception as e:
                 rec.message_post(body=_("Master Data update notification: %s") % str(e))
 
@@ -2526,23 +2463,25 @@ class EmployeeTransferRequest(models.Model):
             ) % {"name": req.name, "days": expiry_days}
             
             # 1. Post to Chatter & In-App Discuss / Inbox Notification
-            partner = req.employee_id.user_id.partner_id if req.employee_id and req.employee_id.user_id else False
+            emp_sudo = req.employee_id.sudo() if req.employee_id else False
+            partner = emp_sudo.user_id.partner_id if (emp_sudo and emp_sudo.user_id) else False
             if partner:
-                req.message_post(
+                req.sudo().message_post(
                     body=body,
+                    author_id=self.env.user.partner_id.id,
                     partner_ids=[partner.id],
                     message_type="notification",
                     subtype_xmlid="mail.mt_comment",
                 )
                 # In-App Discuss Chat Notification
                 try:
-                    channel = self.env["discuss.channel"]._get_or_create_chat(partners_to=[partner.id])
+                    channel = self.env["discuss.channel"].sudo()._get_or_create_chat(partners_to=[partner.id])
                     channel.message_post(body=body, message_type="comment", subtype_xmlid="mail.mt_comment")
                 except Exception:
                     pass
                 # In-App Bus Toast Alert (Pop-up alert in Odoo UI)
                 try:
-                    self.env['bus.bus']._sendone(
+                    self.env['bus.bus'].sudo()._sendone(
                         partner,
                         'notification',
                         {
@@ -2738,15 +2677,17 @@ class EmployeeTransferRequest(models.Model):
 
             # Determine sender: Approver of the transfer request (not the accepting employee)
             approver_user = rec.approved_by_user_id or rec.reviewed_by_user_id or self.env.ref('base.user_admin', raise_if_not_found=False) or self.env.user
-            sender_partner = approver_user.partner_id if approver_user and approver_user.partner_id else self.env.company.partner_id
+            approver_user_sudo = approver_user.sudo() if approver_user else False
+            sender_partner = approver_user_sudo.partner_id if (approver_user_sudo and approver_user_sudo.partner_id) else self.env.company.partner_id
 
             # 1. Post to Chatter with partner mention
-            partner = manager.user_id.partner_id if manager.user_id else False
+            manager_sudo = manager.sudo()
+            partner = manager_sudo.user_id.partner_id if manager_sudo.user_id else False
             if partner:
                 rec.sudo().message_post(
                     body=body,
                     author_id=sender_partner.id,
-                    email_from=sender_partner.email_formatted or (approver_user.email_formatted if approver_user else False),
+                    email_from=sender_partner.email_formatted or (approver_user_sudo.email_formatted if approver_user_sudo else False),
                     partner_ids=[partner.id],
                     message_type="comment",
                     subtype_xmlid="mail.mt_comment",
@@ -2760,7 +2701,7 @@ class EmployeeTransferRequest(models.Model):
                         dm_msg = dm_channel.with_user(approver_user).sudo().message_post(
                             body=body,
                             author_id=sender_partner.id,
-                            email_from=sender_partner.email_formatted or (approver_user.email_formatted if approver_user else False),
+                            email_from=sender_partner.email_formatted or (approver_user_sudo.email_formatted if approver_user_sudo else False),
                             message_type="comment",
                             subtype_xmlid="mail.mt_comment",
                         )
@@ -2783,14 +2724,14 @@ class EmployeeTransferRequest(models.Model):
                         'mail.mail_activity_data_todo',
                         summary=_('Authorize Transfer Release & Handover Clearance for %s') % emp.name,
                         note=Markup(f"<p>Please review and authorize lateral transfer release for <b>{escape(emp.name)}</b> (Request: {escape(rec.name or '')}).</p>"),
-                        user_id=manager.user_id.id,
+                        user_id=manager_sudo.user_id.id,
                         date_deadline=fields.Date.today() + timedelta(days=3),
                     )
                 except Exception as e:
                     _logger.warning("Error scheduling activity for releasing manager: %s", e)
 
             # 3. Email Notification to Supervisor
-            mgr_email = manager.work_email or (manager.user_id.email if manager.user_id else False)
+            mgr_email = manager_sudo.work_email or (manager_sudo.user_id.email if manager_sudo.user_id else False)
             if mgr_email:
                 email_from = sender_partner.email_formatted or self.env.company.email or "noreply@bunnabanksc.com"
                 try:

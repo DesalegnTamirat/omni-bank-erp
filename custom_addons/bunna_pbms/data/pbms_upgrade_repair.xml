@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- On every upgrade: archive empty bad planning cards and recompute stored routing fields -->
+    <function model="pbms.planning.category" name="_pbms_repair_after_upgrade"/>
+</odoo>

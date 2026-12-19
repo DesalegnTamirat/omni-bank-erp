@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="0">
+    <!-- Ensure ir_attachment.location is set to 'db' on install and upgrade without duplicate-key conflict if the row already exists. -->
+    <function model="ir.config_parameter" name="set_param">
+        <value>ir_attachment.location</value>
+        <value>db</value>
+    </function>
+</odoo>

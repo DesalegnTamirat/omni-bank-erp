@@ -212,6 +212,18 @@ class HrPayslip(models.Model):
         string='Days in Current Work Unit',
         default=0
     )
+    old_wage = fields.Float(
+        string='Old Wage',
+        digits=(16, 2),
+        readonly=True,
+        help='Previous monthly wage before mid-period promotion/wage change (or 0.0 for new hire partial payment).'
+    )
+    new_wage = fields.Float(
+        string='New Wage',
+        digits=(16, 2),
+        readonly=True,
+        help='New/current monthly wage used in proportional or partial salary calculation.'
+    )
 
     @api.onchange('period_id')
     def _onchange_period_id(self):
@@ -394,6 +406,27 @@ class HrPayslip(models.Model):
             mail_create_nosubscribe=True,
             no_audit=True,
         ).write({'state': 'done'})
+
+        # Finalize linked disciplinary penalties / refunds and deactivate lines for idempotency
+        AdjLine = self.env['hr.payroll.adjustment.line'].sudo()
+        for slip in slips_to_done:
+            domain = [
+                ('employee_id', '=', slip.employee_id.id),
+                ('active', '=', True),
+                ('adjustment_id.active', '=', True),
+                ('discipline_penalty_ids', '!=', False),
+            ]
+            if slip.period_id:
+                domain.append(('payroll_period_id', '=', slip.period_id.id))
+            adj_lines = AdjLine.search(domain)
+            if adj_lines:
+                ref = slip.number or slip.name
+                pens = adj_lines.mapped('discipline_penalty_ids').filtered(
+                    lambda p: p.state in ('pending', 'transferred')
+                )
+                if pens:
+                    pens.sudo().action_mark_deducted(payslip_reference=ref)
+                adj_lines.with_context(from_api=True).write({'active': False})
         return True
 
     def action_payslip_cancel(self):
@@ -505,9 +538,10 @@ class HrPayslip(models.Model):
         return self.env['hr.version'].search(clause).ids
 
     def _get_permanent_employer_info(self, employee, version, date_from, date_to):
-        """Return (is_eligible, ratio, perm_start_day) for employer 11% Pension (PENSION_BNK) and 2% PF.
-        Employees on probation or non-permanent employment receive 0 until their permanency date,
+        """Return (is_eligible, ratio, perm_start_day) for employer 2% PF.
+        Employees on probation or non-permanent employment receive 0 PF until their permanency date,
         and receive a prorated amount (out of 30 days) if they become permanent mid-period.
+        (Employer 11% Pension PENSION_BNK is calculated even during probation.)
         """
         emp_type = getattr(employee, 'type_of_employment', False)
         if emp_type and emp_type != 'Permanent':
@@ -525,7 +559,7 @@ class HrPayslip(models.Model):
 
         return True, 1.0, 1
 
-    def _detect_employee_movement(self, preloaded_histories=None, preloaded_transfers=None):
+    def _detect_employee_movement(self, preloaded_histories=None, preloaded_transfers=None, preloaded_wage_histories=None, preloaded_supp=None):
         """
         Detects if this payslip requires proportional or partition calculation:
         1. New Hire Partition: Joined mid-period -> paid only for days worked out of 30.
@@ -603,7 +637,139 @@ class HrPayslip(models.Model):
         ], order='start_date asc') if 'hr.employee.transfer.history' in self.env else [])
         period_trans = [t for t in transfers if date_from < (t.start_date or date_from) <= date_to]
 
-        if not period_hist and not period_trans:
+        wage_hists = preloaded_wage_histories.get(emp.id, []) if preloaded_wage_histories is not None else (self.env['hr.wage.history'].sudo().search([
+            ('employee_id', '=', emp.id),
+            ('start_date', '>', date_from),
+            ('start_date', '<=', date_to)
+        ], order='start_date asc, id asc') if 'hr.wage.history' in self.env else [])
+        period_wage = [
+            w for w in wage_hists
+            if date_from < (w.start_date or date_from) <= date_to
+            and (w.old_wage or 0.0) > 0
+            and (w.new_wage or 0.0) > 0
+            and w.old_wage != w.new_wage
+            and getattr(w, 'source_type', False) != 'recruitment'
+        ]
+
+        supp_roles = preloaded_supp.get(emp.id, []) if preloaded_supp is not None else (
+            self.env['supplementary.role'].sudo().search([
+                ('state', 'in', ('approved', 'revoked')),
+                ('delegation_id', '=', False),
+                '|',
+                ('employee_name', '=', emp.id),
+                ('acting_employee', '=', emp.id),
+            ], order='start_date desc, id desc') if 'supplementary.role' in self.env else []
+        )
+        active_supp = False
+        for s in supp_roles:
+            orig_j = getattr(s, 'current_job_position', False)
+            act_j = getattr(s, 'acting_position', False) or getattr(s, 'acting_job_position', False)
+            if s.start_date and s.start_date <= date_to and orig_j and act_j and orig_j.id != act_j.id:
+                active_supp = s
+                break
+
+        # Suppress acting job history logged on acting start_date before 1-month eligibility
+        if active_supp and period_hist:
+            act_j = getattr(active_supp, 'acting_position', False) or getattr(active_supp, 'acting_job_position', False)
+            pay_start_s = getattr(active_supp, 'payment_date_start', False) or (active_supp.start_date + timedelta(days=30))
+            if pay_start_s > date_from:
+                period_hist = [
+                    h for h in period_hist
+                    if not (h.to_job_id and act_j and h.to_job_id.id == act_j.id and h.job_history_start_date == active_supp.start_date)
+                ]
+
+        if not period_hist and not period_trans and not period_wage:
+            if active_supp:
+                orig_j = active_supp.current_job_position
+                act_j = getattr(active_supp, 'acting_position', False) or getattr(active_supp, 'acting_job_position', False)
+                pay_start_s = getattr(active_supp, 'payment_date_start', False) or (active_supp.start_date + timedelta(days=30))
+                rev_d = active_supp.revoked_date if active_supp.state == 'revoked' else False
+
+                if rev_d and rev_d <= pay_start_s:
+                    if current_job and current_job.id == act_j.id:
+                        return {
+                            'is_partition': False,
+                            'is_proportional': False,
+                            'type': 'acting_substantive_only',
+                            'substantive_job': orig_j,
+                            'days_worked': 30,
+                            'note': f"Acting revoked before 1-month eligibility; substantive position {orig_j.name}",
+                        }
+                    return None
+
+                if pay_start_s > date_to:
+                    return {
+                        'is_partition': False,
+                        'is_proportional': False,
+                        'type': 'acting_substantive_only',
+                        'substantive_job': orig_j,
+                        'days_worked': 30,
+                        'note': f"Acting 1st month (< {pay_start_s}); substantive position {orig_j.name}",
+                    }
+
+                if date_from < pay_start_s <= date_to and (not rev_d or rev_d > pay_start_s) and pay_start_s.day > 1:
+                    d_act = pay_start_s.day
+                    ds1 = d_act - 1
+                    ds2 = int(TOTAL_DAYS - ds1)
+                    return {
+                        'is_partition': False,
+                        'is_proportional': True,
+                        'type': 'acting_prop',
+                        'days_worked': 30,
+                        'days_seg1': ds1,
+                        'days_seg2': ds2,
+                        'ratio_seg1': ds1 / TOTAL_DAYS,
+                        'ratio_seg2': ds2 / TOTAL_DAYS,
+                        'start_day': d_act,
+                        'movement_date': pay_start_s,
+                        'wage_seg1': current_wage,
+                        'wage_seg2': current_wage,
+                        'grade_seg1': current_grade,
+                        'grade_seg2': current_grade,
+                        'job_seg1': orig_j,
+                        'job_seg2': act_j,
+                        'ou_seg1': current_ou,
+                        'ou_seg2': current_ou,
+                        'ou_from_id': current_ou.id if current_ou else False,
+                        'ou_to_id': current_ou.id if current_ou else False,
+                        'has_ou_transfer': False,
+                        'wage_changed': False,
+                        'grade_changed': False,
+                        'job_changed': True,
+                        'note': f"Acting 2nd month split on {pay_start_s.strftime('%b %d')}: {orig_j.name} ({ds1}d) -> {act_j.name} ({ds2}d)",
+                    }
+
+                if rev_d and date_from < rev_d <= date_to and rev_d > pay_start_s and rev_d.day > 1:
+                    d_rev = rev_d.day
+                    ds1 = d_rev - 1
+                    ds2 = int(TOTAL_DAYS - ds1)
+                    return {
+                        'is_partition': False,
+                        'is_proportional': True,
+                        'type': 'acting_prop',
+                        'days_worked': 30,
+                        'days_seg1': ds1,
+                        'days_seg2': ds2,
+                        'ratio_seg1': ds1 / TOTAL_DAYS,
+                        'ratio_seg2': ds2 / TOTAL_DAYS,
+                        'start_day': d_rev,
+                        'movement_date': rev_d,
+                        'wage_seg1': current_wage,
+                        'wage_seg2': current_wage,
+                        'grade_seg1': current_grade,
+                        'grade_seg2': current_grade,
+                        'job_seg1': act_j,
+                        'job_seg2': orig_j,
+                        'ou_seg1': current_ou,
+                        'ou_seg2': current_ou,
+                        'ou_from_id': current_ou.id if current_ou else False,
+                        'ou_to_id': current_ou.id if current_ou else False,
+                        'has_ou_transfer': False,
+                        'wage_changed': False,
+                        'grade_changed': False,
+                        'job_changed': True,
+                        'note': f"Acting revoked on {rev_d.strftime('%b %d')}: {act_j.name} ({ds1}d) -> {orig_j.name} ({ds2}d)",
+                    }
             return None  # Fast-path 1: Normal employee, full month
 
         movement_date = None
@@ -654,6 +820,13 @@ class HrPayslip(models.Model):
                 from_job = t.from_job_id
             if t.to_job_id and not period_hist:
                 to_job = t.to_job_id
+
+        if period_wage and not period_hist:
+            w = period_wage[0]
+            if not movement_date or (w.start_date and w.start_date < movement_date):
+                movement_date = w.start_date
+            old_wage = w.old_wage
+            new_wage = w.new_wage
 
         if not movement_date or movement_date.day <= 1:
             return None  # Changed on day 1 -> full month at new role, no split needed
@@ -763,6 +936,28 @@ class HrPayslip(models.Model):
             ], order='start_date asc')
             for t in p_trans:
                 trans_by_emp[t.employee_id.id].append(t)
+
+        wage_hist_by_emp = defaultdict(list)
+        if 'hr.wage.history' in self.env:
+            p_wage = self.env['hr.wage.history'].sudo().search([
+                ('employee_id', 'in', emp_ids),
+            ], order='start_date asc, id asc')
+            for w in p_wage:
+                wage_hist_by_emp[w.employee_id.id].append(w)
+
+        supp_by_emp = defaultdict(list)
+        if 'supplementary.role' in self.env:
+            p_supp = self.env['supplementary.role'].sudo().search([
+                ('state', 'in', ('approved', 'revoked')),
+                ('delegation_id', '=', False),
+                '|',
+                ('employee_name', 'in', emp_ids),
+                ('acting_employee', 'in', emp_ids),
+            ], order='start_date desc, id desc')
+            for s in p_supp:
+                emp_rec = s.employee_name or s.acting_employee
+                if emp_rec:
+                    supp_by_emp[emp_rec.id].append(s)
 
         # 4. Rule cache for the batch
         rules_cache = {}
@@ -901,12 +1096,16 @@ class HrPayslip(models.Model):
                 _rules_cache=rules_cache,
                 _histories_by_emp=hist_by_emp,
                 _transfers_by_emp=trans_by_emp,
+                _wage_histories_by_emp=wage_hist_by_emp,
+                _supp_by_emp=supp_by_emp,
             )._get_payslip_lines(version_ids, payslip.id)
             lines = [(0, 0, line) for line in lines_data]
 
             seg_info = payslip._detect_employee_movement(
                 preloaded_histories=hist_by_emp,
-                preloaded_transfers=trans_by_emp
+                preloaded_transfers=trans_by_emp,
+                preloaded_wage_histories=wage_hist_by_emp,
+                preloaded_supp=supp_by_emp,
             )
             p_type = 'partial' if (seg_info and seg_info.get('is_partition')) else ('proportional' if (seg_info and seg_info.get('is_proportional')) else 'full')
             payslip_write_vals = {
@@ -922,6 +1121,8 @@ class HrPayslip(models.Model):
                 'transfer_to_ou_id': seg_info.get('ou_to_id', False) if seg_info else False,
                 'transfer_days_from': seg_info.get('days_seg1', 0) if seg_info else 0,
                 'transfer_days_to': seg_info.get('days_seg2', 0) if seg_info else 0,
+                'old_wage': seg_info.get('wage_seg1', 0.0) if seg_info else 0.0,
+                'new_wage': seg_info.get('wage_seg2', 0.0) if seg_info else 0.0,
             }
             if payslip.period_id and payslip.period_id.payment_date:
                 if payslip.payment_date != payslip.period_id.payment_date:
@@ -1251,13 +1452,20 @@ class HrPayslip(models.Model):
 
             seg_info = payslip._detect_employee_movement(
                 preloaded_histories=self.env.context.get('_histories_by_emp'),
-                preloaded_transfers=self.env.context.get('_transfers_by_emp')
+                preloaded_transfers=self.env.context.get('_transfers_by_emp'),
+                preloaded_wage_histories=self.env.context.get('_wage_histories_by_emp'),
+                preloaded_supp=self.env.context.get('_supp_by_emp'),
             ) if hasattr(payslip, '_detect_employee_movement') else None
 
+            employee_for_rules = employee
             # Fast-path 2: Wage change only (no grade/job change, no OU transfer)
             if seg_info and seg_info.get('type') == 'wage_only':
                 prop_wage = round(seg_info['wage_seg1'] * seg_info['ratio_seg1'] + seg_info['wage_seg2'] * seg_info['ratio_seg2'], 2)
                 version_for_rules = SegmentVersionProxy(version, wage=prop_wage)
+            elif seg_info and seg_info.get('type') == 'acting_substantive_only':
+                sub_job = seg_info.get('substantive_job')
+                version_for_rules = SegmentVersionProxy(version, job=sub_job)
+                employee_for_rules = SegmentEmployeeProxy(employee, job=sub_job)
             elif seg_info and seg_info.get('is_partition'):
                 part_wage = round(seg_info['wage_seg2'] * seg_info['ratio_seg2'], 2)
                 version_for_rules = SegmentVersionProxy(version, wage=part_wage)
@@ -1269,7 +1477,7 @@ class HrPayslip(models.Model):
                 employee, version, payslip.date_from, payslip.date_to
             ) if hasattr(payslip, '_get_permanent_employer_info') else (True, 1.0, 1)
 
-            localdict = dict(baselocaldict, employee=employee, contract=version_for_rules, adj_lines=emp_adj)
+            localdict = dict(baselocaldict, employee=employee_for_rules, contract=version_for_rules, adj_lines=emp_adj)
 
             for rule in sorted_rules:
                 key = rule.code + '-' + str(version.id)
@@ -1288,7 +1496,7 @@ class HrPayslip(models.Model):
                     # Case 1: Fast-Path 2 (Wage change only)
                     # ─────────────────────────────────────────────────────────
                     if seg_info and seg_info.get('type') == 'wage_only':
-                        if rule.code in ('PENSION_BNK', 'PF'):
+                        if rule.code == 'PF':
                             if not perm_eligible:
                                 amount, qty, rate = 0.0, 1.0, 100.0
                             else:
@@ -1311,7 +1519,7 @@ class HrPayslip(models.Model):
                     # Case 2: New Hire Partition
                     # ─────────────────────────────────────────────────────────
                     elif seg_info and seg_info.get('is_partition'):
-                        if rule.code in ('PENSION_BNK', 'PF'):
+                        if rule.code == 'PF':
                             if not perm_eligible:
                                 amount, qty, rate = 0.0, 1.0, 100.0
                             else:
@@ -1322,7 +1530,7 @@ class HrPayslip(models.Model):
                                 qty, rate = 1.0, 100.0
                         else:
                             amount, qty, rate = rule._compute_rule(localdict)
-                            if rule.code != 'HARDSHIP' and ((rule.category_id and rule.category_id.code == 'ALW') or rule.code in ('HOUSERENT', 'HOUSING', 'SPECIAL_CAR', 'FUEL', 'RA', 'TRANSPORT', 'MOBILE', 'ACTING', 'DISTURB', 'WRAPPING', 'NO_ACCIDENT')):
+                            if rule.code not in ('HARDSHIP', 'DISTURB') and ((rule.category_id and rule.category_id.code == 'ALW') or rule.code in ('HOUSERENT', 'HOUSING', 'SPECIAL_CAR', 'FUEL', 'RA', 'TRANSPORT', 'MOBILE', 'ACTING', 'WRAPPING', 'NO_ACCIDENT')):
                                 amount = round(amount * seg_info['ratio_seg2'], 2)
                         amount_seg1 = 0.0
                         amount_seg2 = amount
@@ -1393,7 +1601,15 @@ class HrPayslip(models.Model):
                             qty = 1.0
                             rate = 100.0
 
-                        elif (rule.category_id and rule.category_id.code == 'ALW') or rule.code in ('HOUSERENT', 'HOUSING', 'SPECIAL_CAR', 'FUEL', 'RA', 'TRANSPORT', 'MOBILE', 'ACTING', 'DISTURB', 'WRAPPING', 'NO_ACCIDENT'):
+                        elif rule.code == 'ACTING' and emp_adj and emp_adj.filtered(
+                            lambda l: (l.code or '').strip().upper() == 'ACTING'
+                            or (l.adjustment_id and (l.adjustment_id.code or '').strip().upper() == 'ACTING')
+                        ):
+                            amount, qty, rate = rule._compute_rule(localdict)
+                            amount_seg1 = 0.0
+                            amount_seg2 = amount
+
+                        elif rule.code != 'DISTURB' and ((rule.category_id and rule.category_id.code == 'ALW') or rule.code in ('HOUSERENT', 'HOUSING', 'SPECIAL_CAR', 'FUEL', 'RA', 'TRANSPORT', 'MOBILE', 'ACTING', 'WRAPPING', 'NO_ACCIDENT')):
                             if not seg_info.get('grade_changed') and not seg_info.get('job_changed'):
                                 a_full, qty, rate = rule._compute_rule(localdict)
                                 amt_1 = round(a_full * r_seg1, 2)
@@ -1427,7 +1643,7 @@ class HrPayslip(models.Model):
                                 basic_combined = round(seg_info['wage_seg1'] * r_seg1 + seg_info['wage_seg2'] * r_seg2, 2)
                                 localdict['categories'].dict['BASIC'] = basic_combined
                                 localdict['BASIC'] = basic_combined
-                        elif rule.code in ('PENSION_BNK', 'PF'):
+                        elif rule.code == 'PF':
                             if not perm_eligible:
                                 amount, qty, rate = 0.0, 1.0, 100.0
                                 amount_seg1, amount_seg2 = 0.0, 0.0
@@ -1459,7 +1675,7 @@ class HrPayslip(models.Model):
                                 else:
                                     amount_seg1 = 0.0
                                     amount_seg2 = amount
-                        elif rule.code in ('PENSION', 'PENSION_EMP'):
+                        elif rule.code in ('PENSION', 'PENSION_EMP', 'PENSION_BNK'):
                             v_p1 = SegmentVersionProxy(version, wage=seg_info['wage_seg1'], grade=seg_info['grade_seg1'], job=seg_info['job_seg1'], ou=seg_info['ou_seg1'])
                             e_p1 = SegmentEmployeeProxy(employee, grade=seg_info['grade_seg1'], job=seg_info['job_seg1'], ou=seg_info['ou_seg1'])
                             ld1 = dict(localdict, employee=e_p1, contract=v_p1, adj_lines=emp_adj, rule=rule, result=None, result_qty=1.0, result_rate=100)
@@ -1503,7 +1719,7 @@ class HrPayslip(models.Model):
                                 amount_seg1 = 0.0
                                 amount_seg2 = amount
                     else:
-                        if rule.code in ('PENSION_BNK', 'PF'):
+                        if rule.code == 'PF':
                             if not perm_eligible:
                                 amount, qty, rate = 0.0, 1.0, 100.0
                             elif perm_ratio < 1.0:
@@ -1851,6 +2067,18 @@ class HrPayslipRun(models.Model):
     transfer_days_to = fields.Integer(
         string='Days in Current Work Unit',
         default=0
+    )
+    old_wage = fields.Float(
+        string='Old Wage',
+        digits=(16, 2),
+        readonly=True,
+        help='Previous monthly wage before mid-period promotion/wage change (or 0.0 for new hire partial payment).'
+    )
+    new_wage = fields.Float(
+        string='New Wage',
+        digits=(16, 2),
+        readonly=True,
+        help='New/current monthly wage used in proportional or partial salary calculation.'
     )
     credit_note = fields.Boolean(string='Credit Note',
                                  help="If its checked, indicates that all payslips generated from here are refund payslips.")

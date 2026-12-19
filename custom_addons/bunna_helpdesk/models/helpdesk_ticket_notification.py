@@ -122,10 +122,22 @@ EVENTS = {
         "sms_param": "bunna_helpdesk.bunna_sms_done_template",
         "sms_default": (
             "Dear {first_name}\n"
-            "Your Bunna Bank ticket {number} has been successfully resolved. Thank you for banking with Bunna Bank! Inquiries: 8501.\n"
-            "Bunna Bank S.C."
+            "Your Bunna Bank ticket {number} has been successfully resolved. Thank you for banking with us! Please rate our service: {survey_url}\n"
+            "Inquiries: 8501. Bunna Bank S.C."
         ),
         "label": "Completion",
+    },
+    "rating": {
+        "stage_xmlid": False,
+        "stage_name": "Resolved",
+        "template_xmlid": "bunna_helpdesk.helpdesk_rating_request_template",
+        "sms_param": "bunna_helpdesk.bunna_sms_rating_template",
+        "sms_default": (
+            "Dear {first_name}\n"
+            "Thank you for contacting Bunna Bank regarding ticket {number}. We value your feedback! Please rate our service: {survey_url}\n"
+            "Inquiries: 8501. Bunna Bank S.C."
+        ),
+        "label": "Rating Survey",
     },
 }
 
@@ -137,6 +149,8 @@ class HelpdeskTicketNotification(models.Model):
     acceptance_email_sent = fields.Boolean(copy=False, readonly=True)
     completion_sms_sent = fields.Boolean(copy=False, readonly=True)
     completion_email_sent = fields.Boolean(copy=False, readonly=True)
+    rating_sms_sent = fields.Boolean(copy=False, readonly=True)
+    rating_email_sent = fields.Boolean(copy=False, readonly=True)
     done_notification_date = fields.Datetime(
         string="Done / Notification Sent Date",
         readonly=True,
@@ -309,13 +323,13 @@ class HelpdeskTicketNotification(models.Model):
     def _bunna_get_stage(self, event):
         """Stage that represents ``event`` (xmlid first, name as fallback)."""
         conf = EVENTS[event]
-        stage = self.env.ref(conf["stage_xmlid"], raise_if_not_found=False)
+        stage = self.env.ref(conf["stage_xmlid"], raise_if_not_found=False) if conf.get("stage_xmlid") else self.env["helpdesk.ticket.stage"].browse()
         if not stage:
             if event == "completion":
                 stage = self.env["helpdesk.ticket.stage"].search(
                     ["|", ("name", "ilike", "resolve"), ("name", "ilike", "resolved")], limit=1
                 )
-            if not stage:
+            if not stage and conf.get("stage_name"):
                 stage = self.env["helpdesk.ticket.stage"].search(
                     [("name", "ilike", conf["stage_name"])], limit=1
                 )
@@ -330,7 +344,7 @@ class HelpdeskTicketNotification(models.Model):
                 return "acceptance"
             elif stage.sms_template_type == "resolved":
                 return "completion"
-        for event in EVENTS:
+        for event in ("acceptance", "completion"):
             if stage == self._bunna_get_stage(event):
                 return event
         stage_name = (stage.name or "").lower()
@@ -356,30 +370,59 @@ class HelpdeskTicketNotification(models.Model):
             return super().write(vals)
         old_stages = {t.id: t.stage_id for t in self}
         res = super().write(vals)
+        pending_stage_notifs = []
+        reopened_tickets = self.browse()
+        done_tickets = self.browse()
         for ticket in self:
             old, new = old_stages.get(ticket.id), ticket.stage_id
             if old == new:
                 continue  # unrelated update / same stage: nothing to send
             if old and (old.name == "Done" or old.closed) and new and not new.closed and new.name != "Done":
-                # re-opened: a later completion is a new completion
-                ticket.with_context(mail_notrack=True).sudo().write(
-                    {
-                        "completion_sms_sent": False,
-                        "completion_email_sent": False,
-                        "done_sent_channel": False,
-                        "done_notification_date": False,
-                    }
-                )
+                reopened_tickets |= ticket
             elif new and new.name == "Done" and not ticket.done_notification_date:
-                ticket.with_context(mail_notrack=True).sudo().write({
-                    "done_notification_date": fields.Datetime.now(),
-                })
+                done_tickets |= ticket
             # Automatic notification if stage has enable_sms configured
             if new and getattr(new, "enable_sms", False) and not self.env.context.get("bunna_skip_notifications"):
                 evt = ticket._bunna_stage_event(new)
                 if evt:
                     ch = getattr(new, "notification_channel", "sms") or "sms"
-                    ticket._bunna_send_notifications(evt, channels=(ch,))
+                    pending_stage_notifs.append((ticket.id, evt, ch))
+
+        if reopened_tickets:
+            # re-opened: a later completion is a new completion
+            reopened_tickets.with_context(mail_notrack=True).sudo().write({
+                "completion_sms_sent": False,
+                "completion_email_sent": False,
+                "done_sent_channel": False,
+                "done_notification_date": False,
+            })
+        if done_tickets:
+            done_tickets.with_context(mail_notrack=True).sudo().write({
+                "done_notification_date": fields.Datetime.now(),
+            })
+
+        if pending_stage_notifs:
+            if odoo_module.current_test or getattr(threading.current_thread(), "testing", False):
+                for tid, evt, ch in pending_stage_notifs:
+                    self.browse(tid)._bunna_send_notifications(evt, channels=(ch,))
+            else:
+                db_name = self.env.cr.dbname
+
+                def _bg_stage_notify(items=list(pending_stage_notifs), db=db_name):
+                    try:
+                        from odoo import SUPERUSER_ID, api
+                        from odoo.modules.registry import Registry
+                        with Registry(db).cursor() as fresh_cr:
+                            f_env = api.Environment(fresh_cr, SUPERUSER_ID, {})
+                            for tid, evt, ch in items:
+                                rec = f_env["helpdesk.ticket"].browse(tid).exists()
+                                if rec:
+                                    rec._bunna_send_notifications(evt, channels=(ch,))
+                            fresh_cr.commit()
+                    except Exception as err:
+                        _logger.warning("Post-commit stage notification dispatch failed: %s", err)
+
+                self.env.cr.postcommit.add(lambda: threading.Thread(target=_bg_stage_notify, daemon=True).start())
         return res
 
     def _track_template(self, tracking):
@@ -483,6 +526,13 @@ class HelpdeskTicketNotification(models.Model):
         # Resolve responsible / escalated operating unit name
         ou_name = self._bunna_get_notification_operating_unit_name()
 
+        survey_url = ""
+        if event in ("completion", "rating") or "{survey_url}" in template or "{rating_url}" in template:
+            try:
+                _tok, survey_url = self._get_or_create_rating_survey_url()
+            except Exception:
+                survey_url = ""
+
         values = {
             "reference": self.number or "",
             "number": self.number or "",
@@ -494,11 +544,16 @@ class HelpdeskTicketNotification(models.Model):
             "operating_unit_name": ou_name,
             "escalated_operating_unit": ou_name,
             "bank_hotline": "8501",
+            "survey_url": survey_url,
+            "rating_url": survey_url,
         }
         # plain placeholder replacement: no attribute access / format-spec tricks
         body = re.sub(
             r"\{(\w+)\}", lambda m: str(values.get(m.group(1), m.group(0))), template
         ).strip()
+        # Ensure Resolved/Done and Rating SMS always carry the public rating link even if DB template param predates it
+        if event in ("completion", "rating") and survey_url and survey_url not in body:
+            body = f"{body}\nRate our service: {survey_url}"
         # Clean up any leftover double spaces
         body = re.sub(r" +", " ", body)
         return body
@@ -558,7 +613,11 @@ class HelpdeskTicketNotification(models.Model):
         if not email:
             _logger.warning("Ticket %s: customer has no valid email, email skipped.", self.number)
             return {"success": False, "skipped": True, "detail": _("Customer email is missing or invalid.")}
-        template = self.env.ref(EVENTS[event]["template_xmlid"], raise_if_not_found=False)
+        template = (
+            self.team_id.rating_template_id
+            if event == "rating" and self.team_id and self.team_id.rating_template_id
+            else self.env.ref(EVENTS[event]["template_xmlid"], raise_if_not_found=False)
+        )
         if not template:
             _logger.error("Email template %s not found.", EVENTS[event]["template_xmlid"])
             return {"success": False, "skipped": False, "detail": _("Email template not found.")}
@@ -725,15 +784,16 @@ class HelpdeskTicketNotification(models.Model):
     def _bunna_manual_notify(self, event, channels=("sms", "email")):
         stage = self._bunna_get_stage(event)
         summary = {}
-        for ticket in self:
-            # 1. Preserve current stage if it already represents this event (e.g. Escalated / Resolved);
-            #    only transition to the default target stage when coming from an earlier/non-matching stage.
-            current_event = ticket._bunna_stage_event(ticket.stage_id)
-            if current_event != event and stage and ticket.stage_id != stage:
-                ticket.with_context(bunna_skip_notifications=True).write({"stage_id": stage.id})
-                current_event = ticket._bunna_stage_event(ticket.stage_id)
+        to_transition = self.filtered(
+            lambda t: t._bunna_stage_event(t.stage_id) != event and stage and t.stage_id != stage
+        )
+        if to_transition:
+            to_transition.with_context(bunna_skip_notifications=True).write({"stage_id": stage.id})
 
-            # 2. Check and verify ticket status matches the expected event before dispatching
+        notified_tickets = self.browse()
+        for ticket in self:
+            # 1. Verify ticket status matches the expected event before dispatching
+            current_event = ticket._bunna_stage_event(ticket.stage_id)
             if current_event != event:
                 _logger.warning(
                     "Ticket %s status check: stage '%s' does not match event '%s'. Notification skipped.",
@@ -741,19 +801,21 @@ class HelpdeskTicketNotification(models.Model):
                 )
                 continue
 
-            # 3. Send notification AFTER ticket status is confirmed in the target stage
+            # 2. Send notification AFTER ticket status is confirmed in the target stage
             summary.update(ticket._bunna_send_notifications(event, channels=channels))
+            notified_tickets |= ticket
 
-            # 4. Enforce single channel rule: mark flags and record sent channel
+        # 3. Batch mark flags and record sent channel
+        if notified_tickets:
             chosen = channels[0] if channels else "sms"
             if event == "acceptance":
-                ticket.with_context(mail_notrack=True, bunna_skip_notifications=True).sudo().write({
+                notified_tickets.with_context(mail_notrack=True, bunna_skip_notifications=True).sudo().write({
                     "acceptance_sms_sent": True,
                     "acceptance_email_sent": True,
                     "acceptance_sent_channel": chosen,
                 })
             elif event == "completion":
-                ticket.with_context(mail_notrack=True, bunna_skip_notifications=True).sudo().write({
+                notified_tickets.with_context(mail_notrack=True, bunna_skip_notifications=True).sudo().write({
                     "completion_sms_sent": True,
                     "completion_email_sent": True,
                     "done_sent_channel": chosen,

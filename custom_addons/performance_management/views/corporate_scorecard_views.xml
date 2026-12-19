@@ -210,6 +210,7 @@
                                     <group class="m-0 p-0">
                                         <field name="name" string="Planning Name" readonly="1"/>
                                         <field name="employee_id" options="{'no_create': True, 'no_open': True}" readonly="state != 'draft' or is_current_employee"/>
+                                        <field name="job_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="company_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="operating_unit_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="department_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
@@ -233,7 +234,6 @@
                                         <field name="date_start" string="Period Start Date" readonly="state != 'draft' or is_current_employee" required="1"/>
                                         <field name="date_end" string="Period End Date" readonly="state != 'draft' or is_current_employee" required="1"/>
                                         <field name="accept_by" string="Accept By Deadline" readonly="state != 'draft' or is_current_employee"/>
-                                        <field name="job_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="total_weight" string="Total Weight" readonly="1"/>
                                     </group>
                                 </div>

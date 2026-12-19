@@ -1,38 +1,305 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- ── Audit Config: Form View ──────────────────────────────────────── -->
+    <!-- ── Standalone Audit Trail Settings Form (Clean Spacious UI) ──────── -->
     <record id="view_audit_config_form" model="ir.ui.view">
         <field name="name">audit.config.form</field>
         <field name="model">audit.config</field>
         <field name="arch" type="xml">
-            <form string="Audit Trail Configuration">
+            <form string="Audit Trail Settings">
+                <header>
+                    <button name="action_sync_models"
+                            string="Sync Business Models"
+                            type="object"
+                            class="btn-secondary"
+                            icon="fa-refresh"/>
+                    <button name="action_archive_expired_logs_now"
+                            string="Archive Expired Logs Now"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-archive"/>
+                    <button name="action_archive_all_logs_now"
+                            string="Archive All Active Logs Now"
+                            type="object"
+                            class="btn-warning"
+                            icon="fa-fast-forward"
+                            confirm="This will immediately move ALL active audit logs into Audit History even if their retention expiry date has not been reached. Continue?"/>
+                </header>
                 <sheet>
-                    <div class="oe_title">
-                        <h1>
-                            <field name="name"/>
-                        </h1>
+                    <!-- Clean Bunna Coffee Settings Banner -->
+                    <div class="mb-4 p-3 rounded-3 d-flex align-items-center justify-content-between flex-wrap gap-2"
+                         style="background:#3B2F2F;color:#FDFBF7;border-bottom:4px solid #A07855;">
+                        <div>
+                            <div style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#D4B996;font-weight:700;">
+                                Bunna Bank S.C. · Audit Governance Console
+                            </div>
+                            <h2 class="mb-0 mt-1" style="color:#FDFBF7;font-weight:700;">
+                                <field name="name" class="oe_inline" style="color:#FDFBF7;"/>
+                            </h2>
+                        </div>
+                        <div class="d-flex align-items-center gap-3">
+                            <span class="badge rounded-pill px-3 py-2" style="background:#A07855;color:#FDFBF7;">
+                                Cycle #<field name="audit_profile_validation_cycle" readonly="1" class="oe_inline"/>
+                            </span>
+                            <button name="%(action_audit_help_client)d"
+                                    string="Help &amp; Guide"
+                                    type="action"
+                                    class="btn btn-sm"
+                                    style="background:#FDFBF7;color:#3B2F2F;font-weight:600;border-radius:8px;"
+                                    icon="fa-question-circle"/>
+                        </div>
                     </div>
-                    <group>
-                        <group string="Automatic Model Sync &amp; Tracking Control">
-                            <field name="audit_trail_enabled" widget="boolean_toggle" string="Enable Audit Trail &amp; Auto-Sync Models"/>
-                        </group>
-                    </group>
-                    <div class="alert alert-info mt-3" role="alert">
-                        <strong>Automatic Synchronization &amp; Resource Management:</strong>
-                        <ul class="mb-0 ps-3 mt-1">
-                            <li>When <b>Enable Audit Trail &amp; Auto-Sync Models</b> is toggled <b>ON</b>, the system automatically discovers and synchronizes all business models into Audit Rules and starts activity tracking without manual intervention.</li>
-                            <li>When toggled <b>OFF</b>, all audit logging activities stop immediately across all models to optimize performance and conserve database storage space.</li>
-                        </ul>
-                    </div>
+
+                    <notebook>
+                        <!-- Tab 1: General & Log Retention -->
+                        <page string="General &amp; Log Retention" name="general_retention">
+                            <div class="row g-3 mt-1">
+                                <div class="col-lg-6">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-sliders me-2" style="color:#A07855;"/>Tracking &amp; System Filtering
+                                        </h5>
+                                        <group>
+                                            <field name="audit_trail_enabled" widget="boolean_toggle"/>
+                                            <field name="audit_exclude_odoobot_logs" widget="boolean_toggle"/>
+                                            <field name="audit_exclude_import_logs" widget="boolean_toggle"/>
+                                        </group>
+                                        <div class="alert alert-info mb-0 mt-2" role="alert" style="font-size:12.5px;">
+                                            <strong>OdooBot Filter:</strong> Keeping <b>Exclude OdooBot Automated Logs</b> enabled prevents
+                                            background cron noise from flooding active logs while preserving human user actions,
+                                            cron execution history, retention runs, and module lifecycle events.
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-lg-6">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-archive me-2" style="color:#A07855;"/>Log Retention &amp; Immediate Archival
+                                        </h5>
+                                        <group>
+                                            <field name="audit_retention_days"/>
+                                        </group>
+                                        <div class="d-flex flex-wrap gap-2 mt-3">
+                                            <button name="action_archive_expired_logs_now"
+                                                    string="Archive Expired Logs Now"
+                                                    type="object"
+                                                    class="btn-primary btn-sm"
+                                                    icon="fa-archive"/>
+                                            <button name="action_archive_all_logs_now"
+                                                    string="Archive All Logs Now (Before Expiry)"
+                                                    type="object"
+                                                    class="btn-warning btn-sm"
+                                                    icon="fa-fast-forward"
+                                                    confirm="Move ALL active audit logs into Audit History immediately, even before the retention expiry date?"/>
+                                        </div>
+                                        <div class="text-muted mt-2" style="font-size:12px;">
+                                            Use <b>Archive Expired Logs Now</b> to archive logs older than the configured retention days,
+                                            or <b>Archive All Logs Now</b> to migrate every active log into Audit History immediately.
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </page>
+
+                        <!-- Tab 2: Privacy Policy Agreement -->
+                        <page string="Privacy Policy Agreement" name="privacy_policy">
+                            <div class="row g-3 mt-1">
+                                <div class="col-lg-6">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-shield me-2" style="color:#A07855;"/>First-Login Gate Configuration
+                                        </h5>
+                                        <group>
+                                            <field name="audit_privacy_policy_enabled" widget="boolean_toggle"/>
+                                            <field name="audit_privacy_policy_title" invisible="not audit_privacy_policy_enabled"/>
+                                            <field name="audit_privacy_policy_logo"
+                                                   widget="image"
+                                                   options="{'size': [96, 96]}"
+                                                   invisible="not audit_privacy_policy_enabled"/>
+                                        </group>
+                                    </div>
+                                </div>
+                                <div class="col-lg-6" invisible="not audit_privacy_policy_enabled">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-code-fork me-2" style="color:#A07855;"/>Policy Versioning &amp; Re-acceptance
+                                        </h5>
+                                        <group>
+                                            <field name="audit_privacy_policy_version"/>
+                                        </group>
+                                        <div class="mt-2">
+                                            <button name="action_require_privacy_reacceptance"
+                                                    string="Require Re-acceptance (Bump Version)"
+                                                    type="object"
+                                                    class="btn-warning btn-sm"
+                                                    icon="fa-repeat"
+                                                    confirm="This will increment the Privacy Policy version and require all users to re-accept on their next login. Continue?"/>
+                                        </div>
+                                        <div class="text-muted mt-2" style="font-size:12px;">
+                                            Incrementing the policy version automatically gates all internal users until they accept the updated agreement.
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="mt-3 p-3 border rounded-3 bg-white" style="border-color:#D4B996 !important;"
+                                 invisible="not audit_privacy_policy_enabled">
+                                <h5 class="fw-bold mb-2 pb-2 border-bottom" style="color:#3B2F2F;">
+                                    <i class="fa fa-file-text-o me-2" style="color:#A07855;"/>Privacy Policy Content (Displayed on Login Gate)
+                                </h5>
+                                <div style="min-height:220px;">
+                                    <field name="audit_privacy_policy_content" nolabel="1"/>
+                                </div>
+                            </div>
+                        </page>
+
+                        <!-- Tab 3: Employee Profile Data Confirmation -->
+                        <page string="Profile Data Confirmation" name="profile_confirmation">
+                            <div class="row g-3 mt-1">
+                                <div class="col-lg-6">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-check-square-o me-2" style="color:#A07855;"/>Validation Gate &amp; Cycle Control
+                                        </h5>
+                                        <group>
+                                            <field name="audit_profile_validation_enabled" widget="boolean_toggle"/>
+                                            <field name="audit_profile_chat_push_enabled" widget="boolean_toggle"/>
+                                            <field name="audit_profile_validation_cycle" readonly="1"/>
+                                        </group>
+                                        <div class="d-flex flex-wrap gap-2 mt-2">
+                                            <button name="action_push_profile_chat_notifications"
+                                                    string="Push Chat Notifications Now"
+                                                    type="object"
+                                                    class="btn-primary btn-sm"
+                                                    icon="fa-comments"/>
+                                            <button name="action_reset_profile_confirmation_cycle"
+                                                    string="Reset Confirmation Cycle"
+                                                    type="object"
+                                                    class="btn-secondary btn-sm"
+                                                    icon="fa-refresh"
+                                                    confirm="Start a new Profile Validation Cycle for all active employees?"/>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-lg-6">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-bell me-2" style="color:#A07855;"/>Discrepancy Escalation &amp; Fields
+                                        </h5>
+                                        <group>
+                                            <field name="audit_profile_show_salary" widget="boolean_toggle"/>
+                                            <field name="audit_profile_confirmation_logo"
+                                                   widget="image"
+                                                   options="{'size': [96, 96]}"/>
+                                        </group>
+                                        <div class="mb-2">
+                                            <label for="audit_discrepancy_recipient_ids" class="fw-semibold d-block mb-1" style="color:#3B2F2F;"/>
+                                            <field name="audit_discrepancy_recipient_ids"
+                                                   widget="many2many_tags"
+                                                   options="{'no_create': True}"
+                                                   placeholder="Select HR / Audit employees to notify via Chat on discrepancy..."/>
+                                            <small class="text-muted d-block mt-1">
+                                                These employees receive direct Odoo Chat alerts with employee details, notes, and record link whenever a discrepancy is reported.
+                                            </small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Selectable Employee Fields -->
+                            <div class="mt-3 p-3 border rounded-3 bg-white" style="border-color:#D4B996 !important;">
+                                <h5 class="fw-bold mb-2 pb-2 border-bottom" style="color:#3B2F2F;">
+                                    <i class="fa fa-list-ul me-2" style="color:#A07855;"/>Selectable Employee Fields to Revalidate
+                                </h5>
+                                <field name="audit_profile_field_ids"
+                                       widget="many2many_tags"
+                                       options="{'no_create': True}"
+                                       nolabel="1"
+                                       placeholder="Choose hr.employee fields displayed on the confirmation page..."/>
+                            </div>
+
+                            <!-- First-Time vs Post-Update Confirmation Messages -->
+                            <div class="row g-3 mt-1">
+                                <div class="col-lg-6">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-user-check me-2" style="color:#A07855;"/>First-Time / Standard Confirmation Content
+                                        </h5>
+                                        <group>
+                                            <field name="audit_profile_confirmation_title" string="Title"/>
+                                        </group>
+                                        <div class="mt-2">
+                                            <label for="audit_profile_confirmation_intro" class="fw-semibold d-block mb-1" style="color:#3B2F2F;"/>
+                                            <field name="audit_profile_confirmation_intro" nolabel="1"/>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-lg-6">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-refresh me-2" style="color:#A07855;"/>Post-Update / Second-Time Content
+                                        </h5>
+                                        <group>
+                                            <field name="audit_profile_revalidation_title" string="Post-Update Title"/>
+                                        </group>
+                                        <div class="mt-2">
+                                            <label for="audit_profile_revalidation_intro" class="fw-semibold d-block mb-1" style="color:#3B2F2F;"/>
+                                            <field name="audit_profile_revalidation_intro" nolabel="1"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </page>
+
+                        <!-- Tab 4: Deletion Policies (Existing) -->
+                        <page string="Deletion Policies" name="module_policies">
+                            <group>
+                                <group string="Centralized Deletion Policy Control">
+                                    <field name="deletion_policy_enabled" widget="boolean_toggle"/>
+                                    <field name="default_delete_policy" invisible="not deletion_policy_enabled"/>
+                                </group>
+                                <group>
+                                    <div class="d-flex gap-2">
+                                        <button name="action_sync_modules"
+                                                string="Sync Installed Modules"
+                                                type="object"
+                                                class="btn-secondary btn-sm"
+                                                icon="fa-refresh"/>
+                                        <button name="action_open_module_policies"
+                                                string="Manage Module Deletion Policies"
+                                                type="object"
+                                                class="btn-secondary btn-sm"
+                                                icon="fa-shield"/>
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="module_policy_ids"
+                                   invisible="not deletion_policy_enabled"
+                                   context="{'default_config_id': id}">
+                                <list editable="bottom"
+                                      decoration-danger="delete_policy == 'permanent'"
+                                      decoration-warning="delete_policy == 'block'"
+                                      decoration-info="delete_policy == 'soft_or_permanent'">
+                                    <field name="name" string="Module" readonly="1"/>
+                                    <field name="module_name" string="Technical Name" readonly="1"/>
+                                    <field name="application" widget="boolean" readonly="1" optional="show"/>
+                                    <field name="delete_policy"/>
+                                    <field name="effective_policy" widget="badge" optional="show"/>
+                                    <field name="notes" optional="show"/>
+                                    <field name="active" widget="boolean_toggle" optional="show"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
                 </sheet>
             </form>
         </field>
     </record>
 
-    <!-- Server Action to load/open the singleton Audit Config record directly -->
+    <!-- Server Action to load/open the standalone Audit Settings form directly -->
     <record id="action_audit_config" model="ir.actions.server">
-        <field name="name">Audit Trail Configuration</field>
+        <field name="name">Audit Trail Settings</field>
         <field name="model_id" ref="model_audit_config"/>
         <field name="state">code</field>
         <field name="code">

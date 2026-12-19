@@ -4,20 +4,25 @@ import logging
 
 _logger = logging.getLogger(__name__)
 
+_LOOKUP = 'resl.guarantor.lookup'
+_LOAN = 'resl.loan'
+_EMPLOYEE = 'hr.employee'
+_VALIDATIONS = 'resl.validations'
+
 
 class ReslGuarantorLookup(models.TransientModel):
-    _name = 'resl.guarantor.lookup'
+    _name = _LOOKUP
     _description = 'Guarantor Employee Lookup Wizard'
 
-    loan_id = fields.Many2one('resl.loan', string='Loan')
+    loan_id = fields.Many2one(_LOAN, string='Loan')
     employee_id = fields.Many2one(
-        'hr.employee', string='Select Employee',
+        _EMPLOYEE, string='Select Employee',
         help="Pick the employee you want as guarantor. He/she is added to the "
              "list below with the eligibility result; then click "
              "'Select as Guarantor'.",
     )
     borrower_id = fields.Many2one(
-        'hr.employee', string='Borrower', compute='_compute_borrower_id',
+        _EMPLOYEE, string='Borrower', compute='_compute_borrower_id',
         help="The requester. He/she cannot guarantee his/her own request.",
     )
     notice = fields.Char(string='Notice', readonly=True)
@@ -88,7 +93,7 @@ class ReslGuarantorLookup(models.TransientModel):
             # a guarantor that is being replaced is not one of the selected ones
             and not l.is_superseded
         )
-        needs_second = self.env['resl.validations'].guarantor_slot_state(loan) == 'needs_second'
+        needs_second = self.env[_VALIDATIONS].guarantor_slot_state(loan) == 'needs_second'
         note = (
             _("Selected - waiting for the second guarantor") if needs_second
             else _("Selected")
@@ -116,7 +121,7 @@ class ReslGuarantorLookup(models.TransientModel):
         # still missing): list it straight away.
         loan_id = res.get('loan_id') or self.env.context.get('default_loan_id')
         if loan_id:
-            loan = self.env['resl.loan'].browse(loan_id).exists()
+            loan = self.env[_LOAN].browse(loan_id).exists()
             if 'line_ids' in fields_list:
                 rows = self._selected_rows(loan) if loan else []
                 if rows:
@@ -135,67 +140,90 @@ class ReslGuarantorLookup(models.TransientModel):
                 else self.env.user.employee_id
             )
 
+    def _borrower_employee(self):
+        """The requester: the loan's employee, or the current user's own
+        employee record while the request is not saved yet."""
+        loan = self.loan_id
+        return loan.employee_id if loan and loan.employee_id else self.env.user.employee_id
+
+    def _taken_guarantor_ids(self):
+        """A rejected (or replaced/separated) line no longer counts as
+        "already registered": the employee can be re-selected for the same
+        request. Only a draft/pending/accepted line still blocks."""
+        loan = self.loan_id
+        if not loan:
+            return set()
+        return set(
+            loan.guarantor_line_ids.filtered(
+                lambda l: l.state not in ('rejected', 'replaced', 'separated')
+            ).mapped('guarantor_id').ids
+        )
+
+    def _eligibility_result(self, emp, borrower_emp, virtual_loan, taken_ids, has_active_guarantor):
+        """(ok, note) for ONE candidate."""
+        loan = self.loan_id
+        validations = self.env[_VALIDATIONS]
+        if borrower_emp and emp.id == borrower_emp.id:
+            return False, _("The requester cannot be his/her own guarantor")
+        if emp.id in taken_ids:
+            return False, _("Already registered as a guarantor for this loan")
+        if has_active_guarantor:
+            return False, _("This request already has a guarantor")
+        if loan:
+            ok, note = validations.guarantor_eligibility(loan, emp, exclude_loan_id=loan.id)
+            return ok, note
+        if virtual_loan:
+            # Brand-new, unsaved request: judge the candidate against an
+            # in-memory loan for the borrower so the same rules (salary,
+            # service, contract...) show up right after picking the employee.
+            try:
+                ok, note = validations.guarantor_eligibility(virtual_loan, emp)
+            except Exception:
+                _logger.exception("Eligibility check failed for %s on a new request", emp.id)
+                return True, ""
+            return ok, note
+        return True, ""
+
+    def _needs_another_guarantor(self, emp, borrower_emp, virtual_loan):
+        """Two-guarantor rule: True when choosing this person means the
+        request will need a second guarantor. Used to word the list neutrally
+        (no salary figures shown)."""
+        loan = self.loan_id
+        ref_loan = loan or virtual_loan
+        if not ref_loan or not borrower_emp:
+            return False
+        if loan and self.env[_VALIDATIONS].guarantor_slot_state(loan) == 'needs_second':
+            return False
+        b_wage = float(ref_loan._employee_current_wage(borrower_emp.sudo()) or 0.0)
+        g_wage = float(ref_loan._employee_current_wage(emp.sudo()) or 0.0)
+        return bool(b_wage and g_wage < b_wage)
+
     def _build_row(self, emp):
         """Eligibility row for ONE candidate, judged with the same rules that
         are enforced when a guarantor is selected (FR-RESL-007 / 18.2:
         permanent staff, active contract, 3+ months service, retirement,
         disciplinary/suspension, max 2 guarantees)."""
         self.ensure_one()
-        Validations = self.env['resl.validations']
         loan = self.loan_id
-        borrower_emp = (
-            loan.employee_id if loan and loan.employee_id else self.env.user.employee_id
-        )
-        # A rejected (or replaced/separated) line no longer counts as
-        # "already registered": the employee can be re-selected for the same
-        # request. Only a draft/pending/accepted line still blocks.
-        taken_ids = set(
-            loan.guarantor_line_ids.filtered(
-                lambda l: l.state not in ('rejected', 'replaced', 'separated')
-            ).mapped('guarantor_id').ids
-        ) if loan else set()
+        borrower_emp = self._borrower_employee()
+        taken_ids = self._taken_guarantor_ids()
         # One guarantor per request, unless a second is needed to cover the
         # borrower's salary (see guarantor_slot_state): once "full", nobody
         # else can be added.
         has_active_guarantor = bool(
-            loan and Validations.guarantor_slot_state(loan) == 'full'
+            loan and self.env[_VALIDATIONS].guarantor_slot_state(loan) == 'full'
         )
         virtual_loan = (
-            self.env['resl.loan'].new({'employee_id': borrower_emp.id})
+            self.env[_LOAN].new({'employee_id': borrower_emp.id})
             if (not loan and borrower_emp) else False
         )
-        if borrower_emp and emp.id == borrower_emp.id:
-            ok, note = False, _("The requester cannot be his/her own guarantor")
-        elif emp.id in taken_ids:
-            ok, note = False, _("Already registered as a guarantor for this loan")
-        elif has_active_guarantor:
-            ok, note = False, _("This request already has a guarantor")
-        elif loan:
-            ok, note = Validations.guarantor_eligibility(loan, emp, exclude_loan_id=loan.id)
-        elif virtual_loan:
-            # Brand-new, unsaved request: judge the candidate against an
-            # in-memory loan for the borrower so the same rules (salary,
-            # service, contract...) show up right after picking the employee.
-            try:
-                ok, note = Validations.guarantor_eligibility(virtual_loan, emp)
-            except Exception:
-                _logger.exception("Eligibility check failed for %s on a new request", emp.id)
-                ok, note = True, ""
-        else:
-            ok, note = True, ""
+        ok, note = self._eligibility_result(
+            emp, borrower_emp, virtual_loan, taken_ids, has_active_guarantor
+        )
         eligible_note = _("Eligible")
-        if ok and not has_active_guarantor:
-            # Two-guarantor rule: if choosing this person means the request
-            # will need a second guarantor, say so right in the list. Worded
-            # neutrally on purpose: no salary figures shown.
-            ref_loan = loan or virtual_loan
-            if ref_loan and borrower_emp and not (
-                loan and Validations.guarantor_slot_state(loan) == 'needs_second'
-            ):
-                b_wage = float(ref_loan._employee_current_wage(borrower_emp.sudo()) or 0.0)
-                g_wage = float(ref_loan._employee_current_wage(emp.sudo()) or 0.0)
-                if b_wage and g_wage < b_wage:
-                    eligible_note = _("Eligible, but you need to select another guarantor")
+        if (ok and not has_active_guarantor
+                and self._needs_another_guarantor(emp, borrower_emp, virtual_loan)):
+            eligible_note = _("Eligible, but you need to select another guarantor")
         return {
             'employee_id': emp.id,
             'name': emp.name,
@@ -232,7 +260,7 @@ class ReslGuarantorLookup(models.TransientModel):
         if not loan:
             # New form: picking a guarantor creates the draft request
             # (same as pressing Save would).
-            loan = self.env['resl.loan'].create({
+            loan = self.env[_LOAN].create({
                 'custom_saved': True,
             })
             wizard.write({'loan_id': loan.id, 'loan_created_here': True})
@@ -242,7 +270,7 @@ class ReslGuarantorLookup(models.TransientModel):
         if not loan.custom_saved:
             loan.sudo().write({'custom_saved': True})
 
-        # A line the requester deleted earlier is only flagged (del_flag), so
+        # A line the requester deleted earlier is only flagged (archive_flag), so
         # it is revived below instead of duplicated.
         existing_line = loan.with_context(active_test=False).guarantor_line_ids.filtered(
             lambda l: l.guarantor_id == employee
@@ -265,8 +293,8 @@ class ReslGuarantorLookup(models.TransientModel):
         # One guarantor, or two when the first one's salary alone does not
         # cover the borrower (never more). Checked here too because a rejected
         # line is revived below without going through create().
-        self.env['resl.validations'].ensure_can_add_guarantor(loan)
-        self.env['resl.validations'].ensure_guarantor_is_eligible(
+        self.env[_VALIDATIONS].ensure_can_add_guarantor(loan)
+        self.env[_VALIDATIONS].ensure_guarantor_is_eligible(
             loan, employee, exclude_loan_id=loan.id
         )
 
@@ -299,7 +327,7 @@ class ReslGuarantorLookup(models.TransientModel):
         # the borrower, nothing was sent. KEEP THE DIALOG OPEN so the requester
         # can pick the second guarantor straight away, and tell them so.
         loan.invalidate_recordset()
-        if self.env['resl.validations'].guarantor_slot_state(loan) == 'needs_second':
+        if self.env[_VALIDATIONS].guarantor_slot_state(loan) == 'needs_second':
             wizard.notice = _(
                 "%s was added, but you need to select another guarantor. "
                 "Select the second guarantor below; the request is sent to both "
@@ -309,7 +337,7 @@ class ReslGuarantorLookup(models.TransientModel):
             wizard._refresh_selected_lines()
             return {
                 'type': 'ir.actions.act_window',
-                'res_model': 'resl.guarantor.lookup',
+                'res_model': _LOOKUP,
                 'res_id': wizard.id,
                 'view_mode': 'form',
                 'target': 'new',
@@ -340,7 +368,7 @@ class ReslGuarantorLookup(models.TransientModel):
         self.employee_id = False
         return {
             'type': 'ir.actions.act_window',
-            'res_model': 'resl.guarantor.lookup',
+            'res_model': _LOOKUP,
             'res_id': self.id,
             'view_mode': 'form',
             'target': 'new',
@@ -351,11 +379,11 @@ class ReslGuarantorLookupLine(models.TransientModel):
     _name = 'resl.guarantor.lookup.line'
     _description = 'Guarantor Lookup Result Line'
 
-    wizard_id = fields.Many2one('resl.guarantor.lookup', string='Wizard', ondelete='cascade')
+    wizard_id = fields.Many2one(_LOOKUP, string='Wizard', ondelete='cascade')
     # Not readonly on purpose: these rows are created by the wizard's onchange
     # (employee picked in the dropdown) and the web client does not send
     # readonly fields back when it saves. The list shows them read-only.
-    employee_id = fields.Many2one('hr.employee', string='Employee')
+    employee_id = fields.Many2one(_EMPLOYEE, string='Employee')
     name = fields.Char(string='Employee Name')
     job_title = fields.Char(string='Job Title')
     is_eligible = fields.Boolean(string='Eligible')

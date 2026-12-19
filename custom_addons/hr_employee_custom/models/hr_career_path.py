@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from markupsafe import Markup, escape
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
 
@@ -11,7 +12,7 @@ class HrCareerPath(models.Model):
     """
     _name = 'hr.career.path'
     _description = 'Career Path'
-    _inherit = ['mail.thread']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'hr.career.notification.mixin']
     _order = 'create_date desc, id desc'
     _rec_name = 'name'
 
@@ -132,6 +133,49 @@ class HrCareerPath(models.Model):
             return self.anchor_job_id.action_open_career_map()
         return self.action_view_visualizer()
 
+    def _get_path_approver_users(self, exclude_users=None):
+        """Return PPDD Career Path Admin approvers (excluding creator/acting user)."""
+        return self._get_career_ppdd_users(
+            group_xmlids=('hr_employee_custom.group_career_path_admin',),
+            exclude_users=exclude_users,
+        )
+
+    def _notify_career_path_event(
+        self,
+        title,
+        notify_users,
+        intro,
+        greeting_name=None,
+        highlight_label=None,
+        highlight_text=None,
+        highlight_tone='info',
+        toast_title=None,
+        toast_message=None,
+        toast_type='info',
+        subject=None,
+    ):
+        """Send short, general Career Path workflow notification via Discuss DM, toast, and chatter."""
+        self.ensure_one()
+        html_body = self._build_career_notification_html(
+            title=title,
+            greeting_name=greeting_name,
+            intro=intro,
+            details=None,
+            highlight_label=highlight_label,
+            highlight_text=highlight_text,
+            highlight_tone=highlight_tone,
+            next_step=None,
+        )
+        self._send_career_notification(
+            html_body,
+            notify_users=notify_users,
+            button_label=_('Open Career Path'),
+            toast_title=toast_title or title,
+            toast_message=toast_message,
+            toast_type=toast_type,
+            subject=subject or title,
+        )
+
     def action_submit(self):
         for rec in self:
             if not rec.node_ids:
@@ -148,7 +192,24 @@ class HrCareerPath(models.Model):
                     "Cannot submit: An approved Career Path '%s' already exists for Starting Role '%s' under this track."
                 ) % (existing_approved.name, rec.anchor_job_id.name))
             rec.with_context(force_write=True).write({'state': 'submitted'})
-            rec.message_post(body=_('Career Path %s submitted for approval.') % rec.name)
+            rec._complete_career_activities(all_users=True)
+            approvers = rec._get_path_approver_users(exclude_users=(rec.create_uid | self.env.user))
+            rec._notify_career_path_event(
+                title=_('Career Path Submitted for Approval'),
+                notify_users=approvers,
+                intro=Markup(
+                    _('Career Path "<b>%s</b>" has been submitted for review and approval. '
+                      'Please open the record below to review and take action.')
+                ) % escape(rec.name or ''),
+                toast_title=_('Career Path Submitted'),
+                toast_message=_('Career Path "%s" has been submitted for approval.') % rec.name,
+                toast_type='info',
+            )
+            rec._schedule_career_activity(
+                approvers,
+                summary=_('Career Path Approval: %s') % rec.name,
+                note=_('Career Path "%s" has been submitted for review and approval.') % rec.name,
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -188,7 +249,24 @@ class HrCareerPath(models.Model):
                 'approved_by_id': self.env.user.id,
                 'approval_date': fields.Datetime.now(),
             })
-            rec.message_post(body=_('Career Path %s approved by %s.') % (rec.name, self.env.user.name))
+            rec._complete_career_activities(all_users=True)
+            creator = rec.sudo().create_uid
+            recipients = creator if (creator and creator.active and creator != self.env.user) else self.env['res.users']
+            rec._notify_career_path_event(
+                title=_('Career Path Approved'),
+                notify_users=recipients,
+                intro=Markup(
+                    _('Career Path "<b>%s</b>" has been approved and is now active on the Career Map.')
+                ) % escape(rec.name or ''),
+                toast_title=_('Career Path Approved'),
+                toast_message=_('Career Path "%s" has been approved and is now active.') % rec.name,
+                toast_type='success',
+            )
+            rec._schedule_career_activity(
+                recipients,
+                summary=_('Career Path Approved: %s') % rec.name,
+                note=_('Career Path "%s" has been approved and is now active.') % rec.name,
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -206,12 +284,29 @@ class HrCareerPath(models.Model):
         for rec in self:
             if rec.state == 'approved':
                 raise ValidationError(_("An approved Career Path cannot be reset to draft."))
+            prev_state = rec.state
             rec.with_context(force_write=True).write({
                 'state': 'draft',
                 'approved_by_id': False,
                 'approval_date': False,
             })
-            rec.message_post(body=_('Career Path %s reset to draft.') % rec.name)
+            rec._complete_career_activities(all_users=True)
+            # Do not send notifications when resetting a record that was already in Draft.
+            if prev_state == 'draft':
+                continue
+            creator = rec.sudo().create_uid
+            recipients = creator if (creator and creator.active and creator != self.env.user) else self.env['res.users']
+            rec._notify_career_path_event(
+                title=_('Career Path Returned for Updates'),
+                notify_users=recipients,
+                intro=Markup(
+                    _('Submitted Career Path "<b>%s</b>" has been returned for updates. '
+                      'Please review and resubmit when ready.')
+                ) % escape(rec.name or ''),
+                toast_title=_('Career Path Returned'),
+                toast_message=_('Career Path "%s" has been returned for updates.') % rec.name,
+                toast_type='warning',
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -237,7 +332,22 @@ class HrCareerPath(models.Model):
     def create(self, vals_list):
         records = super().create(vals_list)
         for rec in records:
-            rec.message_post(body=_("Career Path '%s' created in Draft.") % rec.name)
+            # Do not send notifications while the record is in Draft.
+            if rec.state != 'draft':
+                approvers = rec._get_path_approver_users(exclude_users=self.env.user)
+                state_label = dict(rec._fields['state'].selection).get(rec.state, rec.state)
+                rec._notify_career_path_event(
+                    title=_('Career Path Created (%s)') % state_label,
+                    notify_users=approvers,
+                    intro=Markup(
+                        _('Career Path "<b>%s</b>" has been created (%s). Please open the record below to review.')
+                    ) % (escape(rec.name or ''), escape(state_label)),
+                    toast_title=_('Career Path (%s)') % state_label,
+                    toast_message=_('Career Path "%(name)s" has been created (%(state)s).') % {
+                        'name': rec.name, 'state': state_label,
+                    },
+                    toast_type='info',
+                )
         self.env['hr.job']._recompute_career_map_status(records._get_career_map_job_ids())
         return records
 

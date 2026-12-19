@@ -30,12 +30,24 @@
         <field name="path">my-helpdesk-tickets</field>
         <field name="limit">20</field>
     </record>
+    <record id="action_helpdesk_ticket_review" model="ir.actions.act_window">
+        <field name="name">Review Tickets</field>
+        <field name="type">ir.actions.act_window</field>
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="view_mode">list,kanban,form,pivot,graph</field>
+        <field name="search_view_id" ref="helpdesk_ticket_view_search"/>
+        <field name="domain">['|', ('review_submitted_by_id', '!=', False), ('reviewed_by_id', '!=', False)]</field>
+        <field name="context">{'default_order': 'review_submitted_at desc, id desc'}</field>
+        <field name="path">review-helpdesk-tickets</field>
+        <field name="limit">20</field>
+    </record>
     <record id="helpdesk_ticket_reporting_action" model="ir.actions.act_window">
         <field name="name">Tickets</field>
         <field name="type">ir.actions.act_window</field>
         <field name="res_model">helpdesk.ticket</field>
         <field name="view_mode">pivot,graph,list</field>
         <field name="path">helpdesk-report</field>
+        <field name="limit">20</field>
     </record>
     <record id="helpdesk_ticket_channel_action" model="ir.actions.act_window">
         <field name="name">Channels</field>
@@ -173,6 +185,17 @@
             ])
         ]" />
     </record>
+    <!-- Review Tickets: tickets a front-line agent resolved and sent to Back-line audit.
+         Visible to Back line and Contact Center Backline (and their superiors, up to Helpdesk Administrator).
+         Front-line agents do not see this menu. -->
+    <menuitem
+        id="helpdesk_review_ticket_menu"
+        name="Review Tickets"
+        parent="helpdesk_ticket_menu"
+        action="action_helpdesk_ticket_review"
+        sequence="25"
+        groups="group_helpdesk_back_line,group_helpdesk_contact_center_back_line,-group_helpdesk_user_own"
+    />
     <menuitem
         id="helpdesk_nbe_complaints_menu"
         name="NBE Complaints"
@@ -214,7 +237,7 @@
         name="Reporting"
         parent="helpdesk_ticket_main_menu"
         sequence="25"
-        groups="group_helpdesk_manager"
+        groups="group_helpdesk_contact_center_team_leader,group_helpdesk_team_leader,group_helpdesk_manager"
     />
     <menuitem
         id="helpdesk_ticket_reporting_analysis"

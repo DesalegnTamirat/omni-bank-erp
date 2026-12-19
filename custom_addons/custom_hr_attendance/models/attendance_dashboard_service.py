@@ -444,9 +444,9 @@ class HrAttendanceDashboardService(models.Model):
             """, (hierarchy_ids,))
             chief_ous = cr.fetchall()
             sub_filter_options = [{'id': '', 'name': _('All Directorates & Units (%d Staff)') % len(hierarchy_ids)}]
-            for ou_id, ou_name, emp_cnt in chief_ous:
+            for chief_ou_id, ou_name, emp_cnt in chief_ous:
                 sub_filter_options.append({
-                    'id': str(ou_id),
+                    'id': str(chief_ou_id),
                     'name': f"🏛️ {ou_name.strip()} ({emp_cnt} Staff)"
                 })
             return {

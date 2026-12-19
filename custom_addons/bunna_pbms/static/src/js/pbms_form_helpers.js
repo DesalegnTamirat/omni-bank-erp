@@ -377,16 +377,17 @@ patch(Many2OneField.prototype, {
                 return props;
             }
 
-            const TRACKED_FIELDS = [
-                "deposit_type_id",
-                "channel_id",
-                "fx_source_type",
-                "expense_account_id",
-                "credit_portfolio_item_id",
-                "loan_product_id",
-                "loan_disbursement_collection_id"
-            ];
-            if (!TRACKED_FIELDS.includes(fieldName)) {
+            const FIELD_TO_LINE_LIST = {
+                deposit_type_id: "deposit_line_ids",
+                channel_id: "digital_banking_line_ids",
+                fx_source_type: "fx_line_ids",
+                expense_account_id: "expense_line_ids",
+                credit_portfolio_item_id: "credit_portfolio_line_ids",
+                loan_product_id: "loan_outstanding_line_ids",
+                loan_disbursement_collection_id: "loan_disbursement_line_ids",
+            };
+            const targetListName = FIELD_TO_LINE_LIST[fieldName];
+            if (!targetListName) {
                 return props;
             }
 
@@ -396,39 +397,50 @@ patch(Many2OneField.prototype, {
             }
 
             const unitType = parent.data.org_unit_type || parent.data.work_unit_type;
-            if (
+            const isConsolidated = Boolean(
                 parent.data.is_consolidated ||
                 parent.data.is_consolidated_district_plan ||
                 parent.data.is_consolidated_ho_plan ||
-                unitType === "district_office" ||
-                unitType === "regional_office"
+                parent.data.is_consolidation_overview
+            );
+            if (
+                isConsolidated ||
+                (fieldName !== "expense_account_id" &&
+                    (unitType === "district_office" || unitType === "regional_office"))
             ) {
                 return props;
             }
 
-            const usedIds = [];
-            for (const key in parent.data) {
-                const val = parent.data[key];
-                if (val && typeof val === "object" && Array.isArray(val.records)) {
-                    const containsCurrent = val.records.some((r) => r.id === record.id);
-                    if (containsCurrent) {
-                        for (const sibling of val.records) {
-                            if (sibling.id !== record.id) {
-                                const sibVal = sibling.data?.[fieldName];
-                                let sibId = false;
-                                if (Array.isArray(sibVal) && sibVal.length) {
-                                    sibId = sibVal[0];
-                                } else if (sibVal && typeof sibVal === "object" && typeof sibVal.id === "number") {
-                                    sibId = sibVal.id;
-                                } else if (typeof sibVal === "number") {
-                                    sibId = sibVal;
-                                }
-                                if (sibId && !usedIds.includes(sibId)) {
-                                    usedIds.push(sibId);
-                                }
-                            }
-                        }
+            const extractMany2oneId = (val) => {
+                if (Array.isArray(val) && val.length) {
+                    return val[0];
+                }
+                if (val && typeof val === "object" && typeof val.id === "number") {
+                    return val.id;
+                }
+                return typeof val === "number" ? val : false;
+            };
+
+            let targetList = parent.data[targetListName];
+            if (!targetList || !Array.isArray(targetList.records) || !targetList.records.some((r) => r.id === record.id)) {
+                targetList = null;
+                for (const key in parent.data) {
+                    const val = parent.data[key];
+                    if (val && typeof val === "object" && Array.isArray(val.records) && val.records.some((r) => r.id === record.id)) {
+                        targetList = val;
                         break;
+                    }
+                }
+            }
+
+            const usedIds = [];
+            if (targetList && Array.isArray(targetList.records)) {
+                for (const sibling of targetList.records) {
+                    if (sibling.id !== record.id) {
+                        const sibId = extractMany2oneId(sibling.data?.[fieldName]);
+                        if (sibId && !usedIds.includes(sibId)) {
+                            usedIds.push(sibId);
+                        }
                     }
                 }
             }

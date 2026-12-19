@@ -1,6 +1,6 @@
 {
     'name': 'HR Leave Request Custom',
-    'version': '19.0.1.0.57',
+    'version': '19.0.1.0.75',
     'summary': 'Custom Leave Request extension for hr.holidays (Time Off)',
     'description': """
         Extends the standard Time Off (hr.holidays) module with additional
@@ -24,6 +24,7 @@
         'views/hr_leave_dashboard_views.xml',
         'views/hr_leave_balance_report_views.xml',
         'views/hr_leave_balance_report_pdf.xml',
+        'views/hr_leave_balance_transfer_views.xml',
         'views/hr_sick_leave_threshold_report_views.xml',
         'views/hr_sick_leave_threshold_report_pdf.xml',
     ],

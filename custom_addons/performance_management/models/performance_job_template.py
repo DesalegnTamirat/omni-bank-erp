@@ -116,107 +116,133 @@ class PerformanceJobTemplate(models.Model):
             names = [p.name for p in rec.line_ids.mapped('perspective_id') if p.name]
             rec.perspective_summary = ', '.join(dict.fromkeys(names)) if names else 'None'
 
-    def _sync_to_job_measures(self):
-        """Synchronize template lines to performance.job.objective and performance.job.measure
-        so that all scorecards and wizards read the updated Job Position Measures.
-        """
+    @api.model
+    def _sync_single_template_to_job_measures(self, template, employee_id=False):
+        """Sync one scorecard template (position-level or employee-level) to performance.job.objective / measure."""
+        if not template.operating_unit_id or not template.job_id:
+            return
         ctx = dict(self.env.context, skip_percent_constrain=True)
         JobObjective = self.env['performance.job.objective'].sudo().with_context(ctx)
         JobMeasure = self.env['performance.job.measure'].sudo().with_context(ctx)
         T3Line = self.env['t3.scorecard.line'].sudo().with_context(ctx)
         T3AppraisalLine = self.env['t3.appraisal.line'].sudo().with_context(ctx)
 
-        for template in self:
-            if not template.operating_unit_id or not template.job_id:
+        active_measure_ids = set()
+        for line in template.line_ids:
+            if not line.parent_measure_id:
                 continue
 
-            active_measure_ids = set()
+            parent_m = line.parent_measure_id
+            kpi_name = (parent_m.kpi or parent_m.name or line.name or 'KPI').strip()
+            job_measure_name = (line.name or parent_m.name).strip()
 
-            for line in template.line_ids:
-                if not line.parent_measure_id:
-                    continue
-
-                parent_m = line.parent_measure_id
-                kpi_name = (parent_m.kpi or parent_m.name or line.name or 'KPI').strip()
-                job_measure_name = (line.name or parent_m.name).strip()
-
-                # Find or create job objective
-                job_obj = JobObjective.search([
-                    ('operating_unit_id', '=', template.operating_unit_id.id),
-                    ('job_id', '=', template.job_id.id),
-                    ('parent_measure_id', '=', parent_m.id),
-                ], limit=1)
-
-                if not job_obj:
-                    job_obj = JobObjective.create({
-                        'operating_unit_id': template.operating_unit_id.id,
-                        'job_id': template.job_id.id,
-                        'name': kpi_name,
-                        'parent_measure_id': parent_m.id,
-                        'active': template.active,
-                    })
-                else:
-                    if job_obj.name != kpi_name or job_obj.active != template.active:
-                        job_obj.write({
-                            'name': kpi_name,
-                            'active': template.active,
-                        })
-
-                # Sync Job Position Measure (Dedicated 1-to-1 measure per template line)
-                measure = False
-                if line.job_measure_id and line.job_measure_id.exists():
-                    measure = line.job_measure_id
-                    measure.write({
-                        'name': job_measure_name,
-                        'weight': line.weight,
-                        'target_type': line.target_type,
-                        'job_objective_id': job_obj.id,
-                        'active': template.active,
-                    })
-                else:
-                    # Check if there is an unlinked measure that is not yet claimed by another line in this sync
-                    existing_m = JobMeasure.search([
-                        ('job_objective_id', '=', job_obj.id),
-                        ('name', '=', job_measure_name),
-                        ('id', 'not in', list(active_measure_ids)),
-                    ], limit=1)
-                    if existing_m:
-                        existing_m.write({
-                            'weight': line.weight,
-                            'target_type': line.target_type,
-                            'active': template.active,
-                        })
-                        measure = existing_m
-                    else:
-                        measure = JobMeasure.create({
-                            'job_objective_id': job_obj.id,
-                            'name': job_measure_name,
-                            'weight': line.weight,
-                            'target_type': line.target_type,
-                            'active': template.active,
-                        })
-                    line.job_measure_id = measure.id
-
-                active_measure_ids.add(measure.id)
-
-            # Safely cleanup or archive removed measures for this position
-            all_existing_measures = JobMeasure.search([
+            job_obj = JobObjective.search([
                 ('operating_unit_id', '=', template.operating_unit_id.id),
                 ('job_id', '=', template.job_id.id),
-            ])
-            for old_m in all_existing_measures:
-                if old_m.id not in active_measure_ids:
-                    is_used = (
-                        T3Line.search_count([('job_measure_id', '=', old_m.id)]) > 0
-                        or T3AppraisalLine.search_count([('job_measure_id', '=', old_m.id)]) > 0
-                    )
-                    if is_used:
-                        old_m.write({'active': False})
-                    else:
-                        old_obj = old_m.job_objective_id
-                        old_m.unlink()
-                        if old_obj and not old_obj.measure_ids:
-                            old_obj.unlink()
+                ('employee_id', '=', employee_id),
+                ('parent_measure_id', '=', parent_m.id),
+            ], limit=1)
+
+            if not job_obj:
+                job_obj = JobObjective.create({
+                    'operating_unit_id': template.operating_unit_id.id,
+                    'job_id': template.job_id.id,
+                    'employee_id': employee_id,
+                    'name': kpi_name,
+                    'parent_measure_id': parent_m.id,
+                    'active': template.active,
+                })
+            elif job_obj.name != kpi_name or job_obj.active != template.active:
+                job_obj.write({
+                    'name': kpi_name,
+                    'active': template.active,
+                })
+
+            if line.job_measure_id and line.job_measure_id.exists():
+                measure = line.job_measure_id
+                measure.write({
+                    'name': job_measure_name,
+                    'weight': line.weight,
+                    'max_score': line.max_score,
+                    'target_type': line.target_type,
+                    'job_objective_id': job_obj.id,
+                    'active': template.active,
+                })
+            else:
+                existing_m = JobMeasure.search([
+                    ('job_objective_id', '=', job_obj.id),
+                    ('name', '=', job_measure_name),
+                    ('id', 'not in', list(active_measure_ids)),
+                ], limit=1)
+                if existing_m:
+                    existing_m.write({
+                        'weight': line.weight,
+                        'max_score': line.max_score,
+                        'target_type': line.target_type,
+                        'active': template.active,
+                    })
+                    measure = existing_m
+                else:
+                    measure = JobMeasure.create({
+                        'job_objective_id': job_obj.id,
+                        'name': job_measure_name,
+                        'weight': line.weight,
+                        'max_score': line.max_score,
+                        'target_type': line.target_type,
+                        'active': template.active,
+                    })
+                line.job_measure_id = measure.id
+
+            active_measure_ids.add(measure.id)
+
+        all_existing_measures = JobMeasure.search([
+            ('operating_unit_id', '=', template.operating_unit_id.id),
+            ('job_id', '=', template.job_id.id),
+            ('employee_id', '=', employee_id),
+        ])
+        for old_m in all_existing_measures:
+            if old_m.id not in active_measure_ids:
+                is_used = (
+                    T3Line.search_count([('job_measure_id', '=', old_m.id)]) > 0
+                    or T3AppraisalLine.search_count([('job_measure_id', '=', old_m.id)]) > 0
+                )
+                if is_used:
+                    old_m.write({'active': False})
+                else:
+                    old_obj = old_m.job_objective_id
+                    old_m.unlink()
+                    if old_obj and not old_obj.measure_ids:
+                        old_obj.unlink()
+
+    @api.model
+    def _cleanup_measures_for_template(self, operating_unit_id, job_id, employee_id=False):
+        JobMeasure = self.env['performance.job.measure'].sudo()
+        T3Line = self.env['t3.scorecard.line'].sudo()
+        T3AppraisalLine = self.env['t3.appraisal.line'].sudo()
+        measures = JobMeasure.search([
+            ('operating_unit_id', '=', operating_unit_id),
+            ('job_id', '=', job_id),
+            ('employee_id', '=', employee_id),
+        ])
+        for m in measures:
+            is_used = (
+                T3Line.search_count([('job_measure_id', '=', m.id)]) > 0
+                or T3AppraisalLine.search_count([('job_measure_id', '=', m.id)]) > 0
+            )
+            if is_used:
+                m.write({'active': False})
+            else:
+                obj = m.job_objective_id
+                m.unlink()
+                if obj and not obj.measure_ids:
+                    obj.unlink()
+
+    def _sync_to_job_measures(self):
+        """Synchronize template lines to performance.job.objective and performance.job.measure
+        so that all scorecards and wizards read the updated Job Position Measures.
+        """
+        for template in self:
+            self._sync_single_template_to_job_measures(template, employee_id=False)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -230,34 +256,17 @@ class PerformanceJobTemplate(models.Model):
         return res
 
     def unlink(self):
-        JobMeasure = self.env['performance.job.measure'].sudo()
-        T3Line = self.env['t3.scorecard.line'].sudo()
-        T3AppraisalLine = self.env['t3.appraisal.line'].sudo()
-
         for template in self:
-            measures = JobMeasure.search([
-                ('operating_unit_id', '=', template.operating_unit_id.id),
-                ('job_id', '=', template.job_id.id),
-            ])
-            for m in measures:
-                is_used = (
-                    T3Line.search_count([('job_measure_id', '=', m.id)]) > 0
-                    or T3AppraisalLine.search_count([('job_measure_id', '=', m.id)]) > 0
+            if template.operating_unit_id and template.job_id:
+                self._cleanup_measures_for_template(
+                    template.operating_unit_id.id, template.job_id.id, employee_id=False
                 )
-                if is_used:
-                    m.write({'active': False})
-                else:
-                    obj = m.job_objective_id
-                    m.unlink()
-                    if obj and not obj.measure_ids:
-                        obj.unlink()
-
         return super().unlink()
 
     @api.model
     def action_import_from_existing_kpis(self):
         """Build templates from any existing standalone performance.job.objective records."""
-        JobObjective = self.env['performance.job.objective'].search([])
+        JobObjective = self.env['performance.job.objective'].search([('employee_id', '=', False)])
         pairs = set((o.operating_unit_id.id, o.job_id.id) for o in JobObjective if o.operating_unit_id and o.job_id)
 
         created_templates = self.browse()
@@ -277,6 +286,7 @@ class PerformanceJobTemplate(models.Model):
             objs = JobObjective.search([
                 ('operating_unit_id', '=', unit_id),
                 ('job_id', '=', job_id),
+                ('employee_id', '=', False),
             ])
             lines_to_create = []
             for obj in objs:
@@ -287,6 +297,7 @@ class PerformanceJobTemplate(models.Model):
                             'parent_measure_id': obj.parent_measure_id.id,
                             'name': m.name,
                             'weight': m.weight,
+                            'max_score': m.max_score,
                             'target_type': m.target_type,
                             'job_measure_id': m.id,
                         })
@@ -351,6 +362,12 @@ class PerformanceJobTemplateLine(models.Model):
         required=True,
         digits=(5, 2),
         default=0.0
+    )
+    max_score = fields.Float(
+        string='Max Score',
+        digits=(5, 2),
+        default=0.0,
+        help='Optional maximum score for this measure. Leave 0 to inherit from Operating Unit Measure Max Score or default to Weight (%).',
     )
     target_type = fields.Selection([
         ('number', 'Number'),

@@ -118,10 +118,16 @@
               sequence="10"/>
 
     <menuitem id="menu_pm_progress_updates"
-              name="Progress Updates"
+              name="Project Progress Updates"
               parent="menu_pm_reporting_root"
               action="action_pm_project_progress_update"
               sequence="20"/>
+
+    <menuitem id="menu_pm_initiative_progress_updates"
+              name="Initiative Progress Updates"
+              parent="menu_pm_reporting_root"
+              action="action_pm_initiative_progress_update"
+              sequence="30"/>
 
     <!-- 6. Configuration Menu (Strategic Alignment & Governance Catalogs) -->
     <menuitem id="menu_pm_config"

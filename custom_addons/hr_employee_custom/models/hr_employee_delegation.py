@@ -1,5 +1,5 @@
 import logging
-from datetime import date
+from datetime import date, timedelta
 from markupsafe import Markup
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError, UserError
@@ -189,19 +189,23 @@ class HrEmployeeDelegation(models.Model):
     )
     end_date = fields.Date(
         string="End Date",
+        compute="_compute_end_date",
+        inverse="_inverse_end_date",
+        store=True,
+        readonly=False,
         required=True,
         default=fields.Date.context_today,
         tracking=True
     )
     duration_days = fields.Integer(
         string="Duration (Days)",
-        compute="_compute_duration_days",
-        store=True,
+        default=1,
+        tracking=True,
         help="Inclusive calendar duration of the delegation period in days."
     )
     is_long_term_delegation = fields.Boolean(
         string="Over 30 Days (Acting / Supplementary Role)",
-        compute="_compute_duration_days",
+        compute="_compute_is_long_term_delegation",
         store=True,
         help="True when delegation duration exceeds 30 days and creates a linked Supplementary Role record upon approval. Experience / Job History is recorded upon approval for all durations."
     )
@@ -211,6 +215,59 @@ class HrEmployeeDelegation(models.Model):
         readonly=True,
         copy=False,
         tracking=True,
+    )
+    is_managerial_delegation = fields.Boolean(
+        string="Is Managerial Assumed Position",
+        related="supplementary_role_id.is_managerial",
+        compute_sudo=True,
+        readonly=True,
+    )
+    allowance_calculation_scenario = fields.Selection(
+        related="supplementary_role_id.allowance_calculation_scenario",
+        compute_sudo=True,
+        readonly=True,
+    )
+    assumed_grade_id = fields.Many2one(
+        'employee.grade',
+        string="Assumed Position Grade",
+        related="supplementary_role_id.assumed_grade_id",
+        compute_sudo=True,
+        readonly=True,
+    )
+    delegate_current_salary = fields.Float(
+        string="Delegate Current Salary",
+        related="supplementary_role_id.existing_basic",
+        compute_sudo=True,
+        readonly=True,
+    )
+    assumed_grade_base_salary = fields.Float(
+        string="Assumed Position Grade Base Salary",
+        related="supplementary_role_id.assumed_grade_base_salary",
+        compute_sudo=True,
+        readonly=True,
+    )
+    next_increment_salary = fields.Float(
+        string="Current Grade Next Increment Salary",
+        related="supplementary_role_id.next_increment_salary",
+        compute_sudo=True,
+        readonly=True,
+    )
+    applicable_salary_amount = fields.Float(
+        string="Applicable Salary for Calculation",
+        related="supplementary_role_id.applicable_salary_amount",
+        compute_sudo=True,
+        readonly=True,
+    )
+    acting_allowance_basis = fields.Float(
+        string="Monthly Allowance Basis",
+        related="supplementary_role_id.acting_basic_per_month",
+        compute_sudo=True,
+        readonly=True,
+    )
+    delegation_payout_ids = fields.One2many(
+        related="supplementary_role_id.supplementary_payouts",
+        string="Acting / Delegation Allowance Payouts",
+        readonly=True,
     )
     job_history_id = fields.Many2one(
         'hr.job.history',
@@ -488,15 +545,53 @@ class HrEmployeeDelegation(models.Model):
             rec.delegated_position_id = pos.id if pos else False
             rec.delegated_operating_unit_id = ou.id if ou else False
 
-    @api.depends('start_date', 'end_date')
-    def _compute_duration_days(self):
+    @staticmethod
+    def _compute_end_date_from_duration(start_val, days):
+        """Return inclusive end date from a start date and day count."""
+        start_d = fields.Date.to_date(start_val)
+        return start_d + timedelta(days=int(days) - 1)
+
+    @api.depends('start_date', 'duration_days')
+    def _compute_end_date(self):
+        for rec in self:
+            if rec.start_date and rec.duration_days and rec.duration_days >= 1:
+                rec.end_date = self._compute_end_date_from_duration(rec.start_date, rec.duration_days)
+            elif rec.start_date and not rec.end_date:
+                rec.end_date = rec.start_date
+
+    def _inverse_end_date(self):
         for rec in self:
             if rec.start_date and rec.end_date and rec.end_date >= rec.start_date:
                 days = (rec.end_date - rec.start_date).days + 1
-            else:
-                days = 0
-            rec.duration_days = days
+                if rec.duration_days != days:
+                    rec.duration_days = days
+
+    @api.depends('duration_days', 'start_date', 'end_date')
+    def _compute_is_long_term_delegation(self):
+        for rec in self:
+            days = rec.duration_days or 0
+            if not days and rec.start_date and rec.end_date and rec.end_date >= rec.start_date:
+                days = (rec.end_date - rec.start_date).days + 1
             rec.is_long_term_delegation = days > 30
+
+    @api.onchange('start_date', 'duration_days')
+    def _onchange_start_date_or_duration(self):
+        if not self.start_date:
+            return
+        if self.duration_days is not False and self.duration_days < 1:
+            self.duration_days = 1
+            self.end_date = self.start_date
+            self.is_long_term_delegation = False
+            return {
+                'warning': {
+                    'title': _("Invalid Duration"),
+                    'message': _("Duration (Days) must be at least 1 day."),
+                }
+            }
+        days = self.duration_days or 1
+        self.duration_days = days
+        self.end_date = self._compute_end_date_from_duration(self.start_date, days)
+        self.is_long_term_delegation = days > 30
 
     def _is_user_direct_coach(self):
         self.ensure_one()
@@ -821,9 +916,16 @@ class HrEmployeeDelegation(models.Model):
                     # Update dates/details while preserving revoked historical state unless explicitly extended
                     update_vals = {
                         'requesting_operating_unit': supp_vals['requesting_operating_unit'],
+                        'acting_employee': supp_vals['acting_employee'],
+                        'employee_name': supp_vals['employee_name'],
                         'acting_position': supp_vals['acting_position'],
                         'acting_job_position': supp_vals['acting_job_position'],
+                        'current_job_position': supp_vals['current_job_position'],
+                        'current_work_unit': supp_vals['current_work_unit'],
                         'acting_work_unit': supp_vals['acting_work_unit'],
+                        'job_grade': supp_vals['job_grade'],
+                        'job_category': supp_vals['job_category'],
+                        'job_category1': supp_vals['job_category1'],
                         'start_date': rec.start_date,
                         'end_date': rec.end_date,
                     }
@@ -1666,10 +1768,12 @@ class HrEmployeeDelegation(models.Model):
     # -------------------------------------------------------------------------
     # CONSTRAINS & VALIDATIONS
     # -------------------------------------------------------------------------
-    @api.constrains('start_date', 'end_date')
+    @api.constrains('start_date', 'end_date', 'duration_days')
     def _check_delegation_dates(self):
         today = fields.Date.today()
         for rec in self:
+            if rec.duration_days is not None and rec.duration_days < 1:
+                raise ValidationError(_("Delegation duration (%s days) must be at least 1 day.") % rec.duration_days)
             if rec.end_date and rec.start_date and rec.end_date < rec.start_date:
                 raise ValidationError(_("Delegation end date (%s) cannot be earlier than start date (%s).") % (rec.end_date, rec.start_date))
 
@@ -1822,6 +1926,22 @@ class HrEmployeeDelegation(models.Model):
             if self._is_placeholder_reference(vals.get('name')):
                 vals['name'] = self._next_delegation_reference()
 
+            # Synchronize start_date, duration_days, and end_date on create
+            start_val = vals.get('start_date') or fields.Date.context_today(self)
+            if 'end_date' in vals and 'duration_days' not in vals:
+                start_d = fields.Date.to_date(start_val)
+                end_d = fields.Date.to_date(vals['end_date'])
+                if start_d and end_d and end_d >= start_d:
+                    vals['duration_days'] = (end_d - start_d).days + 1
+            elif 'duration_days' in vals:
+                days = int(vals.get('duration_days') or 0)
+                if days < 1:
+                    raise ValidationError(_("Delegation duration (%s days) must be at least 1 day.") % days)
+                vals['end_date'] = self._compute_end_date_from_duration(start_val, days)
+            elif 'end_date' not in vals:
+                vals['duration_days'] = vals.get('duration_days', 1)
+                vals['end_date'] = self._compute_end_date_from_duration(start_val, vals['duration_days'])
+
         records = super().create(vals_list)
         for rec in records:
             valid_stakeholders = rec.stakeholder_ids.filtered(
@@ -1846,6 +1966,29 @@ class HrEmployeeDelegation(models.Model):
             for rec in self:
                 if rec.state == 'submitted' and not rec.can_extend_delegate:
                     raise UserError(_("Only the delegator or their coach/manager can toggle 'Extend Delegate'."))
+
+        if 'end_date' in vals and 'duration_days' not in vals:
+            if len(self) > 1:
+                for rec in self:
+                    rec.write(dict(vals))
+                return True
+            if len(self) == 1:
+                start_d = fields.Date.to_date(vals.get('start_date') or self.start_date)
+                end_d = fields.Date.to_date(vals['end_date'])
+                if start_d and end_d and end_d >= start_d:
+                    vals['duration_days'] = (end_d - start_d).days + 1
+        elif ('duration_days' in vals or 'start_date' in vals) and vals.get('state') != 'cancelled':
+            if 'duration_days' in vals and int(vals.get('duration_days') or 0) < 1:
+                raise ValidationError(_("Delegation duration (%s days) must be at least 1 day.") % vals.get('duration_days'))
+            if len(self) > 1:
+                for rec in self:
+                    rec.write(dict(vals))
+                return True
+            if len(self) == 1:
+                start_val = vals.get('start_date') or self.start_date
+                days = vals.get('duration_days') if 'duration_days' in vals else (self.duration_days or 1)
+                if start_val and days and int(days) >= 1:
+                    vals['end_date'] = self._compute_end_date_from_duration(start_val, days)
 
         extended_recs = self.env['hr.employee.delegation']
         if 'end_date' in vals and vals.get('state') != 'cancelled':

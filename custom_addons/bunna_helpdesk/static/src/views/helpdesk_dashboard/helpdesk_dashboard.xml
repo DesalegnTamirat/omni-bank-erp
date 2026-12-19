@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <templates>
     <t t-name="bunna_helpdesk.HelpdeskDashboard">
-        <div class="o_bunna_helpdesk_dashboard container-fluid p-0">
+        <div class="o_bunna_helpdesk_dashboard container-fluid p-0" t-att-class="{'o_bunna_initial_loading': state.initialLoading}">
             <!-- ── Top Bunna Bank Brand Header (Sticky) ─────────────────────── -->
             <div class="bunna-sticky-header">
                 <div class="bunna-header-banner d-flex flex-wrap align-items-center justify-content-between gap-3">
@@ -41,19 +41,11 @@
                             <i t-attf-class="fa fa-circle {{ state.autoRefreshEnabled ? 'text-success' : 'text-secondary' }}" style="font-size: 0.55rem;" />
                             <span t-esc="state.lastUpdated" />
                         </span>
-                        <!-- Manual Refresh -->
-                        <button
-                            class="btn btn-bunna-outline"
-                            t-on-click="() => this.loadData()"
-                            title="Refresh metrics now"
-                        >
-                            <i t-attf-class="fa fa-refresh #{ state.loading ? 'fa-spin' : '' }" />
-                        </button>
                         <!-- Auto-refresh toggle -->
                         <button
                             t-attf-class="btn btn-bunna-outline {{ state.autoRefreshEnabled ? 'active' : '' }}"
                             t-on-click="() => this.toggleAutoRefresh()"
-                            t-att-title="state.autoRefreshEnabled ? 'Auto-refresh ON (60s) — click to pause' : 'Auto-refresh OFF — click to enable'"
+                            t-att-title="state.autoRefreshEnabled ? 'Auto-refresh ON (5 min) — click to pause' : 'Auto-refresh OFF — click to enable'"
                         >
                             <i t-attf-class="fa fa-clock-o {{ state.autoRefreshEnabled ? 'text-success' : 'text-muted' }}" />
                         </button>
@@ -805,16 +797,16 @@
                                             <i class="fa fa-building-o" style="color: #541718;" /> Case handling by work unit
                                         </span>
                                         <span class="badge text-bg-light border text-muted small" style="font-size: 0.72rem;">
-                                            Responsible Directorate
+                                            Sub-Service Provider / Unit
                                         </span>
                                     </div>
                                     <div class="work-unit-list-container p-2" style="max-height: 270px; overflow-y: auto;">
                                         <t t-if="state.data.work_unit and state.data.work_unit.units_list and state.data.work_unit.units_list.length">
-                                            <t t-foreach="state.data.work_unit.units_list" t-as="unit" t-key="unit.name">
+                                            <t t-foreach="state.data.work_unit.units_list" t-as="unit" t-key="unit.key || unit.name">
                                                 <div
                                                     class="work-unit-item d-flex align-items-center justify-content-between p-2 mb-2 rounded border"
                                                     style="background: #ffffff; cursor: pointer;"
-                                                    t-on-click="() => this.openTickets('work_unit', unit.name)"
+                                                    t-on-click="() => this.openTickets('work_unit', unit)"
                                                     t-attf-title="Click to view tickets for #{unit.name}"
                                                 >
                                                     <div class="d-flex align-items-center gap-2" style="max-width: 65%;">
@@ -918,7 +910,7 @@
 
                             <!-- Customer Satisfaction (CSAT: 5/5, 4/5, 3/5, 2/5, 1/5, 0/5) -->
                             <div class="col-12 col-lg-4">
-                                <div class="bunna-panel p-3 h-100">
+                                <div class="bunna-panel p-3 h-100" style="cursor: pointer;" t-on-click="() => this.openSatisfactionAnalysis()" title="Open Satisfaction Analysis Dashboard">
                                     <div class="panel-header d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
                                         <span class="panel-title" style="font-size: 0.9rem;">
                                             <i class="fa fa-star me-1" style="color: #f59e0b;" /> CSAT Rating

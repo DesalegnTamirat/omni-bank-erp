@@ -6,26 +6,34 @@
         <field name="model">audit.log</field>
         <field name="arch" type="xml">
             <list string="Audit Logs" create="false" edit="false" delete="false"
-                  decoration-danger="operation == 'unlink'"
-                  decoration-success="operation == 'create'"
-                  decoration-info="operation == 'write'">
-                <field name="create_date" string="Date and Time" widget="datetime"/>
+                  class="o_audit_compact_list"
+                  decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy', 'access_denied')"
+                  decoration-success="operation in ('create', 'install', 'accept', 'confirm')"
+                  decoration-info="operation in ('write', 'upgrade')">
+                <field name="create_date" string="Date &amp; Time" widget="datetime"/>
                 <field name="user_name" string="User"/>
-                <field name="user_login" string="Login" optional="show"/>
-                <field name="ip_address" string="IP Address" optional="show"/>
-                <field name="module" string="Module"/>
                 <field name="model_description" string="Model"/>
-                <field name="model_name" string="Technical Model" optional="hide"/>
-                <field name="res_id" string="Record ID"/>
                 <field name="res_name" string="Record Name"/>
                 <field name="operation" string="Operation" widget="badge"
-                       decoration-danger="operation == 'unlink'"
-                       decoration-success="operation == 'create'"
-                       decoration-info="operation == 'write'"/>
-                <field name="field_description" string="Field" optional="show"/>
-                <field name="field_type" string="Field Type" optional="hide"/>
-                <field name="old_value" string="Old Value"/>
+                       decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy', 'access_denied')"
+                       decoration-success="operation in ('create', 'install', 'accept', 'confirm')"
+                       decoration-info="operation in ('write', 'upgrade')"/>
+                <field name="field_description" string="Field"/>
                 <field name="new_value" string="New Value"/>
+                <field name="old_value" string="Old Value" optional="hide"/>
+                <field name="event_type" string="Event Type" widget="badge" optional="hide"/>
+                <field name="requested_url" string="Requested URL" optional="hide"/>
+                <field name="action_ref" string="Action Reference" optional="hide"/>
+                <field name="access_decision" string="Decision" optional="hide"/>
+                <field name="denial_reason" string="Denial Reason" optional="hide"/>
+                <field name="employee_name" string="Employee" optional="hide"/>
+                <field name="user_login" string="Login" optional="hide"/>
+                <field name="ip_address" string="IP Address" optional="hide"/>
+                <field name="module" string="Module" optional="hide"/>
+                <field name="model_name" string="Technical Model" optional="hide"/>
+                <field name="res_id" string="Record ID" optional="hide"/>
+                <field name="field_type" string="Field Type" optional="hide"/>
+                <field name="transaction_id" string="Transaction ID" optional="hide"/>
             </list>
         </field>
     </record>
@@ -34,32 +42,163 @@
         <field name="name">audit.log.form</field>
         <field name="model">audit.log</field>
         <field name="arch" type="xml">
-            <form string="Audit Log Entry" create="false" edit="false">
+            <form string="Audit Log Entry" create="false" edit="false" delete="false">
+                <header>
+                    <field name="event_type" widget="badge"
+                           decoration-info="event_type in ('data_change', 'cron_execution')"
+                           decoration-warning="event_type in ('module_lifecycle', 'retention_archive')"
+                           decoration-success="event_type in ('privacy_acceptance', 'profile_confirmation')"
+                           decoration-danger="event_type in ('profile_discrepancy', 'module_access_denied')"/>
+                    <field name="operation" widget="badge"
+                           decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy', 'access_denied')"
+                           decoration-success="operation in ('create', 'install', 'accept', 'confirm')"
+                           decoration-info="operation in ('write', 'upgrade', 'archive', 'cron')"/>
+                </header>
                 <sheet>
-                    <group>
-                        <group string="What Changed">
-                            <field name="module"/>
-                            <field name="model_description" string="Model"/>
-                            <field name="model_name" string="Technical Name"/>
-                            <field name="res_id" string="Record ID"/>
-                            <field name="res_name" string="Record Name"/>
-                            <field name="operation"/>
-                        </group>
-                        <group string="Who and When">
-                            <field name="user_id"/>
-                            <field name="user_name"/>
-                            <field name="user_login"/>
-                            <field name="ip_address"/>
-                            <field name="create_date" string="Date and Time"/>
-                        </group>
-                    </group>
-                    <group string="Field Detail" invisible="operation == 'create'">
-                        <field name="field_description" string="Field Label"/>
-                        <field name="field_name" string="Field Technical"/>
-                        <field name="field_type" string="Field Type"/>
-                        <field name="old_value" widget="text"/>
-                        <field name="new_value" widget="text"/>
-                    </group>
+                    <!-- Bunna Summary Header Card -->
+                    <div class="mb-4 p-3 rounded-3 d-flex align-items-center justify-content-between flex-wrap gap-3"
+                         style="background:#3B2F2F;color:#FDFBF7;border-bottom:4px solid #A07855;">
+                        <div>
+                            <div style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#D4B996;font-weight:700;">
+                                Audit Trail Entry · <field name="module" readonly="1" class="oe_inline" style="color:#D4B996;"/>
+                            </div>
+                            <h3 class="mb-0 mt-1" style="color:#FDFBF7;font-weight:700;">
+                                <field name="display_name_computed" readonly="1" class="oe_inline" style="color:#FDFBF7;"/>
+                            </h3>
+                        </div>
+                        <div class="text-end">
+                            <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;color:#D4B996;">
+                                Recorded On
+                            </div>
+                            <div style="font-size:13.5px;font-weight:700;color:#FDFBF7;">
+                                <field name="create_date" readonly="1" widget="datetime" class="oe_inline" style="color:#FDFBF7;"/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Structured Metadata Cards -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-lg-6">
+                            <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
+                                    <i class="fa fa-cube" style="color:#A07855;"/>
+                                    <h5 class="fw-bold mb-0" style="color:#3B2F2F;">Event &amp; Target Record</h5>
+                                </div>
+                                <group>
+                                    <field name="event_type" widget="badge"/>
+                                    <field name="operation" widget="badge"/>
+                                    <field name="module"/>
+                                    <field name="model_description" string="Model"/>
+                                    <field name="model_name" string="Technical Model"/>
+                                    <field name="res_id" string="Record ID"/>
+                                    <field name="res_name" string="Record Name"/>
+                                    <field name="transaction_id" string="Transaction ID"/>
+                                </group>
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
+                                    <i class="fa fa-user-circle" style="color:#A07855;"/>
+                                    <h5 class="fw-bold mb-0" style="color:#3B2F2F;">Actor &amp; Timestamp</h5>
+                                </div>
+                                <group>
+                                    <field name="employee_id"/>
+                                    <field name="user_id"/>
+                                    <field name="user_name"/>
+                                    <field name="user_login"/>
+                                    <field name="ip_address"/>
+                                    <field name="create_date" string="Date &amp; Time"/>
+                                </group>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Module Lifecycle Transition -->
+                    <div class="p-3 border rounded-3 bg-white mb-3"
+                         style="border-color:#D4B996 !important;"
+                         invisible="event_type != 'module_lifecycle'">
+                        <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
+                            <i class="fa fa-cubes" style="color:#A07855;"/>
+                            <h5 class="fw-bold mb-0" style="color:#3B2F2F;">Module Lifecycle Transition</h5>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-lg-6">
+                                <div class="p-3 rounded-3 h-100" style="background:#FDF3F2;border:1px solid #E5B4B4;border-left:4px solid #8B2626;">
+                                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;color:#8B2626;font-weight:700;margin-bottom:8px;">
+                                        Before
+                                    </div>
+                                    <group>
+                                        <field name="state_before" string="State Before"/>
+                                        <field name="version_before" string="Version Before"/>
+                                    </group>
+                                </div>
+                            </div>
+                            <div class="col-lg-6">
+                                <div class="p-3 rounded-3 h-100" style="background:#F2F8EE;border:1px solid #C5DFB0;border-left:4px solid #27500A;">
+                                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;color:#27500A;font-weight:700;margin-bottom:8px;">
+                                        After
+                                    </div>
+                                    <group>
+                                        <field name="state_after" string="State After"/>
+                                        <field name="version_after" string="Version After"/>
+                                    </group>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Before / After Value Diff Layout -->
+                    <div class="p-3 border rounded-3 bg-white"
+                         style="border-color:#D4B996 !important;"
+                         invisible="not field_name and not old_value and not new_value">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 pb-2 border-bottom">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="fa fa-exchange" style="color:#A07855;"/>
+                                <h5 class="fw-bold mb-0" style="color:#3B2F2F;">Before / After Value Diff</h5>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 align-items-center" style="font-size:12px;">
+                                <span class="badge rounded-pill px-3 py-1" style="background:#F4ECE1;color:#3B2F2F;border:1px solid #D4B996;">
+                                    <span class="me-1">Field:</span>
+                                    <field name="field_description" readonly="1" class="oe_inline fw-bold"/>
+                                </span>
+                                <span class="badge rounded-pill px-3 py-1" style="background:#FDFBF7;color:#6E5B50;border:1px solid #E5D6C3;"
+                                      invisible="not field_name">
+                                    <field name="field_name" readonly="1" class="oe_inline"/>
+                                </span>
+                                <span class="badge rounded-pill px-3 py-1" style="background:#FDFBF7;color:#6E5B50;border:1px solid #E5D6C3;"
+                                      invisible="not field_type">
+                                    <field name="field_type" readonly="1" class="oe_inline"/>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-lg-6">
+                                <div class="p-3 rounded-3 h-100"
+                                     style="background:#FDF3F2;border:1px solid #E5B4B4;border-left:4px solid #8B2626;">
+                                    <div class="d-flex align-items-center gap-1 mb-2" style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;color:#8B2626;font-weight:700;">
+                                        <i class="fa fa-minus-circle"/>
+                                        <span>Before (Old Value)</span>
+                                    </div>
+                                    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12.5px;white-space:pre-wrap;word-break:break-word;color:#3B2F2F;background:#FFFFFF;padding:10px 12px;border-radius:8px;border:1px solid #F0D4D4;min-height:44px;">
+                                        <field name="old_value" widget="text" nolabel="1" readonly="1"/>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-6">
+                                <div class="p-3 rounded-3 h-100"
+                                     style="background:#F2F8EE;border:1px solid #C5DFB0;border-left:4px solid #27500A;">
+                                    <div class="d-flex align-items-center gap-1 mb-2" style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;color:#27500A;font-weight:700;">
+                                        <i class="fa fa-plus-circle"/>
+                                        <span>After (New Value)</span>
+                                    </div>
+                                    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12.5px;white-space:pre-wrap;word-break:break-word;color:#3B2F2F;background:#FFFFFF;padding:10px 12px;border-radius:8px;border:1px solid #D5E8C8;min-height:44px;">
+                                        <field name="new_value" widget="text" nolabel="1" readonly="1"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </sheet>
             </form>
         </field>
@@ -70,26 +209,57 @@
         <field name="model">audit.log</field>
         <field name="arch" type="xml">
             <search string="Search Audit Logs">
-                <field name="user_name"/>
+                <field name="employee_name" string="Employee"/>
+                <field name="user_name" string="User"/>
                 <field name="module"/>
+                <field name="model_description" string="Model"/>
                 <field name="res_name" string="Record Name"/>
+                <field name="transaction_id" string="Transaction ID"/>
+                <field name="event_type"/>
+                <field name="operation"/>
+                <separator/>
+                <filter name="today"
+                        string="Today"
+                        domain="[('create_date','&gt;=', datetime.datetime.combine(context_today(), datetime.time(0,0,0)).strftime('%Y-%m-%d %H:%M:%S'))]"/>
+                <filter name="this_week"
+                        string="This Week"
+                        domain="[('create_date','&gt;=', (context_today()-datetime.timedelta(days=7)).strftime('%Y-%m-%d'))]"/>
+                <filter name="this_month"
+                        string="This Month"
+                        domain="[('create_date','&gt;=', context_today().strftime('%Y-%m-01'))]"/>
+                <separator/>
                 <filter name="filter_create" string="Creates" domain="[('operation','=','create')]"/>
                 <filter name="filter_write" string="Updates" domain="[('operation','=','write')]"/>
                 <filter name="filter_unlink" string="Deletes" domain="[('operation','=','unlink')]"/>
+                <filter name="filter_lifecycle" string="Module Lifecycle" domain="[('event_type','=','module_lifecycle')]"/>
+                <filter name="filter_privacy" string="Privacy Acceptance" domain="[('event_type','=','privacy_acceptance')]"/>
+                <filter name="filter_profile" string="Profile Validation" domain="[('event_type','in',('profile_confirmation','profile_discrepancy'))]"/>
+                <filter name="filter_access_denied" string="Access Denied" domain="[('event_type','=','module_access_denied')]"/>
                 <separator/>
-                <filter name="group_by_module" string="Group by Module" context="{'group_by': 'module'}"/>
-                <filter name="group_by_model" string="Group by Model" context="{'group_by': 'model_description'}"/>
-                <filter name="group_by_operation" string="Group by Operation" context="{'group_by': 'operation'}"/>
-                <filter name="group_by_user" string="Group by User" context="{'group_by': 'user_id'}"/>
-                <filter name="group_by_date" string="Group by Date" context="{'group_by': 'create_date:day'}"/>
+                <filter name="group_by_event_type" string="Event Type" context="{'group_by': 'event_type'}"/>
+                <filter name="group_by_module" string="Module" context="{'group_by': 'module'}"/>
+                <filter name="group_by_model" string="Model" context="{'group_by': 'model_description'}"/>
+                <filter name="group_by_operation" string="Operation" context="{'group_by': 'operation'}"/>
+                <filter name="group_by_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                <filter name="group_by_user" string="User" context="{'group_by': 'user_id'}"/>
+                <filter name="group_by_date" string="Date" context="{'group_by': 'create_date:day'}"/>
             </search>
         </field>
     </record>
 
     <record id="action_audit_log" model="ir.actions.act_window">
-        <field name="name">Audit Logs</field>
+        <field name="name">Active Audit Logs</field>
         <field name="res_model">audit.log</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">list,pivot,graph,form</field>
+        <field name="search_view_id" ref="view_audit_log_search"/>
+    </record>
+
+    <record id="action_audit_access_denied_logs" model="ir.actions.act_window">
+        <field name="name">Module Access Denials</field>
+        <field name="res_model">audit.log</field>
+        <field name="view_mode">list,pivot,graph,form</field>
+        <field name="domain">[('event_type', '=', 'module_access_denied')]</field>
+        <field name="search_view_id" ref="view_audit_log_search"/>
     </record>
 
 </odoo>

@@ -1413,6 +1413,26 @@
                                     <a href="/portal/assessment/results" class="btn btn-outline-secondary">Reset</a>
                                 </div>
                             </form>
+                            <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 pt-2 border-top" t-if="publications">
+                                <small class="text-muted">
+                                    <b>Employee Visibility Control:</b>
+                                    <span t-if="all_shared_enabled" class="text-success fw-semibold">Employees can view all candidates' results for their same vacancy.</span>
+                                    <span t-elif="any_shared_enabled" class="text-warning fw-semibold">Some vacancies allow same-vacancy peer result viewing; others show own result only.</span>
+                                    <span t-else="">Employees can currently see only their own result.</span>
+                                </small>
+                                <form action="/portal/assessment/results/toggle_peer_visibility" method="post" class="d-inline">
+                                    <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                                    <input type="hidden" name="vacancy_id" t-att-value="selected_vacancy_id or ''"/>
+                                    <input type="hidden" name="status" t-att-value="status_filter or ''"/>
+                                    <input type="hidden" name="q" t-att-value="search_query or ''"/>
+                                    <input type="hidden" name="target_state" t-att-value="'0' if all_shared_enabled else '1'"/>
+                                    <button type="submit"
+                                            t-attf-class="btn btn-sm #{ 'btn-outline-danger' if all_shared_enabled else 'btn-success' } fw-semibold">
+                                        <t t-if="all_shared_enabled">Restrict Employees to Own Result Only</t>
+                                        <t t-else="">Allow Employees to View Same-Vacancy Results</t>
+                                    </button>
+                                </form>
+                            </div>
                         </div>
                     </t>
 
@@ -1443,8 +1463,22 @@
                                             <span class="fw-bold fs-5 text-dark"><t t-esc="grp['job_title']"/></span>
                                             <span class="badge bg-light text-dark border ms-2" t-if="grp['recruitment_type']"><t t-esc="grp['recruitment_type']"/></span>
                                         </div>
-                                        <div class="text-end mt-2 mt-md-0">
-                                            <span class="badge bg-info text-dark me-2" t-if="grp['completion_status']"><t t-esc="grp['completion_status']"/></span>
+                                        <div class="text-end mt-2 mt-md-0 d-flex flex-wrap align-items-center gap-2">
+                                            <t t-if="is_hr_user and grp.get('publication_id')">
+                                                <form action="/portal/assessment/results/toggle_peer_visibility" method="post" class="d-inline">
+                                                    <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                                                    <input type="hidden" name="publication_id" t-att-value="grp['publication_id']"/>
+                                                    <input type="hidden" name="vacancy_id" t-att-value="selected_vacancy_id or ''"/>
+                                                    <input type="hidden" name="status" t-att-value="status_filter or ''"/>
+                                                    <input type="hidden" name="q" t-att-value="search_query or ''"/>
+                                                    <button type="submit"
+                                                            t-attf-class="btn btn-xs btn-sm #{ 'btn-success' if grp.get('share_peer_results') else 'btn-outline-primary' }">
+                                                        <t t-if="grp.get('share_peer_results')">Same-Vacancy Shared (Click to Hide Peers)</t>
+                                                        <t t-else="">Share Same-Vacancy Results to Employees</t>
+                                                    </button>
+                                                </form>
+                                            </t>
+                                            <span class="badge bg-info text-dark" t-if="grp['completion_status']"><t t-esc="grp['completion_status']"/></span>
                                             <small class="text-muted" t-if="grp['publication_date']">Updated: <t t-esc="grp['publication_date']"/></small>
                                         </div>
                                     </div>

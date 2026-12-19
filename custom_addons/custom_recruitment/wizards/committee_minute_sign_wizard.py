@@ -124,7 +124,7 @@ class CommitteeMinuteSignWizard(models.TransientModel):
                 "Unauthorized Signature Error: You are logged in as '%(current)s', but this signature slot is designated for '%(owner)s'."
             ) % {
                 'current': self.env.user.name,
-                'owner': self.signatory_user_id.name,
+                'owner': self.signatory_user_id.sudo().name if self.signatory_user_id else '',
             })
 
         user = self.env.user

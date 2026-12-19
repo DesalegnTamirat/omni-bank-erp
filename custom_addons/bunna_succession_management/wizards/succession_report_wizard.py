@@ -173,7 +173,11 @@ class SuccessionReportWizard(models.TransientModel):
         logo_path = self._get_logo_path()
         if logo_path and os.path.exists(logo_path):
             try:
+                if not hasattr(self, '_cached_logo_bytes'):
+                    with open(logo_path, 'rb') as fp:
+                        self._cached_logo_bytes = fp.read()
                 worksheet.insert_image(0, anchor_col, logo_path, {
+                    'image_data': io.BytesIO(self._cached_logo_bytes),
                     'x_offset': x_offset,
                     'y_offset': 4,
                     'x_scale': img_w / 151.0,
@@ -357,6 +361,651 @@ class SuccessionReportWizard(models.TransientModel):
         }
 
     # =========================================================================
+    # SHARED QUERY HELPERS & PDF PRINT SUPPORT
+    # =========================================================================
+    def _get_job_positions(self):
+        self.ensure_one()
+        domain = [('active', '=', True)]
+        if hasattr(self, 'include_draft_positions') and not self.include_draft_positions:
+            domain.append(('state', 'in', ['approved', 'placed']))
+        elif not hasattr(self, 'include_draft_positions'):
+            domain.append(('state', 'in', ['approved', 'placed']))
+        if self.department_id:
+            domain.append(('department_id', '=', self.department_id.id))
+        if self.critical_position_id:
+            domain.append(('id', '=', self.critical_position_id.id))
+        if self.risk_level_id:
+            domain.append(('risk_level_id', '=', self.risk_level_id.id))
+        return self.env['succession.critical.position'].sudo().search(domain, order='department_id, job_id')
+
+    def _get_assessment_candidates(self):
+        self.ensure_one()
+        domain = [
+            ('critical_position_id.active', '=', True),
+            ('critical_position_id.state', 'in', ['approved', 'placed']),
+        ]
+        if self.department_id:
+            domain.append(('department_id', '=', self.department_id.id))
+        if self.critical_position_id:
+            domain.append(('critical_position_id', '=', self.critical_position_id.id))
+        if self.readiness_level_id:
+            domain.append(('readiness_level_id', '=', self.readiness_level_id.id))
+        return self.env['succession.candidate'].sudo().search(domain, order='critical_position_id, final_assessment_score desc')
+
+    def _get_readiness_candidates(self):
+        self.ensure_one()
+        domain = [
+            ('critical_position_id.active', '=', True),
+            ('critical_position_id.state', 'in', ['approved', 'placed']),
+            ('assessment_result', '=', 'pass'),
+            ('state', '=', 'approved'),
+            ('readiness_level_id', '!=', False),
+        ]
+        if self.department_id:
+            domain.append(('department_id', '=', self.department_id.id))
+        if self.critical_position_id:
+            domain.append(('critical_position_id', '=', self.critical_position_id.id))
+        if self.readiness_level_id:
+            domain.append(('readiness_level_id', '=', self.readiness_level_id.id))
+        return self.env['succession.candidate'].sudo().search(domain, order='critical_position_id, readiness_level_id')
+
+    def _get_selected_pool_candidates(self):
+        self.ensure_one()
+        domain = [
+            ('critical_position_id.active', '=', True),
+            ('critical_position_id.state', 'in', ['approved', 'placed']),
+            ('assessment_result', '=', 'pass'),
+            ('state', '=', 'approved'),
+        ]
+        if self.department_id:
+            domain.append(('department_id', '=', self.department_id.id))
+        if self.critical_position_id:
+            domain.append(('critical_position_id', '=', self.critical_position_id.id))
+        if self.readiness_level_id:
+            domain.append(('readiness_level_id', '=', self.readiness_level_id.id))
+        return self.env['succession.candidate'].sudo().search(domain, order='critical_position_id, approval_date desc')
+
+    def _get_development_plans(self):
+        self.ensure_one()
+        domain = []
+        if self.department_id:
+            domain.append(('department_id', '=', self.department_id.id))
+        if self.critical_position_id:
+            domain.append(('critical_position_id', '=', self.critical_position_id.id))
+        if self.readiness_level_id:
+            domain.append(('target_readiness_level_id', '=', self.readiness_level_id.id))
+        if self.plan_state_filter and self.plan_state_filter != 'all':
+            domain.append(('state', '=', self.plan_state_filter))
+
+        dt_field = self.date_filter_by or 'start_date'
+        if self.date_from:
+            if dt_field == 'create_date':
+                domain.append((dt_field, '>=', datetime.combine(self.date_from, datetime.min.time())))
+            else:
+                domain.append((dt_field, '>=', self.date_from))
+        if self.date_to:
+            if dt_field == 'create_date':
+                domain.append((dt_field, '<=', datetime.combine(self.date_to, datetime.max.time())))
+            else:
+                domain.append((dt_field, '<=', self.date_to))
+        return self.env['succession.development.plan'].sudo().search(domain, order='create_date desc, id desc')
+
+    def _get_pdf_logo_data_uri(self):
+        """Return base64 data URI for the Bunna Bank logo so QWeb PDF renders it reliably."""
+        logo_path = self._get_logo_path()
+        if logo_path and os.path.exists(logo_path):
+            try:
+                with open(logo_path, 'rb') as fp:
+                    encoded = base64.b64encode(fp.read()).decode('ascii')
+                return f'data:image/png;base64,{encoded}'
+            except Exception:
+                return False
+        return False
+
+    def _get_pdf_report_title(self):
+        titles = {
+            'consolidated': 'Consolidated Succession Management Executive Report',
+            'job_position': 'Critical Positions Succession Report',
+            'assessment': 'Candidate Evaluation Scores & Assessment Results',
+            'readiness': 'Talent Pool Readiness & Development Timeline',
+            'selected_pool': 'Selected Successors (SPMC Approved Talent Pool)',
+            'dev_plan': 'Successor Development Plans Report',
+        }
+        return titles.get(self.report_type, 'Succession Management Report')
+
+    def _get_pdf_report_filename(self):
+        now_date = fields.Date.today().strftime('%Y_%m_%d')
+        names = {
+            'job_position': f'Succession_Job_Positions_Report_{now_date}',
+            'assessment': f'Succession_Assessment_Report_{now_date}',
+            'readiness': f'Succession_Readiness_Report_{now_date}',
+            'selected_pool': f'Succession_Selected_Talent_Pool_Report_{now_date}',
+            'dev_plan': f'Succession_Development_Plans_Report_{now_date}',
+            'consolidated': f'Succession_Management_Consolidated_Report_{now_date}',
+        }
+        return names.get(self.report_type, f'Succession_Report_{now_date}')
+
+    def _get_pdf_report_payload(self):
+        """Build pre-computed structured sections for QWeb PDF rendering."""
+        self.ensure_one()
+        sections = []
+
+        if self.report_type in ('consolidated', 'job_position'):
+            positions = self._get_job_positions()
+            bench_dict = dict(positions._fields['bench_health'].selection) if 'bench_health' in positions._fields else {}
+            state_dict = dict(positions._fields['state'].selection) if 'state' in positions._fields else {}
+            rows = []
+            tot_now = tot_12 = tot_35 = tot_bench = 0
+            for idx, pos in enumerate(positions, start=1):
+                r_now = pos.ready_now_count or 0
+                r_12 = pos.ready_1_2_yrs_count or 0
+                r_35 = pos.ready_3_5_yrs_count or 0
+                r_tot = pos.total_bench_count or 0
+                tot_now += r_now
+                tot_12 += r_12
+                tot_35 += r_35
+                tot_bench += r_tot
+                rows.append({
+                    'no': idx,
+                    'job': pos.job_id.name or '',
+                    'dept': pos.department_id.name or '',
+                    'unit': pos.work_unit_id.name or '',
+                    'incumbent': pos.current_incumbent_id.name or 'Vacant',
+                    'criticality': pos.criticality_category_id.name or '',
+                    'risk': pos.risk_level_id.name or '',
+                    'timeframe': pos.vacancy_timeframe_id.name or '',
+                    'ready_now': r_now,
+                    'ready_1_2': r_12,
+                    'ready_3_5': r_35,
+                    'total_pool': r_tot,
+                    'health_code': pos.bench_health or '',
+                    'health': bench_dict.get(pos.bench_health, pos.bench_health or ''),
+                    'state': state_dict.get(pos.state, pos.state or ''),
+                })
+            sections.append(('job_position', {
+                'title': 'Critical Positions Succession Report',
+                'rows': rows,
+                'count': len(rows),
+                'tot_now': tot_now,
+                'tot_12': tot_12,
+                'tot_35': tot_35,
+                'tot_bench': tot_bench,
+            }))
+
+        if self.report_type in ('consolidated', 'assessment'):
+            candidates = self._get_assessment_candidates()
+            res_dict = dict(candidates._fields['assessment_result'].selection) if 'assessment_result' in candidates._fields else {}
+            stat_dict = dict(candidates._fields['assessment_status'].selection) if 'assessment_status' in candidates._fields else {}
+            state_dict = dict(candidates._fields['state'].selection) if 'state' in candidates._fields else {}
+            rows = []
+            pass_cnt = 0
+            for idx, c in enumerate(candidates, start=1):
+                res_val = c.assessment_result or ''
+                if res_val == 'pass':
+                    pass_cnt += 1
+                rows.append({
+                    'no': idx,
+                    'target_pos': c.critical_position_id.job_id.name or '',
+                    'candidate': c.employee_id.name or '',
+                    'current_pos': c.job_id.name or '',
+                    'dept': c.department_id.name or '',
+                    'cycle': c.assessment_cycle_display or 'Assessment #1',
+                    'pms': c.latest_pms_score or 0.0,
+                    'comp_match': c.competency_match_percent or 0.0,
+                    'score': c.final_assessment_score or 0.0,
+                    'res_code': res_val,
+                    'result': res_dict.get(res_val, res_val.capitalize() if res_val else 'Pending'),
+                    'eval_status': stat_dict.get(c.assessment_status, c.assessment_status or ''),
+                    'readiness': c.readiness_level_id.name or '',
+                    'state': state_dict.get(c.state, c.state or ''),
+                })
+            cnt = len(rows)
+            sections.append(('assessment', {
+                'title': 'Candidate Evaluation Scores & Assessment Results',
+                'rows': rows,
+                'count': cnt,
+                'avg_pms': round(sum(r['pms'] for r in rows) / cnt, 2) if cnt else 0.0,
+                'avg_match': round(sum(r['comp_match'] for r in rows) / cnt, 1) if cnt else 0.0,
+                'avg_score': round(sum(r['score'] for r in rows) / cnt, 2) if cnt else 0.0,
+                'pass_count': pass_cnt,
+            }))
+
+        if self.report_type in ('consolidated', 'readiness'):
+            candidates = self._get_readiness_candidates()
+            state_dict = dict(candidates._fields['state'].selection) if 'state' in candidates._fields else {}
+            rows = []
+            for idx, c in enumerate(candidates, start=1):
+                lvl_name = c.readiness_level_id.name or ''
+                if c.readiness_level_id.is_ready_for_deployment or 'Now' in lvl_name:
+                    lvl_tone = 'green'
+                elif '1-2' in lvl_name:
+                    lvl_tone = 'blue'
+                elif '3-5' in lvl_name:
+                    lvl_tone = 'amber'
+                else:
+                    lvl_tone = 'muted'
+                rows.append({
+                    'no': idx,
+                    'target_pos': c.critical_position_id.job_id.name or '',
+                    'candidate': c.employee_id.name or '',
+                    'current_pos': c.job_id.name or '',
+                    'dept': c.department_id.name or '',
+                    'curr_grade': c.current_grade_display or '',
+                    'targ_grade': c.target_grade_display or '',
+                    'grade_gap': c.grade_gap or 0,
+                    'readiness': lvl_name,
+                    'lvl_tone': lvl_tone,
+                    'target_date': c.target_readiness_display or (c.target_readiness_date.strftime('%Y-%m-%d') if c.target_readiness_date else ''),
+                    'active_idp': 'Yes' if c.active_idp_id else 'No',
+                    'idp_progress': c.active_idp_progress or 0.0,
+                    'state': state_dict.get(c.state, c.state or ''),
+                })
+            cnt = len(rows)
+            sections.append(('readiness', {
+                'title': 'Talent Pool Readiness & Development Timeline',
+                'rows': rows,
+                'count': cnt,
+                'avg_gap': round(sum(r['grade_gap'] for r in rows) / cnt, 2) if cnt else 0.0,
+                'avg_idp': round(sum(r['idp_progress'] for r in rows) / cnt, 1) if cnt else 0.0,
+            }))
+
+        if self.report_type in ('consolidated', 'selected_pool'):
+            candidates = self._get_selected_pool_candidates()
+            state_dict = dict(candidates._fields['state'].selection) if 'state' in candidates._fields else {}
+            rows = []
+            for idx, c in enumerate(candidates, start=1):
+                lvl_name = c.readiness_level_id.name or ''
+                rows.append({
+                    'no': idx,
+                    'target_pos': c.critical_position_id.job_id.name or '',
+                    'candidate': c.employee_id.name or '',
+                    'current_pos': c.job_id.name or '',
+                    'dept': c.department_id.name or '',
+                    'score': c.final_assessment_score or 0.0,
+                    'readiness': lvl_name,
+                    'is_ready_now': bool(c.readiness_level_id.is_ready_for_deployment or 'Now' in lvl_name),
+                    'target_date': c.target_readiness_display or (c.target_readiness_date.strftime('%Y-%m-%d') if c.target_readiness_date else ''),
+                    'idp_progress': c.active_idp_progress or 0.0,
+                    'appr_date': c.approval_date.strftime('%Y-%m-%d') if c.approval_date else '',
+                    'approved_by': c.approved_by_id.name or '',
+                    'state_code': c.state or '',
+                    'state': state_dict.get(c.state, c.state or ''),
+                })
+            cnt = len(rows)
+            sections.append(('selected_pool', {
+                'title': 'Selected Successors (SPMC Approved Talent Pool)',
+                'rows': rows,
+                'count': cnt,
+                'avg_score': round(sum(r['score'] for r in rows) / cnt, 2) if cnt else 0.0,
+                'avg_idp': round(sum(r['idp_progress'] for r in rows) / cnt, 1) if cnt else 0.0,
+            }))
+
+        if self.report_type in ('consolidated', 'dev_plan'):
+            plans = self._get_development_plans()
+            state_dict = dict(plans._fields['state'].selection) if 'state' in plans._fields else {}
+            rows = []
+            tot_acts = 0
+            for idx, p in enumerate(plans, start=1):
+                acts = p.activity_count or 0
+                tot_acts += acts
+                rows.append({
+                    'no': idx,
+                    'ref': p.name or '',
+                    'employee': p.employee_id.name or '',
+                    'target_pos': p.critical_position_id.display_name or '',
+                    'dept': p.department_id.name or '',
+                    'mentor': p.evaluating_manager_id.name or '',
+                    'start_date': p.start_date.strftime('%Y-%m-%d') if p.start_date else '',
+                    'end_date': p.end_date.strftime('%Y-%m-%d') if p.end_date else '',
+                    'comp_date': p.actual_completion_date.strftime('%Y-%m-%d') if p.actual_completion_date else '',
+                    'urgency': p.urgency_level_id.name or '',
+                    'target_readiness': p.target_readiness_level_id.name or '',
+                    'progress': p.overall_progress or 0.0,
+                    'activities': acts,
+                    'days_ahead': p.days_ahead or 0,
+                    'state_code': p.state or '',
+                    'state': state_dict.get(p.state, p.state or ''),
+                })
+            cnt = len(rows)
+            sections.append(('dev_plan', {
+                'title': 'Successor Development Plans Report',
+                'rows': rows,
+                'count': cnt,
+                'avg_progress': round(sum(r['progress'] for r in rows) / cnt, 1) if cnt else 0.0,
+                'tot_activities': tot_acts,
+                'avg_days_ahead': round(sum(r['days_ahead'] for r in rows) / cnt, 1) if cnt else 0.0,
+            }))
+
+        dept_str = self.department_id.name if self.department_id else 'All Departments'
+        pos_str = self.critical_position_id.job_id.name if self.critical_position_id else 'All Critical Positions'
+        now_str = fields.Datetime.now().strftime('%d-%b-%Y %H:%M')
+        return {
+            'report_title': self._get_pdf_report_title(),
+            'logo_data_uri': self._get_pdf_logo_data_uri(),
+            'scope_line': f"Scope: {dept_str} | Position Filter: {pos_str} | Printed By: {self.env.user.name or 'PPDD'} on {now_str}",
+            'sections': sections,
+        }
+
+    def action_print_pdf(self):
+        """Generate and download a formatted corporate PDF report."""
+        self.ensure_one()
+        return self.env.ref('bunna_succession_management.action_report_succession_pdf').report_action(self)
+
+    def _render_reportlab_pdf(self):
+        """Render Succession Report PDF directly in memory with ReportLab (<0.2s vs wkhtmltopdf)."""
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.platypus import PageBreak
+        from odoo.addons.bunna_succession_management.models import succession_pdf_utils as pdfu
+
+        buf, doc, usable_w = pdfu.create_pdf_buffer(is_landscape=True)
+        styles = pdfu.make_styles()
+        logo_path = self._get_logo_path()
+        story = []
+
+        def norm_widths(pcts):
+            tot = float(sum(pcts))
+            return [usable_w * (w / tot) for w in pcts]
+
+        def badge_p(text, tone):
+            _, fg = pdfu.BADGE_COLORS.get(tone, pdfu.BADGE_COLORS['muted'])
+            st = ParagraphStyle(
+                f'Badge_{tone}', parent=styles['td_center'],
+                fontName='Helvetica-Bold', fontSize=6.9, textColor=fg,
+            )
+            return pdfu.p(text, st)
+
+        for doc_idx, rec in enumerate(self):
+            payload = rec._get_pdf_report_payload()
+            sections = payload.get('sections') or []
+            for sec_idx, (sec_key, sec) in enumerate(sections):
+                if doc_idx > 0 or sec_idx > 0:
+                    story.append(PageBreak())
+                story.extend(pdfu.build_corporate_banner(
+                    logo_path,
+                    'BUNNA BANK S.C. - PEOPLE & PERFORMANCE DEVELOPMENT DIRECTORATE (PPDD)',
+                    sec['title'],
+                    payload['scope_line'],
+                    usable_w,
+                    styles,
+                ))
+
+                rows = sec.get('rows') or []
+                data_rows = []
+                spans = []
+                badges = []
+                has_summary = bool(rows)
+
+                if sec_key == 'job_position':
+                    widths = norm_widths([3, 14, 11, 10, 11, 10, 6, 8, 4, 4, 4, 4, 6, 5])
+                    data_rows.append([
+                        pdfu.p('No.', styles['th_center']),
+                        pdfu.p('Job Position', styles['th_left']),
+                        pdfu.p('Department', styles['th_left']),
+                        pdfu.p('Work Unit', styles['th_left']),
+                        pdfu.p('Current Incumbent', styles['th_left']),
+                        pdfu.p('Criticality Reason', styles['th_left']),
+                        pdfu.p('Risk', styles['th_center']),
+                        pdfu.p('Timeframe', styles['th_center']),
+                        pdfu.p('Ready Now', styles['th_center']),
+                        pdfu.p('1-2 Yrs', styles['th_center']),
+                        pdfu.p('3-5 Yrs', styles['th_center']),
+                        pdfu.p('Total Pool', styles['th_center']),
+                        pdfu.p('Health', styles['th_center']),
+                        pdfu.p('Status', styles['th_center']),
+                    ])
+                    if not rows:
+                        data_rows.append([pdfu.p('No critical positions match the selected filters.', styles['td_center'])] + [''] * 13)
+                        spans.append(((0, 1), (13, 1)))
+                    else:
+                        for r_i, r in enumerate(rows, start=1):
+                            hc = r['health_code']
+                            tone = 'green' if hc == 'strong' else ('blue' if hc == 'adequate' else ('amber' if hc == 'at_risk' else ('red' if hc == 'critical' else 'muted')))
+                            badges.append((r_i, 12, tone))
+                            data_rows.append([
+                                pdfu.p(r['no'], styles['td_center']),
+                                pdfu.p(r['job'], styles['td_bold']),
+                                pdfu.p(r['dept'], styles['td_left']),
+                                pdfu.p(r['unit'], styles['td_left']),
+                                pdfu.p(r['incumbent'], styles['td_left']),
+                                pdfu.p(r['criticality'], styles['td_left']),
+                                pdfu.p(r['risk'], styles['td_center']),
+                                pdfu.p(r['timeframe'], styles['td_center']),
+                                pdfu.p(r['ready_now'], styles['td_center']),
+                                pdfu.p(r['ready_1_2'], styles['td_center']),
+                                pdfu.p(r['ready_3_5'], styles['td_center']),
+                                pdfu.p(r['total_pool'], styles['td_center']),
+                                badge_p(r['health'], tone),
+                                pdfu.p(r['state'], styles['td_center']),
+                            ])
+                        s_r = len(data_rows)
+                        data_rows.append([
+                            pdfu.p(f"Total Critical Positions: {sec['count']}", styles['sum_left']),
+                            '', '', '', '', '', '', '',
+                            pdfu.p(sec['tot_now'], styles['sum_center']),
+                            pdfu.p(sec['tot_12'], styles['sum_center']),
+                            pdfu.p(sec['tot_35'], styles['sum_center']),
+                            pdfu.p(sec['tot_bench'], styles['sum_center']),
+                            '', '',
+                        ])
+                        spans.extend([((0, s_r), (7, s_r)), ((12, s_r), (13, s_r))])
+
+                elif sec_key == 'assessment':
+                    widths = norm_widths([3, 14, 13, 12, 11, 6, 6, 7, 7, 6, 6, 9, 6])
+                    data_rows.append([
+                        pdfu.p('No.', styles['th_center']),
+                        pdfu.p('Target Critical Position', styles['th_left']),
+                        pdfu.p('Candidate Name', styles['th_left']),
+                        pdfu.p('Current Position', styles['th_left']),
+                        pdfu.p('Department', styles['th_left']),
+                        pdfu.p('Assessment', styles['th_center']),
+                        pdfu.p('PMS', styles['th_right']),
+                        pdfu.p('Comp. Match', styles['th_right']),
+                        pdfu.p('Final Score', styles['th_right']),
+                        pdfu.p('Result', styles['th_center']),
+                        pdfu.p('Eval Status', styles['th_center']),
+                        pdfu.p('Readiness', styles['th_center']),
+                        pdfu.p('State', styles['th_center']),
+                    ])
+                    if not rows:
+                        data_rows.append([pdfu.p('No assessment candidates match the selected filters.', styles['td_center'])] + [''] * 12)
+                        spans.append(((0, 1), (12, 1)))
+                    else:
+                        for r_i, r in enumerate(rows, start=1):
+                            rc = r['res_code']
+                            tone = 'green' if rc == 'pass' else ('red' if rc == 'fail' else ('blue' if rc == 'waived' else 'muted'))
+                            badges.append((r_i, 9, tone))
+                            data_rows.append([
+                                pdfu.p(r['no'], styles['td_center']),
+                                pdfu.p(r['target_pos'], styles['td_bold']),
+                                pdfu.p(r['candidate'], styles['td_left']),
+                                pdfu.p(r['current_pos'], styles['td_left']),
+                                pdfu.p(r['dept'], styles['td_left']),
+                                pdfu.p(r['cycle'], styles['td_center']),
+                                pdfu.p(f"{r['pms']:.2f}", styles['td_right']),
+                                pdfu.p(f"{r['comp_match']:.1f}%", styles['td_right']),
+                                pdfu.p(f"{r['score']:.2f}", styles['td_right_bold']),
+                                badge_p(r['result'], tone),
+                                pdfu.p(r['eval_status'], styles['td_center']),
+                                pdfu.p(r['readiness'], styles['td_center']),
+                                pdfu.p(r['state'], styles['td_center']),
+                            ])
+                        s_r = len(data_rows)
+                        data_rows.append([
+                            pdfu.p(f"Total Candidates Evaluated: {sec['count']}", styles['sum_left']),
+                            '', '', '', '', '',
+                            pdfu.p(f"{sec['avg_pms']:.2f}", styles['sum_right']),
+                            pdfu.p(f"{sec['avg_match']:.1f}%", styles['sum_right']),
+                            pdfu.p(f"{sec['avg_score']:.2f}", styles['sum_right']),
+                            pdfu.p(f"{sec['pass_count']} Pass", styles['sum_center']),
+                            '', '', '',
+                        ])
+                        spans.extend([((0, s_r), (5, s_r)), ((10, s_r), (12, s_r))])
+
+                elif sec_key == 'readiness':
+                    widths = norm_widths([3, 14, 13, 12, 11, 6, 6, 5, 10, 7, 4, 5, 6])
+                    data_rows.append([
+                        pdfu.p('No.', styles['th_center']),
+                        pdfu.p('Target Critical Position', styles['th_left']),
+                        pdfu.p('Candidate Name', styles['th_left']),
+                        pdfu.p('Current Position', styles['th_left']),
+                        pdfu.p('Department', styles['th_left']),
+                        pdfu.p('Curr. Grade', styles['th_center']),
+                        pdfu.p('Targ. Grade', styles['th_center']),
+                        pdfu.p('Gap', styles['th_center']),
+                        pdfu.p('Readiness Level', styles['th_center']),
+                        pdfu.p('Target Date', styles['th_center']),
+                        pdfu.p('IDP', styles['th_center']),
+                        pdfu.p('IDP %', styles['th_right']),
+                        pdfu.p('State', styles['th_center']),
+                    ])
+                    if not rows:
+                        data_rows.append([pdfu.p('No readiness pool candidates match the selected filters.', styles['td_center'])] + [''] * 12)
+                        spans.append(((0, 1), (12, 1)))
+                    else:
+                        for r_i, r in enumerate(rows, start=1):
+                            tone = r['lvl_tone']
+                            badges.append((r_i, 8, tone))
+                            data_rows.append([
+                                pdfu.p(r['no'], styles['td_center']),
+                                pdfu.p(r['target_pos'], styles['td_bold']),
+                                pdfu.p(r['candidate'], styles['td_left']),
+                                pdfu.p(r['current_pos'], styles['td_left']),
+                                pdfu.p(r['dept'], styles['td_left']),
+                                pdfu.p(r['curr_grade'], styles['td_center']),
+                                pdfu.p(r['targ_grade'], styles['td_center']),
+                                pdfu.p(r['grade_gap'], styles['td_center']),
+                                badge_p(r['readiness'], tone),
+                                pdfu.p(r['target_date'], styles['td_center']),
+                                pdfu.p(r['active_idp'], styles['td_center']),
+                                pdfu.p(f"{r['idp_progress']:.1f}%", styles['td_right']),
+                                pdfu.p(r['state'], styles['td_center']),
+                            ])
+                        s_r = len(data_rows)
+                        data_rows.append([
+                            pdfu.p(f"Total Pool Successors: {sec['count']}", styles['sum_left']),
+                            '', '', '', '', '', '',
+                            pdfu.p(f"{sec['avg_gap']:.1f}", styles['sum_center']),
+                            '', '', '',
+                            pdfu.p(f"{sec['avg_idp']:.1f}%", styles['sum_right']),
+                            '',
+                        ])
+                        spans.extend([((0, s_r), (6, s_r)), ((8, s_r), (10, s_r))])
+
+                elif sec_key == 'selected_pool':
+                    widths = norm_widths([3, 15, 14, 12, 11, 7, 11, 8, 6, 7, 9, 7])
+                    data_rows.append([
+                        pdfu.p('No.', styles['th_center']),
+                        pdfu.p('Target Critical Position', styles['th_left']),
+                        pdfu.p('Approved Candidate', styles['th_left']),
+                        pdfu.p('Current Position', styles['th_left']),
+                        pdfu.p('Department', styles['th_left']),
+                        pdfu.p('Score', styles['th_right']),
+                        pdfu.p('Readiness Level', styles['th_center']),
+                        pdfu.p('Target Date', styles['th_center']),
+                        pdfu.p('IDP %', styles['th_right']),
+                        pdfu.p('Approved On', styles['th_center']),
+                        pdfu.p('Approved By', styles['th_left']),
+                        pdfu.p('Status', styles['th_center']),
+                    ])
+                    if not rows:
+                        data_rows.append([pdfu.p('No selected talent pool successors match the selected filters.', styles['td_center'])] + [''] * 11)
+                        spans.append(((0, 1), (11, 1)))
+                    else:
+                        for r_i, r in enumerate(rows, start=1):
+                            rtone = 'green' if r['is_ready_now'] else 'muted'
+                            sc = r['state_code']
+                            stone = 'blue' if sc == 'placed' else ('green' if sc == 'approved' else 'amber')
+                            badges.append((r_i, 6, rtone))
+                            badges.append((r_i, 11, stone))
+                            data_rows.append([
+                                pdfu.p(r['no'], styles['td_center']),
+                                pdfu.p(r['target_pos'], styles['td_bold']),
+                                pdfu.p(r['candidate'], styles['td_left']),
+                                pdfu.p(r['current_pos'], styles['td_left']),
+                                pdfu.p(r['dept'], styles['td_left']),
+                                pdfu.p(f"{r['score']:.2f}", styles['td_right_bold']),
+                                badge_p(r['readiness'], rtone),
+                                pdfu.p(r['target_date'], styles['td_center']),
+                                pdfu.p(f"{r['idp_progress']:.1f}%", styles['td_right']),
+                                pdfu.p(r['appr_date'], styles['td_center']),
+                                pdfu.p(r['approved_by'], styles['td_left']),
+                                badge_p(r['state'], stone),
+                            ])
+                        s_r = len(data_rows)
+                        data_rows.append([
+                            pdfu.p(f"Total Selected Successors: {sec['count']}", styles['sum_left']),
+                            '', '', '', '',
+                            pdfu.p(f"{sec['avg_score']:.2f}", styles['sum_right']),
+                            '', '',
+                            pdfu.p(f"{sec['avg_idp']:.1f}%", styles['sum_right']),
+                            '', '', '',
+                        ])
+                        spans.extend([((0, s_r), (4, s_r)), ((6, s_r), (7, s_r)), ((9, s_r), (11, s_r))])
+
+                elif sec_key == 'dev_plan':
+                    widths = norm_widths([3, 7, 11, 12, 9, 10, 6, 6, 6, 6, 7, 5, 4, 3, 7])
+                    data_rows.append([
+                        pdfu.p('No.', styles['th_center']),
+                        pdfu.p('Plan Ref', styles['th_left']),
+                        pdfu.p('Employee', styles['th_left']),
+                        pdfu.p('Target Position', styles['th_left']),
+                        pdfu.p('Department', styles['th_left']),
+                        pdfu.p('Mentor / Evaluator', styles['th_left']),
+                        pdfu.p('Start', styles['th_center']),
+                        pdfu.p('End', styles['th_center']),
+                        pdfu.p('Completed', styles['th_center']),
+                        pdfu.p('Urgency', styles['th_center']),
+                        pdfu.p('Target Readiness', styles['th_center']),
+                        pdfu.p('Prog.', styles['th_right']),
+                        pdfu.p('Acts', styles['th_center']),
+                        pdfu.p('Ahead', styles['th_center']),
+                        pdfu.p('Status', styles['th_center']),
+                    ])
+                    if not rows:
+                        data_rows.append([pdfu.p('No development plans match the selected filters.', styles['td_center'])] + [''] * 14)
+                        spans.append(((0, 1), (14, 1)))
+                    else:
+                        for r_i, r in enumerate(rows, start=1):
+                            sc = r['state_code']
+                            stone = 'green' if sc in ('completed', 'completed_ahead') else ('blue' if sc == 'active' else ('amber' if sc in ('extended', 'extension_pending') else ('red' if sc == 'cancelled' else 'muted')))
+                            badges.append((r_i, 14, stone))
+                            data_rows.append([
+                                pdfu.p(r['no'], styles['td_center']),
+                                pdfu.p(r['ref'], styles['td_bold']),
+                                pdfu.p(r['employee'], styles['td_left']),
+                                pdfu.p(r['target_pos'], styles['td_left']),
+                                pdfu.p(r['dept'], styles['td_left']),
+                                pdfu.p(r['mentor'], styles['td_left']),
+                                pdfu.p(r['start_date'], styles['td_center']),
+                                pdfu.p(r['end_date'], styles['td_center']),
+                                pdfu.p(r['comp_date'], styles['td_center']),
+                                pdfu.p(r['urgency'], styles['td_center']),
+                                pdfu.p(r['target_readiness'], styles['td_center']),
+                                pdfu.p(f"{r['progress']:.1f}%", styles['td_right']),
+                                pdfu.p(r['activities'], styles['td_center']),
+                                pdfu.p(r['days_ahead'], styles['td_center']),
+                                badge_p(r['state'], stone),
+                            ])
+                        s_r = len(data_rows)
+                        data_rows.append([
+                            pdfu.p(f"Total Development Plans: {sec['count']}", styles['sum_left']),
+                            '', '', '', '', '', '', '', '', '', '',
+                            pdfu.p(f"{sec['avg_progress']:.1f}%", styles['sum_right']),
+                            pdfu.p(sec['tot_activities'], styles['sum_center']),
+                            pdfu.p(f"{sec['avg_days_ahead']:.1f}", styles['sum_center']),
+                            '',
+                        ])
+                        spans.append(((0, s_r), (10, s_r)))
+
+                if data_rows:
+                    story.append(pdfu.build_data_table(
+                        data_rows, widths, has_summary=has_summary, spans=spans, badge_specs=badges,
+                    ))
+
+        doc.build(story, canvasmaker=pdfu.NumberedPdfCanvas)
+        return buf.getvalue()
+
+    # =========================================================================
     # TAB 1: BY JOB POSITION REPORT
     # =========================================================================
     def _render_job_position_sheet(self, workbook, fmt):
@@ -387,20 +1036,7 @@ class SuccessionReportWizard(models.TransientModel):
             worksheet.set_column(col_idx, col_idx, col_width)
             worksheet.write(header_row, col_idx, col_name, fmt['th'])
 
-        # Data query: Active approved/placed positions
-        domain = [('active', '=', True)]
-        if hasattr(self, 'include_draft_positions') and not self.include_draft_positions:
-            domain.append(('state', 'in', ['approved', 'placed']))
-        elif not hasattr(self, 'include_draft_positions'):
-            domain.append(('state', 'in', ['approved', 'placed']))
-        if self.department_id:
-            domain.append(('department_id', '=', self.department_id.id))
-        if self.critical_position_id:
-            domain.append(('id', '=', self.critical_position_id.id))
-        if self.risk_level_id:
-            domain.append(('risk_level_id', '=', self.risk_level_id.id))
-
-        positions = self.env['succession.critical.position'].sudo().search(domain, order='department_id, job_id')
+        positions = self._get_job_positions()
 
         row_idx = header_row + 1
         bench_health_dict = dict(positions._fields['bench_health'].selection) if 'bench_health' in positions._fields else {}
@@ -481,18 +1117,7 @@ class SuccessionReportWizard(models.TransientModel):
             worksheet.set_column(col_idx, col_idx, col_width)
             worksheet.write(header_row, col_idx, col_name, fmt['th'])
 
-        domain = [
-            ('critical_position_id.active', '=', True),
-            ('critical_position_id.state', 'in', ['approved', 'placed']),
-        ]
-        if self.department_id:
-            domain.append(('department_id', '=', self.department_id.id))
-        if self.critical_position_id:
-            domain.append(('critical_position_id', '=', self.critical_position_id.id))
-        if self.readiness_level_id:
-            domain.append(('readiness_level_id', '=', self.readiness_level_id.id))
-
-        candidates = self.env['succession.candidate'].sudo().search(domain, order='critical_position_id, final_assessment_score desc')
+        candidates = self._get_assessment_candidates()
 
         row_idx = header_row + 1
         res_dict = dict(candidates._fields['assessment_result'].selection) if 'assessment_result' in candidates._fields else {}
@@ -574,21 +1199,7 @@ class SuccessionReportWizard(models.TransientModel):
             worksheet.set_column(col_idx, col_idx, col_width)
             worksheet.write(header_row, col_idx, col_name, fmt['th'])
 
-        domain = [
-            ('critical_position_id.active', '=', True),
-            ('critical_position_id.state', 'in', ['approved', 'placed']),
-            ('assessment_result', '=', 'pass'),
-            ('state', '=', 'approved'),
-            ('readiness_level_id', '!=', False),
-        ]
-        if self.department_id:
-            domain.append(('department_id', '=', self.department_id.id))
-        if self.critical_position_id:
-            domain.append(('critical_position_id', '=', self.critical_position_id.id))
-        if self.readiness_level_id:
-            domain.append(('readiness_level_id', '=', self.readiness_level_id.id))
-
-        candidates = self.env['succession.candidate'].sudo().search(domain, order='critical_position_id, readiness_level_id')
+        candidates = self._get_readiness_candidates()
 
         row_idx = header_row + 1
         state_dict = dict(candidates._fields['state'].selection) if 'state' in candidates._fields else {}
@@ -668,20 +1279,7 @@ class SuccessionReportWizard(models.TransientModel):
             worksheet.set_column(col_idx, col_idx, col_width)
             worksheet.write(header_row, col_idx, col_name, fmt['th'])
 
-        domain = [
-            ('critical_position_id.active', '=', True),
-            ('critical_position_id.state', 'in', ['approved', 'placed']),
-            ('assessment_result', '=', 'pass'),
-            ('state', '=', 'approved'),
-        ]
-        if self.department_id:
-            domain.append(('department_id', '=', self.department_id.id))
-        if self.critical_position_id:
-            domain.append(('critical_position_id', '=', self.critical_position_id.id))
-        if self.readiness_level_id:
-            domain.append(('readiness_level_id', '=', self.readiness_level_id.id))
-
-        candidates = self.env['succession.candidate'].sudo().search(domain, order='critical_position_id, approval_date desc')
+        candidates = self._get_selected_pool_candidates()
 
         row_idx = header_row + 1
         state_dict = dict(candidates._fields['state'].selection) if 'state' in candidates._fields else {}
@@ -764,30 +1362,7 @@ class SuccessionReportWizard(models.TransientModel):
             worksheet.set_column(col_idx, col_idx, col_width)
             worksheet.write(header_row, col_idx, col_name, fmt['th'])
 
-        domain = []
-        if self.department_id:
-            domain.append(('department_id', '=', self.department_id.id))
-        if self.critical_position_id:
-            domain.append(('critical_position_id', '=', self.critical_position_id.id))
-        if self.readiness_level_id:
-            domain.append(('target_readiness_level_id', '=', self.readiness_level_id.id))
-        if self.plan_state_filter and self.plan_state_filter != 'all':
-            domain.append(('state', '=', self.plan_state_filter))
-
-        # Apply Date Range Filtering
-        dt_field = self.date_filter_by or 'start_date'
-        if self.date_from:
-            if dt_field == 'create_date':
-                domain.append((dt_field, '>=', datetime.combine(self.date_from, datetime.min.time())))
-            else:
-                domain.append((dt_field, '>=', self.date_from))
-        if self.date_to:
-            if dt_field == 'create_date':
-                domain.append((dt_field, '<=', datetime.combine(self.date_to, datetime.max.time())))
-            else:
-                domain.append((dt_field, '<=', self.date_to))
-
-        plans = self.env['succession.development.plan'].sudo().search(domain, order='create_date desc, id desc')
+        plans = self._get_development_plans()
 
         row_idx = header_row + 1
         state_dict = dict(plans._fields['state'].selection) if 'state' in plans._fields else {}

@@ -15,7 +15,7 @@
                 <field name="status"/>
                 <field name="submitted_by"/>
 
-                <filter string="Active Open Period" name="filter_open_period" domain="[('period_state', '=', 'open')]"/>
+                <filter string="Active Open Period" name="filter_open_period" domain="[('period_id.state', '=', 'open')]"/>
                 <separator/>
                 <filter string="Submitted" name="filter_submitted" domain="[('status', 'in', ('SUBMITTED', 'GROUPED'))]"/>
                 <filter string="Validated" name="filter_validated" domain="[('status', 'in', ('VALIDATED', 'ACCOUNTVALIDATED'))]"/>
@@ -58,7 +58,8 @@
                             type="object"
                             display="always"
                             class="btn-primary"
-                            icon="fa-cubes"/>
+                            icon="fa-cubes"
+                            groups="bunna_hr_payroll.group_hr_payroll_checker,bunna_hr_payroll.group_hr_payroll_manager"/>
                 </header>
                 <field name="period_id"/>
                 <field name="group_code" widget="badge"/>
@@ -93,17 +94,20 @@
                             string="Validate Account"
                             type="object"
                             class="btn-secondary"
-                            icon="fa-check-circle"/>
+                            icon="fa-check-circle"
+                            groups="bunna_hr_payroll.group_hr_payroll_checker,bunna_hr_payroll.group_hr_payroll_manager"/>
                     <button name="action_replace_account"
                             string="Replace Account"
                             type="object"
                             class="btn-warning"
-                            icon="fa-exchange"/>
+                            icon="fa-exchange"
+                            groups="bunna_hr_payroll.group_hr_payroll_checker,bunna_hr_payroll.group_hr_payroll_manager"/>
                     <button name="action_post_bulk"
                             string="Post"
                             type="object"
                             class="btn-primary"
-                            icon="fa-cloud-upload"/>
+                            icon="fa-cloud-upload"
+                            groups="bunna_hr_payroll.group_hr_payroll_checker,bunna_hr_payroll.group_hr_payroll_manager"/>
                     <field name="status" widget="statusbar" statusbar_visible="SUBMITTED,VALIDATED,IN_PROGRESS,COMPLETED"/>
                 </header>
                 <sheet>
@@ -192,6 +196,6 @@
               action="action_payroll_cbs_bulk"
               parent="menu_bunna_payroll_posting_process_root"
               sequence="20"
-              groups="bunna_hr_payroll.group_hr_payroll_user"/>
+              groups="bunna_hr_payroll.group_hr_payroll_checker,bunna_hr_payroll.group_hr_payroll_auditor,bunna_hr_payroll.group_hr_payroll_manager"/>
 
 </odoo>

@@ -102,47 +102,42 @@ class RecruitmentProcessExternal(models.Model):
             if rec.eligible_emp_external:
                 rec.eligible_emp_external.write({
                     'application_status': 'submitted',
-                    'select_flag': False,
                 })
             if rec.vacancy_id:
                 rec.vacancy_id._release_all_candidate_states()
                 rec.vacancy_id.write({
                     'shortlist_done': False,
                     'recruitment_step': 'shortlist',
-                    'ext_selected_recruitment_id': False,
                 })
+                rec.vacancy_id._sync_selected_recruitment_records()
             else:
-                ext_sels = self.env['external.recruitment.selected'].sudo().search([
+                ext_sels = self.env['external.recruitment.selected'].sudo().with_context(active_test=False).search([
                     ('vacancy_reference', '=', rec.vacancy_reference)
                 ])
-                for sel in ext_sels:
-                    cands = getattr(sel, 'ext_rec_sel', False) or getattr(sel, 'ext_rec_sel_cand', False)
-                    if cands:
-                        cands.unlink()
-                    sel.write({
-                        'active': False,
-                        'exam_scheduled': 'No',
-                        'interview_scheduled': 'No',
-                        'scores_computed': False,
-                    })
+                self.env['job.vacancy']._reset_selected_pipeline_stages(ext_sels, is_internal=False)
                 apps = self.env['hr.applicant'].sudo().search([
                     ('vacancy_reference', '=', rec.vacancy_reference)
                 ])
                 if apps:
-                    app_vals = {'bunna_app_status': 'draft'}
+                    app_vals = {}
                     for f in ['is_written_exam_notified', 'scheduled_written_exam_date', 'scheduled_written_exam_location',
                               'is_interview_notified', 'scheduled_interview_date', 'scheduled_interview_location',
                               'candidate_score_id']:
                         if f in apps._fields and not apps._fields[f].readonly:
                             app_vals[f] = False
-                    apps.write(app_vals)
+                    for app in apps:
+                        per_app_vals = dict(app_vals)
+                        if app.bunna_app_status in ('exam', 'interview', 'offer', 'hired'):
+                            per_app_vals['bunna_app_status'] = 'shortlisted'
+                        if per_app_vals:
+                            app.write(per_app_vals)
 
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
                 'title': _('Reset Completed'),
-                'message': _('Recruitment process and all candidate states have been successfully released to draft.'),
+                'message': _('Recruitment process stage states have been reset while preserving registered candidates.'),
                 'type': 'success',
                 'sticky': False,
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},

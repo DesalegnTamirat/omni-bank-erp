@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="ir_cron_recompute_expected_progress" model="ir.cron">
+            <field name="name">Project Management: Refresh Expected Progress</field>
+            <field name="model_id" ref="model_pm_project"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_recompute_expected_progress()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">6</field>
+            <field name="interval_type">hours</field>
+            <field name="active" eval="True"/>
+        </record>
+    </data>
+    <data noupdate="0">
+        <!-- Populate expected_progress_rate immediately on install/upgrade -->
+        <function model="pm.project" name="_cron_recompute_expected_progress"/>
+        <!-- Backfill missing Start Date on existing progress update lines from source records -->
+        <function model="pm.project.progress.update" name="_backfill_line_start_dates"/>
+    </data>
+</odoo>

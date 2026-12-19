@@ -31,18 +31,45 @@ class DisciplineCaseNotifications(models.Model):
                     channel = DiscussChannel.browse(channel_info['id'])
 
             if channel:
+                member = self.env['discuss.channel.member'].sudo().search([
+                    ('channel_id', '=', channel.id),
+                    ('partner_id', '=', partner.id),
+                ], limit=1)
+                if member:
+                    m_vals = {'is_pinned': True, 'unpin_dt': False}
+                    if 'fold_state' in member._fields and member.fold_state in ('closed', False):
+                        m_vals['fold_state'] = 'folded'
+                    member.write(m_vals)
+                post_body = Markup(msg_html) if not isinstance(msg_html, Markup) else msg_html
+                if len(self) == 1 and self.id and 'href=' not in str(post_body):
+                    rec_name = getattr(self, 'name', False) or _('Record')
+                    action_url = f"/web#id={self.id}&model={self._name}&view_type=form"
+                    post_body = post_body + Markup(
+                        f"<p style='margin-top:8px;margin-bottom:2px;'>"
+                        f"<a href='{action_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+                        f"👉 Open {rec_name} &amp; Take Action</a></p>"
+                    )
                 channel.sudo().with_user(sender_user).message_post(
-                    body=Markup(msg_html) if not isinstance(msg_html, Markup) else msg_html,
+                    body=post_body,
                     message_type='comment',
                     subtype_xmlid='mail.mt_comment',
                     author_id=sender_partner.id,
                 )
+            if partner.id != sender_partner.id:
+                rec_name = getattr(self, 'name', False) or _('Disciplinary Case')
+                self.env['bus.bus'].sudo()._sendone(partner, 'simple_notification', {
+                    'title': _('Disciplinary Alert (%s)') % rec_name,
+                    'message': _('New disciplinary update from %s. Please check Discipline Management.') % sender_user.name,
+                    'type': 'warning',
+                    'sticky': False,
+                })
         except Exception as e:
             _logger.warning("Failed to dispatch Discuss direct message for case: %s", str(e))
 
-    def _post_discuss_dm(self, sender_user, recipient_user, msg_body, subscribe_case=True):
-        """Shared helper to post a 1-on-1 Odoo Discuss direct message from sender_user to recipient_user."""
-        self.ensure_one()
+    def _post_discuss_dm(self, sender_user, recipient_user, msg_body, subscribe_case=True, notify_inbox=True):
+        """Shared helper to post a 1-on-1 Odoo Discuss direct message AND a normal record Inbox notification."""
+        if subscribe_case:
+            self.ensure_one()
         if not sender_user or not sender_user.partner_id or not recipient_user or not recipient_user.partner_id:
             return
         sender_partner = sender_user.partner_id
@@ -50,6 +77,17 @@ class DisciplineCaseNotifications(models.Model):
 
         if subscribe_case:
             self.message_subscribe(partner_ids=[recipient_partner.id])
+            if notify_inbox and hasattr(self, 'message_post') and recipient_partner.id != sender_partner.id:
+                try:
+                    self.sudo().message_post(
+                        body=msg_body,
+                        partner_ids=[recipient_partner.id],
+                        message_type='comment',
+                        subtype_xmlid='mail.mt_comment',
+                        author_id=sender_partner.id,
+                    )
+                except Exception as e:
+                    _logger.warning("Failed to dispatch normal inbox notification for %s: %s", self.display_name, e)
 
         try:
             channel = False
@@ -62,14 +100,44 @@ class DisciplineCaseNotifications(models.Model):
                     channel = DiscussChannel.sudo().browse(channel_info['id'])
 
             if channel:
+                member = self.env['discuss.channel.member'].sudo().search([
+                    ('channel_id', '=', channel.id),
+                    ('partner_id', '=', recipient_partner.id),
+                ], limit=1)
+                if member:
+                    m_vals = {'is_pinned': True, 'unpin_dt': False}
+                    if 'fold_state' in member._fields and member.fold_state in ('closed', False):
+                        m_vals['fold_state'] = 'folded'
+                    member.write(m_vals)
+                post_body = Markup(msg_body) if not isinstance(msg_body, Markup) else msg_body
+                if len(self) == 1 and self.id and 'href=' not in str(post_body):
+                    rec_name = getattr(self, 'name', False) or _('Record')
+                    action_url = f"/web#id={self.id}&model={self._name}&view_type=form"
+                    post_body = post_body + Markup(
+                        f"<p style='margin-top:8px;margin-bottom:2px;'>"
+                        f"<a href='{action_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+                        f"👉 Open {rec_name} &amp; Take Action</a></p>"
+                    )
                 channel.message_post(
-                    body=msg_body,
+                    body=post_body,
                     message_type='comment',
                     subtype_xmlid='mail.mt_comment',
                     author_id=sender_partner.id,
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            _logger.warning("Failed to dispatch Discuss DM for %s (%s): %s", self._name, self.id, e)
+
+        if recipient_partner.id != sender_partner.id:
+            try:
+                rec_name = getattr(self, 'name', False) or _('Disciplinary Case')
+                self.env['bus.bus'].sudo()._sendone(recipient_partner, 'simple_notification', {
+                    'title': _('Disciplinary Alert (%s)') % rec_name,
+                    'message': _('New disciplinary notification from %s. Please check Discipline Management.') % sender_user.name,
+                    'type': 'warning',
+                    'sticky': False,
+                })
+            except Exception as b_err:
+                _logger.warning("Failed to dispatch bus simple_notification: %s", b_err)
 
     def _get_case_severity_display(self):
         """Return human-readable severity level label for notifications."""
@@ -84,6 +152,21 @@ class DisciplineCaseNotifications(models.Model):
             emp = rec.employee_id.sudo() if rec.employee_id else False
             emp_user = emp.user_id if emp else False
             if not emp_user or not emp_user.partner_id:
+                continue
+
+            # Hold disciplinary notification if employee is currently on approved leave
+            active_leave = rec._get_active_employee_leave(emp) if hasattr(rec, '_get_active_employee_leave') else False
+            if active_leave and not self.env.context.get('bypass_leave_hold'):
+                leave_end = active_leave.date_to.date() if hasattr(active_leave.date_to, 'date') else active_leave.date_to
+                if not rec.is_notification_pending_leave or rec.notification_held_until_leave_end != leave_end:
+                    rec.sudo().with_context(force_write=True).write({
+                        'is_notification_pending_leave': True,
+                        'notification_held_until_leave_end': leave_end,
+                    })
+                    rec.sudo().message_post(body=_(
+                        'Leave Hold Active: Employee %s is currently on approved leave until %s. '
+                        'Disciplinary notification is held until return to duty.'
+                    ) % (emp.name, leave_end))
                 continue
 
             manager_user = (rec.reported_by_id and rec.reported_by_id.sudo().user_id) or rec.env.user
@@ -473,7 +556,8 @@ class DisciplineCaseNotifications(models.Model):
             emp = rec.sudo().employee_id
             incident_str = rec.incident_date.strftime('%B %d, %Y') if rec.incident_date else _('N/A')
             sev_name = rec._get_case_severity_display()
-            ceo_notes_html = Markup(_('<p><strong>CEO Directive / Remarks:</strong><br/><em>%s</em></p>') % rec.ceo_assignment_notes) if rec.ceo_assignment_notes else ''
+            committee_note = rec.ceo_committee_notes or rec.ceo_assignment_notes
+            ceo_notes_html = Markup(_('<p><strong>CEO Note to Committee:</strong><br/><em>%s</em></p>') % committee_note) if committee_note else ''
 
             # Extract latest investigation findings
             inv = rec.investigation_ids.sorted(key=lambda i: i.id, reverse=True)[:1]
@@ -647,12 +731,22 @@ class DisciplineCaseNotifications(models.Model):
     @api.model
     def _cron_check_sla_escalations(self):
         today = fields.Date.context_today(self)
+        today_start = fields.Datetime.to_datetime(today)
+        MailMessage = self.env['mail.message'].sudo()
         breached_cases = self.search([
             ('state', 'in', ['initiated', 'investigating', 'committee_review', 'pending_approval']),
             ('sla_deadline', '<', today),
             ('is_sla_exceeded', '=', True)
         ])
         for case in breached_cases:
+            already_posted = MailMessage.search_count([
+                ('model', '=', 'discipline.case'),
+                ('res_id', '=', case.id),
+                ('create_date', '>=', today_start),
+                ('body', 'ilike', 'SLA BREACH ALERT:'),
+            ])
+            if already_posted:
+                continue
             case.message_post(
                 body=_('SLA BREACH ALERT: Disciplinary Case %s has exceeded its resolution SLA deadline of %s.') % (case.name, case.sla_deadline),
                 message_type='notification'
@@ -661,12 +755,56 @@ class DisciplineCaseNotifications(models.Model):
     @api.model
     def _cron_check_appeal_window_expiry(self):
         today = fields.Date.context_today(self)
+
+        # 1. Release disciplinary notifications held while employees were on approved leave
+        held_cases = self.sudo().search([('is_notification_pending_leave', '=', True)])
+        for case in held_cases:
+            emp = case.employee_id.sudo() if case.employee_id else False
+            active_leave = case._get_active_employee_leave(emp, today) if (emp and hasattr(case, '_get_active_employee_leave')) else False
+            if active_leave:
+                leave_end = active_leave.date_to.date() if hasattr(active_leave.date_to, 'date') else active_leave.date_to
+                if case.notification_held_until_leave_end != leave_end:
+                    case.with_context(force_write=True).write({'notification_held_until_leave_end': leave_end})
+                continue
+
+            # Employee has returned to duty: release held notifications and refresh appeal deadline
+            write_vals = {
+                'is_notification_pending_leave': False,
+                'notification_held_until_leave_end': False,
+            }
+            if not case.delivery_receipt_date:
+                write_vals['delivery_receipt_date'] = today
+            case.with_context(force_write=True).write(write_vals)
+            case._compute_appeal_deadline()
+
+            case.with_context(bypass_leave_hold=True)._send_employee_discuss_direct_message(
+                'enforce' if case.state in ('enforced', 'closed', 'appealed') else 'initiate'
+            )
+            if hasattr(case, '_send_discipline_official_email') and case.state in ('enforced', 'closed', 'appealed'):
+                case.with_context(bypass_leave_hold=True)._send_discipline_official_email(
+                    event_type='dismissal' if case.punishment_type == 'dismissal' else 'enforce',
+                    recipient_employee=emp,
+                    cc_employees=[case.coach_id, case.director_id.employee_id if case.director_id else False],
+                    pdf_report_xmlid='discipline_management.action_report_disciplinary_warning_letter',
+                    force=False,
+                )
+            case.message_post(body=_('Employee has returned from approved leave. Held disciplinary notification has now been dispatched.'))
+
+        # 2. Log appeal submission window expirations (once per case)
+        MailMessage = self.env['mail.message'].sudo()
         expired_cases = self.search([
             ('state', '=', 'enforced'),
-            ('appeal_deadline', '<', today)
+            ('appeal_deadline', '<', today),
+            ('is_notification_pending_leave', '=', False),
         ])
         for case in expired_cases:
-            case.message_post(body=_('Appeal submission window of 10 calendar days has expired for Case %s.') % case.name)
+            already_logged = MailMessage.search_count([
+                ('model', '=', 'discipline.case'),
+                ('res_id', '=', case.id),
+                ('body', 'ilike', 'Appeal submission window has expired for Case'),
+            ])
+            if not already_logged:
+                case.message_post(body=_('Appeal submission window has expired for Case %s.') % case.name)
 
     def _send_committee_enforcement_ceo_notification(self):
         """Send executive briefing directly to the CEO when a committee decision is enforced by the CPCO."""
@@ -674,7 +812,7 @@ class DisciplineCaseNotifications(models.Model):
             # Strictly restricted to Disciplinary Committee track cases (never direct coach cases)
             if rec.case_action_track == 'direct_enforce':
                 continue
-            if rec.case_action_track != 'committee' and not rec.committee_meeting_ids:
+            if rec.case_action_track != 'committee_escalation' and not rec.committee_meeting_ids:
                 continue
 
             EmpModel = self.env['hr.employee'].sudo()
@@ -721,18 +859,28 @@ class DisciplineCaseNotifications(models.Model):
                 partner_ids=[ceo_user.partner_id.id] if ceo_user.partner_id else False,
                 subtype_xmlid='mail.mt_comment',
             )
-            rec._post_discuss_dm(rec.env.user, ceo_user, msg_body, subscribe_case=True)
+            rec._post_discuss_dm(rec.env.user, ceo_user, msg_body, subscribe_case=True, notify_inbox=False)
 
     @api.model
     def _cron_check_case_sla_deadlines(self):
         """Daily cron check to monitor stage SLAs and statutory prescription deadlines, alerting secretaries and reviewers."""
+        today_start = fields.Datetime.to_datetime(fields.Date.context_today(self))
+        MailMessage = self.env['mail.message'].sudo()
         active_cases = self.search([
-            ('state', 'not in', ['closed', 'revoked', 'enforced'])
+            ('state', 'not in', ['closed', 'revoked', 'enforced', 'appealed'])
         ])
         for case in active_cases:
             case._compute_stage_sla_tracking()
             if case.sla_status in ('warning', 'overdue'):
                 status_label = _('CRITICAL: CASE EXPIRING / OVERDUE') if case.sla_status == 'overdue' else _('WARNING: APPROACHING SLA DEADLINE')
+                already_posted = MailMessage.search_count([
+                    ('model', '=', 'discipline.case'),
+                    ('res_id', '=', case.id),
+                    ('create_date', '>=', today_start),
+                    ('body', 'ilike', status_label),
+                ])
+                if already_posted:
+                    continue
                 deadline_date = case.stage_deadline or case.prescription_deadline
                 case.message_post(
                     body=Markup(_(

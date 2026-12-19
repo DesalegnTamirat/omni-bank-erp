@@ -29,6 +29,10 @@ class InternalSelectionDeclineWizard(models.TransientModel):
         ('accept', 'Accept Transfer Offer / ዝውውሩን እቀበላለሁ'),
         ('decline', 'Decline / Refuse Transfer Offer / ዝውውሩን አልቀበልም'),
     ], string='Your Decision / ውሳኔዎ', default='accept', required=True)
+    promotion_response_action = fields.Selection([
+        ('accept', 'Accept Promotion Offer / እድገቱን እቀበላለሁ'),
+        ('decline', 'Decline / Refuse Promotion Offer / እድገቱን አልቀበልም'),
+    ], string='Your Decision / ውሳኔዎ', default='accept')
 
     employee_name = fields.Char(string='Employee Name', compute='_compute_offer_details')
     current_operating_unit_name = fields.Char(string='Current Work Unit', compute='_compute_offer_details')
@@ -134,10 +138,37 @@ class InternalSelectionDeclineWizard(models.TransientModel):
                 rec.current_job_grade_name = ""
                 rec.is_lateral_transfer = True
 
+    @api.onchange('response_action')
+    def _onchange_response_action(self):
+        if self.response_action and self.promotion_response_action != self.response_action:
+            self.promotion_response_action = self.response_action
+
+    @api.onchange('promotion_response_action')
+    def _onchange_promotion_response_action(self):
+        if self.promotion_response_action and self.response_action != self.promotion_response_action:
+            self.response_action = self.promotion_response_action
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if 'promotion_response_action' in vals and 'response_action' not in vals:
+                vals['response_action'] = vals['promotion_response_action']
+            elif 'response_action' in vals and 'promotion_response_action' not in vals:
+                vals['promotion_response_action'] = vals['response_action']
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if 'promotion_response_action' in vals and 'response_action' not in vals:
+            vals['response_action'] = vals['promotion_response_action']
+        elif 'response_action' in vals and 'promotion_response_action' not in vals:
+            vals['promotion_response_action'] = vals['response_action']
+        return super().write(vals)
+
     def action_confirm_response(self):
         """Processes candidate response (Accept or Decline)."""
         self.ensure_one()
-        if self.response_action == 'accept':
+        decision = self.response_action if self.is_lateral_transfer else (self.promotion_response_action or self.response_action)
+        if decision == 'accept':
             if self.transfer_request_id:
                 return self.transfer_request_id.sudo().with_context(skip_transfer_write_check=True).action_accept_transfer()
             elif self.transfer_letter_id:

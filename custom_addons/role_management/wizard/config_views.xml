@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_auto_role_config_form" model="ir.ui.view">
+        <field name="name">hr.auto.role.config.form</field>
+        <field name="model">hr.auto.role.config</field>
+        <field name="arch" type="xml">
+            <form>
+                <group>
+                    <field name="rule_text" nolabel="1" colspan="2"/>
+                </group>
+                <group string="Schedule">
+                    <group>
+                        <field name="cron_active"/>
+                        <field name="interval_number"/>
+                        <field name="interval_type"/>
+                    </group>
+                    <group>
+                        <field name="nextcall"/>
+                        <field name="lastcall"/>
+                        <field name="last_change"/>
+                    </group>
+                </group>
+                <group string="Auto-granted">
+                    <field name="auto_user_count"/>
+                    <field name="auto_users" colspan="2"/>
+                </group>
+                <group string="Protection Safety &amp; Self-Access Policy">
+                    <field name="block_self_access_changes" widget="boolean_toggle"/>
+                    <field name="never_revoke_group_ids" widget="many2many_tags"
+                           options="{'no_create': True}"
+                           placeholder="Select critical or executive roles that rules must never auto-revoke..."/>
+                </group>
+                <footer>
+                    <button name="action_save_schedule" type="object" string="Save Settings" class="btn-primary"/>
+                    <button name="action_run_sync" type="object" string="Run Sync Now"/>
+                    <button name="action_view_log" type="object" string="View Log"/>
+                    <button string="Close" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_auto_role_config" model="ir.actions.act_window">
+        <field name="name">Sync Settings</field>
+        <field name="res_model">hr.auto.role.config</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

@@ -65,13 +65,66 @@
     </record>
 
     <!-- ── Rating / Satisfaction Analysis ───────────────────────────────────── -->
+    <record id="helpdesk_rating_view_list" model="ir.ui.view">
+        <field name="name">helpdesk.rating.view.list</field>
+        <field name="model">rating.rating</field>
+        <field name="priority" eval="1" />
+        <field name="arch" type="xml">
+            <list string="Customer Satisfaction Ratings" create="false" edit="false">
+                <field name="rated_on" string="Rated On" />
+                <field name="res_name" string="Ticket" />
+                <field name="partner_id" string="Customer" />
+                <field name="rated_partner_id" string="Assigned Agent" />
+                <field name="parent_res_name" string="Team / Operating Unit" optional="show" />
+                <field name="rating" string="Score (/5)" />
+                <field
+                    name="rating_text"
+                    string="Satisfaction"
+                    widget="badge"
+                    decoration-success="rating_text == 'top'"
+                    decoration-warning="rating_text == 'ok'"
+                    decoration-danger="rating_text == 'ko'"
+                />
+                <field name="feedback" string="Customer Feedback" />
+                <field name="consumed" optional="hide" />
+            </list>
+        </field>
+    </record>
+
+    <record id="helpdesk_rating_view_search" model="ir.ui.view">
+        <field name="name">helpdesk.rating.view.search</field>
+        <field name="model">rating.rating</field>
+        <field name="arch" type="xml">
+            <search string="Search Satisfaction Ratings">
+                <field name="res_name" string="Ticket" />
+                <field name="partner_id" string="Customer" />
+                <field name="rated_partner_id" string="Agent" />
+                <field name="parent_res_name" string="Team / Unit" />
+                <field name="feedback" string="Feedback" />
+                <filter string="Submitted Ratings" name="submitted" domain="[('consumed', '=', True)]" />
+                <filter string="Satisfied (4-5 Stars)" name="satisfied" domain="[('rating', '&gt;=', 4)]" />
+                <filter string="Neutral (3 Stars)" name="neutral" domain="[('rating', '&gt;=', 3), ('rating', '&lt;', 4)]" />
+                <filter string="Dissatisfied (1-2 Stars)" name="dissatisfied" domain="[('rating', '&gt;', 0), ('rating', '&lt;', 3)]" />
+                <separator />
+                <filter string="Rated Today" name="today" domain="[('write_date', '&gt;=', context_today().strftime('%Y-%m-%d 00:00:00'))]" />
+                <group>
+                    <filter string="Agent" name="group_agent" context="{'group_by': 'rated_partner_id'}" />
+                    <filter string="Team / Unit" name="group_parent" context="{'group_by': 'parent_res_name'}" />
+                    <filter string="Satisfaction Level" name="group_rating_text" context="{'group_by': 'rating_text'}" />
+                    <filter string="Rating Date" name="group_date" context="{'group_by': 'rated_on:day'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
     <record id="helpdesk_rating_view_pivot" model="ir.ui.view">
         <field name="name">helpdesk.rating.view.pivot</field>
         <field name="model">rating.rating</field>
         <field name="arch" type="xml">
             <pivot string="Satisfaction Analysis">
-                <field name="rating" type="row" />
-                <field name="res_name" type="col" />
+                <field name="rated_partner_id" type="row" />
+                <field name="rating_text" type="col" />
+                <field name="rating" type="measure" />
             </pivot>
         </field>
     </record>
@@ -81,7 +134,8 @@
         <field name="model">rating.rating</field>
         <field name="arch" type="xml">
             <graph string="Satisfaction Analysis" type="bar">
-                <field name="rating" type="row" />
+                <field name="rating_text" type="row" />
+                <field name="rating" type="measure" />
             </graph>
         </field>
     </record>
@@ -89,8 +143,17 @@
     <record id="helpdesk_satisfaction_analysis_action" model="ir.actions.act_window">
         <field name="name">Satisfaction Analysis</field>
         <field name="res_model">rating.rating</field>
-        <field name="view_mode">pivot,graph,list</field>
-        <field name="domain">[('res_model', '=', 'helpdesk.ticket')]</field>
+        <field name="view_mode">kanban,list,pivot,graph,form</field>
+        <field name="view_ids" eval="[
+            (5, 0, 0),
+            (0, 0, {'view_mode': 'kanban', 'view_id': ref('rating.rating_rating_view_kanban_stars')}),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('bunna_helpdesk.helpdesk_rating_view_list')}),
+            (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_rating_view_pivot')}),
+            (0, 0, {'view_mode': 'graph', 'view_id': ref('bunna_helpdesk.helpdesk_rating_view_graph')})
+        ]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_rating_view_search" />
+        <field name="domain">[('res_model', '=', 'helpdesk.ticket'), ('consumed', '=', True)]</field>
+        <field name="context">{'search_default_submitted': 1}</field>
         <field name="path">helpdesk-satisfaction</field>
     </record>
 </odoo>

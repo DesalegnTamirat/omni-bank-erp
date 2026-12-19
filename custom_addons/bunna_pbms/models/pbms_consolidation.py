@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from odoo import fields, models, tools, _
 from odoo.exceptions import UserError
+from odoo.tools import SQL
 
 
 class PbmsConsolidationLine(models.Model):
@@ -18,6 +19,7 @@ class PbmsConsolidationLine(models.Model):
 
     org_unit_id = fields.Many2one("operating.unit", readonly=True)
     district_id = fields.Many2one("operating.unit", readonly=True)
+    parent_unit_id = fields.Many2one("operating.unit", string="Parent Workunit", readonly=True)
     org_unit_type = fields.Selection(
         [
             ("branch", "Branch"),
@@ -99,13 +101,35 @@ class PbmsConsolidationLine(models.Model):
                 return
         except Exception:
             return
-        self.env.cr.execute(f"""
-            CREATE OR REPLACE VIEW {self._table} AS (
+        cr.execute("""
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_name = 'pbms_planning_category' AND column_name = 'parent_unit_id'
+        """)
+        has_parent_col = bool(cr.fetchone())
+        cr.execute("""
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_name = 'operating_unit' AND column_name = 'parent_unit'
+        """)
+        has_ou_parent_col = bool(cr.fetchone())
+        if has_parent_col and has_ou_parent_col:
+            parent_expr = SQL("COALESCE(p.parent_unit_id, ou.parent_unit)")
+        elif has_parent_col:
+            parent_expr = SQL("p.parent_unit_id")
+        elif has_ou_parent_col:
+            parent_expr = SQL("ou.parent_unit")
+        else:
+            parent_expr = SQL("NULL::integer")
+        self.env.cr.execute(SQL(
+            """
+            CREATE OR REPLACE VIEW %s AS (
                 SELECT
                     p.id AS id,
                     p.create_uid AS create_uid,
                     p.org_unit_id AS org_unit_id,
                     p.district_id AS district_id,
+                    %s AS parent_unit_id,
                     p.org_unit_type AS org_unit_type,
                     p.cycle_id AS cycle_id,
                     p.company_id AS company_id,
@@ -150,6 +174,7 @@ class PbmsConsolidationLine(models.Model):
                     -- Total estimated amount for fixed asset
                     p.total_estimated_amount AS total_estimated_amount
                 FROM pbms_planning_category p
+                LEFT JOIN operating_unit ou ON ou.id = p.org_unit_id
                 LEFT JOIN pbms_deposit_type dt ON dt.id = p.deposit_type_id
                 LEFT JOIN pbms_fx_source_type fx ON fx.id = p.fx_source_type
                 LEFT JOIN pbms_digital_channel ch ON ch.id = p.channel_id
@@ -157,7 +182,10 @@ class PbmsConsolidationLine(models.Model):
                 WHERE p.active = True
                   AND p.org_unit_type IN ('district_office', 'head_office', 'regional_office')
             )
-        """)
+            """,
+            SQL.identifier(self._table),
+            parent_expr,
+        ))
 
     def action_export_excel(self):
         """Export bank-wide consolidation lines with official Bunna Bank branding to Excel (.xlsx).
@@ -248,7 +276,7 @@ class PbmsConsolidationLine(models.Model):
         ws.merge_range(3, 0, 3, total_cols, f"Generated on {fields.Date.today()}", fmt_meta)
 
         headers = [
-            "Org Unit", "District", "Unit Type", "Planning Category",
+            "Org Unit", "Parent Workunit", "Unit Type", "Planning Category",
             "Account Description", "FY(the Planning year)", "Status",
             "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
             "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -261,7 +289,7 @@ class PbmsConsolidationLine(models.Model):
         row_cur = 6
         for rec in self:
             unit_name = rec.org_unit_id.display_name if rec.org_unit_id else ""
-            dist_name = rec.district_id.display_name if rec.district_id else ""
+            dist_name = rec.parent_unit_id.display_name if rec.parent_unit_id else ""
             unit_type = dict(rec._fields["org_unit_type"].selection).get(rec.org_unit_type, rec.org_unit_type or "")
             cat_label = dict(rec._fields["source_model"].selection).get(rec.source_model, rec.source_model or "")
             acc_name = rec.account_name or ""

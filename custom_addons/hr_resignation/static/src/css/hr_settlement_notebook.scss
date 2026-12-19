@@ -1,0 +1,61 @@
+/* Standard Odoo-style non-overlapping notebook tabs for Final Settlement & Resignation forms */
+.o_form_view .o_notebook.o_settlement_notebook,
+.o_form_view .o_notebook.o_resignation_notebook {
+    overflow: visible !important;
+
+    .o_notebook_headers,
+    .nav-tabs {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        justify-content: flex-start !important;
+        align-items: flex-end !important;
+        gap: 0 !important;
+        padding: 0 !important;
+        margin-bottom: 0 !important;
+        border-bottom: 1px solid #dee2e6 !important;
+        overflow: visible !important;
+    }
+
+    .o_notebook_headers .nav-item:not(.dropdown):not(.o_notebook_more):not(.o_nav_entry_dropdown),
+    .nav-tabs .nav-item:not(.dropdown):not(.o_notebook_more):not(.o_nav_entry_dropdown) {
+        flex: 1 0 auto !important;
+        flex-grow: 1 !important;
+        flex-shrink: 0 !important;
+        min-width: max-content !important;
+        margin: 0 0 -1px 0 !important;
+        text-align: center !important;
+    }
+
+    .o_notebook_headers .nav-link,
+    .nav-tabs .nav-link {
+        width: 100% !important;
+        justify-content: center !important;
+        text-align: center !important;
+        padding: 0.5rem 0.9rem !important;
+        font-size: 0.85rem !important;
+        font-weight: 400 !important;
+        line-height: 1.4 !important;
+        white-space: nowrap !important;
+        border: 1px solid transparent !important;
+        border-radius: 0.25rem 0.25rem 0 0 !important;
+        background-color: transparent !important;
+        color: #495057 !important;
+        box-shadow: none !important;
+        transition: color 0.15s ease, border-color 0.15s ease !important;
+
+        &:hover {
+            background-color: transparent !important;
+            border-color: transparent !important;
+            color: #111827 !important;
+        }
+
+        &.active,
+        &[aria-selected="true"] {
+            background-color: #ffffff !important;
+            border-color: #dee2e6 #dee2e6 #ffffff !important;
+            color: #111827 !important;
+            font-weight: 500 !important;
+            box-shadow: none !important;
+        }
+    }
+}

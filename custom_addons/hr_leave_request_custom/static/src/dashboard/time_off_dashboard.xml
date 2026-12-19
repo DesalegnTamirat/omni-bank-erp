@@ -147,8 +147,8 @@
                             </t>
                         </div>
                         <div class="d-flex align-items-baseline justify-content-between mb-2">
-                            <span class="bto-cap-text">
-                                <strong><t t-esc="accruedLeaveBalanceFormatted"/></strong> / <t t-esc="maxCarryoverCapFormatted"/> days
+                            <span class="bto-cap-text" title="Total Earned (Accrued + Scheduled) vs Carryover Cap">
+                                <strong><t t-esc="totalEarnedBalanceFormatted"/></strong> / <t t-esc="maxCarryoverCapFormatted"/> days
                             </span>
                             <span class="bto-cap-pct" t-att-style="capPercentageStyle">
                                 <t t-esc="capPercentageFormatted"/>%
@@ -160,6 +160,84 @@
                     </div>
 
                 </div>
+
+                <!-- ── 3B. EYE-CATCHING CARRYOVER CAP ALERT BANNER ─────── -->
+                <t t-if="state.accrualStatus == 'capped'">
+                    <div class="bto-cap-alert bto-cap-alert-danger">
+                        <div class="bto-cap-alert-left">
+                            <div class="bto-cap-alert-icon">
+                                <i class="fa fa-pause-circle"/>
+                            </div>
+                            <div>
+                                <div class="bto-cap-alert-title">
+                                    Accrual Cap Reached — Daily Accrual Paused
+                                    <span class="bto-cap-stopped-pill">
+                                        <i class="fa fa-clock-o me-1"/>
+                                        <strong><t t-esc="state.capStoppedDays || 0"/></strong>
+                                        <t t-if="(state.capStoppedDays || 0) == 1"> Day Stopped</t>
+                                        <t t-else=""> Days Stopped</t>
+                                    </span>
+                                </div>
+                                <div class="bto-cap-item-text mb-2">
+                                    <strong>What This Means:</strong> Your leave balance has reached the maximum allowed carryover limit.
+                                    <strong class="text-danger">You are currently NOT earning your daily leave (+<t t-esc="dailyAccrualRateFormatted"/> days/day is being forfeited every day)</strong>
+                                    until you take leave and bring your balance below the cap.
+                                </div>
+                                <div class="bto-cap-alert-grid">
+                                    <div class="bto-cap-alert-item">
+                                        <span class="bto-cap-item-label"><i class="fa fa-info-circle me-1"/>Why It Stopped:</span>
+                                        <span class="bto-cap-item-text">
+                                            Your total balance (<strong><t t-esc="totalEarnedBalanceFormatted"/> days</strong>) reached the
+                                            <strong><t t-esc="state.capYears"/>-year</strong> carryover limit
+                                            (<strong><t t-esc="maxCarryoverCapFormatted"/> days</strong> for <t t-esc="state.employeeCategory || 'your category'"/>).
+                                        </span>
+                                    </div>
+                                    <div class="bto-cap-alert-item">
+                                        <span class="bto-cap-item-label"><i class="fa fa-play-circle me-1"/>How to Resume Progress:</span>
+                                        <span class="bto-cap-item-text">
+                                            Request &amp; take at least <strong><t t-esc="daysToResumeFormatted"/> day(s)</strong> of Annual Leave
+                                            to drop below <strong><t t-esc="maxCarryoverCapFormatted"/> days</strong>.
+                                            <em>(Days Stopped resets to 0 automatically once resumed.)</em>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bto-cap-alert-actions">
+                            <button type="button" class="bto-cap-cta-btn"
+                                    t-on-click="() => this.actionNewRequest()">
+                                <i class="fa fa-calendar-minus-o me-1"/> Request Leave to Resume
+                            </button>
+                        </div>
+                    </div>
+                </t>
+                <t t-elif="state.accrualStatus == 'near_cap'">
+                    <div class="bto-cap-alert bto-cap-alert-warning">
+                        <div class="bto-cap-alert-left">
+                            <div class="bto-cap-alert-icon">
+                                <i class="fa fa-exclamation-triangle"/>
+                            </div>
+                            <div>
+                                <div class="bto-cap-alert-title">
+                                    Approaching Carryover Cap
+                                    <span class="bto-cap-stopped-pill bto-pill-ok">
+                                        <i class="fa fa-check-circle me-1"/> 0 Days Stopped
+                                    </span>
+                                </div>
+                                <div class="bto-cap-item-text">
+                                    Only <strong><t t-esc="remainingToCapFormatted"/> day(s)</strong> remaining before your daily accrual pauses at
+                                    <strong><t t-esc="maxCarryoverCapFormatted"/> days</strong>. Consider scheduling leave to avoid pausing accrual.
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bto-cap-alert-actions">
+                            <button type="button" class="bto-cap-cta-btn bto-cta-amber"
+                                    t-on-click="() => this.actionNewRequest()">
+                                <i class="fa fa-calendar-plus-o me-1"/> Plan Leave
+                            </button>
+                        </div>
+                    </div>
+                </t>
 
                 <!-- ── 4. ACTIVITY & APPROVALS HUB ────────────────────── -->
                 <div class="bto-activity-hub">

@@ -1,6 +1,9 @@
 from odoo import api, fields, models, _
 
 
+_HR_EMPLOYEE = 'hr.employee'
+
+
 class ReslLoanReplacementLog(models.Model):
     _name = "resl.loan.replacement.log"
     _inherit = ["resl.soft.delete.mixin"]
@@ -12,13 +15,13 @@ class ReslLoanReplacementLog(models.Model):
         "resl.loan", string="Loan", required=True, ondelete="cascade"
     )
     borrower_id = fields.Many2one(
-        "hr.employee", string="Borrower", related="loan_id.employee_id",
+        _HR_EMPLOYEE, string="Borrower", related="loan_id.employee_id",
         store=True, index=True, readonly=True)
     old_guarantor_id = fields.Many2one(
-        "hr.employee", string="Old Guarantor", required=True
+        _HR_EMPLOYEE, string="Old Guarantor", required=True
     )
     new_guarantor_id = fields.Many2one(
-        "hr.employee", string="New Guarantor", required=True
+        _HR_EMPLOYEE, string="New Guarantor", required=True
     )
     action_by = fields.Many2one(
         "res.users", string="Action By", required=True,

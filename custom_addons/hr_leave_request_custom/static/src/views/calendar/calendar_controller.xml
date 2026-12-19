@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <!-- Compact Time Off Calendar Header: move date navigation to left of SearchBar
+         and sidebar toggler to right of SearchBar (before view switcher) -->
+    <t t-name="hr_leave_request_custom.CalendarController" t-inherit="hr_holidays.CalendarController" t-inherit-mode="extension">
+
+        <!-- 1. Left of SearchBar: Date Navigation + Scale + Today + Current Year/Month -->
+        <xpath expr="//t[@t-set-slot='layout-buttons']" position="replace">
+            <t t-set-slot="layout-buttons">
+                <t t-call="{{ props.buttonTemplate }}"/>
+                <div class="o_calendar_header_inline d-flex align-items-center gap-1 d-print-none ms-2 me-2">
+                    <div t-if="!env.isSmall" class="o_calendar_navigation_buttons btn-group">
+                        <button
+                            class="o_calendar_button_prev btn btn-secondary d-none d-md-block"
+                            title="Previous"
+                            aria-label="Previous"
+                            t-on-click.stop="() => this.setDate('previous')"
+                        ><i class="oi oi-arrow-left"/></button>
+                        <button
+                            class="o_calendar_button_next btn btn-secondary d-none d-md-block"
+                            title="Next"
+                            aria-label="Next"
+                            t-on-click.stop="() => this.setDate('next')"
+                        ><i class="oi oi-arrow-right"/></button>
+                    </div>
+                    <ViewScaleSelector scales="scales" currentScale="model.scale" isWeekendVisible="state.isWeekendVisible" setScale.bind="setScale" toggleWeekendVisibility.bind="toggleWeekendVisibility" dropdownClass="'d-print-none'"/>
+                    <button
+                        class="btn btn-secondary o_calendar_button_today d-print-none"
+                        t-att-class="env.isSmall ? 'btn-sm btn-light' : 'btn-secondary'"
+                        t-on-click.stop="() => this.setDate('today')"
+                    >
+                        <span t-if="env.isSmall" class="position-relative pt-1"><t t-esc="today"/><i class="fa fa-calendar-o position-absolute top-50 start-50 translate-middle fs-1"/></span>
+                        <t t-else="">Today</t>
+                    </button>
+                    <h5 class="d-inline-flex ps-2 mb-0 text-nowrap">
+                        <t t-if="model.meta.scale === 'year'">
+                            <t t-esc="currentYear"/>
+                        </t>
+                        <t t-elif="model.meta.scale === 'month'">
+                            <t t-esc="currentMonth"/>
+                        </t>
+                        <t t-elif="model.meta.scale === 'week'">
+                            <t t-esc="weekHeader"/> <span class="o_current_week badge bg-100 rounded px-1 ms-1">Week <t t-esc="currentWeek"/></span>
+                        </t>
+                        <t t-else="">
+                            <t t-esc="dayHeader"/>
+                        </t>
+                    </h5>
+                    <MultiSelectionButtons reactive="this.multiSelectionButtonsReactive"/>
+                </div>
+            </t>
+        </xpath>
+
+        <!-- 2. Right side of SearchBar (immediately before View Switcher icons): Sidebar Toggler -->
+        <xpath expr="//t[@t-set-slot='control-panel-navigation-additional']" position="inside">
+            <button t-if="hasSideBar and !env.isSmall"
+                    class="btn btn-light oi oi-panel-right collapsed lh-base d-print-none order-first"
+                    title="Toggle Sidebar"
+                    t-on-click="toggleSideBar"/>
+        </xpath>
+
+        <!-- 3. Remove the redundant calendar header & sidebar toggler bar above the dashboard -->
+        <xpath expr="//div[hasclass('o_calendar_header')]" position="replace"/>
+        <xpath expr="//div[hasclass('o_sidebar_toggler')]" position="replace"/>
+
+    </t>
+
+</templates>

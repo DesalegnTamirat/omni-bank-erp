@@ -199,6 +199,25 @@ class DisciplineEmailMixin(models.AbstractModel):
             _logger.warning("Discipline official email aborted: No recipient employee specified for %s.", self.display_name)
             return False
 
+        # Leave Hold Gate: hold employee disciplinary emails while on approved leave
+        if (
+            self._name == 'discipline.case'
+            and not force
+            and not self.env.context.get('bypass_leave_hold')
+            and recipient_employee == self.employee_id
+            and hasattr(self, '_get_active_employee_leave')
+        ):
+            active_leave = self._get_active_employee_leave(recipient_employee)
+            if active_leave:
+                leave_end = active_leave.date_to.date() if hasattr(active_leave.date_to, 'date') else active_leave.date_to
+                if not self.is_notification_pending_leave or self.notification_held_until_leave_end != leave_end:
+                    self.sudo().with_context(force_write=True).write({
+                        'is_notification_pending_leave': True,
+                        'notification_held_until_leave_end': leave_end,
+                    })
+                _logger.info("Discipline email held for %s (employee %s on approved leave until %s).", self.display_name, recipient_employee.name, leave_end)
+                return False
+
         current_user = self.env.user
         current_user_email = (current_user.email or '').strip().lower()
 
@@ -308,7 +327,7 @@ class DisciplineEmailMixin(models.AbstractModel):
         if hasattr(self, '_fields') and 'punishment_type' in self._fields and self.punishment_type:
             details['sanction_text'] = dict(self._fields['punishment_type'].selection).get(self.punishment_type, self.punishment_type)
             if getattr(self, 'penalty_percentage', 0) > 0:
-                details['sanction_text'] += f" ({self.penalty_percentage}%% Salary Deduction)"
+                details['sanction_text'] += f" ({self.penalty_percentage}% Salary Deduction)"
             elif getattr(self, 'fine_days', 0) > 0:
                 details['sanction_text'] += f" ({int(self.fine_days)} Days Salary Fine)"
 
@@ -447,7 +466,7 @@ class DisciplineEmailMixin(models.AbstractModel):
             callout_box_html = f"""
                             <div style="padding: 14px 18px; background-color: #fbf9f6; border-left: 4px solid #541718; border-radius: 4px; margin: 18px 0;">
                                 <p style="margin: 0; font-size: 13.5px; color: #2c2c2c; line-height: 1.5;">
-                                    ⚖️ <strong>Payroll &amp; Administrative Directive:</strong> In accordance with Bunna Bank Staff Disciplinary Policy, scheduled salary deductions associated with Case <strong>{case_ref}</strong> are placed on <strong>Statutory Appeal Hold</strong> effective immediately. No deductions should be executed until the appeal has been formally decided and communicated.
+                                    ⚖️ <strong>Payroll &amp; Administrative Notice:</strong> In accordance with Bunna Bank Staff Disciplinary Policy, scheduled salary deductions associated with Case <strong>{case_ref}</strong> remain active while the appeal is under review. If the penalty is reduced or overturned upon final determination, any excess deducted amount will be refunded in the next payroll cycle.
                                 </p>
                             </div>
                             <div style="margin: 16px 0; padding: 12px 16px; background-color: #fdfdfd; border: 1px solid #e5e0d8; border-radius: 4px; font-size: 13px; color: #444444; line-height: 1.6;">
@@ -469,7 +488,7 @@ class DisciplineEmailMixin(models.AbstractModel):
             callout_box_html = f"""
                             <div style="padding: 14px 18px; background-color: #fbf9f6; border-left: 4px solid #541718; border-radius: 4px; margin: 18px 0;">
                                 <p style="margin: 0; font-size: 13.5px; color: #2c2c2c; line-height: 1.5;">
-                                    ⚖️ <strong>Statutory Appeal Protection:</strong> In accordance with Bank Disciplinary Policy, all pending salary penalty deductions associated with Case <strong>{case_ref}</strong> have been placed on <strong>Statutory Appeal Hold</strong> pending the formal determination of your appeal.
+                                    ⚖️ <strong>Payroll &amp; Appeal Policy Notice:</strong> In accordance with Bank Disciplinary Policy, scheduled salary deductions associated with Case <strong>{case_ref}</strong> remain active pending the formal determination of your appeal. If your appeal results in a reduction or exoneration, any over-deducted amount will be reimbursed in the next payroll run.
                                 </p>
                             </div>
                             <div style="margin: 16px 0; padding: 12px 16px; background-color: #fdfdfd; border: 1px solid #e5e0d8; border-radius: 4px; font-size: 13px; color: #444444; line-height: 1.6;">
@@ -798,7 +817,7 @@ class DisciplineEmailMixin(models.AbstractModel):
         self.message_post(body=Markup(_(
             "<strong>✉️ Official Appeal Submission Emails Dispatched:</strong><br/>"
             "&bull; %s<br/>"
-            "• <strong>Payroll Status:</strong> Scheduled salary deductions placed on Statutory Appeal Hold.<br/>"
+            "• <strong>Payroll Status:</strong> Scheduled salary deductions remain active pending appeal determination.<br/>"
             "• <strong>Review SLA Target:</strong> %s"
         ) % (recips_str, sla_deadline_str)))
 
@@ -1106,10 +1125,10 @@ class DisciplineEmailMixin(models.AbstractModel):
 
         # 3. Resolve Deep Link
         if self._name == 'discipline.committee.meeting':
-            deep_link = f"{base_url}/odoo/action-776/discipline.committee.meeting/{self.id}"
+            deep_link = f"{base_url}/web#id={self.id}&model=discipline.committee.meeting&view_type=form"
             case = self.case_id.sudo() if self.case_id else False
         else:
-            deep_link = f"{base_url}/odoo/action-776/discipline.case/{self.id}"
+            deep_link = f"{base_url}/web#id={self.id}&model=discipline.case&view_type=form"
             case = self.sudo()
 
         emp = case.employee_id.sudo() if case and case.employee_id else False

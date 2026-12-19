@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-from odoo import api, fields, models, _
+from odoo import api, fields, models, tools, _
 from odoo.exceptions import UserError
 import requests
 import logging
 import re
+import threading
 import time
 from datetime import timedelta
 from dateutil.relativedelta import relativedelta
@@ -14,6 +15,8 @@ _CBS_TOKEN_CACHE = {
     'token': None,
     'expiry': 0.0,
     'base_url': None,
+    'fail_until': 0.0,
+    'fail_reason': None,
 }
 
 class HrResignationSettlementAuditLog(models.Model):
@@ -365,6 +368,9 @@ class HrResignationSettlementLine(models.Model):
                         'last_edited_by_id': self.env.user.id,
                         'last_edited_date': fields.Datetime.now(),
                         'last_edit_justification': justification,
+                        'adjustments_approved': False,
+                        'adjustments_approved_by_id': False,
+                        'adjustments_approved_date': False,
                     })
 
                     type_label = dict(rec._fields['line_type'].selection).get(rec.line_type, rec.line_type)
@@ -480,6 +486,9 @@ class HrResignationSettlementLine(models.Model):
                             'last_edited_by_id': self.env.user.id,
                             'last_edited_date': fields.Datetime.now(),
                             'last_edit_justification': justification,
+                            'adjustments_approved': False,
+                            'adjustments_approved_by_id': False,
+                            'adjustments_approved_date': False,
                         })
 
                         type_selection = dict(line._fields['line_type'].selection)
@@ -553,6 +562,23 @@ class HrResignationSettlementLine(models.Model):
         return super().unlink()
 
 
+class HrResignationSettlementJournalLine(models.Model):
+    _name = 'hr.resignation.settlement.journal.line'
+    _description = 'Settlement Journal Line'
+    _order = 'sequence asc, id asc'
+
+    sequence = fields.Integer(string='Sequence', default=900)
+    settlement_id = fields.Many2one('hr.resignation.settlement', string='Settlement', required=True, ondelete='cascade', index=True)
+    account = fields.Char(string='Account')
+    flag = fields.Selection([
+        ('D', 'D'),
+        ('C', 'C'),
+    ], string='Flag', required=True)
+    amount = fields.Float(string='Amount', default=0.0, digits=(16, 2))
+    entry_type = fields.Char(string='Type')
+    remark = fields.Char(string='Remark')
+
+
 class HrResignationSettlement(models.Model):
     _name = 'hr.resignation.settlement'
     _description = 'Resignation Final Settlement'
@@ -621,8 +647,6 @@ class HrResignationSettlement(models.Model):
         """Return the authoritative release date for all settlement calculations."""
         self.ensure_one()
         res = self.resignation_id
-        if self.date_change_justification and self.settlement_date:
-            return self.settlement_date
         return (
             (res and res.release_date)
             or self.settlement_date
@@ -704,7 +728,10 @@ class HrResignationSettlement(models.Model):
                 vals['line_ids'] = filtered_cmds
             else:
                 vals.pop('line_ids')
-        return super().write(vals)
+        res = super().write(vals)
+        if 'net_posting_target' in vals and not self.env.context.get('skip_journal_sync'):
+            self.with_context(skip_journal_sync=True)._sync_journal_lines(auto_select_rule=False)
+        return res
 
     # CBS Integration Fields
     cbs_user_id = fields.Char(related='employee_id.employee_identification', string='CBS Employee ID', readonly=True, compute_sudo=True)
@@ -783,11 +810,7 @@ class HrResignationSettlement(models.Model):
     def _compute_default_cbs_accounts(self):
         for rec in self:
             emp = rec.employee_id.sudo() if rec.employee_id else False
-            ver = (
-                (emp and emp.current_version_id)
-                or (rec.resignation_id and rec.resignation_id.current_version_id)
-                or False
-            )
+            ver = rec._resolve_employee_contract(employee=emp, resignation=rec.resignation_id)
             if not rec.cbs_pf_account:
                 rec.cbs_pf_account = ver.pf_account if ver else False
             if not rec.cbs_indemnity_account:
@@ -878,10 +901,116 @@ class HrResignationSettlement(models.Model):
     other_benefits = fields.Float(string='Other Benefits', default=0.0, digits=(16, 2), readonly=True)
     
     notice_period_accepted = fields.Selection(related='resignation_id.notice_period_accepted', readonly=True)
+    is_manual_payment = fields.Boolean(string='Recommend Manual Payment', default=False, tracking=True)
+    manual_payment_reference = fields.Char(string='Manual Payment Reference', readonly=True, copy=False)
+    manual_payment_reason = fields.Text(string='Manual Payment Justification', readonly=True, copy=False)
+
+    def _check_not_own_settlement(self, action_label='process your own settlement'):
+        for rec in self:
+            if rec.employee_id and rec.employee_id.sudo().user_id == self.env.user:
+                raise UserError(_('You are not authorized to %s.') % action_label)
+
+    def action_open_manual_pay_wizard(self):
+        self.ensure_one()
+        self._check_not_own_settlement('manually pay your own settlement')
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Manual Pay & Close Settlement'),
+            'res_model': 'hr.settlement.manual.pay.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'default_settlement_id': self.id},
+        }
+
+    def action_confirm_manual_pay(self, reference='', reason=''):
+        self._check_not_own_settlement('manually pay your own settlement')
+        for rec in self:
+            if rec.state != 'waiting_payment':
+                raise UserError(_('Manual Pay & Close is only available in Waiting Payment state.'))
+            combined_reason = reason or rec.manual_payment_reason or False
+            if rec.manual_payment_reason and reason and rec.manual_payment_reason != reason:
+                combined_reason = f"Auditor: {rec.manual_payment_reason}\nHR Manager: {reason}"
+            now = fields.Datetime.now()
+            if (rec.debt_guaranteed_loan or 0.0) > 0.0:
+                rec._mark_covered_borrower_guarantees_paid()
+            rec.write({
+                'state': 'paid',
+                'paid_by_id': rec.paid_by_id.id or self.env.user.id,
+                'paid_date': rec.paid_date or now,
+                'liability_subsequent_settled': True,
+                'liability_settled_by_id': self.env.user.id,
+                'liability_settled_date': now,
+                'liability_settlement_notes': f"Settled via Manual Pay & Close by {self.env.user.name}",
+                'debt_guaranteed_loan': 0.0,
+                'debt_guaranteed_notes': False,
+                'manual_payment_reference': reference or False,
+                'manual_payment_reason': combined_reason,
+            })
+            msg = _('Settlement marked as Paid manually (without CBS posting).')
+            if reference:
+                msg += _(' Reference: %s.') % reference
+            if reason:
+                msg += _(' Justification: %s') % reason
+            rec.message_post(body=msg)
+            if rec.resignation_id:
+                res = rec.resignation_id
+                if res.state in ('cleared', 'settled'):
+                    res.sudo().write({'state': 'completed'})
+                elif res.state in ('approved', 'release_date_set', 'handover_completed', 'clearance_in_progress'):
+                    res.sudo().write({'state': 'settled'})
+                res.sudo()._sync_employee_resignation_fields()
+        return True
     liability = fields.Float(related='resignation_id.liability', readonly=True, digits=(16, 2))
     
     # Unified Lines
     line_ids = fields.One2many('hr.resignation.settlement.line', 'settlement_id', string='Settlement Lines')
+    net_posting_target = fields.Selection([
+        ('salary_only', 'Pay All Net to Salary Account'),
+        ('od_partial', 'Pay All Net to OD Loan (Loan Remains Open)'),
+        ('od_first', 'Pay Full OD Loan, Remaining Balance to Salary Account'),
+    ], string='Payment Rule', default='od_first', required=True, tracking=True)
+    journal_line_ids = fields.One2many('hr.resignation.settlement.journal.line', 'settlement_id', string='Journal Entries', readonly=True)
+    journal_total_debit = fields.Float(string='Total Debit', compute='_compute_journal_totals', digits=(16, 2))
+    journal_total_credit = fields.Float(string='Total Credit', compute='_compute_journal_totals', digits=(16, 2))
+    journal_balance_diff = fields.Float(string='Difference (D - C)', compute='_compute_journal_totals', digits=(16, 2))
+    journal_available_net = fields.Float(string='Net Available (Before OD)', compute='_compute_journal_totals', digits=(16, 2))
+    journal_initial_od = fields.Float(string='Initial OD Loan Balance', compute='_compute_journal_totals', digits=(16, 2))
+    journal_posted_od = fields.Float(string='Paid to OD Loan Account', compute='_compute_journal_totals', digits=(16, 2))
+    journal_posted_salary = fields.Float(string='Paid to Salary Account', compute='_compute_journal_totals', digits=(16, 2))
+    journal_unpaid_od = fields.Float(string='Remaining Unpaid OD Loan', compute='_compute_journal_totals', digits=(16, 2))
+    journal_od_remaining_after_pf = fields.Float(string='Remaining Loan After Staged PF', compute='_compute_journal_totals', digits=(16, 2))
+    journal_staff_receivable = fields.Float(string='Employee Liability Shortfall (Staff Revolving)', compute='_compute_journal_totals', digits=(16, 2))
+    employee_liability_remaining = fields.Float(string='Remaining Employee Liability (ETB)', compute='_compute_journal_totals', digits=(16, 2))
+    od_recovery_status = fields.Selection([
+        ('none', 'No OD Loan'),
+        ('pending_journal', 'Pending Journal Calculation'),
+        ('planned_full', 'Estimated Full OD Offset (Unpaid)'),
+        ('planned_partial', 'Estimated Partial OD (Unpaid)'),
+        ('full', 'OD Loan Paid in Full'),
+        ('partial', 'Partial OD Paid — Loan Remaining'),
+    ], string='OD Loan Status', compute='_compute_journal_totals')
+    cbs_payment_status = fields.Selection([
+        ('not_posted', 'Not Posted'),
+        ('posted', 'Posted to CBS'),
+        ('failed', 'Failed'),
+    ], string='CBS Payment Status', default='not_posted', copy=False, tracking=True, readonly=True)
+    cbs_request_ref = fields.Char(string='CBS Request Ref', copy=False, readonly=True)
+    cbs_tran_id = fields.Char(string='CBS Transaction ID', copy=False, tracking=True, readonly=True)
+    cbs_tran_date = fields.Char(string='CBS Transaction Date', copy=False, readonly=True)
+    cbs_posted_amount = fields.Float(string='CBS Posted Amount', digits=(16, 2), copy=False, readonly=True)
+    cbs_leg_count = fields.Integer(string='CBS Leg Count', copy=False, readonly=True)
+    cbs_payment_response = fields.Text(string='CBS Payment Response', copy=False, readonly=True)
+    cbs_posted_by_id = fields.Many2one('res.users', string='CBS Posted By', copy=False, readonly=True)
+    cbs_posted_date = fields.Datetime(string='CBS Posted At', copy=False, readonly=True)
+    od_subsequent_covered = fields.Boolean(string='Remaining OD Covered in CBS', default=False, copy=False, tracking=True, readonly=True)
+    od_verified_live_balance = fields.Float(string='Latest CBS OD Balance (ETB)', digits=(16, 2), copy=False, readonly=True)
+    od_clearance_verified_by_id = fields.Many2one('res.users', string='OD Clearance Verified By', copy=False, readonly=True)
+    od_clearance_verified_date = fields.Datetime(string='OD Clearance Verified At', copy=False, readonly=True)
+    od_clearance_notes = fields.Char(string='OD Clearance Verification Note', copy=False, readonly=True)
+    liability_subsequent_settled = fields.Boolean(string='Employee Liability Settled', default=False, copy=False, tracking=True, readonly=True)
+    liability_settled_by_id = fields.Many2one('res.users', string='Liability Confirmed By', copy=False, readonly=True)
+    liability_settled_date = fields.Datetime(string='Liability Confirmed At', copy=False, readonly=True)
+    liability_settlement_notes = fields.Char(string='Liability Recovery Note', copy=False, readonly=True)
     total_payment = fields.Float(string='Gross Total', compute='_compute_summary', store=True, digits=(16, 2))
     
     taxable_gross = fields.Float(string='Taxable Gross', compute='_compute_summary', store=True, digits=(16, 2))
@@ -920,6 +1049,21 @@ class HrResignationSettlement(models.Model):
     last_edited_by_id = fields.Many2one('res.users', string='Last Modified By', readonly=True)
     last_edited_date = fields.Datetime(string='Last Modified Date', readonly=True)
     last_edit_justification = fields.Text(string='Last Modification Justification', readonly=True)
+    adjustments_approved = fields.Boolean(string='Manual Adjustments Approved', default=False, copy=False, tracking=True, readonly=True)
+    adjustments_approved_by_id = fields.Many2one('res.users', string='Adjustments Approved By', copy=False, readonly=True)
+    adjustments_approved_date = fields.Datetime(string='Adjustments Approved At', copy=False, readonly=True)
+    needs_adjustment_approval = fields.Boolean(
+        string='Needs Adjustment Approval',
+        compute='_compute_needs_adjustment_approval',
+    )
+
+    @api.depends('state', 'has_manual_edits', 'audit_summary_html', 'adjustments_approved')
+    def _compute_needs_adjustment_approval(self):
+        for rec in self:
+            has_changes = bool(rec.has_manual_edits or rec.audit_summary_html)
+            rec.needs_adjustment_approval = bool(
+                rec.state == 'waiting_payment' and has_changes and not rec.adjustments_approved
+            )
 
     audit_summary_html = fields.Html(
         string='Settlement Adjustments Summary',
@@ -1135,10 +1279,11 @@ class HrResignationSettlement(models.Model):
     eligibility_notes = fields.Text(compute='_compute_eligibility_notes', store=True, string='Eligibility Assessment')
 
     state = fields.Selection([
-        ('draft', 'Draft'), 
+        ('draft', 'Draft'),
         ('waiting_audit', 'Waiting Audit'),
         ('waiting_payment', 'Waiting Payment'),
-        ('paid', 'Paid')
+        ('liability_due', 'Liability Due (Employee Owes Bank)'),
+        ('paid', 'Paid'),
     ], default='draft', tracking=True, index=True)
     notes = fields.Text(string='HR Notes')
     
@@ -1164,10 +1309,23 @@ class HrResignationSettlement(models.Model):
     # ==================================================================
 
     def _get_active_contract(self, employee):
+        if not employee:
+            return False
         return self.env['hr.version'].with_context(active_test=False).sudo().search([
             ('employee_id', '=', employee.id),
             ('state', 'in', ('open', 'probation', 'close')),
         ], limit=1, order='active desc, contract_date_start desc')
+
+    def _resolve_employee_contract(self, employee=None, resignation=None):
+        """Return a sudo-ed hr.version contract for the settlement, resignation, or employee."""
+        res_su = resignation.sudo() if resignation else (self.resignation_id.sudo() if len(self) == 1 and self.resignation_id else False)
+        emp_su = employee.sudo() if employee else (self.employee_id.sudo() if len(self) == 1 and self.employee_id else False)
+        ver = (
+            (res_su and res_su.current_version_id)
+            or (emp_su and emp_su.current_version_id)
+            or (self._get_active_contract(emp_su) if emp_su else False)
+        )
+        return ver.sudo() if ver else False
 
     # ==================================================================
     # COMPUTES
@@ -1308,12 +1466,6 @@ class HrResignationSettlement(models.Model):
                 rec.pf_ineligible_reason = (
                     'Employee has not completed probation — PF not yet eligible.'
                 )
-            elif rec.is_misconduct_dismissal:
-                rec.pf_eligible          = 'no'
-                rec.pf_ineligible_reason = 'Dismissed for misconduct — not eligible.'
-            elif rec.is_company_terminated:
-                rec.pf_eligible          = 'no'
-                rec.pf_ineligible_reason = 'Company-terminated — not eligible.'
             else:
                 rec.pf_eligible          = 'yes'
                 rec.pf_ineligible_reason = ''
@@ -1326,7 +1478,7 @@ class HrResignationSettlement(models.Model):
             rec.outstanding_debt_deduction = (
                 rec.debt_mortgage_loan +
                 rec.debt_personal_loan +
-                rec.debt_rssa_loan +
+                abs(rec.debt_rssa_loan) +
                 rec.debt_guaranteed_loan
             )
 
@@ -1382,12 +1534,6 @@ class HrResignationSettlement(models.Model):
                 rec.severance_ineligible_reason = 'Minimum %.1f years required (%s). Actual: %.2f years.' % (
                     min_years, cat_label, rec.service_years
                 )
-            elif rec.is_misconduct_dismissal:
-                rec.severance_eligible          = 'no'
-                rec.severance_ineligible_reason = 'Dismissed for misconduct — not eligible.'
-            elif rec.has_disciplinary_case:
-                rec.severance_eligible          = 'no'
-                rec.severance_ineligible_reason = 'Active disciplinary case — not eligible.'
             else:
                 rec.severance_eligible          = 'yes'
                 rec.severance_ineligible_reason = ''
@@ -1743,9 +1889,13 @@ class HrResignationSettlement(models.Model):
                 continue
 
             # Ethiopian standard conversion factor: 1.3273 (converts working days to calendar days)
+            from decimal import Decimal, ROUND_HALF_UP
+            def _r2(val):
+                return float(Decimal(str(val)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+
             conversion_factor = 1.3273
-            total_calendar_days = total_working_days * conversion_factor
-            daily_rate = round(rec.basic_salary / 30.0, 4)
+            total_calendar_days = _r2(total_working_days * conversion_factor)
+            daily_rate = _r2(rec.basic_salary / 30.0)
 
             # Build 30-day tranches / chunks
             chunks = []
@@ -1753,11 +1903,11 @@ class HrResignationSettlement(models.Model):
             chunk_num = 1
 
             while days_rem > 0.0001:
-                chunk_cal_days = min(30.0, days_rem)
-                chunk_work_days = chunk_cal_days / conversion_factor
-                chunk_gross = round(daily_rate * chunk_cal_days, 2)
-                chunk_tax = round(rec._calculate_tax_for_amount(chunk_gross), 2)
-                chunk_net = round(chunk_gross - chunk_tax, 2)
+                chunk_cal_days = _r2(min(30.0, days_rem))
+                chunk_work_days = _r2(chunk_cal_days / conversion_factor)
+                chunk_gross = _r2(daily_rate * chunk_cal_days)
+                chunk_tax = _r2(rec._calculate_tax_for_amount(chunk_gross))
+                chunk_net = _r2(chunk_gross - chunk_tax)
 
                 is_full = chunk_cal_days >= 29.99
                 desc = f"Tranche {chunk_num}: Full Month Chunk (30.00 Calendar Days)" if is_full else f"Tranche {chunk_num}: Remaining Prorated Chunk ({chunk_cal_days:.2f} Calendar Days)"
@@ -1899,19 +2049,54 @@ class HrResignationSettlement(models.Model):
             else:
                 rec.worked_days_final_month = 30
 
-    @api.depends('basic_salary', 'worked_days_final_month', 'resignation_id.payment_request_unpaid_salary')
+    def _get_payroll_payment_date(self, target_date):
+        """Return payment_date from hr.period containing target_date, or fallback to day 23."""
+        if not target_date:
+            return False
+        if 'hr.period' in self.env:
+            period = self.env['hr.period'].sudo().search([
+                ('date_start', '<=', target_date),
+                ('date_end', '>=', target_date),
+            ], limit=1)
+            if period and getattr(period, 'payment_date', False):
+                return period.payment_date
+        return target_date.replace(day=min(23, target_date.day)) if target_date.day < 23 else target_date.replace(day=23)
+
+    def _is_salary_payment_allowed(self):
+        """Return (allowed, reason) for final-month salary, allowances, and CBS cash indemnity."""
+        self.ensure_one()
+        res = self.resignation_id
+        sep_type = res.resignation_type_id if res else False
+        if sep_type and not sep_type.allow_salary_payment:
+            return False, 'Salary payment disabled by Gatekeeper configuration.'
+        is_company_sep = bool((res and res.initiated_by == 'company') or (sep_type and sep_type.is_company_terminated))
+        if res and not is_company_sep and not res.payment_request_unpaid_salary:
+            return False, 'Remaining salary payment not requested.'
+        res_date = (res.release_date or res.expected_last_day or res.application_date) if res else False
+        payment_date = self._get_payroll_payment_date(res_date) if res_date else False
+        if res and res.notice_period_accepted == 'no' and res_date and payment_date and res_date > payment_date:
+            return False, f"Full month salary already paid on {payment_date}."
+        return True, ''
+
+    @api.depends(
+        'basic_salary', 'worked_days_final_month',
+        'resignation_id.payment_request_unpaid_salary',
+        'resignation_id.notice_period_accepted',
+        'resignation_id.resignation_type_id',
+        'resignation_id.resignation_type_id.allow_salary_payment',
+    )
     def _compute_remaining_salary(self):
         for rec in self:
-            if rec.resignation_id and rec.resignation_id.resignation_type_id and not rec.resignation_id.resignation_type_id.allow_salary_payment:
+            allowed, reason = rec._is_salary_payment_allowed()
+            if not allowed:
                 rec.remaining_salary = 0.0
-                rec.remaining_salary_notes = 'Salary payment disabled by Gatekeeper configuration.'
+                rec.remaining_salary_notes = reason
                 continue
 
             worked_days = rec.worked_days_final_month
             basic = rec.basic_salary
             if (not basic or basic <= 0) and rec.employee_id:
-                contract = rec.resignation_id.current_version_id if rec.resignation_id else False
-                view_data = rec._get_employee_allowance_view_data(rec.employee_id.sudo(), contract=contract)
+                view_data = rec._get_employee_allowance_view_data(rec.employee_id.sudo())
                 if view_data and view_data.get('basic_salary', 0.0) > 0:
                     basic = view_data['basic_salary']
 
@@ -1970,58 +2155,22 @@ class HrResignationSettlement(models.Model):
                 rec._compute_severance_amount()
 
     def _get_salary_tax_exemption_details(self, basic_amt, gross_sal, fuel_amt=0.0, trans_amt=0.0):
-        """Compute statutory salary tax exemptions aligned with Bunna Payroll TOTEXE rule."""
+        """Compute salary tax exemption strictly from view_position_allowances.total_tax_exemption."""
         self.ensure_one()
         if gross_sal <= 0:
             return 0.0, ''
 
         emp = self.employee_id.sudo() if self.employee_id else False
-        res = self.resignation_id.sudo() if self.resignation_id else False
-        ver = (
-            (res and res.current_version_id)
-            or (emp and emp.current_version_id)
-            or (self._get_active_contract(emp) if emp else False)
-        )
-        ou = (
-            (ver and getattr(ver, 'operating_unit_id', False))
-            or (emp and getattr(emp, 'default_operating_unit_id', False))
-            or (res and getattr(res, 'operating_unit_id', False))
-            or (emp and getattr(emp, 'operating_unit_id', False))
-            or (emp and emp.department_id and getattr(emp.department_id, 'operating_unit_id', False))
-        )
+        view_data = self._get_employee_allowance_view_data(emp) if emp else None
+        if not (view_data and view_data.get('has_total_tax_exemption_col')):
+            return 0.0, ''
 
-        ou_exempt_rate = 0.0
-        if ou:
-            raw_ex = float(getattr(ou, 'tax_exempt', 0.0) or 0.0)
-            if raw_ex == 0.0 and 'tax_exempt' not in ou._fields:
-                try:
-                    self.env.cr.execute("SELECT tax_exempt FROM operating_unit WHERE id = %s", (ou.id,))
-                    row = self.env.cr.fetchone()
-                    if row and row[0]:
-                        raw_ex = float(row[0])
-                except Exception:
-                    raw_ex = 0.0
-            ou_exempt_rate = raw_ex if raw_ex <= 1.0 else (raw_ex / 100.0)
+        v_total_ex = float(view_data.get('total_tax_exemption') or 0.0)
+        if v_total_ex <= 0:
+            return 0.0, ''
 
-        hardship_exempt = round(basic_amt * ou_exempt_rate, 2) if basic_amt > 0 else 0.0
-        special_car = float(getattr(ver, 'special_car_allowance', 0.0) or 0.0) if ver else 0.0
-        fuel_exempted_1 = int(getattr(ver, 'fuel_exempted_1', 0) or 0) if ver else 0
-
-        fuel_exempt = round(min(fuel_amt, 600.0), 2) if (fuel_amt > 0 and special_car == 0 and fuel_exempted_1 != 1) else 0.0
-        trans_exempt = round(min(trans_amt, 2200.0), 2) if (trans_amt > 0 and special_car == 0) else 0.0
-        other_exempt = round(float(getattr(ver, 'total_tax_exemption', 0.0) or 0.0), 2) if ver else 0.0
-
-        total_exemption = round(min(gross_sal, hardship_exempt + fuel_exempt + trans_exempt + other_exempt), 2)
-        parts = []
-        if fuel_exempt > 0:
-            parts.append(f"Fuel {fuel_exempt:,.2f}")
-        if trans_exempt > 0:
-            parts.append(f"Transport {trans_exempt:,.2f}")
-        if hardship_exempt > 0:
-            parts.append(f"OU {hardship_exempt:,.2f}")
-        if other_exempt > 0:
-            parts.append(f"Other {other_exempt:,.2f}")
-        return total_exemption, ', '.join(parts)
+        total_exemption = round(min(gross_sal, v_total_ex), 2)
+        return total_exemption, ''
 
     @api.model
     def _build_salary_summary_specs(self, totals, basic_account=False, basic_flag=False):
@@ -2081,10 +2230,81 @@ class HrResignationSettlement(models.Model):
             ('Net Payment', self._SETTLEMENT_LINE_SEQUENCES.get('net payment', 500), net_payment, net_payment_note, basic_account or False, basic_flag or False),
         ]
 
+    @api.model
+    def _get_gross_allowance_line_names(self):
+        """Return normalized earning line names included in Gross Salary and Income Tax (Salary & Allowances)."""
+        names = {label.strip().lower() for _col, label, _tax in self._ALLOWANCE_VIEW_COLUMNS}
+        names.update({'cash indemnity', 'acting allowance balance'})
+        return names
+
+    def _prepare_salary_tax_and_pension(self, basic_amt, allowance_amt, fuel_amt=0.0, trans_amt=0.0):
+        """Compute Income Tax (Salary & Allowances), Pension 7%, and audit note from Gross Salary components."""
+        self.ensure_one()
+        basic_amt = round(basic_amt or 0.0, 2)
+        allowance_amt = round(allowance_amt or 0.0, 2)
+        gross_sal = round(basic_amt + allowance_amt, 2)
+        tax_exemption, _exempt_detail = self._get_salary_tax_exemption_details(
+            basic_amt, gross_sal, fuel_amt=round(fuel_amt or 0.0, 2), trans_amt=round(trans_amt or 0.0, 2)
+        )
+        taxable_salary_earnings = max(0.0, round(gross_sal - tax_exemption, 2))
+        salary_tax_raw, matched_bracket = self._get_tax_bracket_and_amount(taxable_salary_earnings)
+        salary_tax = round(salary_tax_raw, 2)
+        pension_7 = round(basic_amt * 0.07, 2)
+        if matched_bracket:
+            rate_pct = matched_bracket.tax_rate * 100.0
+            tax_note = (
+                f"({taxable_salary_earnings:,.2f} × {rate_pct:g}%) - "
+                f"{matched_bracket.deduction:,.2f} = {salary_tax:,.2f}"
+            )
+        elif taxable_salary_earnings > 0:
+            tax_note = f"Tax-exempt bracket (Taxable Income {taxable_salary_earnings:,.2f}) = {salary_tax:,.2f}"
+        else:
+            tax_note = "No taxable salary/allowance income (Taxable Income = 0.00)"
+        return salary_tax, pension_7, tax_note
+
+    def _refresh_salary_income_tax_line(self):
+        """Recompute Income Tax (Salary & Allowances) from current breakdown lines (e.g. after Cash Indemnity update)."""
+        gross_allowance_names = self._get_gross_allowance_line_names()
+        for rec in self:
+            tax_line = rec.line_ids.filtered(
+                lambda l: l.line_type == 'tax' and (l.name or '').strip().lower() == 'income tax (salary & allowances)'
+            )
+            if not tax_line and not rec.is_processed:
+                continue
+            basic_amt = 0.0
+            allowance_amt = 0.0
+            fuel_amt = 0.0
+            trans_amt = 0.0
+            for line in rec.line_ids:
+                if line.line_type != 'earning':
+                    continue
+                lname = (line.name or '').strip().lower()
+                if lname == 'remaining basic salary':
+                    basic_amt += line.amount or 0.0
+                elif lname in gross_allowance_names:
+                    allowance_amt += line.amount or 0.0
+                    if lname == 'fuel allowance':
+                        fuel_amt += line.amount or 0.0
+                    elif lname == 'transportation allowance':
+                        trans_amt += line.amount or 0.0
+            salary_tax, pension_7, tax_note = rec._prepare_salary_tax_and_pension(
+                basic_amt, allowance_amt, fuel_amt=fuel_amt, trans_amt=trans_amt
+            )
+            rec.income_tax_deduction = salary_tax
+            rec.pension_deduction = pension_7
+            if tax_line:
+                tax_vals = {
+                    'amount': salary_tax,
+                    'notes': tax_note,
+                }
+                if all(not l.is_manually_edited and not (l.edit_justification or '').strip() for l in tax_line):
+                    tax_vals['original_amount'] = salary_tax
+                tax_line.with_context(allow_settlement_adjustment=True).write(tax_vals)
+
     def _compute_breakdown_totals(self):
         """Compute settlement totals and summary figures from non-summary lines."""
         self.ensure_one()
-        allowance_names = {label.strip().lower() for _col, label, _tax in self._ALLOWANCE_VIEW_COLUMNS}
+        allowance_names = self._get_gross_allowance_line_names()
         taxable = 0.0
         earnings = 0.0
         deductions = 0.0
@@ -2308,6 +2528,7 @@ class HrResignationSettlement(models.Model):
         for rec in self:
             if not rec.line_ids.filtered(lambda l: l.line_type != 'summary'):
                 rec._compute_summary()
+                rec._sync_journal_lines()
                 continue
             _totals, specs = rec._get_salary_summary_rows()
             resignation_id = rec.resignation_id.id if rec.resignation_id else False
@@ -2354,6 +2575,445 @@ class HrResignationSettlement(models.Model):
                     })
             rec.invalidate_recordset(['line_ids'])
             rec._compute_summary()
+            rec._sync_journal_lines(auto_select_rule=True)
+
+    @api.model
+    def _is_guaranteed_loan_deduction_name(self, name):
+        return (name or '').strip().lower().startswith('guaranteed loan deduction')
+
+    @api.model
+    def _is_personal_od_deduction_name(self, name):
+        key = (name or '').strip().lower()
+        return 'overdraft' in key or 'rssa' in key
+
+    @api.depends(
+        'journal_line_ids.amount', 'journal_line_ids.flag', 'journal_line_ids.entry_type',
+        'line_ids.amount', 'line_ids.line_type', 'line_ids.name',
+        'debt_rssa_loan', 'pf_amount', 'pf_eligible', 'net_posting_target',
+        'od_subsequent_covered', 'od_verified_live_balance', 'od_clearance_verified_date',
+        'liability_subsequent_settled', 'net_payment', 'resignation_id.liability', 'state',
+    )
+    def _compute_journal_totals(self):
+        for rec in self:
+            debit = sum(l.amount for l in rec.journal_line_ids if l.flag == 'D')
+            credit = sum(l.amount for l in rec.journal_line_ids if l.flag == 'C')
+            base_d = sum(
+                l.amount for l in rec.journal_line_ids
+                if l.flag == 'D' and l.entry_type != 'Staff Revolving Receivable'
+            )
+            base_c = sum(
+                l.amount for l in rec.journal_line_ids
+                if l.flag == 'C'
+                and l.entry_type not in ('OD', 'Net Salary')
+                and not rec._is_guaranteed_loan_deduction_name(l.entry_type)
+            )
+            posted_od = sum(
+                l.amount for l in rec.journal_line_ids
+                if l.flag == 'C' and l.entry_type == 'OD'
+            )
+            posted_salary = sum(
+                l.amount for l in rec.journal_line_ids
+                if l.flag == 'C' and l.entry_type == 'Net Salary'
+            )
+            staff_rec = round(sum(
+                l.amount for l in rec.journal_line_ids
+                if l.flag == 'D' and l.entry_type == 'Staff Revolving Receivable'
+            ), 2)
+            line_od = sum(
+                (l.amount or 0.0) for l in rec.line_ids
+                if l.line_type == 'deduction'
+                and ('overdraft' in (l.name or '').strip().lower() or 'rssa' in (l.name or '').strip().lower())
+            )
+            full_od = line_od if line_od > 0 else abs(rec.debt_rssa_loan or 0.0)
+            if rec.od_subsequent_covered:
+                unpaid_od = 0.0
+            elif rec.state in ('paid', 'liability_due') and rec.od_clearance_verified_date:
+                unpaid_od = round(abs(rec.od_verified_live_balance), 2) if (rec.od_verified_live_balance or 0.0) < -0.005 else 0.0
+            else:
+                unpaid_od = round(max(0.0, full_od - posted_od), 2)
+            if rec.liability_subsequent_settled or (rec.is_manual_payment and rec.state == 'paid'):
+                emp_liab_rem = 0.0
+            elif staff_rec >= 0.01:
+                emp_liab_rem = staff_rec
+            elif not rec.journal_line_ids and (rec.resignation_id.liability or 0.0) >= 0.01 and (rec.net_payment or 0.0) < -0.005:
+                emp_liab_rem = round(max(0.0, abs(rec.net_payment or 0.0) - unpaid_od), 2)
+            else:
+                emp_liab_rem = 0.0
+            pf_offset_d = sum(
+                l.amount for l in rec.journal_line_ids
+                if l.flag == 'D' and l.entry_type == 'Provident Fund (OD Offset)'
+            )
+            pf_offset = (rec.pf_amount or 0.0) if rec.pf_eligible == 'yes' else 0.0
+            remaining_unused_pf = max(0.0, pf_offset - pf_offset_d)
+            rec.journal_total_debit = round(debit, 2)
+            rec.journal_total_credit = round(credit, 2)
+            rec.journal_balance_diff = round(debit - credit, 2)
+            rec.journal_available_net = round(max(0.0, base_d - pf_offset_d - base_c), 2)
+            rec.journal_initial_od = round(full_od, 2)
+            rec.journal_posted_od = round(posted_od, 2)
+            rec.journal_posted_salary = round(posted_salary, 2)
+            rec.journal_unpaid_od = unpaid_od
+            rec.journal_od_remaining_after_pf = round(max(0.0, unpaid_od - remaining_unused_pf), 2)
+            rec.journal_staff_receivable = staff_rec
+            rec.employee_liability_remaining = emp_liab_rem
+            if full_od < 0.01:
+                rec.od_recovery_status = 'none'
+            elif rec.state not in ('paid', 'liability_due'):
+                if not rec.journal_line_ids and (rec.net_payment or 0.0) > 0.005:
+                    rec.od_recovery_status = 'pending_journal'
+                elif unpaid_od >= 0.01:
+                    rec.od_recovery_status = 'planned_partial'
+                else:
+                    rec.od_recovery_status = 'planned_full'
+            elif unpaid_od >= 0.01:
+                rec.od_recovery_status = 'partial'
+            else:
+                rec.od_recovery_status = 'full'
+
+    @api.model
+    def _resolve_journal_entry_type(self, item_name, line_type='earning', cache=None):
+        """Return the Payroll salary rule Name (e.g. Basic Salary, Income tax, OD, Net Salary) or settlement item name."""
+        key = (item_name or '').strip().lower()
+        if key.startswith('guaranteed loan deduction'):
+            key = 'guaranteed loan deduction (separated staff)'
+        rules_by_code = (cache or {}).get('rules_by_code', {})
+
+        if key in ('net payment', 'net settlement'):
+            net_rule = rules_by_code.get('NET')
+            return (net_rule.name if net_rule and net_rule.name else 'Net Salary')
+
+        if key in ('net accrued leave', 'accrued leave pay'):
+            return 'Accrued Leave Pay'
+        if key in ('net severance', 'severance pay'):
+            return 'Severance Pay'
+        if key.startswith('guaranteed loan deduction') or key in ('leave income tax', 'severance income tax', 'notice period liability (1 month salary)', 'overpaid salary', 'early release notice liability'):
+            return item_name
+
+        if key in self._PAYROLL_SETTLEMENT_MAP:
+            for code in self._PAYROLL_SETTLEMENT_MAP[key][0]:
+                rule = rules_by_code.get(code.upper())
+                if rule and rule.name:
+                    return rule.name
+
+        for rule in rules_by_code.values():
+            if (rule.name or '').strip().lower() == key and rule.name:
+                return rule.name
+
+        return item_name or ''
+
+    def _build_journal_line_vals(self, auto_select_rule=False, recommended_out=None):
+        """Build ordered list of dict vals (without settlement_id) for balanced Journal lines."""
+        self.ensure_one()
+        non_summary = self.line_ids.filtered(lambda l: l.line_type != 'summary')
+        if not non_summary:
+            return []
+
+        sol_id, is_ifb = self._get_employee_sol_and_ifb()
+        cache = self._build_payroll_lookup_cache()
+        emp = self.employee_id.sudo() if self.employee_id else False
+        ver = self._resolve_employee_contract(employee=emp, resignation=self.resignation_id)
+        ref_str = (self.resignation_id.name or '').strip() if self.resignation_id else ''
+        emp_id_str = (emp.employee_identification or '').strip() if emp else ''
+        remark_value = '-'.join(part for part in (ref_str, sol_id, emp_id_str) if part)
+        leave_tax_total = round(sum(
+            (l.amount or 0.0) for l in self.line_ids
+            if l.line_type == 'tax' and (l.name or '').strip().lower() == 'leave income tax'
+        ), 2)
+        sev_tax_total = round(sum(
+            (l.amount or 0.0) for l in self.line_ids
+            if l.line_type == 'tax' and (l.name or '').strip().lower() == 'severance income tax'
+        ), 2)
+
+        od_lines = [
+            l for l in self.line_ids
+            if l.line_type == 'deduction'
+            and self._is_personal_od_deduction_name(l.name)
+        ]
+        guar_lines = [
+            l for l in self.line_ids.sorted(key=lambda x: (x.sequence, x.id))
+            if l.line_type == 'deduction'
+            and self._is_guaranteed_loan_deduction_name(l.name)
+            and (l.amount or 0.0) >= 0.005
+        ]
+        guar_total = round(sum((l.amount or 0.0) for l in guar_lines), 2)
+        od_total = round(sum((l.amount or 0.0) for l in od_lines), 2)
+        od_line_seq = min((l.sequence or 310) for l in od_lines) if od_lines else 310
+        od_acc = (
+            self.cbs_od_account
+            or (ver and getattr(ver, 'od_account', False))
+            or (emp and getattr(emp, 'od_account', False))
+            or (od_lines[0].account if od_lines else False)
+            or self._resolve_payroll_account_and_flag(
+                'Personal RSSA Overdraft Loan', line_type='deduction', sol_id=sol_id, is_ifb=is_ifb, cache=cache, side='credit'
+            )[0]
+            or (f"{sol_id}0127020380" if sol_id else '0127020380')
+        )
+
+        leave_tax_added = False
+        sev_tax_added = False
+        journal_vals = []
+
+        for line in self.line_ids.sorted(key=lambda l: (l.sequence, l.id)):
+            amt = round(line.amount or 0.0, 2)
+            name_key = (line.name or '').strip().lower()
+
+            if line.line_type == 'earning' and name_key == 'provident fund':
+                # Staged CBS PF balance is held in CBS PF account; exclude from payroll settlement journal.
+                continue
+            if line.line_type == 'deduction' and (
+                self._is_personal_od_deduction_name(name_key)
+                or self._is_guaranteed_loan_deduction_name(name_key)
+            ):
+                # Handled after pre-OD net calculation (Transferred Guarantee Debt first, then Personal OD).
+                continue
+
+            if line.line_type == 'earning' and name_key == 'net accrued leave' and not leave_tax_added:
+                # Breakdown displays Net Accrued Leave; accounting posts Gross Leave Expense (D) alongside Leave Tax (C).
+                amt = round(amt + leave_tax_total, 2)
+                leave_tax_added = True
+            elif line.line_type == 'earning' and name_key == 'net severance' and not sev_tax_added:
+                # Breakdown displays Net Severance; accounting posts Gross Severance Expense (D) alongside Severance Tax (C).
+                amt = round(amt + sev_tax_total, 2)
+                sev_tax_added = True
+
+            if abs(amt) < 0.005:
+                continue
+
+            if line.line_type == 'summary':
+                # Employer 11% Pension posts as balanced D (Expense) / C (Payable) legs.
+                if name_key == 'pension deduction (11%)':
+                    deb_acc, _f = self._resolve_payroll_account_and_flag(
+                        line.name, line_type='earning', sol_id=sol_id, is_ifb=is_ifb, cache=cache, side='debit'
+                    )
+                    cred_acc, _f2 = self._resolve_payroll_account_and_flag(
+                        line.name, line_type='deduction', sol_id=sol_id, is_ifb=is_ifb, cache=cache, side='credit'
+                    )
+                    deb_acc = deb_acc or (f"{sol_id}0155010150" if sol_id else '0155010150')
+                    cred_acc = cred_acc or (f"{sol_id}0127020260" if sol_id else '0127020260')
+                    base_seq = line.sequence or 192
+                    pension_11_type = self._resolve_journal_entry_type(
+                        line.name, line_type='summary', cache=cache
+                    )
+                    journal_vals.append({
+                        'sequence': base_seq * 10,
+                        'account': deb_acc,
+                        'flag': 'D' if amt > 0 else 'C',
+                        'amount': abs(amt),
+                        'entry_type': pension_11_type,
+                        'remark': remark_value,
+                    })
+                    journal_vals.append({
+                        'sequence': base_seq * 10 + 1,
+                        'account': cred_acc,
+                        'flag': 'C' if amt > 0 else 'D',
+                        'amount': abs(amt),
+                        'entry_type': pension_11_type,
+                        'remark': remark_value,
+                    })
+                continue
+
+            if line.line_type == 'earning':
+                flag = 'D' if amt > 0 else 'C'
+                acc = line.account or self._resolve_payroll_account_and_flag(
+                    line.name, line_type='earning', sol_id=sol_id, is_ifb=is_ifb, cache=cache, side='debit'
+                )[0]
+            else:
+                flag = 'C' if amt > 0 else 'D'
+                acc = line.account or self._resolve_payroll_account_and_flag(
+                    line.name, line_type=line.line_type, sol_id=sol_id, is_ifb=is_ifb, cache=cache, side='credit'
+                )[0]
+
+            journal_vals.append({
+                'sequence': (line.sequence or 900) * 10,
+                'account': acc or '',
+                'flag': flag,
+                'amount': abs(amt),
+                'entry_type': self._resolve_journal_entry_type(line.name, line_type=line.line_type, cache=cache),
+                'remark': remark_value,
+            })
+
+        base_d = round(sum(v['amount'] for v in journal_vals if v['flag'] == 'D'), 2)
+        base_c = round(sum(v['amount'] for v in journal_vals if v['flag'] == 'C'), 2)
+        pre_od_net = round(base_d - base_c, 2)
+        avail_net = round(max(0.0, pre_od_net), 2)
+
+        emp_salary_acc = (
+            (ver and getattr(ver, 'salary_account', False))
+            or (emp and getattr(emp, 'salary_account', False))
+            or self._resolve_payroll_account_and_flag(
+                'Remaining Basic Salary', line_type='earning', sol_id=sol_id, is_ifb=is_ifb, cache=cache
+            )[0]
+            or (f"{sol_id}0155010010" if sol_id else '0155010010')
+        )
+        staff_revolving_gl = (
+            self._resolve_payroll_account_and_flag(
+                'Personal RSSA Overdraft Loan', line_type='deduction', sol_id=sol_id, is_ifb=is_ifb, cache=cache, side='debit'
+            )[0]
+            or (f"{sol_id}0127020380" if sol_id else '0127020380')
+        )
+
+        pf_eligible_amt = round(self.pf_amount or 0.0, 2) if (self.pf_eligible == 'yes' and (self.pf_amount or 0.0) >= 0.01) else 0.0
+        pf_acc = (
+            self.cbs_pf_account
+            or (ver and getattr(ver, 'pf_account', False))
+            or self._resolve_payroll_account_and_flag(
+                'Provident Fund', line_type='earning', sol_id=sol_id, is_ifb=is_ifb, cache=cache, side='debit'
+            )[0]
+            or (f"{sol_id}0155010140" if sol_id else '0155010140')
+        )
+
+        if (od_total + guar_total) < 0.01:
+            recommended_mode = 'salary_only'
+        elif (avail_net + pf_eligible_amt + 0.005) < (od_total + guar_total):
+            recommended_mode = 'od_partial'
+        else:
+            recommended_mode = 'od_first'
+        if recommended_out is not None:
+            recommended_out['mode'] = recommended_mode
+
+        mode = recommended_mode if auto_select_rule else (self.net_posting_target or 'od_first')
+        od_entry_type = self._resolve_journal_entry_type('Personal RSSA Overdraft Loan', line_type='deduction', cache=cache)
+        net_entry_type = self._resolve_journal_entry_type('Net Settlement', line_type='summary', cache=cache)
+
+        if pre_od_net < -0.005:
+            # Non-OD mandatory/other deductions exceed entitlements; route shortfall to Staff Revolving GL, never Salary A/C.
+            journal_vals.append({
+                'sequence': 9900,
+                'account': staff_revolving_gl,
+                'flag': 'D',
+                'amount': round(abs(pre_od_net), 2),
+                'entry_type': 'Staff Revolving Receivable',
+                'remark': remark_value,
+            })
+        elif mode == 'salary_only':
+            # Scenario 1: No OD / Guaranteed Loan (or Do Not Pay OD) — post 100% of Available Net + Staged PF to Salary A/C.
+            salary_total = round((avail_net or 0.0) + (pf_eligible_amt or 0.0), 2)
+            if pf_eligible_amt >= 0.005:
+                journal_vals.append({
+                    'sequence': 210 * 10 + 1,
+                    'account': pf_acc,
+                    'flag': 'D',
+                    'amount': pf_eligible_amt,
+                    'entry_type': 'Provident Fund',
+                    'remark': remark_value,
+                })
+            if salary_total >= 0.005:
+                journal_vals.append({
+                    'sequence': 9900,
+                    'account': emp_salary_acc,
+                    'flag': 'C',
+                    'amount': salary_total,
+                    'entry_type': net_entry_type,
+                    'remark': remark_value,
+                })
+        else:
+            # Scenario 2 ('od_partial') & Scenario 3 ('od_first'):
+            # Option B priority:
+            #   1. Transferred Guarantee Debt (posted to each separated borrower's OD account)
+            #   2. Personal RSSA Overdraft Loan (posted to employee's own OD account)
+            #   3. Remaining surplus to employee's Salary A/C
+            rem_payroll = avail_net
+            rem_pf = pf_eligible_amt
+            pf_to_od = 0.0
+
+            for idx, gl in enumerate(guar_lines):
+                gl_amt = round(gl.amount or 0.0, 2)
+                gl_acc = (gl.account or '').strip() or staff_revolving_gl
+                gl_from_payroll = round(min(gl_amt, rem_payroll), 2)
+                rem_payroll = round(max(0.0, rem_payroll - gl_from_payroll), 2)
+                gl_still = round(max(0.0, gl_amt - gl_from_payroll), 2)
+                gl_from_pf = round(min(gl_still, rem_pf), 2) if (gl_still >= 0.005 and rem_pf >= 0.005) else 0.0
+                rem_pf = round(max(0.0, rem_pf - gl_from_pf), 2)
+                gl_credit = round(gl_from_payroll + gl_from_pf, 2)
+                pf_to_od = round(pf_to_od + gl_from_pf, 2)
+                if gl_credit >= 0.005:
+                    journal_vals.append({
+                        'sequence': (gl.sequence or 335) * 10 + idx,
+                        'account': gl_acc,
+                        'flag': 'C',
+                        'amount': gl_credit,
+                        'entry_type': gl.name or 'Guaranteed Loan Deduction (Separated Staff)',
+                        'remark': remark_value,
+                    })
+
+            posted_od_payroll = round(min(od_total, rem_payroll), 2)
+            rem_payroll = round(max(0.0, rem_payroll - posted_od_payroll), 2)
+            od_after_payroll = round(max(0.0, od_total - posted_od_payroll), 2)
+            od_from_pf = round(min(od_after_payroll, rem_pf), 2) if (od_after_payroll >= 0.005 and rem_pf >= 0.005) else 0.0
+            rem_pf = round(max(0.0, rem_pf - od_from_pf), 2)
+            total_od_credit = round(posted_od_payroll + od_from_pf, 2)
+            pf_to_od = round(pf_to_od + od_from_pf, 2)
+
+            if total_od_credit >= 0.005:
+                journal_vals.append({
+                    'sequence': od_line_seq * 10,
+                    'account': od_acc,
+                    'flag': 'C',
+                    'amount': total_od_credit,
+                    'entry_type': od_entry_type,
+                    'remark': remark_value,
+                })
+            if pf_to_od >= 0.005:
+                journal_vals.append({
+                    'sequence': 210 * 10,
+                    'account': pf_acc,
+                    'flag': 'D',
+                    'amount': pf_to_od,
+                    'entry_type': 'Provident Fund (OD Offset)',
+                    'remark': remark_value,
+                })
+            pf_to_salary = rem_pf
+            if pf_to_salary >= 0.005:
+                journal_vals.append({
+                    'sequence': 210 * 10 + 1,
+                    'account': pf_acc,
+                    'flag': 'D',
+                    'amount': pf_to_salary,
+                    'entry_type': 'Provident Fund',
+                    'remark': remark_value,
+                })
+            posted_salary = round(rem_payroll + pf_to_salary, 2)
+            if posted_salary >= 0.005:
+                journal_vals.append({
+                    'sequence': 9900,
+                    'account': emp_salary_acc,
+                    'flag': 'C',
+                    'amount': posted_salary,
+                    'entry_type': net_entry_type,
+                    'remark': remark_value,
+                })
+
+        journal_vals.sort(key=lambda v: v['sequence'])
+        return journal_vals
+
+    def _sync_journal_lines(self, auto_select_rule=False):
+        """Rebuild balanced Debit (D) / Credit (C) journal rows from Settlement Breakdown."""
+        JournalLine = self.env['hr.resignation.settlement.journal.line'].sudo()
+        for rec in self:
+            existing = rec.journal_line_ids.sudo()
+            if existing:
+                existing.unlink()
+            use_auto = bool(auto_select_rule and rec.state == 'draft')
+            rec_info = {} if use_auto else None
+            vals_list = rec._build_journal_line_vals(
+                auto_select_rule=use_auto,
+                recommended_out=rec_info,
+            )
+            if use_auto and rec_info.get('mode') and rec.net_posting_target != rec_info['mode']:
+                rec.with_context(skip_journal_sync=True).sudo().write({
+                    'net_posting_target': rec_info['mode'],
+                })
+            if vals_list:
+                JournalLine.create([{**v, 'settlement_id': rec.id} for v in vals_list])
+            rec.invalidate_recordset(['journal_line_ids'])
+
+    @api.onchange('net_posting_target')
+    def _onchange_net_posting_target(self):
+        for rec in self:
+            vals_list = rec._build_journal_line_vals()
+            rec.journal_line_ids = [fields.Command.clear()] + [
+                fields.Command.create(v) for v in vals_list
+            ]
 
     @api.depends('line_ids.amount', 'line_ids.line_type', 'line_ids.is_taxable', 'line_ids.name')
     def _compute_summary(self):
@@ -2391,6 +3051,7 @@ class HrResignationSettlement(models.Model):
         'cash indemnity': 115,
         'mobile allowance': 140,
         'acting allowance': 160,
+        'acting allowance balance': 161,
         'disturbance allowance': 170,
         'gross salary': 180,
         'total taxable income': 185,
@@ -2427,6 +3088,8 @@ class HrResignationSettlement(models.Model):
         key = (name or '').strip().lower()
         if key in self._SETTLEMENT_LINE_SEQUENCES:
             return self._SETTLEMENT_LINE_SEQUENCES[key]
+        if key.startswith('guaranteed loan deduction'):
+            return 335
         if line_type == 'deduction':
             return 426
         if line_type == 'tax':
@@ -2437,26 +3100,21 @@ class HrResignationSettlement(models.Model):
 
     @api.model
     def _resolve_employee_pos_and_grade(self, emp, contract=False):
-        """Resolve (job_position, employee_grade) recordsets for an employee."""
+        """Resolve (job_position, employee_grade) recordsets from hr.employee."""
         if not emp:
             return False, False
-        emp_pos = getattr(emp, 'job_position', False) or getattr(emp, 'job_id', False)
-        if not emp_pos and contract and hasattr(contract, 'job_id'):
-            emp_pos = contract.job_id
-
-        emp_grade = getattr(emp, 'grade_id', False) or getattr(emp, 'job_grade', False)
-        if not emp_grade and contract:
-            emp_grade = getattr(contract, 'grade_id', False) or getattr(contract, 'job_grade', False)
+        emp_su = emp.sudo()
+        emp_pos = getattr(emp_su, 'job_position', False) or getattr(emp_su, 'job_id', False)
+        emp_grade = getattr(emp_su, 'grade_id', False) or getattr(emp_su, 'job_grade', False)
         if not emp_grade and emp_pos and hasattr(emp_pos, 'grade'):
             emp_grade = emp_pos.grade
         return emp_pos, emp_grade
 
     @api.model
     def _fetch_allowance_view_row(self, table_name, where_clause, params, salary_col, source_key, source_label, order_clause=''):
-        """Safely fetch one row from view_employee_allowances or view_position_allowances."""
+        """Safely fetch one row from view_position_allowances."""
         col_names = [col for col, _label, _tax in self._ALLOWANCE_VIEW_COLUMNS]
-        select_cols = ', '.join([salary_col, *col_names, 'job_position_id', 'grade_id', 'grade_code', 'grade_name'])
-        query = f"SELECT {select_cols} FROM {table_name} WHERE {where_clause} {order_clause} LIMIT 1"
+        has_total_tax_exemption_col = False
 
         try:
             with self.env.cr.savepoint():
@@ -2464,6 +3122,16 @@ class HrResignationSettlement(models.Model):
                 exists = self.env.cr.fetchone()
                 if not exists or not exists[0]:
                     return None
+                self.env.cr.execute(
+                    "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
+                    (table_name,),
+                )
+                available_cols = {r[0] for r in self.env.cr.fetchall()}
+                has_total_tax_exemption_col = 'total_tax_exemption' in available_cols
+                select_list = [salary_col, *col_names, 'job_position_id', 'grade_id', 'grade_code', 'grade_name']
+                if has_total_tax_exemption_col:
+                    select_list.append('total_tax_exemption')
+                query = f"SELECT {', '.join(select_list)} FROM {table_name} WHERE {where_clause} {order_clause} LIMIT 1"
                 self.env.cr.execute(query, params)
                 row = self.env.cr.fetchone()
         except Exception as exc:
@@ -2478,7 +3146,7 @@ class HrResignationSettlement(models.Model):
             for idx, col in enumerate(col_names)
         }
         offset = 1 + len(col_names)
-        return {
+        result = {
             'source': source_key,
             'source_label': source_label,
             'basic_salary': float(row[0] or 0.0),
@@ -2487,122 +3155,50 @@ class HrResignationSettlement(models.Model):
             'grade_id': row[offset + 1],
             'grade_code': row[offset + 2] or '',
             'grade_name': row[offset + 3] or '',
+            'has_total_tax_exemption_col': has_total_tax_exemption_col,
+            'total_tax_exemption': float(row[offset + 4] or 0.0) if has_total_tax_exemption_col else 0.0,
         }
+        return result
 
     @api.model
     def _get_employee_allowance_view_data(self, emp, contract=False, job_pos=False, emp_grade=False):
         """
-        Resolve salary & allowance breakdown for an employee from:
-          1. view_employee_allowances (matched by employee_id)
-          2. view_position_allowances (matched by job_position_id, preferring grade_id)
-        Returns normalized dict or None when no matching record exists.
+        Resolve salary, allowance, and total_tax_exemption strictly from view_position_allowances
+        by job_position_id (preferring matching grade_id if present).
+        Returns normalized dict or None when no matching position record exists.
         """
         if not emp:
             return None
 
-        emp_id = emp._origin.id if hasattr(emp, '_origin') and emp._origin else emp.id
         emp_su = emp.sudo()
-        resolved_pos, resolved_grade = self._resolve_employee_pos_and_grade(emp_su, contract=contract)
+        resolved_pos, resolved_grade = self._resolve_employee_pos_and_grade(emp_su)
         pos_rec = job_pos or resolved_pos
         grade_rec = emp_grade or resolved_grade
 
-        emp_data = None
-        if emp_id:
-            emp_data = self._fetch_allowance_view_row(
-                table_name='view_employee_allowances',
-                where_clause='employee_id = %s',
-                params=(emp_id,),
-                salary_col='basic_salary',
-                source_key='employee',
-                source_label='Employee Allowance Table',
+        pos_id = pos_rec.id if pos_rec else False
+        grade_id = grade_rec.id if grade_rec else False
+        if not pos_id:
+            return None
+
+        if grade_id:
+            return self._fetch_allowance_view_row(
+                table_name='view_position_allowances',
+                where_clause='job_position_id = %s',
+                params=(pos_id, grade_id),
+                salary_col='base_salary',
+                source_key='position',
+                source_label='Position Allowance Table',
+                order_clause='ORDER BY CASE WHEN grade_id = %s THEN 0 ELSE 1 END, base_salary DESC',
             )
-
-        pos_id = pos_rec.id if pos_rec else (emp_data.get('job_position_id') if emp_data else False)
-        grade_id = grade_rec.id if grade_rec else (emp_data.get('grade_id') if emp_data else False)
-
-        emp_has_alw = bool(emp_data and any((v or 0.0) > 0 for v in emp_data['allowances'].values()))
-
-        pos_data = None
-        if pos_id and (not emp_data or emp_data['basic_salary'] <= 0 or not emp_has_alw):
-            if grade_id:
-                pos_data = self._fetch_allowance_view_row(
-                    table_name='view_position_allowances',
-                    where_clause='job_position_id = %s',
-                    params=(pos_id, grade_id),
-                    salary_col='base_salary',
-                    source_key='position',
-                    source_label='Position Allowance Table',
-                    order_clause='ORDER BY CASE WHEN grade_id = %s THEN 0 ELSE 1 END, base_salary DESC',
-                )
-            else:
-                pos_data = self._fetch_allowance_view_row(
-                    table_name='view_position_allowances',
-                    where_clause='job_position_id = %s',
-                    params=(pos_id,),
-                    salary_col='base_salary',
-                    source_key='position',
-                    source_label='Position Allowance Table',
-                    order_clause='ORDER BY base_salary DESC',
-                )
-
-        target_contract = contract or self._get_active_contract(emp_su)
-        c_basic = float(getattr(target_contract, 'wage', 0.0) or 0.0) if target_contract else 0.0
-
-        if emp_data:
-            if emp_data['basic_salary'] <= 0:
-                if c_basic > 0:
-                    emp_data['basic_salary'] = c_basic
-                elif pos_data and pos_data['basic_salary'] > 0:
-                    emp_data['basic_salary'] = pos_data['basic_salary']
-            if not emp_has_alw and pos_data and any((v or 0.0) > 0 for v in pos_data['allowances'].values()):
-                emp_data['allowances'] = dict(pos_data['allowances'])
-                emp_data['source'] = pos_data['source']
-                emp_data['source_label'] = pos_data['source_label']
-                emp_data['grade_id'] = emp_data.get('grade_id') or pos_data.get('grade_id')
-                emp_data['grade_code'] = emp_data.get('grade_code') or pos_data.get('grade_code') or ''
-                emp_data['grade_name'] = emp_data.get('grade_name') or pos_data.get('grade_name') or ''
-                return emp_data
-            if emp_has_alw:
-                return emp_data
-
-        if pos_data and any((v or 0.0) > 0 for v in pos_data['allowances'].values()):
-            if c_basic > 0 and pos_data['basic_salary'] <= 0:
-                pos_data['basic_salary'] = c_basic
-            return pos_data
-
-        # 3. Fallback to employee contract (hr.version) allowance fields when view tables have no non-zero allowances
-        if target_contract:
-            contract_col_map = {
-                'transport_allowance': 'transportation_allowance',
-                'cash_indemnity_allowance': 'cash_indemnity',
-            }
-            contract_allowances = {}
-            for col_name, _label, _tax in self._ALLOWANCE_VIEW_COLUMNS:
-                attr_name = contract_col_map.get(col_name, col_name)
-                contract_allowances[col_name] = float(getattr(target_contract, attr_name, 0.0) or 0.0)
-            if c_basic > 0 or any(v > 0 for v in contract_allowances.values()):
-                return {
-                    'source': 'contract',
-                    'source_label': 'Employee Contract',
-                    'basic_salary': (
-                        emp_data['basic_salary']
-                        if emp_data and emp_data['basic_salary'] > 0
-                        else (c_basic or (pos_data['basic_salary'] if pos_data else 0.0))
-                    ),
-                    'allowances': contract_allowances,
-                    'job_position_id': pos_id or False,
-                    'grade_id': grade_id or (pos_data.get('grade_id') if pos_data else False),
-                    'grade_code': (
-                        (getattr(grade_rec, 'grade_code', '') or getattr(grade_rec, 'name', '') if grade_rec else '')
-                        or (pos_data.get('grade_code') if pos_data else '')
-                    ),
-                    'grade_name': (
-                        (getattr(grade_rec, 'name', '') if grade_rec else '')
-                        or (pos_data.get('grade_name') if pos_data else '')
-                    ),
-                }
-
-        return emp_data or pos_data
+        return self._fetch_allowance_view_row(
+            table_name='view_position_allowances',
+            where_clause='job_position_id = %s',
+            params=(pos_id,),
+            salary_col='base_salary',
+            source_key='position',
+            source_label='Position Allowance Table',
+            order_clause='ORDER BY base_salary DESC',
+        )
 
     def _get_payroll_allowances(self):
         """
@@ -2613,6 +3209,9 @@ class HrResignationSettlement(models.Model):
         Returns [] when no matching record exists in either table.
         """
         self.ensure_one()
+        allowed, _reason = self._is_salary_payment_allowed()
+        if not allowed:
+            return []
         emp = self.employee_id
         if not emp:
             return []
@@ -2622,11 +3221,10 @@ class HrResignationSettlement(models.Model):
             return []
         proportion = worked_days / 30.0
 
-        contract = self.resignation_id.current_version_id if self.resignation_id else False
-        emp_pos, emp_grade = self._resolve_employee_pos_and_grade(emp.sudo(), contract=contract)
+        emp_pos, emp_grade = self._resolve_employee_pos_and_grade(emp.sudo())
 
         view_data = self._get_employee_allowance_view_data(
-            emp, contract=contract, job_pos=emp_pos, emp_grade=emp_grade
+            emp, job_pos=emp_pos, emp_grade=emp_grade
         )
         if not view_data:
             return []
@@ -2640,8 +3238,8 @@ class HrResignationSettlement(models.Model):
             source_note = f"{source_note} (Grade {grade_lbl})"
 
         for col_name, label, is_taxable in self._ALLOWANCE_VIEW_COLUMNS:
-            if col_name == 'cash_indemnity_allowance' and self.cbs_indemnity_amount > 0:
-                continue  # Handled via CBS calculation
+            if col_name == 'cash_indemnity_allowance':
+                continue  # Always handled via CBS calculation when assigned in payroll
             monthly_val = view_data['allowances'].get(col_name, 0.0)
             if monthly_val > 0:
                 prorated = round(monthly_val * proportion, 2)
@@ -2667,6 +3265,7 @@ class HrResignationSettlement(models.Model):
         'hardship allowance': (('HARDSHIP',), ('hardship allowance',), 'debit', True),
         'cash indemnity allowance': (('CIA',), ('cash indeminty allownace', 'cash indemnity allowance'), 'debit', True),
         'acting allowance': (('ACTING',), ('acting allowance',), 'debit', True),
+        'acting allowance balance': (('ACTING',), ('acting allowance',), 'debit', True),
         'disturbance allowance': (('DISTURB',), ('disturbance allowance',), 'debit', True),
         'cash indemnity': (('CIAB', 'CIA'), ('cash indemnity allowance payable', 'cash indeminty'), 'debit', True),
         'pension deduction (11%)': (('PENSION_BNK',), ('pension fund payable', 'pension'), 'debit', True),
@@ -2677,7 +3276,9 @@ class HrResignationSettlement(models.Model):
         'accrued leave pay': (('LEAVE', 'ACCRUED_LEAVE', 'ANNUAL_LEAVE', 'LEAVE_PAY', 'BASIC'), ('accrued leave', 'leave pay', 'leave', 'salary-clerical'), 'debit', True),
         'leave income tax': (('IT',), ('income tax payable', 'income tax'), 'credit', True),
         'provident fund': (('PF',), ('provident fund',), 'debit', True),
-        'notice period liability (1 month salary)': (('NOTICE', 'NOTICE_LIABILITY'), ('notice period', 'notice liability'), 'credit', True),
+        'notice period liability (1 month salary)': (('NOTICE', 'NOTICE_LIABILITY', 'PENALTY'), ('notice period', 'notice liability', 'penaility', 'penalty'), 'credit', True),
+        'early release notice liability': (('NOTICE', 'NOTICE_LIABILITY', 'PENALTY'), ('notice period', 'notice liability', 'penaility', 'penalty'), 'credit', True),
+        'overpaid salary': (('BASIC', 'SALARY', 'OVERPAID_SALARY'), ('salary-clerical', 'basic salary', 'overpaid salary'), 'credit', True),
         'personal rssa overdraft loan': (('OD',), ('staff revolving', 'overdraft'), 'credit', True),
         'guaranteed loan deduction (separated staff)': (('GUARANTEED_LOAN', 'OD'), ('guaranteed loan', 'staff revolving'), 'credit', True),
         'personal loan debt': (('PERSONAL_LOAN',), ('personal loan',), 'credit', True),
@@ -2692,7 +3293,7 @@ class HrResignationSettlement(models.Model):
         self.ensure_one()
         emp = self.employee_id.sudo() if self.employee_id else False
         res = self.resignation_id.sudo() if self.resignation_id else False
-        ver = res.current_version_id if (res and res.current_version_id) else (emp.current_version_id if emp else False)
+        ver = self._resolve_employee_contract(employee=emp, resignation=res)
         ou = (
             (emp and getattr(emp, 'default_operating_unit_id', False))
             or (res and getattr(res, 'operating_unit_id', False))
@@ -2755,7 +3356,7 @@ class HrResignationSettlement(models.Model):
             key=lambda a: (bank_order.get(a.banking_type, 9), side_order.get(a.account_type, 9), a.id),
         )[0]
 
-    def _resolve_payroll_account_and_flag(self, item_name, line_type='earning', sol_id=None, is_ifb=None, cache=None):
+    def _resolve_payroll_account_and_flag(self, item_name, line_type='earning', sol_id=None, is_ifb=None, cache=None, side=None):
         """Resolve (concatenated account number, Payroll Account Type flag) for a settlement line."""
         self.ensure_one()
         if line_type == 'summary' or not item_name or 'hr.payroll.account' not in self.env:
@@ -2772,6 +3373,8 @@ class HrResignationSettlement(models.Model):
             cache = self._build_payroll_lookup_cache()
 
         key = (item_name or '').strip().lower()
+        if key.startswith('guaranteed loan deduction'):
+            key = 'guaranteed loan deduction (separated staff)'
         default_side = 'debit' if line_type == 'earning' else 'credit'
         is_severance_item = 'severance' in key and 'tax' not in key
 
@@ -2782,6 +3385,9 @@ class HrResignationSettlement(models.Model):
             account_keywords = (key,)
             prefer_side = default_side
             prepend_sol_id = not is_severance_item
+
+        if side in ('debit', 'credit'):
+            prefer_side = side
 
         # Never concatenate sol_id onto Severance
         if is_severance_item:
@@ -2838,7 +3444,7 @@ class HrResignationSettlement(models.Model):
             sol_id, is_ifb = rec._get_employee_sol_and_ifb()
 
             # Helper for adding lines
-            def add_line(name, amount, line_type='earning', is_taxable=True, notes='', allow_zero=False):
+            def add_line(name, amount, line_type='earning', is_taxable=True, notes='', allow_zero=False, account_override=None):
                 if amount > 0 or allow_zero:
                     seq = rec._get_default_line_sequence(name, line_type)
                     acc_no, acc_flag = rec._resolve_payroll_account_and_flag(
@@ -2848,6 +3454,8 @@ class HrResignationSettlement(models.Model):
                         is_ifb=is_ifb,
                         cache=payroll_cache,
                     )
+                    if account_override:
+                        acc_no = account_override
                     line_vals_list.append({
                         'sequence': seq,
                         'settlement_id': settlement_id,
@@ -2865,6 +3473,7 @@ class HrResignationSettlement(models.Model):
                     })
 
             # --- 1. FINAL MONTH BASIC SALARY (Payslip seq 5) ---
+            rec._compute_remaining_salary()
             if rec.remaining_salary > 0:
                 add_line('Remaining Basic Salary', rec.remaining_salary, line_type='earning', is_taxable=True, notes=rec.remaining_salary_notes)
             else:
@@ -2875,14 +3484,96 @@ class HrResignationSettlement(models.Model):
             for alw in allowances:
                 add_line(alw['name'], alw['amount'], line_type='earning', is_taxable=alw.get('is_taxable', True), notes=alw.get('notes', ''))
 
-            # CBS Cash Indemnity sits at seq 11 alongside Cash Indemnity Allowance
-            if rec.cbs_indemnity_amount > 0:
+            # --- 2b. SUPPLEMENTARY ROLE ACTING ALLOWANCE BALANCE ---
+            if rec.employee_id and 'supplementary.role' in rec.env:
+                res_rec = rec.resignation_id
+                res_app_date = res_rec.application_date if res_rec else False
+                res_rel_date = (res_rec.release_date or res_rec.expected_last_day) if res_rec else False
+                supp_recs = rec.env['supplementary.role'].sudo().search([
+                    '|',
+                    ('employee_name', '=', rec.employee_id.id),
+                    ('acting_employee', '=', rec.employee_id.id),
+                    ('state', 'in', ('approved', 'revoked')),
+                ])
+                acting_bal_total = 0.0
+                acting_refs = []
+                for supp in supp_recs:
+                    include_supp = False
+                    if supp.state == 'revoked':
+                        r_date = getattr(supp, 'revoked_date', False)
+                        if r_date and res_app_date and res_rel_date and res_app_date <= r_date <= res_rel_date:
+                            include_supp = True
+                    elif supp.state == 'approved' and res_rel_date:
+                        if hasattr(supp, 'action_revoke_acting_role'):
+                            supp.sudo().action_revoke_acting_role(res_rel_date, 'Resignation')
+                        else:
+                            if hasattr(supp, '_cancel_or_prorate_payouts'):
+                                supp.sudo()._cancel_or_prorate_payouts(res_rel_date)
+                            supp.sudo().with_context(syncing_end_date=True, syncing_from_delegation=True).write({
+                                'state': 'revoked',
+                                'status': 'revoked',
+                                'end_date': res_rel_date,
+                                'revoked_date': res_rel_date,
+                                'revoked_by_user_id': rec.env.user.id,
+                                'revocation_reason': 'Resignation',
+                            })
+                        include_supp = True
+
+                    if include_supp and getattr(supp, 'supplementary_payouts', False):
+                        target_date = getattr(supp, 'revoked_date', False) or res_rel_date
+                        unpaid = sum(
+                            float(getattr(p, 'payout_value', 0.0) or getattr(p, 'allowance_amount', 0.0) or getattr(p, 'amount', 0.0) or 0.0)
+                            for p in supp.supplementary_payouts
+                            if getattr(p, 'status', False) and not getattr(p, 'is_paid', False)
+                            and target_date
+                            and getattr(p, 'start_date', False) and getattr(p, 'end_date', False)
+                            and p.start_date <= target_date <= p.end_date
+                        )
+                        if unpaid > 0:
+                            acting_bal_total += unpaid
+                            acting_refs.append(supp.reference or supp.display_name or '')
+
+                if acting_bal_total > 0:
+                    ref_note = f"Supplementary Role ({', '.join(r for r in acting_refs if r)})" if acting_refs else 'Supplementary Role Acting Allowance Balance'
+                    add_line('Acting Allowance Balance', round(acting_bal_total, 2), line_type='earning', is_taxable=True, notes=ref_note)
+
+            # CBS Cash Indemnity sits at seq 11; only eligible when Cash Indemnity Allowance is assigned in payroll
+            salary_allowed, _salary_reason = rec._is_salary_payment_allowed()
+            has_payroll_indemnity = rec._has_payroll_cash_indemnity_allowance()
+            if not has_payroll_indemnity:
+                if rec.cbs_indemnity_amount:
+                    rec.cbs_indemnity_amount = 0.0
+                add_line(
+                    'Cash Indemnity',
+                    0.0,
+                    line_type='earning',
+                    is_taxable=True,
+                    notes='Not Eligible: No Cash Indemnity Allowance assigned in payroll',
+                    allow_zero=True,
+                )
+            elif salary_allowed and rec.cbs_indemnity_amount > 0:
                 add_line(
                     'Cash Indemnity',
                     rec.cbs_indemnity_amount,
                     line_type='earning',
                     is_taxable=True,
                     notes=f"Calculated from CBS ({rec.cash_indemnity_working_days} working days)",
+                )
+            else:
+                if not salary_allowed and rec.cbs_indemnity_amount:
+                    rec.cbs_indemnity_amount = 0.0
+                ind_note = (
+                    _salary_reason
+                    if not salary_allowed and _salary_reason
+                    else 'No CBS cash indemnity balance (0.00)'
+                )
+                add_line(
+                    'Cash Indemnity',
+                    0.0,
+                    line_type='earning',
+                    is_taxable=True,
+                    notes=ind_note,
+                    allow_zero=True,
                 )
 
             # --- 3. PROVIDENT FUND, ACCRUED LEAVE, SEVERANCE & OTHER ENTITLEMENTS (after Allowances) ---
@@ -2900,7 +3591,8 @@ class HrResignationSettlement(models.Model):
             accrued_w = (rec.resignation_id.total_accrued_leave or 0.0) if rec.resignation_id else 0.0
             sched_w = (rec.resignation_id.total_scheduled_leave or 0.0) if rec.resignation_id else 0.0
             tot_w = accrued_w + sched_w
-            cal_d = tot_w * 1.3273
+            from decimal import Decimal, ROUND_HALF_UP
+            cal_d = float(Decimal(str(tot_w * 1.3273)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
             if rec.accrued_leave_pay > 0:
                 base_leave_note = rec.accrued_leave_notes or (
                     f"{tot_w:,.2f} working days ({accrued_w:,.2f} accrued + {sched_w:,.2f} sched) "
@@ -2932,8 +3624,14 @@ class HrResignationSettlement(models.Model):
                 add_line('Other Benefits', rec.other_benefits, line_type='earning', is_taxable=True, notes='Additional separation benefit')
 
             # --- 4. INCOME TAXES (Payslip seq 40 — before Pension seq 42) ---
+            gross_allowance_names = rec._get_gross_allowance_line_names()
             basic_amt = round(rec.remaining_salary or 0.0, 2)
-            allowance_amt = round(sum(round(alw['amount'], 2) for alw in allowances), 2)
+            allowance_amt = round(sum(
+                round(v.get('amount') or 0.0, 2)
+                for v in line_vals_list
+                if v.get('line_type') == 'earning'
+                and (v.get('name') or '').strip().lower() in gross_allowance_names
+            ), 2)
             fuel_amt = round(
                 sum(round(alw['amount'], 2) for alw in allowances if (alw.get('name') or '').strip().lower() == 'fuel allowance'),
                 2,
@@ -2942,25 +3640,11 @@ class HrResignationSettlement(models.Model):
                 sum(round(alw['amount'], 2) for alw in allowances if (alw.get('name') or '').strip().lower() == 'transportation allowance'),
                 2,
             )
-            gross_sal = round(basic_amt + allowance_amt, 2)
-            tax_exemption, exempt_detail = rec._get_salary_tax_exemption_details(
-                basic_amt, gross_sal, fuel_amt=fuel_amt, trans_amt=trans_amt
+            salary_tax, pension_7, tax_note = rec._prepare_salary_tax_and_pension(
+                basic_amt, allowance_amt, fuel_amt=fuel_amt, trans_amt=trans_amt
             )
-            taxable_salary_earnings = max(0.0, round(gross_sal - tax_exemption, 2))
-            salary_tax_raw, matched_bracket = rec._get_tax_bracket_and_amount(taxable_salary_earnings)
-            rec.income_tax_deduction = round(salary_tax_raw, 2)
-            rec.pension_deduction = round(basic_amt * 0.07, 2)
-
-            if matched_bracket:
-                rate_pct = matched_bracket.tax_rate * 100.0
-                tax_note = (
-                    f"({taxable_salary_earnings:,.2f} × {rate_pct:g}%) - "
-                    f"{matched_bracket.deduction:,.2f} = {rec.income_tax_deduction:,.2f}"
-                )
-            elif taxable_salary_earnings > 0:
-                tax_note = f"Tax-exempt bracket (Taxable Income {taxable_salary_earnings:,.2f}) = {rec.income_tax_deduction:,.2f}"
-            else:
-                tax_note = "No taxable salary/allowance income (Taxable Income = 0.00)"
+            rec.income_tax_deduction = salary_tax
+            rec.pension_deduction = pension_7
             add_line('Income Tax (Salary & Allowances)', rec.income_tax_deduction, line_type='tax', is_taxable=False, notes=tax_note, allow_zero=True)
 
             if rec.accrued_leave_pay > 0 and rec.income_tax_leave > 0:
@@ -2979,10 +3663,7 @@ class HrResignationSettlement(models.Model):
                 add_line('Severance Income Tax', rec.income_tax_severance, line_type='tax', is_taxable=False, notes=sev_tax_note)
 
             # --- 5. PENSION 11%, PROVIDENT FUND 2%, AND PENSION DEDUCTION 7% ---
-            contract = (
-                (rec.resignation_id and rec.resignation_id.current_version_id)
-                or rec._get_active_contract(rec.employee_id)
-            )
+            contract = rec._resolve_employee_contract()
             on_probation = bool(contract and contract.state == 'probation')
             pension_11_amt = 0.0 if on_probation else round(basic_amt * 0.11, 2)
             pf_2_amt = 0.0 if on_probation else round(basic_amt * 0.02, 2)
@@ -3017,22 +3698,99 @@ class HrResignationSettlement(models.Model):
                     notes=f"1 month basic salary ({rec.basic_salary:,.2f}) — notice period not accepted",
                 )
 
+            if (
+                rec.resignation_id
+                and rec.resignation_id.notice_period_accepted == 'yes'
+                and rec.resignation_id.early_release_requested_by == 'employee'
+                and rec.resignation_id.release_date
+                and rec.resignation_id.expected_last_day
+                and rec.resignation_id.release_date < rec.resignation_id.expected_last_day
+            ):
+                if rec.basic_salary > 0:
+                    early_ded = round(rec.basic_salary, 2)
+                    add_line(
+                        'Early Release Notice Liability',
+                        early_ded,
+                        line_type='deduction',
+                        is_taxable=False,
+                        notes=f"1 month basic salary ({rec.basic_salary:,.2f}) — early release requested by employee",
+                    )
+
+            res_date = (rec.resignation_id.release_date or rec.resignation_id.expected_last_day or rec.resignation_id.application_date) if rec.resignation_id else False
+            payment_date = rec._get_payroll_payment_date(res_date) if res_date else False
+            if rec.resignation_id and rec.resignation_id.notice_period_accepted == 'no' and res_date and payment_date and res_date > payment_date:
+                earned_days = min(30, max(0, res_date.day - 1))
+                unearned_days = max(0, 30 - earned_days)
+                if unearned_days > 0:
+                    from decimal import Decimal, ROUND_HALF_UP
+                    monthly_alw = 0.0
+                    if rec.employee_id:
+                        vdata = rec._get_employee_allowance_view_data(rec.employee_id.sudo())
+                        if vdata and vdata.get('allowances'):
+                            monthly_alw = sum(float(v or 0.0) for v in vdata['allowances'].values())
+                    monthly_total = (rec.basic_salary or 0.0) + monthly_alw
+                    recovery_amt = float(
+                        (Decimal(str(monthly_total)) * Decimal(unearned_days) / Decimal('30')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                    )
+                    if recovery_amt > 0:
+                        add_line(
+                            'Overpaid Salary',
+                            recovery_amt,
+                            line_type='deduction',
+                            is_taxable=False,
+                            notes=(
+                                f"{unearned_days} unearned day{'s' if unearned_days != 1 else ''} "
+                                f"(30-day month minus {earned_days} worked days before release on day {res_date.day}, after {payment_date} payroll) "
+                                f"× ({monthly_total:,.2f} ÷ 30) = {recovery_amt:,.2f}"
+                            ),
+                        )
+
             if (rec.settlement_authorized or rec.is_debt_offsetting) and rec.outstanding_debt_deduction > 0:
+                od_debt_amt = abs(rec.debt_rssa_loan)
                 if rec.debt_personal_loan > 0:
                     add_line('Personal Loan Debt', rec.debt_personal_loan, line_type='deduction', is_taxable=False, notes='Outstanding personal loan balance')
                 if rec.debt_mortgage_loan > 0:
                     add_line('Mortgage Loan Debt', rec.debt_mortgage_loan, line_type='deduction', is_taxable=False, notes='Outstanding mortgage loan balance')
-                other_debt = rec.outstanding_debt_deduction - (rec.debt_rssa_loan + rec.debt_guaranteed_loan + rec.debt_personal_loan + rec.debt_mortgage_loan)
+                other_debt = rec.outstanding_debt_deduction - (od_debt_amt + rec.debt_guaranteed_loan + rec.debt_personal_loan + rec.debt_mortgage_loan)
                 if other_debt > 0.01:
                     add_line('Other Outstanding Debts', other_debt, line_type='deduction', is_taxable=False, notes='Additional outstanding separation debts')
-                if rec.debt_rssa_loan > 0:
+                if od_debt_amt > 0:
                     od_acc_display = rec.cbs_od_account or (
                         rec.employee_id and rec.employee_id.sudo().current_version_id and getattr(rec.employee_id.sudo().current_version_id, 'od_account', False)
                     )
                     od_note = f"CBS Live Overdraft (A/C: {od_acc_display})" if od_acc_display else 'CBS Live Overdraft'
-                    add_line('Personal RSSA Overdraft Loan', rec.debt_rssa_loan, line_type='deduction', is_taxable=False, notes=od_note)
+                    add_line('Personal RSSA Overdraft Loan', od_debt_amt, line_type='deduction', is_taxable=False, notes=od_note)
                 if rec.debt_guaranteed_loan > 0:
-                    add_line('Guaranteed Loan Deduction (Separated Staff)', rec.debt_guaranteed_loan, line_type='deduction', is_taxable=False, notes=rec.debt_guaranteed_notes or 'Transferred liability for separated borrower')
+                    prefetched = (self.env.context.get('prefetched_guar_items') or {}).get(rec.id)
+                    guar_items = prefetched if prefetched is not None else self.env['hr.resignation']._get_transferred_guarantee_debt_items(rec.employee_id)
+                    if len(guar_items) == 1:
+                        it = guar_items[0]
+                        add_line(
+                            'Guaranteed Loan Deduction (Separated Staff)',
+                            rec.debt_guaranteed_loan,
+                            line_type='deduction',
+                            is_taxable=False,
+                            notes=rec.debt_guaranteed_notes or it.get('note') or 'Transferred liability for separated borrower',
+                            account_override=it.get('od_account') or None,
+                        )
+                    elif len(guar_items) > 1:
+                        for it in guar_items:
+                            add_line(
+                                f"Guaranteed Loan Deduction ({it['borrower_name']})",
+                                it['amount'],
+                                line_type='deduction',
+                                is_taxable=False,
+                                notes=it.get('note') or 'Transferred liability for separated borrower',
+                                account_override=it.get('od_account') or None,
+                            )
+                    else:
+                        add_line(
+                            'Guaranteed Loan Deduction (Separated Staff)',
+                            rec.debt_guaranteed_loan,
+                            line_type='deduction',
+                            is_taxable=False,
+                            notes=rec.debt_guaranteed_notes or 'Transferred liability for separated borrower',
+                        )
 
             line_vals_list.sort(key=lambda v: v['sequence'])
 
@@ -3084,6 +3842,8 @@ class HrResignationSettlement(models.Model):
         }
 
     def action_recalculate(self):
+        self._check_not_own_settlement('recalculate your own settlement')
+        guarantee_warnings = []
         for rec in self:
             # 0. Force refresh of basic salary, contract & accrued leave (as of release date) from resignation record
             if rec.resignation_id:
@@ -3093,8 +3853,8 @@ class HrResignationSettlement(models.Model):
                 if not rec.resignation_id.settlement_id:
                     rec.resignation_id.sudo().write({'settlement_id': rec.id})
 
-            # 0.1 Synchronize settlement_date with official Release Date
-            if rec.resignation_id and rec.resignation_id.release_date and not rec.date_change_justification:
+            # 0.1 Synchronize settlement_date with official Release Date (no override)
+            if rec.resignation_id and rec.resignation_id.release_date:
                 rec.settlement_date = rec.resignation_id.release_date
 
             rel_date = rec._get_effective_release_date()
@@ -3128,7 +3888,8 @@ class HrResignationSettlement(models.Model):
             rec._compute_pf_eligible()
             rec._compute_severance_eligible()
             rec._compute_severance_amount()
-            rec._sync_guaranteed_loan_liability()
+            guar_errs, guar_items_by_id = rec._sync_guaranteed_loan_liability(return_items=True)
+            guarantee_warnings.extend(guar_errs or [])
             rec._compute_outstanding_debt()
             rec._compute_worked_days_default()
             rec._compute_remaining_salary()
@@ -3136,7 +3897,7 @@ class HrResignationSettlement(models.Model):
             rec._compute_salary_deductions()
 
             # 3. Generate standard HR lines and set is_processed (runs instantly in ~0.05s)
-            rec.action_generate_lines()
+            rec.with_context(prefetched_guar_items=guar_items_by_id).action_generate_lines()
             
             # 3. Sum up the summary and totals
             rec._sync_salary_summary_lines()
@@ -3144,10 +3905,26 @@ class HrResignationSettlement(models.Model):
             rec.is_processed = True
             rec.processed_by_id = self.env.user.id
             rec.processed_date = fields.Datetime.now()
-            
+
+        if guarantee_warnings:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Warning'),
+                    'message': _(
+                        'Settlement lines calculated, but CBS verification failed/timed out for guaranteed loan(s): %s. '
+                        'Please click Recalculate again.'
+                    ) % '; '.join(guarantee_warnings),
+                    'type': 'warning',
+                    'sticky': True,
+                    'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
+                },
+            }
         return self._show_success_message(_("Standard settlement lines calculated successfully!"))
 
     def action_set_draft(self):
+        self._check_not_own_settlement('reset your own settlement to draft')
         is_hr = (
             self.env.user.has_group('hr_resignation.group_pomd_officer')
             or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
@@ -3157,6 +3934,10 @@ class HrResignationSettlement(models.Model):
         if not is_hr:
             raise UserError(_('Only a POMD Officer, HR Manager, or Administrator can reset a settlement to draft.'))
         for rec in self:
+            if rec.cbs_payment_status == 'posted':
+                raise UserError(_(
+                    'Cannot reset to Draft: This settlement has already been posted to CBS (Tran ID: %s).'
+                ) % (rec.cbs_tran_id or 'N/A'))
             rec.state = 'draft'
             rec.processed_by_id = False
             rec.processed_date = False
@@ -3166,6 +3947,14 @@ class HrResignationSettlement(models.Model):
             rec.confirmed_date = False
             rec.paid_by_id = False
             rec.paid_date = False
+            rec.adjustments_approved = False
+            rec.adjustments_approved_by_id = False
+            rec.adjustments_approved_date = False
+            rec.od_subsequent_covered = False
+            rec.od_verified_live_balance = 0.0
+            rec.od_clearance_verified_by_id = False
+            rec.od_clearance_verified_date = False
+            rec.od_clearance_notes = False
             # Revert resignation status from settled to cleared if settlement is reset
             if rec.resignation_id and rec.resignation_id.state in ('settled', 'completed'):
                 rec.resignation_id.state = 'cleared'
@@ -3177,6 +3966,7 @@ class HrResignationSettlement(models.Model):
 
     def action_reset_lines(self):
         """Clear all generated lines and reset is_processed so POMD can regenerate."""
+        self._check_not_own_settlement('reset your own settlement lines')
         is_hr = (
             self.env.user.has_group('hr_resignation.group_pomd_officer')
             or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
@@ -3190,6 +3980,9 @@ class HrResignationSettlement(models.Model):
             rec.last_edited_by_id = False
             rec.last_edited_date = False
             rec.last_edit_justification = False
+            rec.adjustments_approved = False
+            rec.adjustments_approved_by_id = False
+            rec.adjustments_approved_date = False
             rec.invalidate_recordset(['line_ids', 'audit_log_ids'])
             rec.is_processed = False
             rec.processed_by_id = False
@@ -3220,6 +4013,8 @@ class HrResignationSettlement(models.Model):
         """
         global _CBS_TOKEN_CACHE
         now = time.time()
+        if not force_refresh and now < _CBS_TOKEN_CACHE.get('fail_until', 0.0):
+            raise Exception(_CBS_TOKEN_CACHE.get('fail_reason') or "The external CBS system is temporarily unreachable (cooldown active).")
         if not force_refresh and _CBS_TOKEN_CACHE.get('token') and _CBS_TOKEN_CACHE.get('base_url') and now < _CBS_TOKEN_CACHE.get('expiry', 0):
             return _CBS_TOKEN_CACHE['base_url'], _CBS_TOKEN_CACHE['token']
 
@@ -3247,9 +4042,9 @@ class HrResignationSettlement(models.Model):
                     "SELECT username, cbs_decode(password), endpoint, environment FROM cbs_integration WHERE environment = 'CBS' AND (status = 'true' OR status = 't') LIMIT 1")
                 row = self.env.cr.fetchone()
                 if row:
-                    username = row[0] or ''
+                    username = (row[0] or '').strip()
                     password = row[1] or ''
-                    base_url = row[2] or ''
+                    base_url = (row[2] or '').strip().rstrip('/')
                 else:
                     raise Exception("No active CBS Integration found (environment='CBS' and status=True).")
         except Exception as e:
@@ -3261,10 +4056,15 @@ class HrResignationSettlement(models.Model):
         if not base_url:
             raise Exception("The API endpoint is not configured in cbs_integration.")
 
-        # Login to CBS to get Token with fast 0.8s connect timeout
-        login_url = f"{base_url.rstrip('/')}/api/auth/login"
+        # Login to CBS with 5s connect / 20s read timeout (matching Payroll CBS client)
+        login_url = f"{base_url}/api/auth/login"
         try:
-            login_resp = requests.post(login_url, params={'username': username, 'password': password}, timeout=(0.8, 2.0))
+            login_resp = requests.post(
+                login_url,
+                params={'username': username, 'password': password},
+                headers={'Content-Type': 'application/json'},
+                timeout=(5.0, 20.0),
+            )
             if login_resp.status_code == 401:
                 _CBS_TOKEN_CACHE['token'] = None
                 raise Exception("Unable to confirm permission to load CBS data (401 Unauthorized).")
@@ -3273,32 +4073,56 @@ class HrResignationSettlement(models.Model):
             if not token:
                 raise Exception("No accessToken received from CBS authentication response.")
             
-            # Cache token for 15 minutes
+            # Cache token for 15 minutes and clear any failure cooldown
             _CBS_TOKEN_CACHE['token'] = token
             _CBS_TOKEN_CACHE['base_url'] = base_url
             _CBS_TOKEN_CACHE['expiry'] = now + 900
+            _CBS_TOKEN_CACHE['fail_until'] = 0.0
+            _CBS_TOKEN_CACHE['fail_reason'] = None
             return base_url, token
         except requests.exceptions.Timeout:
-            raise Exception("The external CBS system took too long to respond (connection timeout).")
+            msg = "The external CBS system took too long to respond (connection timeout)."
+            _CBS_TOKEN_CACHE['fail_until'] = time.time() + 60.0
+            _CBS_TOKEN_CACHE['fail_reason'] = msg
+            raise Exception(msg)
         except requests.exceptions.ConnectionError:
-            raise Exception("Unable to connect to the external CBS system (server unreachable).")
+            msg = "Unable to connect to the external CBS system (server unreachable)."
+            _CBS_TOKEN_CACHE['fail_until'] = time.time() + 60.0
+            _CBS_TOKEN_CACHE['fail_reason'] = msg
+            raise Exception(msg)
         except requests.exceptions.HTTPError:
             raise Exception(f"Unable to load CBS data from the external system (HTTP {login_resp.status_code}).")
         except Exception as e:
             raise Exception(f"Unable to connect to the external CBS system: {str(e)}")
 
-    def _sync_guaranteed_loan_liability(self):
+    def _sync_guaranteed_loan_liability(self, return_items=False):
         """Scan for accepted/separated loan guarantees and check borrower OD/RSSA balance in CBS directly.
         Apportions liability dynamically across active/unseparated guarantors (e.g. 50/50 for 2 guarantors).
+        Returns any CBS verification error notices (or (errors, items_by_id) when return_items=True).
         """
         Resignation = self.env['hr.resignation']
+        all_errors = []
+        items_by_id = {}
         for rec in self:
-            guaranteed_debt, guarantee_notes = Resignation._get_transferred_guarantee_debt_info(
+            guaranteed_debt, items, error_notes = Resignation._scan_transferred_guarantee_debt(
                 rec.employee_id,
-                timeout=(1.5, 3.5),
+                timeout=(2.0, 5.0),
             )
-            rec.debt_guaranteed_loan = guaranteed_debt
-            rec.debt_guaranteed_notes = "; ".join(guarantee_notes) if guarantee_notes else False
+            items_by_id[rec.id] = items
+            guarantee_notes = [it['note'] for it in items]
+            if error_notes:
+                all_errors.extend(error_notes)
+                # Preserve any already-fetched non-zero debt rather than overwriting with 0.00 on CBS failure
+                if (rec.debt_guaranteed_loan or 0.0) <= 0.0 or guaranteed_debt > 0.0:
+                    rec.debt_guaranteed_loan = guaranteed_debt
+                combined_notes = guarantee_notes + error_notes
+                rec.debt_guaranteed_notes = "; ".join(combined_notes)
+            else:
+                rec.debt_guaranteed_loan = guaranteed_debt
+                rec.debt_guaranteed_notes = "; ".join(guarantee_notes) if guarantee_notes else False
+        if return_items:
+            return all_errors, items_by_id
+        return all_errors
 
     @api.depends('employee_id', 'resignation_id', 'resignation_id.rssa_od_guarantier', 'debt_guaranteed_loan', 'debt_guaranteed_notes')
     def _compute_guarantor_summary(self):
@@ -3339,10 +4163,17 @@ class HrResignationSettlement(models.Model):
                 given_lines = self.env['resl.loan.guarantee'].sudo().search([
                     ('guarantor_id', '=', emp.id),
                     ('state', 'in', ['accepted', 'pending', 'separated']),
+                    ('replaced_by_id', '=', False),
                 ])
                 given_notes = []
                 for gl in given_lines:
+                    if getattr(gl, 'del_flag', False):
+                        continue
+                    if gl.replacement_line_ids.filtered(lambda rl: rl.state == 'accepted' and not getattr(rl, 'del_flag', False)):
+                        continue
                     loan = gl.loan_id
+                    if not loan or getattr(loan, 'status', False) == 'rejected' or getattr(loan, 'del_flag', False):
+                        continue
                     b_emp = loan.employee_id if loan else False
                     if not b_emp or b_emp.id == emp.id:
                         continue
@@ -3370,7 +4201,7 @@ class HrResignationSettlement(models.Model):
                 rec.cbs_pf_sync_status = False
                 rec.cbs_sync_status = False
                 if rec.resignation_id and rec.resignation_id.rssa:
-                    rec.debt_rssa_loan = rec.resignation_id.rssa
+                    rec.debt_rssa_loan = -abs(rec.resignation_id.rssa)
                 rec._sync_guaranteed_loan_liability()
                 rec._compute_outstanding_debt()
                 continue
@@ -3381,12 +4212,12 @@ class HrResignationSettlement(models.Model):
                 fetch_url = f"{base_url.rstrip('/')}/api/cbs/employee-accounts/{emp_id}"
                 headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
 
-                resp = requests.get(fetch_url, headers=headers, timeout=(0.5, 1.2))
+                resp = requests.get(fetch_url, headers=headers, timeout=(2.0, 5.0))
                 if resp.status_code == 401:
                     _CBS_TOKEN_CACHE['token'] = None
                     base_url, token = self._get_cbs_api_token("Accounts", force_refresh=True)
                     headers['Authorization'] = f'Bearer {token}'
-                    resp = requests.get(fetch_url, headers=headers, timeout=(0.5, 1.2))
+                    resp = requests.get(fetch_url, headers=headers, timeout=(2.0, 5.0))
 
                 if resp.status_code == 200:
                     data = resp.json() or {}
@@ -3431,17 +4262,17 @@ class HrResignationSettlement(models.Model):
                             try:
                                 bal_od = float(od_data.get('CLR_BAL_AMT'))
                                 if bal_od < 0:
-                                    rec.debt_rssa_loan = abs(bal_od)
+                                    rec.debt_rssa_loan = bal_od
                                 else:
                                     rec.debt_rssa_loan = 0.0
                             except (ValueError, TypeError):
                                 rec.debt_rssa_loan = 0.0
                         elif rec.resignation_id and rec.resignation_id.rssa:
-                            rec.debt_rssa_loan = rec.resignation_id.rssa
+                            rec.debt_rssa_loan = -abs(rec.resignation_id.rssa)
                         else:
                             rec.debt_rssa_loan = 0.0
                     elif rec.resignation_id and rec.resignation_id.rssa:
-                        rec.debt_rssa_loan = rec.resignation_id.rssa
+                        rec.debt_rssa_loan = -abs(rec.resignation_id.rssa)
                     else:
                         rec.debt_rssa_loan = 0.0
 
@@ -3458,15 +4289,16 @@ class HrResignationSettlement(models.Model):
                     if rec.cbs_od_account:
                         vals_to_update['od_account'] = rec.cbs_od_account
 
-                    if vals_to_update and rec.employee_id.current_version_id:
+                    emp_ver = rec.employee_id.sudo().current_version_id if rec.employee_id else False
+                    if vals_to_update and emp_ver:
                         try:
-                            rec.employee_id.current_version_id.sudo().write(vals_to_update)
+                            emp_ver.sudo().write(vals_to_update)
                         except Exception:
                             pass
 
                 elif resp.status_code == 404:
                     if rec.resignation_id and rec.resignation_id.rssa:
-                        rec.debt_rssa_loan = rec.resignation_id.rssa
+                        rec.debt_rssa_loan = -abs(rec.resignation_id.rssa)
                     rec._sync_guaranteed_loan_liability()
                     rec._compute_outstanding_debt()
                     # Do not show technical notices to users
@@ -3474,7 +4306,7 @@ class HrResignationSettlement(models.Model):
                     rec.cbs_sync_status = False
                 else:
                     if rec.resignation_id and rec.resignation_id.rssa:
-                        rec.debt_rssa_loan = rec.resignation_id.rssa
+                        rec.debt_rssa_loan = -abs(rec.resignation_id.rssa)
                     rec._sync_guaranteed_loan_liability()
                     rec._compute_outstanding_debt()
                     rec.cbs_pf_sync_status = False
@@ -3482,16 +4314,77 @@ class HrResignationSettlement(models.Model):
             except Exception as e:
                 _logger.warning("CBS fetch employee accounts error: %s", e)
                 if rec.resignation_id and rec.resignation_id.rssa:
-                    rec.debt_rssa_loan = rec.resignation_id.rssa
+                    rec.debt_rssa_loan = -abs(rec.resignation_id.rssa)
                 rec._sync_guaranteed_loan_liability()
                 rec._compute_outstanding_debt()
                 # Never show technical timeouts or host URLs to users
                 rec.cbs_pf_sync_status = False
                 rec.cbs_sync_status = False
 
+    def _has_payroll_cash_indemnity_allowance(self):
+        """Return True when the employee's job position has Cash Indemnity Allowance assigned in view_position_allowances."""
+        self.ensure_one()
+        emp = self.employee_id
+        if not emp:
+            return False
+        emp_pos, emp_grade = self._resolve_employee_pos_and_grade(emp.sudo())
+        view_data = self._get_employee_allowance_view_data(
+            emp, job_pos=emp_pos, emp_grade=emp_grade
+        )
+        return bool(view_data and (view_data.get('allowances', {}).get('cash_indemnity_allowance', 0.0) or 0.0) > 0.0)
+
+    def _upsert_cash_indemnity_line(self, amount, note):
+        """Create or update the Cash Indemnity line in Settlement Breakdown."""
+        self.ensure_one()
+        acc_no, acc_flag = self._resolve_payroll_account_and_flag('Cash Indemnity', line_type='earning')
+        existing_line = self.line_ids.filtered(lambda l: l.name == 'Cash Indemnity')
+        amt_val = round(amount or 0.0, 2)
+        vals = {
+            'amount': amt_val,
+            'account': acc_no,
+            'flag': acc_flag,
+            'notes': note,
+        }
+        if existing_line:
+            if all(not l.is_manually_edited and not (l.edit_justification or '').strip() for l in existing_line):
+                vals['original_amount'] = amt_val
+            existing_line.with_context(allow_settlement_adjustment=True).write(vals)
+        else:
+            self.env['hr.resignation.settlement.line'].with_context(allow_settlement_adjustment=True).sudo().create({
+                **vals,
+                'original_amount': amt_val,
+                'sequence': self._SETTLEMENT_LINE_SEQUENCES.get('cash indemnity', 115),
+                'settlement_id': self.id,
+                'resignation_id': self.resignation_id.id if self.resignation_id else False,
+                'name': 'Cash Indemnity',
+                'line_type': 'earning',
+                'is_taxable': True,
+                'is_manually_added': False,
+                'is_manually_edited': False,
+            })
+
     def action_fetch_cbs_indemnity(self):
         global _CBS_TOKEN_CACHE
         for rec in self:
+            salary_allowed, salary_reason = rec._is_salary_payment_allowed()
+            if not salary_allowed:
+                rec.cbs_indemnity_amount = 0.0
+                rec.cbs_sync_status = f"Not Eligible: {salary_reason}"
+                rec._upsert_cash_indemnity_line(0.0, salary_reason)
+                rec._refresh_salary_income_tax_line()
+                rec._sync_salary_summary_lines()
+                rec._compute_total()
+                continue
+
+            if not rec._has_payroll_cash_indemnity_allowance():
+                rec.cbs_indemnity_amount = 0.0
+                rec.cbs_sync_status = "Not Eligible: No Cash Indemnity Allowance assigned in payroll."
+                rec._upsert_cash_indemnity_line(0.0, "Not Eligible: No Cash Indemnity Allowance assigned in payroll")
+                rec._refresh_salary_income_tax_line()
+                rec._sync_salary_summary_lines()
+                rec._compute_total()
+                continue
+
             cbs_user_id = (
                 getattr(rec.employee_id.sudo(), 'employee_identification', False)
                 or getattr(rec.employee_id.sudo(), 'identification_id', False)
@@ -3525,12 +4418,12 @@ class HrResignationSettlement(models.Model):
                 base_url, token = self._get_cbs_api_token("Accounts")
                 acc_url = f"{base_url.rstrip('/')}/api/cbs/employee-accounts/{emp_id}"
                 headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
-                acc_resp = requests.get(acc_url, headers=headers, timeout=(0.5, 1.2))
+                acc_resp = requests.get(acc_url, headers=headers, timeout=(2.0, 10.0))
                 if acc_resp.status_code == 401:
                     _CBS_TOKEN_CACHE['token'] = None
                     base_url, token = self._get_cbs_api_token("Accounts", force_refresh=True)
                     headers['Authorization'] = f'Bearer {token}'
-                    acc_resp = requests.get(acc_url, headers=headers, timeout=(0.5, 1.2))
+                    acc_resp = requests.get(acc_url, headers=headers, timeout=(2.0, 10.0))
 
                 if acc_resp.status_code == 200:
                     acc_data = acc_resp.json() or {}
@@ -3552,7 +4445,8 @@ class HrResignationSettlement(models.Model):
                             existing_line = rec.line_ids.filtered(lambda l: l.name == 'Cash Indemnity')
                             if existing_line:
                                 existing_line.with_context(allow_settlement_adjustment=True).unlink()
-                            rec._compute_summary()
+                            rec._refresh_salary_income_tax_line()
+                            rec._sync_salary_summary_lines()
                             rec._compute_total()
                             continue
             except Exception as e:
@@ -3571,12 +4465,12 @@ class HrResignationSettlement(models.Model):
                 }
                 headers = {'Authorization': f'Bearer {token}'}
 
-                resp = requests.get(fetch_url, params=params, headers=headers, timeout=(0.8, 1.5))
+                resp = requests.get(fetch_url, params=params, headers=headers, timeout=(5.0, 30.0))
                 if resp.status_code == 401:
                     _CBS_TOKEN_CACHE['token'] = None
                     base_url, token = self._get_cbs_api_token("Cash Indemnity", force_refresh=True)
                     headers['Authorization'] = f'Bearer {token}'
-                    resp = requests.get(fetch_url, params=params, headers=headers, timeout=(0.8, 1.5))
+                    resp = requests.get(fetch_url, params=params, headers=headers, timeout=(5.0, 30.0))
 
                 if resp.status_code == 200:
                     data = resp.json() or {}
@@ -3631,43 +4525,34 @@ class HrResignationSettlement(models.Model):
                 rec.cbs_sync_status = f"CBS Notice: {clean_err}"
 
             # 4. Insert or Update the Line in the Settlement Breakdown
-            existing_line = rec.line_ids.filtered(lambda l: l.name == 'Cash Indemnity')
             if rec.cbs_indemnity_amount > 0:
-                acc_no, acc_flag = rec._resolve_payroll_account_and_flag('Cash Indemnity', line_type='earning')
-                if existing_line:
-                    existing_line.with_context(allow_settlement_adjustment=True).write({
-                        'amount': rec.cbs_indemnity_amount,
-                        'account': acc_no,
-                        'flag': acc_flag,
-                    })
-                else:
-                    self.env['hr.resignation.settlement.line'].with_context(allow_settlement_adjustment=True).sudo().create({
-                        'sequence': self._SETTLEMENT_LINE_SEQUENCES.get('cash indemnity', 115),
-                        'settlement_id': rec.id,
-                        'resignation_id': rec.resignation_id.id if rec.resignation_id else False,
-                        'name': 'Cash Indemnity',
-                        'line_type': 'earning',
-                        'is_taxable': True,
-                        'amount': rec.cbs_indemnity_amount,
-                        'account': acc_no,
-                        'flag': acc_flag,
-                        'notes': f"Calculated from CBS ({rec.cash_indemnity_working_days} working days)"
-                    })
-            elif existing_line and rec.cbs_indemnity_amount == 0:
-                existing_line.with_context(allow_settlement_adjustment=True).unlink()
+                rec._upsert_cash_indemnity_line(
+                    rec.cbs_indemnity_amount,
+                    f"Calculated from CBS ({rec.cash_indemnity_working_days} working days)",
+                )
+            else:
+                rec._upsert_cash_indemnity_line(0.0, "No CBS cash indemnity balance (0.00)")
 
+            rec._refresh_salary_income_tax_line()
             rec._sync_salary_summary_lines()
             rec._compute_total()
 
     def action_confirm_settlement(self):
+        self._check_not_own_settlement('submit your own settlement for audit')
         if (not self.env.user.has_group('hr_resignation.group_pomd_officer') and not self.env.user.has_group('hr_resignation.group_resignation_hr_manager') and not self.env.user.has_group('base.group_system')
                 and not self.env.user.has_group('hr_resignation.group_resignation_admin')):
             raise UserError(_('Only a POMD Officer or HR Manager can confirm the settlement amount.'))
         for rec in self:
-            if rec.settlement_date and rec.resignation_id.release_date and rec.settlement_date != rec.resignation_id.release_date and not rec.date_change_justification:
-                raise UserError(_('The Settlement Date differs from the official Release Date. You must provide a Date Change Justification.'))
+            if rec.resignation_id and rec.resignation_id.release_date and rec.settlement_date != rec.resignation_id.release_date:
+                rec.settlement_date = rec.resignation_id.release_date
             if rec.outstanding_debt_deduction > 0 and not (rec.settlement_authorized or rec.is_debt_offsetting):
                 raise UserError(_('Cannot submit: Outstanding debts must be settled first.'))
+            if not rec.journal_line_ids and rec.line_ids.filtered(lambda l: l.line_type != 'summary'):
+                rec._sync_journal_lines()
+            if rec.journal_line_ids and abs(rec.journal_balance_diff) >= 0.01:
+                raise UserError(_(
+                    'Journal entries are out of balance (D - C = %.2f). Please recalculate standard lines before submitting.'
+                ) % rec.journal_balance_diff)
 
             rec.state = 'waiting_audit'
             if not rec.processed_by_id:
@@ -3692,7 +4577,20 @@ class HrResignationSettlement(models.Model):
 
         return self._show_success_message(_("Settlement successfully submitted for audit!"))
 
+    def action_open_audit_confirm_wizard(self):
+        self.ensure_one()
+        self._check_not_own_settlement('audit-confirm your own settlement')
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Confirm Audit & Send for Payment'),
+            'res_model': 'hr.settlement.audit.confirm.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'default_settlement_id': self.id},
+        }
+
     def action_audit_confirm(self):
+        self._check_not_own_settlement('audit-confirm your own settlement')
         is_auditor = (
             self.env.user.has_group('hr_resignation.group_resignation_auditor')
             or self.env.user.has_group('hr_resignation.group_resignation_admin')
@@ -3705,17 +4603,25 @@ class HrResignationSettlement(models.Model):
             if rec.state != 'waiting_audit':
                 raise UserError(_('Only settlements in Waiting Audit state can be audit-confirmed.'))
             now = fields.Datetime.now()
-            rec.state = 'waiting_payment'
-            rec.audited_by_id = self.env.user.id
-            rec.audited_date = now
-            rec.confirmed_by_id = self.env.user.id
-            rec.confirmed_date = now
-            
+            is_manual = bool(self.env.context.get('audit_manual_payment'))
+            manual_reason = (self.env.context.get('audit_manual_reason') or '').strip()
+            rec.write({
+                'state': 'waiting_payment',
+                'audited_by_id': self.env.user.id,
+                'audited_date': now,
+                'confirmed_by_id': self.env.user.id,
+                'confirmed_date': now,
+                'is_manual_payment': is_manual,
+                'manual_payment_reason': manual_reason if is_manual else False,
+            })
+
             # Send notification to HR Manager group for payment execution
             manager_group = self.env.ref('hr_resignation.group_resignation_hr_manager', raise_if_not_found=False)
             managers = manager_group.user_ids.filtered(lambda u: u.active) if manager_group else []
             partners = [m.partner_id.id for m in managers if m.partner_id]
             body = f"The settlement for {rec.employee_id.sudo().name} has been AUDITED and submitted for your payment execution."
+            if is_manual:
+                body += f" [Manual Payment Recommended — Reason: {manual_reason}]"
             rec.message_post(body=body, message_type='notification')
             if partners:
                 rec.resignation_id._send_notification(partners, 'Settlement Audited', body)
@@ -3725,6 +4631,7 @@ class HrResignationSettlement(models.Model):
     def action_open_return_wizard(self):
         """Open the wizard to capture the return reason."""
         self.ensure_one()
+        self._check_not_own_settlement('return your own settlement')
         return {
             'name': 'Return Settlement for Revision',
             'type': 'ir.actions.act_window',
@@ -3736,6 +4643,7 @@ class HrResignationSettlement(models.Model):
 
     def action_return_to_draft(self, reason):
         """Auditor or HR Manager sends settlement back to draft with a reason."""
+        self._check_not_own_settlement('return your own settlement')
         for rec in self:
             if rec.state not in ('waiting_audit', 'waiting_payment'):
                 continue
@@ -3750,6 +4658,9 @@ class HrResignationSettlement(models.Model):
             rec.audited_date = False
             rec.confirmed_by_id = False
             rec.confirmed_date = False
+            rec.adjustments_approved = False
+            rec.adjustments_approved_by_id = False
+            rec.adjustments_approved_date = False
             if rec.resignation_id and rec.resignation_id.state in ('settled', 'completed'):
                 rec.resignation_id.state = 'cleared'
             
@@ -3760,8 +4671,192 @@ class HrResignationSettlement(models.Model):
             if partners and rec.resignation_id:
                 rec.resignation_id._send_notification(partners, 'Settlement Returned', msg)
 
+    def _build_cbs_resignation_payment_payload(self):
+        """Build validated multi-leg JSON payload for POST /api/resignation/payment (2..20 balanced legs)."""
+        self.ensure_one()
+        if not self.journal_line_ids and self.line_ids.filtered(lambda l: l.line_type != 'summary'):
+            self._sync_journal_lines()
+        if not self.journal_line_ids:
+            raise UserError(_('Cannot post to CBS: No Journal entries exist for this settlement.'))
+        if abs(self.journal_balance_diff) >= 0.01:
+            raise UserError(_(
+                'Cannot post to CBS: Journal entries are out of balance (D - C = %.2f).'
+            ) % self.journal_balance_diff)
+
+        sol_id, _is_ifb = self._get_employee_sol_and_ifb()
+        emp = self.employee_id
+        ref_str = (self.resignation_id.name or '').strip() if self.resignation_id else f'SETTLE-{self.id}'
+        emp_id_str = (emp.employee_identification or '').strip() if emp else ''
+        default_remark = '-'.join(part for part in (ref_str, sol_id, emp_id_str) if part) or ref_str
+        request_ref = self.cbs_request_ref or ref_str
+
+        raw_legs = []
+        for jl in self.journal_line_ids.sorted(key=lambda l: (l.sequence, l.id)):
+            amt = round(jl.amount or 0.0, 2)
+            if amt < 0.01:
+                continue
+            acc = (jl.account or '').strip()
+            if not acc:
+                raise UserError(_(
+                    "Cannot post to CBS: Journal line '%s' (%s %.2f) is missing an Account number."
+                ) % (jl.entry_type or 'Entry', jl.flag, amt))
+            cr_dr = (jl.flag or '').strip().upper()
+            if cr_dr not in ('D', 'C'):
+                raise UserError(_("Invalid Flag '%s' on Journal account %s.") % (jl.flag, acc))
+            raw_legs.append({
+                'account': acc,
+                'crDr': cr_dr,
+                'amount': amt,
+                'particular': (jl.remark or default_remark)[:120],
+            })
+
+        # Finacle endpoint enforces between 2 and 20 legs; merge matching (account, crDr) only when over 20.
+        if len(raw_legs) > 20:
+            merged = {}
+            for leg in raw_legs:
+                key = (leg['account'], leg['crDr'])
+                if key not in merged:
+                    merged[key] = dict(leg)
+                else:
+                    merged[key]['amount'] = round(merged[key]['amount'] + leg['amount'], 2)
+            legs = list(merged.values())
+        else:
+            legs = raw_legs
+
+        if not (2 <= len(legs) <= 20):
+            raise UserError(_(
+                'CBS Resignation Payment requires between 2 and 20 legs (prepared %s leg(s)).'
+            ) % len(legs))
+
+        deb_sum = round(sum(l['amount'] for l in legs if l['crDr'] == 'D'), 2)
+        cred_sum = round(sum(l['amount'] for l in legs if l['crDr'] == 'C'), 2)
+        if abs(deb_sum - cred_sum) >= 0.01:
+            raise UserError(_(
+                'Cannot post to CBS: Prepared legs do not balance (Debit %.2f != Credit %.2f).'
+            ) % (deb_sum, cred_sum))
+
+        return {
+            'requestRef': request_ref,
+            'particular': f'Final Settlement - {default_remark}'[:120],
+            'legs': legs,
+        }
+
+    def _post_settlement_to_cbs(self, payload):
+        """Send multi-leg transaction payload to POST /api/resignation/payment and return parsed response."""
+        self.ensure_one()
+        try:
+            base_url, token = self._get_cbs_api_token('Resignation Payment')
+        except Exception as e:
+            raise UserError(_('CBS Authentication Failed:\n%s') % str(e))
+
+        post_url = f"{base_url.rstrip('/')}/api/resignation/payment"
+        headers = {
+            'Authorization': f'Bearer {token}',
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+        }
+
+        try:
+            resp = requests.post(post_url, json=payload, headers=headers, timeout=(5.0, 30.0))
+            if resp.status_code == 401:
+                base_url, token = self._get_cbs_api_token('Resignation Payment', force_refresh=True)
+                headers['Authorization'] = f'Bearer {token}'
+                resp = requests.post(post_url, json=payload, headers=headers, timeout=(5.0, 30.0))
+        except requests.exceptions.Timeout:
+            raise UserError(_(
+                'CBS Payment request timed out while waiting for Finacle response. '
+                'Please verify CBS transaction status for %s before retrying.'
+            ) % payload.get('requestRef'))
+        except requests.exceptions.ConnectionError:
+            raise UserError(_('Unable to connect to CBS server at %s.') % post_url)
+        except Exception as e:
+            raise UserError(_('Failed to send CBS Resignation Payment request:\n%s') % str(e))
+
+        res_data = {}
+        try:
+            if resp.text:
+                res_data = resp.json() or {}
+        except Exception:
+            res_data = {}
+
+        status_str = str(res_data.get('status') or '').strip().lower()
+        msg = (
+            res_data.get('message')
+            or res_data.get('error')
+            or (resp.text[:300] if resp.text else f'HTTP {resp.status_code}')
+        )
+        tran_id = str(res_data.get('tranId') or '').strip()
+        is_success_status = status_str in ('success', 'ok', 'completed')
+        is_already_posted_ok = (
+            resp.status_code == 409
+            and is_success_status
+            and bool(tran_id)
+        )
+        if is_already_posted_ok or (resp.status_code in (200, 201) and 'already posted' in msg.lower() and bool(tran_id)):
+            expected_amt = round(sum(l['amount'] for l in payload.get('legs', []) if l.get('crDr') == 'D'), 2)
+            resp_amt = res_data.get('totalAmount')
+            if resp_amt is not None and expected_amt > 0:
+                try:
+                    if abs(float(resp_amt) - expected_amt) >= 0.05:
+                        raise UserError(_(
+                            'CBS Reference Collision (%s, Tran ID: %s):\n'
+                            'CBS reports this requestRef was already posted for %s ETB, '
+                            'which does not match this settlement total (%s ETB). '
+                            'Please verify with CBS before retrying.'
+                        ) % (
+                            payload.get('requestRef'),
+                            tran_id,
+                            f"{float(resp_amt):,.2f}",
+                            f"{expected_amt:,.2f}",
+                        ))
+                except (ValueError, TypeError):
+                    pass
+
+        is_ok = (
+            (resp.status_code in (200, 201) or is_already_posted_ok)
+            and status_str not in ('failure', 'failed', 'error')
+            and (bool(tran_id) or is_success_status)
+        )
+        if not is_ok:
+            if resp.status_code == 409:
+                raise UserError(_(
+                    'CBS Payment Conflict (%s, HTTP 409):\n%s\n\n'
+                    'If this transaction is awaiting verification in Finacle, complete verification there and click Pay again to sync the Tran ID.'
+                ) % (payload.get('requestRef'), msg))
+            raise UserError(_('CBS Payment Rejected (%s, HTTP %s):\n%s') % (
+                payload.get('requestRef'), resp.status_code, msg
+            ))
+        return res_data
+
+    def action_approve_adjustments(self):
+        """HR Manager / Admin approves manual breakdown additions or adjustments prior to executing payment."""
+        self._check_not_own_settlement('approve adjustments on your own settlement')
+        is_authorized = (
+            self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
+            or self.env.user.has_group('hr_resignation.group_resignation_admin')
+            or self.env.user.has_group('base.group_system')
+        )
+        if not is_authorized:
+            raise UserError(_('Only an HR Manager or Administrator can approve manual settlement adjustments.'))
+
+        now = fields.Datetime.now()
+        for rec in self:
+            if rec.state != 'waiting_payment':
+                raise UserError(_('Manual adjustments can only be approved while the settlement is in Waiting Payment state.'))
+            rec.write({
+                'adjustments_approved': True,
+                'adjustments_approved_by_id': self.env.user.id,
+                'adjustments_approved_date': now,
+            })
+            rec.message_post(
+                body=f"<b>Manual Settlement Adjustments Approved</b> by <b>{self.env.user.name}</b>. Payment is now unlocked.",
+                message_type='notification',
+            )
+        return self._show_success_message(_('Manual settlement adjustments approved! You can now execute Pay.'))
+
     def action_mark_paid(self):
-        """HR Manager / Authorized Officer checks all details and executes settlement payment."""
+        """HR Manager / Authorized Officer checks all details, posts Journal to CBS, and marks Paid."""
+        self._check_not_own_settlement('execute payment for your own settlement')
         is_authorized = (
             self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
             or self.env.user.has_group('hr_resignation.group_resignation_admin')
@@ -3770,14 +4865,394 @@ class HrResignationSettlement(models.Model):
         if not is_authorized:
             raise UserError(_('Only an HR Manager or Administrator can execute the payment (segregation of duties from POMD maker).'))
 
+        zero_posting_recs = []
+        synced_already_posted_recs = []
+        liability_due_recs = []
         for rec in self:
             if rec.state != 'waiting_payment':
                 raise UserError(_('Only settlements in Waiting Payment state can be paid.'))
+            if rec.needs_adjustment_approval:
+                raise UserError(_(
+                    'Manual Adjustments Approval Required:\n\n'
+                    'One or more items in Settlement Breakdown were manually added or adjusted. '
+                    'Please review them under the "Settlement Breakdown" tab and click "Approve Changes" first before clicking Pay.'
+                ))
 
-            rec.state = 'paid'
-            rec.paid_by_id = self.env.user.id
-            rec.paid_date = fields.Datetime.now()
-            if rec.resignation_id and rec.resignation_id.state in ('cleared', 'clearance_in_progress'):
+            now = fields.Datetime.now()
+            tran_note = ''
+            if rec.cbs_payment_status == 'posted' and rec.cbs_tran_id:
+                tran_note = f"<br/><b>CBS Tran ID:</b> {rec.cbs_tran_id} (Already Posted)"
+            else:
+                if not rec.journal_line_ids and rec.line_ids.filtered(lambda l: l.line_type != 'summary'):
+                    rec._sync_journal_lines()
+                if not rec.journal_line_ids and abs(rec.journal_total_debit or 0.0) < 0.01 and abs(rec.journal_total_credit or 0.0) < 0.01:
+                    zero_posting_recs.append(rec)
+                    if (rec.journal_unpaid_od or 0.0) >= 0.01 or (rec.outstanding_debt_deduction or 0.0) >= 0.01:
+                        tran_note = (
+                            "<br/><b>CBS Posting:</b> No payable settlement entitlements (0.00 ETB); "
+                            "unpaid OD/debt remains active in CBS for direct, PF, or guarantor recovery."
+                        )
+                    else:
+                        tran_note = "<br/><b>CBS Posting:</b> No payable settlement entitlements (0.00 ETB); no CBS transaction required."
+                else:
+                    payload = rec._build_cbs_resignation_payment_payload()
+                    res_data = rec._post_settlement_to_cbs(payload)
+                    tran_id = str(res_data.get('tranId') or '').strip()
+                    tran_date = str(res_data.get('tranDate') or '').strip()
+                    posted_amt = float(res_data.get('totalAmount') or rec.journal_total_debit or 0.0)
+                    leg_cnt = int(res_data.get('legCount') or len(payload.get('legs', [])))
+                    resp_msg = str(res_data.get('message') or 'Posted successfully')
+                    if 'already posted' in resp_msg.lower():
+                        synced_already_posted_recs.append(rec)
+                    rec.write({
+                        'cbs_payment_status': 'posted',
+                        'cbs_request_ref': str(res_data.get('requestRef') or payload.get('requestRef') or ''),
+                        'cbs_tran_id': tran_id,
+                        'cbs_tran_date': tran_date,
+                        'cbs_posted_amount': posted_amt,
+                        'cbs_leg_count': leg_cnt,
+                        'cbs_payment_response': resp_msg,
+                        'cbs_posted_by_id': self.env.user.id,
+                        'cbs_posted_date': now,
+                    })
+                    tran_note = (
+                        f"<br/><b>CBS Tran ID:</b> {tran_id or 'N/A'}"
+                        f" | <b>Date:</b> {tran_date or 'N/A'}"
+                        f" | <b>Legs:</b> {leg_cnt}"
+                    )
+
+            has_emp_liability = not rec.liability_subsequent_settled and (rec.employee_liability_remaining or 0.0) >= 0.01
+            if has_emp_liability:
+                rec.state = 'liability_due'
+                liability_due_recs.append(rec)
+            else:
+                rec._finalize_guaranteed_loan_after_payment()
+                rec.write({
+                    'state': 'paid',
+                    'paid_by_id': self.env.user.id,
+                    'paid_date': now,
+                })
+            if rec.resignation_id and rec.resignation_id.state in (
+                'approved', 'handover_completed', 'release_date_set',
+                'clearance_in_progress', 'cleared', 'completed',
+            ):
                 rec.resignation_id.state = 'settled'
 
-        return self._show_success_message(_("Settlement payment successfully executed!"))
+            # Flush & commit immediately once CBS confirms posting so post-commit UI/chatter work cannot roll back a paid CBS transaction
+            if (
+                not self.env.context.get('skip_cbs_commit')
+                and not tools.config.get('test_enable')
+                and not getattr(threading.current_thread(), 'testing', False)
+                and not getattr(self.env.registry, '_init', False)
+            ):
+                self.env.cr.commit()
+
+            loan_summary = ""
+            if has_emp_liability:
+                loan_summary = (
+                    f"<br/><b>Employee Liability Due:</b> <b>{rec.employee_liability_remaining:,.2f} ETB</b> "
+                    f"receivable from employee (Notice Liability / deductions exceed entitlements; <b>0.00 ETB</b> paid to Salary A/C)."
+                )
+            elif rec.od_recovery_status == 'partial':
+                loan_summary = (
+                    f"<br/><b>OD Recovery:</b> Partial — Offset <b>{rec.journal_posted_od:,.2f} ETB</b> to OD A/C "
+                    f"(<b>{rec.cbs_od_account or 'N/A'}</b>); <b>{rec.journal_unpaid_od:,.2f} ETB</b> remains unpaid."
+                )
+            elif rec.od_recovery_status == 'full':
+                loan_summary = (
+                    f"<br/><b>OD Recovery:</b> Fully Settled (<b>{rec.journal_posted_od:,.2f} ETB</b> to OD A/C); "
+                    f"Net to Salary A/C: <b>{rec.journal_posted_salary:,.2f} ETB</b>."
+                )
+            else:
+                loan_summary = f"<br/><b>Net to Salary A/C:</b> <b>{rec.journal_posted_salary:,.2f} ETB</b>."
+            action_verb = "Employee liability / notice penalty recorded" if has_emp_liability else "Settlement payment executed"
+            try:
+                rec.message_post(
+                    body=f"{action_verb} by <b>{self.env.user.name}</b>.{tran_note}{loan_summary}",
+                    message_type='notification',
+                )
+            except Exception as exc:
+                _logger.warning("Post-payment chatter notification failed for settlement %s: %s", rec.id, exc)
+
+        if liability_due_recs:
+            due_total = sum(r.employee_liability_remaining or 0.0 for r in liability_due_recs)
+            return self._show_success_message(_(
+                "Recorded in CBS (%s ETB Employee Liability Due). Employee owes the Bank — Certificate of Release stays locked until repayment is confirmed."
+            ) % f"{due_total:,.2f}")
+        if zero_posting_recs:
+            unpaid_list = [r.journal_unpaid_od for r in zero_posting_recs if (r.journal_unpaid_od or 0.0) >= 0.01]
+            if unpaid_list:
+                return self._show_success_message(_(
+                    "Settlement confirmed (0.00 ETB payable). Unpaid OD loan remains open — verify in CBS once cleared to unlock Certificate of Release."
+                ))
+            return self._show_success_message(_("Settlement confirmed with 0.00 ETB payable entitlements."))
+        if synced_already_posted_recs:
+            tran_refs = ', '.join(r.cbs_tran_id for r in synced_already_posted_recs if r.cbs_tran_id)
+            return self._show_success_message(_(
+                "CBS transaction was already posted (%s). Odoo settlement synced and marked Paid!"
+            ) % (tran_refs or 'Ref confirmed'))
+        return self._show_success_message(_("Settlement payment successfully posted to CBS and marked Paid!"))
+
+    @api.model
+    def _fetch_live_od_debt_safe(self, employee):
+        """Best-effort live CBS OD debt check (returns positive ETB debt if negative balance exists, else 0.0)."""
+        if not employee:
+            return 0.0
+        emp = employee.sudo()
+        cbs_user_id = getattr(emp, 'employee_identification', False) or getattr(emp, 'identification_id', False)
+        if not cbs_user_id:
+            return 0.0
+        try:
+            base_url, token = self._get_cbs_api_token('Accounts')
+            fetch_url = f"{base_url.rstrip('/')}/api/cbs/employee-accounts/{str(cbs_user_id).strip()}"
+            headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
+            resp = requests.get(fetch_url, headers=headers, timeout=(0.5, 1.2))
+            if resp.status_code == 200:
+                data = resp.json() or {}
+                od_data = data.get('od_account') or {}
+                if isinstance(od_data, dict) and od_data.get('status') != 'not_assigned':
+                    bal = od_data.get('CLR_BAL_AMT')
+                    if bal is not None and float(bal) < -0.005:
+                        return round(abs(float(bal)), 2)
+        except Exception as e:
+            _logger.debug("Live CBS OD pre-check skipped (%s): %s", cbs_user_id, e)
+        return 0.0
+
+    def action_verify_cbs_od_clearance(self):
+        """Re-check employee's live OD balance in CBS; unlock Certificate of Release only once remaining balance is 0."""
+        self._check_not_own_settlement('verify OD clearance on your own settlement')
+        user = self.env.user
+        is_authorized = (
+            user.has_group('hr_resignation.group_resignation_hr_manager')
+            or user.has_group('hr_resignation.group_pomd_officer')
+            or user.has_group('hr_resignation.group_resignation_auditor')
+            or user.has_group('hr_resignation.group_resignation_admin')
+            or user.has_group('base.group_system')
+        )
+        if not is_authorized:
+            raise UserError(_('Only HR, POMD, Auditor, or Administrator can verify CBS OD clearance.'))
+
+        still_unpaid_msgs = []
+        cleared_count = 0
+        for rec in self:
+            emp = rec.employee_id.sudo()
+            cbs_user_id = (
+                getattr(emp, 'employee_identification', False)
+                or getattr(emp, 'identification_id', False)
+            )
+            if not cbs_user_id:
+                raise UserError(_('Employee CBS Identification is missing; cannot verify live OD balance in CBS.'))
+
+            try:
+                base_url, token = rec._get_cbs_api_token('Accounts')
+                fetch_url = f"{base_url.rstrip('/')}/api/cbs/employee-accounts/{str(cbs_user_id).strip()}"
+                headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
+                resp = requests.get(fetch_url, headers=headers, timeout=(5.0, 15.0))
+                if resp.status_code == 401:
+                    base_url, token = rec._get_cbs_api_token('Accounts', force_refresh=True)
+                    headers['Authorization'] = f'Bearer {token}'
+                    resp = requests.get(fetch_url, headers=headers, timeout=(5.0, 15.0))
+                resp.raise_for_status()
+                data = resp.json() or {}
+            except Exception as e:
+                raise UserError(_('Unable to verify live CBS OD balance:\n%s') % str(e))
+
+            od_data = data.get('od_account') or {}
+            bal_od = 0.0
+            if isinstance(od_data, dict) and od_data.get('status') != 'not_assigned':
+                if od_data.get('ACCOUNT_NUMBER'):
+                    rec.cbs_od_account = str(od_data.get('ACCOUNT_NUMBER')).strip()
+                if od_data.get('CLR_BAL_AMT') is not None:
+                    try:
+                        bal_od = float(od_data.get('CLR_BAL_AMT'))
+                    except (ValueError, TypeError):
+                        bal_od = 0.0
+
+            now = fields.Datetime.now()
+            remaining_cbs = round(abs(bal_od), 2) if bal_od < -0.005 else 0.0
+            if remaining_cbs < 0.01:
+                cleared_count += 1
+                rec.write({
+                    'od_subsequent_covered': True,
+                    'od_verified_live_balance': bal_od,
+                    'od_clearance_verified_by_id': user.id,
+                    'od_clearance_verified_date': now,
+                    'od_clearance_notes': f'Verified in CBS: OD balance cleared ({bal_od:,.2f} ETB)',
+                })
+                msg = (
+                    f"<b>OD Loan Fully Covered (Verified in CBS)</b><br/>"
+                    f"OD A/C: <b>{rec.cbs_od_account or 'N/A'}</b> | "
+                    f"Posted via Settlement: <b>{rec.journal_posted_od:,.2f} ETB</b> | "
+                    f"Live CBS Remaining Balance: <b>0.00 ETB</b>.<br/>"
+                    f"Certificate of Release is now unlocked."
+                )
+                rec.message_post(body=msg, message_type='notification')
+                if rec.resignation_id:
+                    rec.resignation_id.message_post(body=msg, message_type='notification')
+            else:
+                rec.write({
+                    'od_subsequent_covered': False,
+                    'od_verified_live_balance': bal_od,
+                    'od_clearance_verified_by_id': user.id,
+                    'od_clearance_verified_date': now,
+                    'od_clearance_notes': f'Still unpaid in CBS: {remaining_cbs:,.2f} ETB',
+                })
+                msg = (
+                    f"<b>CBS OD Check — Balance Still Unpaid</b><br/>"
+                    f"OD A/C: <b>{rec.cbs_od_account or 'N/A'}</b> | "
+                    f"Initial OD: <b>{rec.journal_initial_od:,.2f} ETB</b> | "
+                    f"Posted via Settlement: <b>{rec.journal_posted_od:,.2f} ETB</b> | "
+                    f"Remaining Unpaid in CBS: <b>{remaining_cbs:,.2f} ETB</b>.<br/>"
+                    f"Certificate of Release remains locked until the remaining balance is covered."
+                )
+                rec.message_post(body=msg, message_type='notification')
+                still_unpaid_msgs.append(
+                    f"{rec.employee_id.name}: Posted {rec.journal_posted_od:,.2f} ETB, Remaining in CBS {remaining_cbs:,.2f} ETB"
+                )
+
+        if still_unpaid_msgs:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('OD Loan Still Unpaid in CBS'),
+                    'message': '; '.join(still_unpaid_msgs) + '. Certificate of Release stays locked.',
+                    'type': 'warning',
+                    'sticky': True,
+                    'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
+                },
+            }
+        return self._show_success_message(
+            _('CBS confirmed OD balance is cleared (0.00 ETB). Certificate of Release is now unlocked!')
+        )
+
+    def _finalize_guaranteed_loan_after_payment(self):
+        """Mark covered borrower guarantees paid when fully settled, or keep remaining unpaid balance."""
+        for rec in self:
+            if (rec.debt_guaranteed_loan or 0.0) <= 0.0:
+                continue
+            guar_total = round(sum(
+                (l.amount or 0.0) for l in rec.line_ids
+                if l.line_type == 'deduction' and rec._is_guaranteed_loan_deduction_name(l.name)
+            ), 2) or round(rec.debt_guaranteed_loan or 0.0, 2)
+            guar_posted = round(sum(
+                (l.amount or 0.0) for l in rec.journal_line_ids
+                if l.flag == 'C' and rec._is_guaranteed_loan_deduction_name(l.entry_type)
+            ), 2)
+            if guar_posted + 0.01 >= guar_total:
+                rec._mark_covered_borrower_guarantees_paid()
+                rec.write({
+                    'debt_guaranteed_loan': 0.0,
+                    'debt_guaranteed_notes': False,
+                })
+            else:
+                rec.write({
+                    'debt_guaranteed_loan': round(max(0.0, guar_total - guar_posted), 2),
+                })
+
+    def _mark_covered_borrower_guarantees_paid(self):
+        """When a guarantor settles transferred guarantee debt in full, mark any 100%-covered
+        separated borrower's settlement as covered so remaining balances drop to 0.00."""
+        if 'resl.loan.guarantee' not in self.env:
+            return
+        Resignation = self.env['hr.resignation']
+        now = fields.Datetime.now()
+        for rec in self:
+            emp = rec.employee_id
+            if not emp:
+                continue
+            guaranteed_lines = self.env['resl.loan.guarantee'].sudo().search([
+                ('guarantor_id', '=', emp.id),
+                ('state', 'in', ['accepted', 'separated']),
+                ('replaced_by_id', '=', False),
+            ])
+            for g_line in guaranteed_lines:
+                if getattr(g_line, 'del_flag', False):
+                    continue
+                if g_line.replacement_line_ids.filtered(lambda rl: rl.state == 'accepted' and not getattr(rl, 'del_flag', False)):
+                    continue
+                loan = g_line.loan_id
+                if not loan or getattr(loan, 'status', False) == 'rejected' or getattr(loan, 'del_flag', False):
+                    continue
+                b_emp = loan.employee_id.with_context(active_test=False).sudo() if loan.employee_id else False
+                if not b_emp or b_emp.id == emp.id or not Resignation._is_borrower_separated(b_emp):
+                    continue
+                live_guarantors = loan.guarantor_line_ids.filtered(
+                    lambda l: l.guarantor_id
+                    and l.state in ('accepted', 'separated')
+                    and not l.replaced_by_id
+                    and not getattr(l, 'del_flag', False)
+                )
+                unseparated = live_guarantors.filtered(
+                    lambda l: l.guarantor_id.id == emp.id or not Resignation._is_employee_separated(l.guarantor_id)
+                )
+                if len(unseparated) > 1:
+                    continue
+                b_res = Resignation.sudo().search([
+                    ('employee_id', '=', b_emp.id),
+                    ('deleted_date', '=', False),
+                    ('state', 'in', ('settled', 'completed')),
+                ], order='id desc', limit=1)
+                if b_res and b_res.settlement_id:
+                    bs = b_res.settlement_id.sudo()
+                    b_vals = {
+                        'od_subsequent_covered': True,
+                        'od_verified_live_balance': 0.0,
+                        'od_clearance_verified_by_id': self.env.user.id,
+                        'od_clearance_verified_date': now,
+                        'od_clearance_notes': f"Covered via guarantor {emp.name} settlement",
+                        'liability_subsequent_settled': True,
+                        'liability_settled_by_id': self.env.user.id,
+                        'liability_settled_date': now,
+                        'liability_settlement_notes': f"Covered via guarantor {emp.name} settlement",
+                    }
+                    if bs.state == 'liability_due':
+                        b_vals['state'] = 'paid'
+                        b_vals['paid_by_id'] = bs.paid_by_id.id or self.env.user.id
+                        b_vals['paid_date'] = bs.paid_date or now
+                    bs.write(b_vals)
+
+    def action_confirm_liability_settled(self):
+        """Confirm employee repaid Notice Liability / Staff Revolving shortfall owed to the Bank."""
+        self._check_not_own_settlement('confirm liability repayment on your own settlement')
+        user = self.env.user
+        is_authorized = (
+            user.has_group('hr_resignation.group_resignation_hr_manager')
+            or user.has_group('hr_resignation.group_pomd_officer')
+            or user.has_group('hr_resignation.group_resignation_auditor')
+            or user.has_group('hr_resignation.group_resignation_admin')
+            or user.has_group('base.group_system')
+        )
+        if not is_authorized:
+            raise UserError(_('Only HR Manager, POMD Officer, Auditor, or Administrator can confirm employee liability repayment.'))
+
+        now = fields.Datetime.now()
+        for rec in self:
+            settled_amt = rec.employee_liability_remaining or rec.journal_staff_receivable or 0.0
+            vals = {
+                'liability_subsequent_settled': True,
+                'liability_settled_by_id': user.id,
+                'liability_settled_date': now,
+                'liability_settlement_notes': f'Employee liability of {settled_amt:,.2f} ETB confirmed settled by {user.name}',
+            }
+            if rec.state == 'liability_due':
+                vals['state'] = 'paid'
+                if not rec.paid_by_id:
+                    vals['paid_by_id'] = user.id
+                    vals['paid_date'] = now
+            rec.write(vals)
+            msg = (
+                f"<b>Employee Liability Confirmed Settled</b><br/>"
+                f"Confirmed Amount: <b>{settled_amt:,.2f} ETB</b> by <b>{user.name}</b>."
+            )
+            rec.message_post(body=msg, message_type='notification')
+            if rec.resignation_id:
+                rec.resignation_id.message_post(body=msg, message_type='notification')
+        return self._show_success_message(_('Employee liability confirmed as settled.'))
+
+    def action_print_settlement_statement(self):
+        """Print the Settlement Statement PDF only after the settlement is Paid."""
+        self.ensure_one()
+        if self.state != 'paid':
+            raise UserError(_('Settlement Statement can only be printed after the settlement is Paid.'))
+        return self.env.ref('hr_resignation.action_report_settlement_statement').report_action(self)

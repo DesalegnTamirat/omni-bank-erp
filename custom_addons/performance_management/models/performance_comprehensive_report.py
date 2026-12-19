@@ -4,6 +4,16 @@ import base64
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, AccessError
 from .t2_appraisal import detect_period_type
+from ..wizards.scorecard_history_helper import (
+    ACCEPTED_APPRAISAL_STATES,
+    ACCEPTED_SCORECARD_STATES,
+    build_employee_info_map,
+    evaluate_employee_eligibility_reasons,
+    get_eligibility_rules,
+    get_h1_context_for_fiscal_year,
+    get_h1_status_map,
+    resolve_employees_period_eligibility,
+)
 
 try:
     import xlsxwriter
@@ -52,6 +62,13 @@ class PerformanceComprehensiveReport(models.TransientModel):
     annual_score = fields.Float(string='Employee Annual Score', digits=(16, 2))
     performance_rating = fields.Char(string='Performance Rating')
 
+    # Eligibility
+    eligibility_status = fields.Selection([
+        ('eligible', 'Eligible'),
+        ('ineligible', 'Ineligible'),
+    ], string='Eligibility Status', default='eligible')
+    eligibility_remark = fields.Char(string='Eligibility Remark')
+
 
 class PerformanceComprehensiveReportWizard(models.TransientModel):
     _name = 'performance.comprehensive.report.wizard'
@@ -86,6 +103,12 @@ class PerformanceComprehensiveReportWizard(models.TransientModel):
         string='Operating Unit',
         help='Optional. Filter results for a specific branch or head office unit.',
     )
+    eligibility_filter = fields.Selection([
+        ('eligible', 'Eligible Only'),
+        ('ineligible', 'Ineligible Only'),
+        ('all', 'All (Eligible & Ineligible)'),
+    ], string='Eligibility Filter', default='eligible', required=True,
+       help='By default only eligible employees are shown. Choose Ineligible Only or All to audit employees excluded by eligibility rules.')
 
     excel_file = fields.Binary(string='Excel File', readonly=True)
     excel_filename = fields.Char(string='Excel Filename', readonly=True)
@@ -421,7 +444,165 @@ class PerformanceComprehensiveReportWizard(models.TransientModel):
                     'performance_rating': self._get_rating_for_score(annual),
                 })
 
+        for r in rows:
+            r.setdefault('eligibility_status', 'eligible')
+            r.setdefault('eligibility_remark', 'Eligible')
+
+        if self.eligibility_filter in ('ineligible', 'all'):
+            seen_emp_ids = {r['employee_id'] for r in rows if r.get('employee_id')}
+            rows.extend(self._collect_ineligible_rows(fy, selected_tier, target_ou, seen_emp_ids))
+
+        if self.eligibility_filter == 'eligible':
+            return [r for r in rows if r.get('eligibility_status') == 'eligible']
+        if self.eligibility_filter == 'ineligible':
+            return [r for r in rows if r.get('eligibility_status') == 'ineligible']
         return rows
+
+    def _collect_ineligible_rows(self, fy, selected_tier, target_ou, seen_emp_ids):
+        """Evaluate active employees without scorecards/appraisals against configured eligibility rules."""
+        rules = get_eligibility_rules(self.env)
+        emp_domain = [('active', '=', True)]
+        if target_ou and 'default_operating_unit_id' in self.env['hr.employee']._fields:
+            emp_domain.append(('default_operating_unit_id', '=', target_ou.id))
+        if seen_emp_ids:
+            emp_domain.append(('id', 'not in', list(seen_emp_ids)))
+
+        candidates = self.env['hr.employee'].sudo().search(emp_domain)
+        if not candidates:
+            return []
+
+        period_lines = fy.line_ids
+        if self.appraisal_period_id:
+            period_lines = period_lines.filtered(lambda l: l.appraisal_period.id == self.appraisal_period_id.id)
+
+        eval_periods = []
+        for line in period_lines:
+            p_type = detect_period_type(
+                period_rec=line.appraisal_period,
+                start_date=line.date_start,
+                end_date=line.date_end,
+                fiscal_year=fy,
+            )
+            eval_periods.append((line.date_start or fy.date_start, line.date_end or fy.date_end, p_type))
+        if not eval_periods:
+            eval_periods.append((fy.date_start, fy.date_end, False))
+
+        h1_sc_map = {}
+        h1_app_map = {}
+        if rules.get('require_h1_accepted_for_h2') and any(pt == 'H2' for _, _, pt in eval_periods):
+            h1_periods, _, _ = get_h1_context_for_fiscal_year(fy)
+            h1_sc_map = get_h1_status_map(self.env, 't3.scorecard', fy, h1_periods, ACCEPTED_SCORECARD_STATES)
+            h1_app_map = get_h1_status_map(self.env, 't3.appraisal', fy, h1_periods, ACCEPTED_APPRAISAL_STATES)
+
+        hist_maps = []
+        use_hist = rules.get('enforce_min_service') and (rules.get('min_days') or 0) > 0
+        current_info_map = build_employee_info_map(self.env, candidates) if use_hist else {}
+        min_days = rules.get('min_days') or 0
+        for p_start, p_end, p_type in eval_periods:
+            h_map = (
+                resolve_employees_period_eligibility(
+                    self.env,
+                    candidates.ids,
+                    p_start,
+                    p_end,
+                    min_days=min_days,
+                    current_info_map=current_info_map,
+                    rules=rules,
+                )
+                if use_hist and p_start and p_end
+                else {}
+            )
+            hist_maps.append((p_start, p_end, p_type, h_map))
+
+        t2_manager_ids = set(
+            self.env['operating.unit'].sudo().search([('manager_id', '!=', False)]).mapped('manager_id').ids
+        )
+        tier_labels = {
+            'tier1': 'Tier 1 (Corporate)',
+            'tier2': 'Tier 2 (Operating Unit)',
+            'tier3': 'Tier 3 (Employee)',
+        }
+
+        ineligible_rows = []
+        for emp in candidates:
+            emp_ou = getattr(emp, 'default_operating_unit_id', False)
+            if target_ou and (not emp_ou or emp_ou.id != target_ou.id):
+                continue
+
+            if emp_ou and (
+                'chief executive' in (emp_ou.name or '').lower()
+                or (getattr(emp_ou, 'code', '') or '').upper() == 'CEO'
+            ):
+                emp_tier = 'tier1'
+            elif emp.id in t2_manager_ids:
+                emp_tier = 'tier2'
+            else:
+                emp_tier = 'tier3'
+
+            if selected_tier != 'all' and emp_tier != selected_tier:
+                continue
+
+            reasons = []
+            for p_start, p_end, p_type, h_map in hist_maps:
+                h1_missing = False
+                if p_type == 'H2' and rules.get('require_h1_accepted_for_h2'):
+                    if (emp.id in h1_sc_map and not h1_sc_map[emp.id]) or (
+                        emp.id in h1_app_map and not h1_app_map[emp.id]
+                    ):
+                        h1_missing = True
+                _, p_reasons = evaluate_employee_eligibility_reasons(
+                    self.env,
+                    emp,
+                    p_start,
+                    p_end,
+                    rules=rules,
+                    hist_res=h_map.get(emp.id) if use_hist else None,
+                    h1_missing=h1_missing,
+                )
+                for r in p_reasons:
+                    if r not in reasons:
+                        reasons.append(r)
+
+            if not reasons:
+                continue
+
+            emp_code = (
+                getattr(emp, 'employee_identification', False)
+                or getattr(emp, 'identification_id', False)
+                or getattr(emp, 'barcode', '')
+                or str(emp.id)
+            )
+            sol_id = (getattr(emp_ou, 'code', '') or getattr(emp_ou, 'sol_id', '') or '') if emp_ou else ''
+            ou_name = emp_ou.name if emp_ou else 'No Unit'
+
+            ineligible_rows.append({
+                'employee_id': emp.id,
+                'employee_code': emp_code,
+                'employee_name': emp.name or 'Unknown',
+                'tier': emp_tier,
+                'tier_label': tier_labels[emp_tier],
+                'sol_id': sol_id,
+                'operating_unit_id': emp_ou.id if emp_ou else False,
+                'operating_unit_name': ou_name,
+                'planning_name': 'Ineligible',
+                'fiscal_year_id': fy.id,
+                'fiscal_year_name': fy.name,
+                'appraisal_status_h1': 'Ineligible',
+                'appraisal_status_h2': 'Ineligible',
+                'overall_status': 'Ineligible',
+                'employee_score_h1': 0.0,
+                'operating_score_h1': 0.0,
+                'average_score_h1': 0.0,
+                'employee_score_h2': 0.0,
+                'operating_score_h2': 0.0,
+                'average_score_h2': 0.0,
+                'annual_score': 0.0,
+                'performance_rating': 'Ineligible',
+                'eligibility_status': 'ineligible',
+                'eligibility_remark': f"Ineligible: {'; '.join(reasons)}",
+            })
+
+        return ineligible_rows
 
     def _check_allowed_access(self):
         user = self.env.user
@@ -444,7 +625,7 @@ class PerformanceComprehensiveReportWizard(models.TransientModel):
         # Build lines
         row_data = self._collect_report_rows()
         if not row_data:
-            raise UserError(f"No performance scorecard or appraisal records found for Fiscal Year '{self.fiscal_year_id.name}'.")
+            raise UserError(f"No matching performance report records found for Fiscal Year '{self.fiscal_year_id.name}'.")
 
         ReportLine = self.env['performance.comprehensive.report'].sudo()
         created_lines = []
@@ -477,7 +658,7 @@ class PerformanceComprehensiveReportWizard(models.TransientModel):
 
         rows = self._collect_report_rows()
         if not rows:
-            raise UserError(f"No performance scorecard or appraisal records found for Fiscal Year '{self.fiscal_year_id.name}'.")
+            raise UserError(f"No matching performance report records found for Fiscal Year '{self.fiscal_year_id.name}'.")
 
         output = io.BytesIO()
         workbook = xlsxwriter.Workbook(output, {'in_memory': True})
@@ -558,6 +739,8 @@ class PerformanceComprehensiveReportWizard(models.TransientModel):
             ("Average Score H2", h2_fmt),
             ("Employee Annual Score", annual_fmt),
             ("Performance Rating", annual_fmt),
+            ("Eligibility Status", header_fmt),
+            ("Eligibility Remark", header_fmt),
         ]
 
         # Write Headers
@@ -585,6 +768,9 @@ class PerformanceComprehensiveReportWizard(models.TransientModel):
             worksheet.write_number(row_idx, 14, item.get('average_score_h2') or 0.0, num_fmt)
             worksheet.write_number(row_idx, 15, item.get('annual_score') or 0.0, bold_num_fmt)
             worksheet.write(row_idx, 16, item.get('performance_rating') or '', cell_fmt)
+            elig_label = 'Ineligible' if item.get('eligibility_status') == 'ineligible' else 'Eligible'
+            worksheet.write(row_idx, 17, elig_label, cell_fmt)
+            worksheet.write(row_idx, 18, item.get('eligibility_remark') or '', cell_fmt)
             row_idx += 1
 
         # Set column widths
@@ -601,6 +787,8 @@ class PerformanceComprehensiveReportWizard(models.TransientModel):
         worksheet.set_column(12, 14, 16) # H2 Scores
         worksheet.set_column(15, 15, 20) # Annual Score
         worksheet.set_column(16, 16, 18) # Rating
+        worksheet.set_column(17, 17, 14) # Eligibility Status
+        worksheet.set_column(18, 18, 48) # Eligibility Remark
 
         workbook.close()
         output.seek(0)
@@ -626,7 +814,7 @@ class PerformanceComprehensiveReportWizard(models.TransientModel):
         self.report_line_ids.unlink()
         row_data = self._collect_report_rows()
         if not row_data:
-            raise UserError(f"No performance scorecard or appraisal records found for Fiscal Year '{self.fiscal_year_id.name}'.")
+            raise UserError(f"No matching performance report records found for Fiscal Year '{self.fiscal_year_id.name}'.")
 
         ReportLine = self.env['performance.comprehensive.report'].sudo()
         for r in row_data:

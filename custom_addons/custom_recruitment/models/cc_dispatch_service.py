@@ -79,6 +79,7 @@ def resolve_cc_manager_and_partner(env, unit_str, candidate_emp=None, target_ou=
 
 
 def _build_manager_dict(mgr):
+    mgr = mgr.sudo()
     work_email = (mgr.work_email or (mgr.user_id.email if mgr.user_id else False) or '').strip()
     partner = mgr.user_id.partner_id if mgr.user_id and mgr.user_id.partner_id else mgr.address_home_id
     if not partner and work_email:

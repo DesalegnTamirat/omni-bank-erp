@@ -124,7 +124,7 @@
 
                     <group>
                         <group string="Subject Employee &amp; Breach">
-                            <field name="employee_id"/>
+                            <field name="employee_display_name" string="Employee" readonly="1"/>
                             <field name="department_id"/>
                             <field name="job_id"/>
                             <field name="violation_type"/>
@@ -140,6 +140,10 @@
 
                     <group string="Mandatory Digital Authorization">
                         <field name="signature" widget="signature" required="1"/>
+                        <div>
+                            <button name="action_load_saved_signature" string="Load My Saved Signature" type="object"
+                                    class="btn btn-outline-primary btn-sm mt-1" icon="fa-download"/>
+                        </div>
                         <field name="save_as_master_signature"/>
                     </group>
 
@@ -194,7 +198,7 @@
                     </header>
                     <field name="name"/>
                     <field name="incident_date"/>
-                    <field name="employee_id"/>
+                    <field name="employee_display_name" string="Subject Employee"/>
                     <field name="operating_unit_id" optional="show"/>
                     <field name="department_id"/>
                     <field name="job_id" optional="hide"/>
@@ -358,7 +362,7 @@
                         <!-- Guidance & Auto-Clearance Banners -->
                         <div class="alert alert-success d-flex align-items-center mb-3" role="alert"
                              invisible="not has_attendance_or_leave_cleared or state in ('enforced', 'leave_adjusted', 'exonerated', 'hr_refused')">
-                            <i class="fa fa-check-circle fa-2x me-3 text-success"/>
+                            <i class="fa fa-check-circle fa-2x me-3 text-success" title="Validated"/>
                             <div>
                                 <h5 class="mb-1 font-weight-bold">Attendance / Leave Clearance Detected</h5>
                                 <p class="mb-0">
@@ -395,7 +399,7 @@
 
                         <group>
                             <group string="Employee Profile">
-                                <field name="employee_id" readonly="state != 'draft'"/>
+                                <field name="employee_display_name" string="Subject Employee" readonly="1"/>
                                 <field name="operating_unit_id" readonly="1" options="{'no_open': True}"/>
                                 <field name="department_id" readonly="1"/>
                                 <field name="job_id" readonly="1"/>
@@ -421,7 +425,7 @@
                                 <field name="penalty_percentage" invisible="staff_category == 'managerial' or violation_type == 'absence_dismissal' or penalty_percentage == 0" readonly="1"/>
                                 <field name="fine_days" invisible="staff_category != 'managerial' or violation_type == 'absence_dismissal' or fine_days == 0" readonly="1"/>
                                 <field name="occurrence_count" readonly="1"/>
-                                <field name="deduction_status" widget="badge"
+                                <field name="deduction_status" readonly="1" widget="badge"
                                        decoration-warning="deduction_status in ('pending_enforcement', 'scheduled')"
                                        decoration-info="deduction_status == 'transferred'"
                                        decoration-danger="deduction_status == 'deducted'"
@@ -499,7 +503,7 @@
             <field name="arch" type="xml">
                 <search string="Search Attendance Disciplinary Cases">
                     <field name="name"/>
-                    <field name="employee_id"/>
+                    <field name="employee_display_name" string="Subject Employee"/>
                     <field name="department_id"/>
                     <field name="operating_unit_id"/>
                     <field name="coach_id"/>

@@ -171,7 +171,7 @@
             <field name="model">succession.candidate</field>
             <field name="priority">1</field>
             <field name="arch" type="xml">
-                <list sample="1"
+                <list
                       default_order="create_date desc, id desc"
                       decoration-muted="state in ('rejected','waitlisted')"
                       decoration-danger="state == 'resigned'"
@@ -198,6 +198,8 @@
                            groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                     <field name="readiness_level_id" widget="badge" string="Readiness"
                            groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
+                    <field name="assessment_cycle_display" widget="badge" string="Assessment" optional="show"
+                           groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                     <field name="state" widget="badge" string="Status"
                            decoration-success="state == 'approved'"
                            decoration-info="state == 'assessed'"
@@ -223,7 +225,7 @@
                                 string="Nominate Candidate"
                                 type="object" class="oe_highlight"
                                 invisible="state != 'draft'"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
 
 
@@ -257,7 +259,7 @@
                                 type="object" class="oe_highlight btn-success"
                                 icon="fa-check-circle"
                                 invisible="state != 'nominated' or not can_set_readiness"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                         <button name="action_spmc_approve"
                                 string="SPMC Approve"
                                 type="object" class="btn-success"
@@ -269,7 +271,7 @@
                                 type="object" class="btn-success"
                                 icon="fa-rocket"
                                 invisible="not can_deploy_from_pool"
-                                groups="bunna_succession_management.group_succession_ppdd_manager,hr.group_hr_manager,bunna_succession_management.group_succession_admin"
+                                groups="bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,hr.group_hr_manager,bunna_succession_management.group_succession_admin"
                                 confirm="Deploy this Ready Now successor from the Talent Pool? Their status will change to Deployed and one successor will be subtracted from the active pool count."/>
 
                         <field name="state" widget="statusbar"
@@ -278,13 +280,17 @@
 
                     <sheet>
                         <field name="active" invisible="1"/>
+                        <field name="can_reassess_candidate" invisible="1"/>
                         <field name="can_deploy_from_pool" invisible="1"/>
                         <field name="can_set_readiness" invisible="1"/>
                         <field name="assessment_criteria_synced" invisible="1"/>
                         <field name="assessment_criteria_synced_date" invisible="1"/>
                         <field name="assessment_criteria_synced_by_id" invisible="1"/>
                         <field name="has_competency_assessment" invisible="1"/>
-                        <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                        <widget name="web_ribbon" title="Resigned" bg_color="text-bg-danger" invisible="state != 'resigned'"/>
+                        <widget name="web_ribbon" title="Promoted" bg_color="text-bg-info" invisible="state != 'promoted_other'"/>
+                        <widget name="web_ribbon" title="Demoted" bg_color="text-bg-warning" invisible="state != 'demoted'"/>
+                        <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active or state in ('resigned', 'promoted_other', 'demoted')"/>
                         <div class="oe_button_box" name="button_box">
                             <button name="action_view_development_plans" type="object"
                                     class="oe_stat_button" icon="fa-graduation-cap"
@@ -296,6 +302,12 @@
                                     class="oe_stat_button" icon="fa-bullseye"
                                     invisible="not has_competency_assessment or is_manager_evaluator_only">
                                 <field name="competency_gap_count" widget="statinfo" string="Gaps"/>
+                            </button>
+                            <button type="object" name="action_view_assessment_history"
+                                    class="oe_stat_button" icon="fa-history"
+                                    invisible="assessment_history_count == 0 or is_manager_evaluator_only"
+                                    groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin">
+                                <field name="assessment_history_count" widget="statinfo" string="Past Assessments"/>
                             </button>
                         </div>
                         <group>
@@ -318,6 +330,12 @@
                                 <field name="nomination_date" readonly="1"/>
                             </group>
                             <group string="Readiness &amp; Assessment">
+                                <field name="state" string="Departure Status" widget="badge" readonly="1"
+                                       decoration-danger="state == 'resigned'"
+                                       decoration-warning="state == 'demoted'"
+                                       decoration-primary="state == 'promoted_other'"
+                                       invisible="state not in ('promoted_other', 'resigned', 'demoted')"/>
+                                <field name="assessment_cycle_display" string="Current Assessment" widget="badge" readonly="1" invisible="is_manager_evaluator_only"/>
                                 <field name="final_assessment_score" readonly="1" class="fw-bold fs-5 text-primary" invisible="is_manager_evaluator_only"/>
                                 <field name="assessment_result" widget="badge"
                                        decoration-success="assessment_result == 'pass'"
@@ -430,16 +448,16 @@
                                             <i class="fa fa-clipboard-check me-2"/>Candidate Assessment Scorecard
                                         </h6>
                                         <p class="text-success small mb-0 fw-bold" invisible="not assessment_done">
-                                            <i class="fa fa-lock me-1"/>Assessment finalized and locked under governance policy.
+                                            <i class="fa fa-check-circle me-1"/>Assessment finalized.
                                         </p>
                                     </div>
-                                    <div>
+                                    <div class="d-flex gap-2">
                                         <button name="action_open_assessment_entry_wizard"
                                                 string="Record Assessment Scores"
                                                 icon="fa-pencil-square-o"
                                                 type="object" class="btn btn-primary shadow-sm"
                                                 invisible="state != 'nominated' or assessment_done or not assessment_criteria_synced"
-                                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                                     </div>
                                 </div>
 
@@ -561,12 +579,12 @@
                                             <button name="action_populate_competency_eval_lines" string="Load Role Competencies"
                                                     type="object" class="btn btn-outline-primary btn-sm"
                                                     invisible="assessment_done"
-                                                    groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager"/>
+                                                    groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc"/>
                                             <button name="action_reset_competency_eval_lines" string="Reset Ratings"
                                                     type="object" class="btn btn-outline-secondary btn-sm"
                                                     invisible="assessment_done"
                                                     confirm="Clear all competency ratings for this candidate to evaluate fresh?"
-                                                    groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                                    groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                                         </div>
                                     </div>
                                 </div>
@@ -828,6 +846,45 @@
                                 </group>
                             </page>
 
+                            <!-- ============================================
+                                 TAB 4: ASSESSMENT HISTORY (ARCHIVED ASSESSMENTS)
+                            ============================================ -->
+                            <page string="Assessment History" name="assessment_history"
+                                  invisible="assessment_history_count == 0 or is_manager_evaluator_only"
+                                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin">
+                                <div class="alert alert-light border d-flex justify-content-between align-items-center mb-3 p-3 rounded" role="status">
+                                    <div>
+                                        <h6 class="mb-0 fw-bold text-primary">
+                                            <i class="fa fa-history me-2"/>Past Assessments &amp; Re-Assessment History
+                                        </h6>
+                                        <small class="text-muted">Click any archived row to view its full scorecard breakdown, approvals, and re-assessment reason.</small>
+                                    </div>
+                                    <span class="badge bg-secondary-subtle text-dark border px-3 py-2">
+                                        Current Active: <field name="assessment_cycle_display" readonly="1" class="d-inline fw-bold"/>
+                                    </span>
+                                </div>
+                                <field name="assessment_history_ids" readonly="1" nolabel="1">
+                                    <list create="0" edit="0" delete="0" default_order="cycle_number desc, id desc">
+                                        <field name="cycle_display" widget="badge" string="Assessment"/>
+                                        <field name="previous_state" widget="badge" string="Status at Archive"/>
+                                        <field name="final_assessment_score" string="Final Score (%)" class="fw-bold text-primary"/>
+                                        <field name="assessment_result" widget="badge" string="Result"
+                                               decoration-success="assessment_result == 'pass'"
+                                               decoration-info="assessment_result == 'waived'"
+                                               decoration-danger="assessment_result == 'fail'"/>
+                                        <field name="readiness_level_id" widget="badge" string="Readiness"/>
+                                        <field name="reset_components_summary" string="Re-Assessed" optional="show"/>
+                                        <field name="latest_pms_score" string="PMS" optional="show"/>
+                                        <field name="competency_eval_score" string="Mgr (%)" optional="show"/>
+                                        <field name="spmc_score" string="SPMC (%)" optional="show"/>
+                                        <field name="reopen_mode" string="Mode"/>
+                                        <field name="reopened_by_id" string="Re-Assessed By"/>
+                                        <field name="reopened_date" string="Archived On"/>
+                                        <field name="reason" string="Reason"/>
+                                    </list>
+                                </field>
+                            </page>
+
                         </notebook>
                     </sheet>
                     <chatter/>
@@ -996,40 +1053,7 @@
             <field name="search_view_id" ref="view_succession_candidate_search"/>
             <field name="domain">[('state', 'not in', ['placed', 'promoted_other', 'resigned', 'demoted', 'rejected'])]</field>
             <field name="context">{'search_default_group_position': 1}</field>
-            <field name="help" type="html">
-                <p class="o_view_nocontent_smiling_face">
-                    Active Succession Pipeline &amp; Talent Pool
-                </p>
-                <p>
-                    Manage nominated successors through formal assessment, competency multi-rater ratings, gap analysis, and SPMC executive approval.
-                </p>
-                <div class="row mt-3 text-start">
-                    <div class="col-md-3">
-                        <div class="p-2 border rounded bg-light">
-                            <strong><i class="fa fa-user-plus text-primary me-1"/>1. Nominated</strong>
-                            <div class="small text-muted">Candidate enrolled; assessment plan synchronized.</div>
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <div class="p-2 border rounded bg-light">
-                            <strong><i class="fa fa-pencil-square-o text-info me-1"/>2. Assessed</strong>
-                            <div class="small text-muted">Written exams, PMS, and competency ratings.</div>
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <div class="p-2 border rounded bg-light">
-                            <strong><i class="fa fa-university text-warning me-1"/>3. SPMC Approved</strong>
-                            <div class="small text-muted">Executive committee endorsement &amp; readiness.</div>
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <div class="p-2 border rounded bg-light">
-                            <strong><i class="fa fa-graduation-cap text-success me-1"/>4. IDP &amp; Placed</strong>
-                            <div class="small text-muted">Development plans, mentoring, and deployment.</div>
-                        </div>
-                    </div>
-                </div>
-            </field>
+            <field name="help" type="html"><p/></field>
         </record>
 
                 <!-- TALENT POOL LIST VIEW (Clean, Professional & Executive) -->
@@ -1037,7 +1061,7 @@
             <field name="name">succession.candidate.talent.pool.list</field>
             <field name="model">succession.candidate</field>
             <field name="arch" type="xml">
-                <list string="Talent Pool" sample="1"
+                <list string="Talent Pool"
                       default_order="create_date desc, id desc"
                       decoration-success="state == 'approved'"
                       decoration-info="state == 'assessed'"
@@ -1072,7 +1096,7 @@
                             string="Deploy"
                             class="btn-success btn-sm"
                             icon="fa-rocket"
-                            groups="bunna_succession_management.group_succession_ppdd_manager,hr.group_hr_manager,bunna_succession_management.group_succession_admin"
+                            groups="bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,hr.group_hr_manager,bunna_succession_management.group_succession_admin"
                             invisible="not can_deploy_from_pool"
                             confirm="Deploy this Ready Now candidate? Their status will change to Deployed and one successor will be subtracted from the active pool count."/>
                 </list>
@@ -1122,7 +1146,7 @@
             <field name="name">succession.candidate.readiness.level.list</field>
             <field name="model">succession.candidate</field>
             <field name="arch" type="xml">
-                <list string="Readiness Level Overview" sample="1"
+                <list string="Readiness Level Overview"
                       default_order="create_date desc, id desc"
                       decoration-success="state == 'approved'"
                       decoration-info="state == 'assessed'"

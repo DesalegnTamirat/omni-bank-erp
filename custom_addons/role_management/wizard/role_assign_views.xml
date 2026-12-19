@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_role_assign_wizard_form" model="ir.ui.view">
+        <field name="name">hr.role.assign.wizard.form</field>
+        <field name="model">hr.role.assign.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Assign Roles to Employee">
+                <div class="alert alert-info mb-3" role="alert">
+                    <h5 class="mb-1"><i class="fa fa-user-circle me-1"/> Direct Employee Role Assignment</h5>
+                    Select an employee to see their currently granted roles, select the new desired roles, and inspect the changes before applying.
+                </div>
+                <group>
+                    <group string="Target Employee &amp; Details">
+                        <field name="employee_id" options="{'no_create': True}" placeholder="Search active employee..."/>
+                        <field name="user_id" readonly="1"/>
+                        <field name="user_login" readonly="1" invisible="not user_id"/>
+                        <field name="employee_identification" readonly="1" invisible="not employee_id"/>
+                        <field name="operating_unit_id" readonly="1" invisible="not employee_id"/>
+                        <field name="department_id" readonly="1" invisible="not employee_id"/>
+                        <field name="job_id" readonly="1" invisible="not employee_id"/>
+                        <field name="work_email" readonly="1" invisible="not employee_id"/>
+                    </group>
+                    <group string="Current &amp; Proposed Roles">
+                        <field name="roles_to_add_display" readonly="1" class="text-success fw-bold"/>
+                        <field name="roles_to_remove_display" readonly="1" class="text-danger fw-bold"/>
+                    </group>
+                </group>
+                <div class="mb-3" invisible="not employee_id">
+                    <label for="current_group_ids" class="fw-bold mb-1"/>
+                    <field name="current_group_ids" widget="many2many_tags" readonly="1" force_save="1"/>
+                </div>
+                <group class="mb-2">
+                    <group>
+                        <field name="is_temporary" widget="boolean_toggle"/>
+                    </group>
+                    <group invisible="not is_temporary">
+                        <field name="temp_date_end" required="is_temporary"/>
+                    </group>
+                </group>
+                <div class="alert alert-warning mb-3" role="alert" invisible="not is_temporary">
+                    <i class="fa fa-clock-o me-1"/>
+                    <strong>Time-Bound Access:</strong> Newly added roles will be tracked in <em>Temporary Roles</em> and automatically revoked when the Expiry Date &amp; Time passes.
+                </div>
+                <notebook>
+                    <page string="Select Desired Roles" name="new_roles">
+                        <div class="alert alert-secondary border mb-3"
+                             invisible="not employee_id"
+                             groups="base.group_system">
+                            <div class="fw-bold mb-2">
+                                <i class="fa fa-shield me-1"/> Administration Privileges (Apps &amp; Settings)
+                            </div>
+                            <group class="mb-0">
+                                <group>
+                                    <field name="grant_apps_admin" widget="boolean_toggle"/>
+                                </group>
+                                <group>
+                                    <field name="grant_settings_admin" widget="boolean_toggle"/>
+                                </group>
+                            </group>
+                            <div class="text-muted small mt-1">
+                                Toggle <strong>Apps &amp; Full System Admin</strong> to grant/revoke full Administrator access (Apps + Settings), or <strong>Settings Admin</strong> for User &amp; Access Rights administration.
+                            </div>
+                        </div>
+                        <group>
+                            <field name="bundle_ids" string="Role Bundles / Profiles"
+                                   widget="many2many_tags"
+                                   options="{'no_create': True}"
+                                   placeholder="Optional: quick-apply one or more Role Bundles..."/>
+                            <field name="new_group_ids" string="Desired Employee Roles"
+                                   widget="many2many_tags"
+                                   options="{'no_create': True}"
+                                   placeholder="Add or remove roles to grant/revoke for this employee..."/>
+                        </group>
+                    </page>
+                    <page string="Reason / Audit Note" name="note">
+                        <group>
+                            <field name="note" string="Reason / Justification"
+                                   placeholder="Write any justification or reason for this role assignment change..."/>
+                        </group>
+                    </page>
+                </notebook>
+                <footer>
+                    <button name="action_apply_roles" type="object"
+                            string="Confirm &amp; Apply Roles" class="btn-primary" icon="fa-check"
+                            confirm="Are you sure you want to apply these role changes to this employee?"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_hr_role_assign_wizard" model="ir.actions.act_window">
+        <field name="name">Assign Employee Roles</field>
+        <field name="res_model">hr.role.assign.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

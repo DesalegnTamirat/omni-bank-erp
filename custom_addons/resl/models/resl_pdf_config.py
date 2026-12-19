@@ -7,6 +7,18 @@ from odoo.exceptions import ValidationError
 
 _logger = logging.getLogger(__name__)
 
+# Slot placeholders used by the defaults below and by the field defaults
+_A_DATE = "{a_date}"
+_A_NAME = "{a_name}"
+_A_TAX = "{a_tax}"
+_A_AMT = "{a_amt} ({a_amtw})"
+_B_DATE = "{b_date}"
+_B_NAME = "{b_name}"
+_B_TAX = "{b_tax}፤"
+_B_BORROWER = "{b_borrower}"
+_B_BDATE = "{b_bdate}"
+_B_AMT = "{b_amt} ({b_amtw})"
+
 DEFAULT_PAGES = [
     "/resl/static/agreement/page1.png",
     "/resl/static/agreement/page2.png",
@@ -16,25 +28,25 @@ DEFAULT_PAGES = [
 ]
 
 DEFAULT_SLOTS_A = [
-    {"p": "1", "r": [[158, 140, 257, 154]], "t": "{a_date}"},
-    {"p": "1", "r": [[258, 140, 383, 154]], "t": "{a_name}"},
+    {"p": "1", "r": [[158, 140, 257, 154]], "t": _A_DATE},
+    {"p": "1", "r": [[258, 140, 383, 154]], "t": _A_NAME},
     {"p": "1", "r": [[446, 140, 520, 154], [72, 156, 407, 168]], "t": "{a_city}\u00a0ከተማ {a_subcity} ክፍለ\u00a0ከተማ፤ ወረዳ\u00a0{a_woreda} ቤት.ቁጥር-\u00a0{a_house} ቁጥር\u00a0{a_phone}"},
-    {"p": "1", "r": [[528, 156, 580, 168]], "t": "{a_tax}"},
+    {"p": "1", "r": [[528, 156, 580, 168]], "t": _A_TAX},
     {"p": "1", "r": [[248, 170, 352, 183]], "t": "መታወቂያ\u00a0ቁጥር-\u00a0{a_emp}"},
-    {"p": "2", "r": [[221, 122, 540, 134]], "t": "{a_amt} ({a_amtw})"},
+    {"p": "2", "r": [[221, 122, 540, 134]], "t": _A_AMT},
     {"p": "2", "r": [[165, 249, 540, 262], [126, 268, 204, 280]], "t": "{a_start} ጀምሮ በየወሩ {a_inst} ({a_instw})"},
 ]
 
 DEFAULT_SLOTS_B = [
-    {"p": "4", "r": [[135, 154, 236, 168]], "t": "{b_date}"},
-    {"p": "4", "r": [[237, 154, 362, 168]], "t": "{b_name}"},
+    {"p": "4", "r": [[135, 154, 236, 168]], "t": _B_DATE},
+    {"p": "4", "r": [[237, 154, 362, 168]], "t": _B_NAME},
     {"p": "4", "r": [[427, 154, 540, 168], [72, 168, 257, 180]], "t": "{b_city}\u00a0ከተማ {b_subcity} ክፍለ\u00a0ከተማ፤ ወረዳ\u00a0{b_woreda} የቤት.\u00a0ቁጥር\u00a0{b_house}"},
-    {"p": "4", "r": [[498, 168, 540, 180]], "t": "{b_tax}፤"},
+    {"p": "4", "r": [[498, 168, 540, 180]], "t": _B_TAX},
     {"p": "4", "r": [[72, 180, 209, 192]], "t": "የ.መ.ቁ\u00a0{b_emp} ፤ስ.ቁጥር\u00a0{b_phone}"},
-    {"p": "4", "r": [[302, 221, 433, 234]], "t": "{b_borrower}"},
-    {"p": "4", "r": [[440, 221, 540, 234]], "t": "{b_bdate}"},
-    {"p": "4", "r": [[253, 241, 540, 254], [72, 260, 107, 272]], "t": "{b_amt} ({b_amtw})"},
-    {"p": "4", "r": [[423, 382, 540, 395], [144, 401, 350, 413]], "t": "{b_amt} ({b_amtw})"},
+    {"p": "4", "r": [[302, 221, 433, 234]], "t": _B_BORROWER},
+    {"p": "4", "r": [[440, 221, 540, 234]], "t": _B_BDATE},
+    {"p": "4", "r": [[253, 241, 540, 254], [72, 260, 107, 272]], "t": _B_AMT},
+    {"p": "4", "r": [[423, 382, 540, 395], [144, 401, 350, 413]], "t": _B_AMT},
 ]
 
 DEFAULT_SIGS_A = [
@@ -95,29 +107,29 @@ class ReslPdfConfig(models.Model):
     page_6_image = fields.Binary(string="Page 6 Image (Back / Final Page)", attachment=False)
 
     # ── Borrower: Detailed Words & Clauses ───────────────────────────
-    a_date_slot = fields.Char(string="Date Format", default="{a_date}")
-    a_name_slot = fields.Char(string="Borrower Name Format", default="{a_name}")
+    a_date_slot = fields.Char(string="Date Format", default=_A_DATE)
+    a_name_slot = fields.Char(string="Borrower Name Format", default=_A_NAME)
     a_city_label = fields.Char(string="City Word (ከተማ)", default="ከተማ")
     a_subcity_label = fields.Char(string="Sub-City Word (ክፍለ ከተማ)", default="ክፍለ ከተማ፤")
     a_woreda_label = fields.Char(string="Woreda Word (ወረዳ)", default="ወረዳ")
     a_house_label = fields.Char(string="House No. Word (ቤት.ቁጥር-)", default="ቤት.ቁጥር-")
     a_phone_label = fields.Char(string="Phone Word (ቁጥር)", default="ቁጥር")
-    a_tax_slot = fields.Char(string="Tax ID Format", default="{a_tax}")
+    a_tax_slot = fields.Char(string="Tax ID Format", default=_A_TAX)
     a_emp_label = fields.Char(string="Employee ID Word (መታወቂያ ቁጥር-)", default="መታወቂያ ቁጥር-")
-    a_article_6_text = fields.Char(string="Article 6 (Loan Amount Clause)", default="{a_amt} ({a_amtw})")
+    a_article_6_text = fields.Char(string="Article 6 (Loan Amount Clause)", default=_A_AMT)
     a_article_7_prefix = fields.Char(string="Article 7 (Start Date Clause)", default="{a_start} ጀምሮ በየወሩ")
     a_article_7_inst = fields.Char(string="Article 7 (Installment Clause)", default="{a_inst} ({a_instw})")
 
     # ── Guarantor: Detailed Words & Clauses ──────────────────────────
-    b_date_slot = fields.Char(string="Date Format", default="{b_date}")
-    b_name_slot = fields.Char(string="Guarantor Name Format", default="{b_name}")
+    b_date_slot = fields.Char(string="Date Format", default=_B_DATE)
+    b_name_slot = fields.Char(string="Guarantor Name Format", default=_B_NAME)
     b_house_label = fields.Char(string="House No. Word (የቤት. ቁጥር)", default="የቤት. ቁጥር")
-    b_tax_label = fields.Char(string="Tax ID Word (የግብር ከፋይ መለያ ቁጥር)", default="{b_tax}፤")
+    b_tax_label = fields.Char(string="Tax ID Word (የግብር ከፋይ መለያ ቁጥር)", default=_B_TAX)
     b_emp_label = fields.Char(string="Employee ID Word (የ.መ.ቁ)", default="የ.መ.ቁ")
     b_phone_label = fields.Char(string="Phone Word (ስ.ቁጥር)", default="፤ስ.ቁጥር")
-    b_borrower_slot = fields.Char(string="Borrower Name Reference", default="{b_borrower}")
-    b_bdate_slot = fields.Char(string="Borrower Agreement Date Reference", default="{b_bdate}")
-    b_article_loan_amt = fields.Char(string="Loan Amount Clause (Guarantor)", default="{b_amt} ({b_amtw})")
+    b_borrower_slot = fields.Char(string="Borrower Name Reference", default=_B_BORROWER)
+    b_bdate_slot = fields.Char(string="Borrower Agreement Date Reference", default=_B_BDATE)
+    b_article_loan_amt = fields.Char(string="Loan Amount Clause (Guarantor)", default=_B_AMT)
     b_branch1_suffix = fields.Char(string="Article 11 Borrower Branch Clause", default="/ዳይሬክቶሬት)እና(")
     b_branch2_suffix = fields.Char(string="Article 11 Guarantor Branch Clause", default="/ዳይሬክቶሬት)")
 
@@ -176,25 +188,25 @@ class ReslPdfConfig(models.Model):
         house_b = lab(self.b_house_label, 'የቤት. ቁጥር')
         emp_b = lab(self.b_emp_label, 'የ.መ.ቁ')
         phone_b = lab(self.b_phone_label, '፤ስ.ቁጥር')
-        tax_b = (self.b_tax_label or '{b_tax}፤').strip()
+        tax_b = (self.b_tax_label or _B_TAX).strip()
 
         slots_a = [
-            {"p": "1", "r": [[158, 140, 257, 154]], "t": self.a_date_slot or "{a_date}"},
-            {"p": "1", "r": [[258, 140, 383, 154]], "t": self.a_name_slot or "{a_name}"},
+            {"p": "1", "r": [[158, 140, 257, 154]], "t": self.a_date_slot or _A_DATE},
+            {"p": "1", "r": [[258, 140, 383, 154]], "t": self.a_name_slot or _A_NAME},
             {"p": "1", "r": [[446, 140, 520, 154], [72, 156, 407, 168]],
              # the value comes FIRST for city and sub-city ("አ.አ ከተማ ንፋስ ስልክ ላፍቶ ክፍለ ከተማ፤"),
              # the label comes first for woreda, house number and phone ("ወረዳ 11 ቤት.ቁጥር- አዲስ ቁጥር 0913...")
              "t": f"{{a_city}}{nb}{city} {{a_subcity}} {subcity} {woreda}{nb}{{a_woreda}} "
                   f"{house_a}{nb}{{a_house}} {phone_a}{nb}{{a_phone}}"},
-            {"p": "1", "r": [[528, 156, 580, 168]], "t": self.a_tax_slot or "{a_tax}"},
+            {"p": "1", "r": [[528, 156, 580, 168]], "t": self.a_tax_slot or _A_TAX},
             {"p": "1", "r": [[248, 170, 352, 183]], "t": f"{emp_a}{nb}{{a_emp}}"},
-            {"p": "2", "r": [[221, 122, 540, 134]], "t": self.a_article_6_text or "{a_amt} ({a_amtw})"},
+            {"p": "2", "r": [[221, 122, 540, 134]], "t": self.a_article_6_text or _A_AMT},
             {"p": "2", "r": [[165, 249, 540, 262], [126, 268, 204, 280]],
              "t": f"{self.a_article_7_prefix or '{a_start} ጀምሮ በየወሩ'} {self.a_article_7_inst or '{a_inst} ({a_instw})'}"},
         ]
         slots_b = [
-            {"p": "4", "r": [[135, 154, 236, 168]], "t": self.b_date_slot or "{b_date}"},
-            {"p": "4", "r": [[237, 154, 362, 168]], "t": self.b_name_slot or "{b_name}"},
+            {"p": "4", "r": [[135, 154, 236, 168]], "t": self.b_date_slot or _B_DATE},
+            {"p": "4", "r": [[237, 154, 362, 168]], "t": self.b_name_slot or _B_NAME},
             # address: "<city> ከተማ <sub-city> ክፍለ ከተማ፤ ወረዳ <woreda>" then "የቤት. ቁጥር <house>"
             {"p": "4", "r": [[427, 154, 540, 168], [72, 168, 257, 180]],
              "t": f"{{b_city}}{nb}{city} {{b_subcity}} {subcity} {woreda}{nb}{{b_woreda}} "
@@ -202,12 +214,12 @@ class ReslPdfConfig(models.Model):
             # tax ID (own blank, own font size) and, on the next line, employee ID + phone
             {"p": "4", "r": [[498, 168, 540, 180]], "t": tax_b},
             {"p": "4", "r": [[72, 180, 209, 192]], "t": f"{emp_b}{nb}{{b_emp}} {phone_b}{nb}{{b_phone}}"},
-            {"p": "4", "r": [[302, 221, 433, 234]], "t": self.b_borrower_slot or "{b_borrower}"},
-            {"p": "4", "r": [[440, 221, 540, 234]], "t": self.b_bdate_slot or "{b_bdate}"},
+            {"p": "4", "r": [[302, 221, 433, 234]], "t": self.b_borrower_slot or _B_BORROWER},
+            {"p": "4", "r": [[440, 221, 540, 234]], "t": self.b_bdate_slot or _B_BDATE},
             {"p": "4", "r": [[253, 241, 540, 254], [72, 260, 107, 272]],
-             "t": self.b_article_loan_amt or "{b_amt} ({b_amtw})"},
+             "t": self.b_article_loan_amt or _B_AMT},
             {"p": "4", "r": [[423, 382, 540, 395], [144, 401, 350, 413]],
-             "t": self.b_article_loan_amt or "{b_amt} ({b_amtw})"},
+             "t": self.b_article_loan_amt or _B_AMT},
             # Article 11 (page 5) has NO slot: it stays exactly as printed in the document
         ]
         return slots_a, slots_b

@@ -4,9 +4,41 @@
         <xpath expr="//t[@t-component='props.Renderer']" position="replace">
             <div class="d-flex flex-column flex-grow-1 min-w-0 h-100 overflow-hidden">
                 <t t-if="permissions.isAuthorized">
-                    <div class="o_career_discussion_top_filters d-flex flex-wrap justify-content-end align-items-center gap-2 px-3 py-2 bg-view border-bottom flex-shrink-0"
+                    <div class="o_career_discussion_top_filters d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 bg-view border-bottom flex-shrink-0"
                          role="group"
-                         aria-label="Career Discussion Actions">
+                         aria-label="Career Discussion Filters">
+                        <div class="d-flex flex-wrap align-items-center gap-1">
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isDiscussionFilterActive('all') ? 'btn-primary' : 'btn-outline-secondary'"
+                                    t-on-click="() => this.selectDiscussionFilter('all')">
+                                All Discussions
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isDiscussionFilterActive('filter_draft') ? 'btn-secondary text-white' : 'btn-outline-secondary'"
+                                    t-on-click="() => this.selectDiscussionFilter('filter_draft')">
+                                Draft
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isDiscussionFilterActive('filter_waiting_employee') ? 'btn-info text-white fw-bold' : 'btn-outline-info text-dark'"
+                                    t-on-click="() => this.selectDiscussionFilter('filter_waiting_employee')">
+                                <i class="fa fa-clock-o me-1"/>Pending Acknowledgment
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isDiscussionFilterActive('filter_disagreed') ? 'btn-warning text-dark fw-bold' : 'btn-outline-warning text-dark'"
+                                    t-on-click="() => this.selectDiscussionFilter('filter_disagreed')">
+                                <i class="fa fa-exclamation-triangle me-1"/>Clarification Requested
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isDiscussionFilterActive('filter_confirmed') ? 'btn-success text-white' : 'btn-outline-success'"
+                                    t-on-click="() => this.selectDiscussionFilter('filter_confirmed')">
+                                <i class="fa fa-check-circle me-1"/>Acknowledged &amp; Confirmed
+                            </button>
+                        </div>
                         <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
                             <select class="form-select form-select-sm"
                                     style="width: auto;"

@@ -24,22 +24,20 @@ class ReslSoftDeleteMixin(models.AbstractModel):
         default=True, index=True, copy=False,
         readonly=True,  # hides the Archive/Unarchive gear-menu actions in the UI; code can still write it
     )
-    del_flag = fields.Boolean(
-        string='Deleted', default=False, index=True, copy=False, readonly=True,
-        help="Set when the record was deleted from the front end. The row is kept in the database.",
+    archive_flag = fields.Boolean(
+        string='Archived', default=False, index=True, copy=False, readonly=True,
+        help="Set when the record was archived. The row is kept in the database.",
     )
-    del_date = fields.Datetime(string='Deleted On', copy=False, readonly=True)
-    del_uid = fields.Many2one('res.users', string='Deleted By', copy=False, readonly=True)
+    archive_date = fields.Datetime(string='Archived On', copy=False, readonly=True)
+    archive_uid = fields.Many2one('res.users', string='Archived By', copy=False, readonly=True)
 
     def write(self, vals):
-        # Keep active and del_flag in sync, whichever one the caller touches
-        # (Delete button, Archive / Unarchive from the gear menu, code).
         if 'active' in vals:
             vals = dict(vals)
             if vals['active']:
-                vals.update(del_flag=False, del_date=False, del_uid=False)
+                vals.update(archive_flag=False, archive_date=False, archive_uid=False)
             else:
-                vals.update(del_flag=True, del_date=fields.Datetime.now(), del_uid=self.env.user.id)
+                vals.update(archive_flag=True, archive_date=fields.Datetime.now(), archive_uid=self.env.user.id)
         return super().write(vals)
 
     def _soft_delete(self):

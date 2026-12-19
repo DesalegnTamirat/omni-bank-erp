@@ -113,13 +113,15 @@ def run_attendance_and_tracking_tests(env):
             'email': 'chief_exec@bunnabank.et',
         })
     
-    # Link secretary to boss via Coach hierarchy (with legacy assigned fallback)
-    if sec_user.employee_id:
-        boss_emp = boss_user.employee_id or env['hr.employee'].search([('user_id', '=', boss_user.id)], limit=1)
-        if not boss_emp:
-            boss_emp = env['hr.employee'].create({'name': boss_user.name, 'user_id': boss_user.id})
-        sec_user.employee_id.coach_id = boss_emp
-    sec_user.write({'discipline_assigned_executive_id': boss_user.id})
+    # Link secretary to boss via HR Coach hierarchy
+    boss_emp = boss_user.employee_id or env['hr.employee'].search([('user_id', '=', boss_user.id)], limit=1)
+    if not boss_emp:
+        boss_emp = env['hr.employee'].create({'name': boss_user.name, 'user_id': boss_user.id})
+    sec_emp = sec_user.employee_id or env['hr.employee'].search([('user_id', '=', sec_user.id)], limit=1)
+    if not sec_emp:
+        sec_emp = env['hr.employee'].create({'name': sec_user.name, 'user_id': sec_user.id, 'coach_id': boss_emp.id})
+    else:
+        sec_emp.coach_id = boss_emp
 
     # Find an existing executive case awaiting boss, or create one for an available employee
     exec_case = env['discipline.case'].search([('state', '=', 'submitted_chief')], limit=1)

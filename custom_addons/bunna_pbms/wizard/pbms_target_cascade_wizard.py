@@ -824,9 +824,11 @@ class PbmsTargetCascadeWizard(models.TransientModel):
                 "source": source_name,
             }
 
+            cascade_body = Markup("<p>%s</p>") % cascade_note
+
             # Post clean, simple log note to chatter without bulky HTML template card
             rec_plan.message_post(
-                body=Markup(f"<p>{cascade_note}</p>"),
+                body=cascade_body,
                 message_type="notification",
                 subtype_xmlid="mail.mt_note",
             )
@@ -849,13 +851,13 @@ class PbmsTargetCascadeWizard(models.TransientModel):
                     rec_plan,
                     rec_users,
                     subject,
-                    Markup(f"<p>{cascade_note}</p>"),
+                    cascade_body,
                 )
 
             if rec_partners:
                 mail_vals_list.append({
                     "subject": subject,
-                    "body_html": f"<p>{cascade_note}</p>",
+                    "body_html": str(cascade_body),
                     "recipient_ids": [(6, 0, rec_partners.ids)],
                     "auto_delete": True,
                 })
@@ -891,8 +893,8 @@ class PbmsTargetCascadeWizard(models.TransientModel):
                             ),
                             "sticky": False,
                         })
-                    except Exception:
-                        pass
+                    except Exception as err:
+                        _logger.debug("Could not send bus notification for cascade wizard: %s", err)
 
         # ── OPTIMIZATION: Run _compute_* once for ALL updated plans (not per-unit) ──
         if updated_plans:

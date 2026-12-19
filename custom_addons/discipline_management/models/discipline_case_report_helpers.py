@@ -93,6 +93,17 @@ class DisciplineCaseReportHelpers(models.Model):
         from .report_font_utils import get_minute_font_faces_css
         return get_minute_font_faces_css()
 
+    def get_legal_article_display_amharic(self):
+        """Returns legal_article_display with 'Article' -> 'አንቀፅ' and 'Sub-Article' -> 'ንዑስ አንቀፅ' for Amharic letters."""
+        self.ensure_one()
+        import re
+        text = self.legal_article_display or ''
+        if not text:
+            return ''
+        text = re.sub(r'\bSub-Article\b', 'ንዑስ አንቀፅ', text, flags=re.IGNORECASE)
+        text = re.sub(r'\bArticle\b', 'አንቀፅ', text, flags=re.IGNORECASE)
+        return text
+
     def get_salutation_label(self):
         """Returns formal Ethiopian salutation based on gender (Ato / W/ro / W/t)."""
         self.ensure_one()
@@ -323,9 +334,9 @@ class DisciplineCaseReportHelpers(models.Model):
         """Finds the executive authority directly above the line manager (e.g. Directorate Director)."""
         self.ensure_one()
         emp = self.employee_id.sudo() if self.employee_id else False
-        direct_coach = emp.coach_id if emp and emp.coach_id else (emp.parent_id if emp else False)
+        direct_coach = emp.parent_id if emp and emp.parent_id else (emp.coach_id if emp else False)
         if direct_coach:
-            coach_of_coach = direct_coach.coach_id or direct_coach.parent_id
+            coach_of_coach = direct_coach.parent_id or direct_coach.coach_id
             if coach_of_coach and coach_of_coach != direct_coach:
                 return coach_of_coach
             chain = direct_coach.get_supervisor_chain() if hasattr(direct_coach, 'get_supervisor_chain') else []

@@ -39,25 +39,16 @@ class MailThread(models.AbstractModel):
         if cfg and cfg.strict_personal_isolation and cfg.auto_filter_group_broadcasts and recipients_data and self:
             direct_partner_ids = set()
             for rec in self:
-                # 1. Direct Author / Requester / Owner:
-                for author_f in (
+                rec_sudo = rec.sudo()
+                # Direct Stakeholders (Author/Requester/Owner + Approver/Manager):
+                for field_name in (
                     'requested_by', 'requested_by_id', 'employee_id',
-                    'applicant_id', 'user_id', 'create_uid'
-                ):
-                    if hasattr(rec, author_f):
-                        val = getattr(rec, author_f)
-                        if hasattr(val, 'partner_id') and val.partner_id:
-                            direct_partner_ids.add(val.partner_id.id)
-                        elif hasattr(val, 'user_id') and val.user_id and val.user_id.partner_id:
-                            direct_partner_ids.add(val.user_id.partner_id.id)
-
-                # 2. Direct Approver / Responsible Officer / Manager:
-                for approver_f in (
+                    'applicant_id', 'user_id', 'create_uid',
                     'hr_officer_id', 'coach_id', 'parent_id', 'responsible_user_id',
-                    'assigned_to', 'approver_id', 'reviewer_id', 'manager_id', 'line_manager_id'
+                    'assigned_to', 'approver_id', 'reviewer_id', 'manager_id', 'line_manager_id',
                 ):
-                    if hasattr(rec, approver_f):
-                        val = getattr(rec, approver_f)
+                    if hasattr(rec_sudo, field_name):
+                        val = getattr(rec_sudo, field_name)
                         if hasattr(val, 'partner_id') and val.partner_id:
                             direct_partner_ids.add(val.partner_id.id)
                         elif hasattr(val, 'user_id') and val.user_id and val.user_id.partner_id:

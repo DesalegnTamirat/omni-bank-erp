@@ -195,7 +195,7 @@
                 <filter name="completed_tasks" string="Completed Tasks" domain="[('is_closed', '=', True)]"/>
                 <separator/>
                 <filter name="blocked_tasks" string="Blocked Tasks" domain="[('is_blocked', '=', True)]"/>
-                <filter name="high_priority" string="High Priority" domain="[('priority', 'in', ['2', '3'])]"/>
+                <filter name="high_priority" string="High Priority" domain="[('priority', 'in', ['4', '5'])]"/>
                 <separator/>
                 <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
                 <group>

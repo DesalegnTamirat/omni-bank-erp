@@ -394,4 +394,64 @@
                ]"/>
     </record>
 
+    <!-- ========================================================== -->
+    <!-- RECORD RULES: SUPERVISOR FEEDBACK                          -->
+    <!-- ========================================================== -->
+
+    <!-- Employee: Read and reply to feedback given to themselves (Submitted / Employee Replied) -->
+    <record id="rule_supervisor_feedback_user" model="ir.rule">
+        <field name="name">Supervisor Feedback: Employee (Own Read and Reply)</field>
+        <field name="model_id" ref="model_supervisor_feedback"/>
+        <field name="domain_force">
+            ['&amp;', '|', '|',
+                ('employee_id.user_id', '=', user.id),
+                ('employee_id', '=', user.employee_id.id),
+                ('employee_id', 'in', user.employee_ids.ids),
+                ('state', 'in', ['submitted', 'replied'])
+            ]
+        </field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+        <field name="groups"
+               eval="[(4, ref('group_performance_user'))]"/>
+    </record>
+
+    <!-- Manager: Read/Write/Create/Unlink ONLY for subordinates whose parent_id or coach_id is the manager -->
+    <record id="rule_supervisor_feedback_manager" model="ir.rule">
+        <field name="name">Supervisor Feedback: Manager (Subordinates Only)</field>
+        <field name="model_id" ref="model_supervisor_feedback"/>
+        <field name="domain_force">
+            ['&amp;', '&amp;',
+                ('employee_id', '!=', user.employee_id.id),
+                ('employee_id', 'not in', user.employee_ids.ids),
+                '|', '|', '|',
+                    ('employee_id.parent_id.user_id', '=', user.id),
+                    ('employee_id.parent_id', 'in', user.employee_ids.ids),
+                    ('employee_id.coach_id.user_id', '=', user.id),
+                    ('employee_id.coach_id', 'in', user.employee_ids.ids)
+            ]
+        </field>
+        <field name="groups"
+               eval="[(4, ref('group_performance_manager'))]"/>
+    </record>
+
+    <!-- HR, Planning & Admin: Read-only audit access (create/write still requires manager coach/parent relationship) -->
+    <record id="rule_supervisor_feedback_hr_admin" model="ir.rule">
+        <field name="name">Supervisor Feedback: HR, Planning &amp; Admin (Read All)</field>
+        <field name="model_id" ref="model_supervisor_feedback"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+        <field name="groups"
+               eval="[
+                   (4, ref('group_performance_planning')),
+                   (4, ref('group_performance_hr')),
+                   (4, ref('group_performance_admin'))
+               ]"/>
+    </record>
+
 </odoo>

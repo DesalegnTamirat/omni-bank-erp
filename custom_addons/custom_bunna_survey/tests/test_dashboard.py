@@ -50,3 +50,35 @@ class TestBunnaSurveyDashboard(TransactionCase):
             survey_id=self.survey.id, period='30d')
         self.assertEqual(data['survey_kpis']['total_surveys'], 1)
         self.assertEqual(data['survey_kpis']['total_assigned'], 1)
+
+    def test_public_link_responses_reported_separately(self):
+        self.env['survey.user_input'].create({'survey_id': self.survey.id, 'state': 'done'})
+        data = self.env['bunna.survey.dashboard'].with_user(self.user).get_dashboard_data(
+            survey_id=self.survey.id)
+        self.assertEqual(data['survey_kpis']['public_responses'], 1)
+        self.assertEqual(data['survey_kpis']['total_assigned'], 1)
+        self.assertEqual(data['survey_kpis']['completed_count'], 0)
+
+    def test_anonymous_small_group_is_hidden(self):
+        anon = self.env['survey.survey'].create({
+            'title': 'Anonymous Pulse', 'bunna_survey_type': 'anonymous',
+            'bunna_min_group_size': 5,
+            'bunna_target_department_ids': [(6, 0, self.dept.ids)],
+        })
+        anon.action_bunna_assign()
+        self.env['bunna.survey.participation'].sudo().search(
+            [('survey_id', '=', anon.id)]).write({'state': 'completed'})
+        data = self.env['bunna.survey.dashboard'].with_user(self.user).get_dashboard_data(
+            survey_id=anon.id)
+        self.assertTrue(data['survey_kpis']['has_small_group'])
+        # Overall progress stays visible, only the department split is hidden.
+        self.assertEqual(data['survey_kpis']['completed_count'], 1)
+        self.assertEqual(data['department_participation'], [])
+
+    def test_deadline_change_updates_assignments(self):
+        self.survey.write({'bunna_deadline': '2031-01-31'})
+        inputs = self.env['survey.user_input'].sudo().search([
+            ('survey_id', '=', self.survey.id), ('bunna_assigned', '=', True)])
+        self.assertTrue(inputs)
+        for rec in inputs:
+            self.assertEqual(str(rec.bunna_deadline), '2031-01-31')

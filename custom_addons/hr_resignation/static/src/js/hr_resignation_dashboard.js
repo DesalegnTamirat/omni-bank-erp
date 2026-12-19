@@ -272,11 +272,17 @@ export class HrResignationDashboard extends Component {
             res_model = "hr.resignation.settlement";
             domain = [['state', 'in', ['draft', 'waiting_audit']]];
             name = "Settlement In Progress";
+        } else if (type === 'liability_due') {
+            domain = [['id', 'in', this.state.stats.liability_due_ids || []]];
+            name = "Liability Due (Employee Owes Bank)";
+        } else if (type === 'partial_od') {
+            domain = [['id', 'in', this.state.stats.partial_od_ids || []]];
+            name = "Partial Payment (Remaining OD Left)";
         } else if (type === 'payment_completed') {
-            domain = [['state', '=', 'settled']];
+            domain = [['id', 'in', this.state.stats.payment_completed_ids || []]];
             name = "Payment Completed";
         } else if (type === 'completed') {
-            domain = [['state', '=', 'completed']];
+            domain = [['id', 'in', this.state.stats.completed_ids || []]];
             name = "Completed Requests";
         } else if (type === 'waiting_payment') {
             res_model = "hr.resignation.settlement";

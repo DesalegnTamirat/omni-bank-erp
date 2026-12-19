@@ -10,9 +10,34 @@ class PmProject(models.Model):
     _order = 'sequence, date_start desc, id desc'
 
     name = fields.Char(string='Project Name', required=True, tracking=True)
+    short_name = fields.Char(string='Short Name', tracking=True, help='Abbreviated project name used in auto-generated Progress Update titles.')
     code = fields.Char(string='Project Code / Reference', readonly=True, copy=False, default=lambda self: _('New'))
     sequence = fields.Integer(string='Sequence', default=10)
     initiative_id = fields.Many2one('pm.initiative', string='Initiative / Program', tracking=True)
+    initiative_weight = fields.Float(
+        string='Weight in Initiative (%)',
+        default=0.0,
+        tracking=True,
+        help='Percentage contribution of this project to its parent Initiative (total across all projects in one Initiative cannot exceed 100%).',
+    )
+
+    @api.constrains('initiative_weight', 'initiative_id', 'status')
+    def _check_initiative_weight(self):
+        for rec in self:
+            if rec.initiative_weight < 0.0:
+                raise ValidationError(_(
+                    "Project '%s': Weight in Initiative (%.2f%%) cannot be negative."
+                ) % (rec.name, rec.initiative_weight))
+            if rec.initiative_id and rec.status != 'cancelled':
+                sibling_projects = self.env['pm.project'].search([
+                    ('initiative_id', '=', rec.initiative_id.id),
+                    ('status', '!=', 'cancelled'),
+                ])
+                total_weight = sum(p.initiative_weight for p in sibling_projects)
+                if round(total_weight, 2) > 100.0:
+                    raise ValidationError(_(
+                        "Project '%s': Total project weight under Initiative '%s' is %.2f%%, which exceeds 100%%!"
+                    ) % (rec.name, rec.initiative_id.name, total_weight))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -111,11 +136,13 @@ class PmProject(models.Model):
     is_health_manual = fields.Boolean(string='Manual Health Override', default=False)
 
     priority = fields.Selection([
-        ('0', 'Low'),
-        ('1', 'Normal'),
-        ('2', 'High'),
-        ('3', 'Urgent')
-    ], string='Priority', default='1')
+        ('0', 'None'),
+        ('1', 'Low'),
+        ('2', 'Normal'),
+        ('3', 'Medium'),
+        ('4', 'High'),
+        ('5', 'Urgent')
+    ], string='Priority', default='2')
     
     color = fields.Integer(default=0)
     active = fields.Boolean(string='Active', default=True)
@@ -233,6 +260,7 @@ class PmProject(models.Model):
     progress_update_count = fields.Integer(string='Updates Count', compute='_compute_progress_update_count')
     test_execution_count = fields.Integer(string='Test Executions Count', compute='_compute_test_execution_count')
     progress_rate = fields.Float(string='Progress (%)', compute='_compute_task_stats', store=True)
+    expected_progress_rate = fields.Float(string='Expected Progress (%)', compute='_compute_expected_progress_rate', store=True)
     effort_variance = fields.Float(
         string='Effort Variance (%)',
         compute='_compute_effort_variance',
@@ -487,6 +515,59 @@ class PmProject(models.Model):
             else:
                 rec.progress_rate = 0.0
 
+    @api.depends(
+        'date_end',
+        'milestone_ids', 'milestone_ids.expected_progress_rate', 'milestone_ids.weight',
+        'deliverable_ids', 'deliverable_ids.expected_progress_rate', 'deliverable_ids.weight',
+        'task_ids', 'task_ids.date_deadline', 'task_ids.weight',
+    )
+    def _compute_expected_progress_rate(self):
+        today = fields.Date.today()
+        for rec in self:
+            if rec.date_end and rec.date_end < today:
+                rec.expected_progress_rate = 100.0
+            elif rec.milestone_ids:
+                total_m_weight = sum(m.weight for m in rec.milestone_ids)
+                if total_m_weight > 0:
+                    rec.expected_progress_rate = sum(m.expected_progress_rate * m.weight for m in rec.milestone_ids) / total_m_weight
+                else:
+                    rec.expected_progress_rate = sum(m.expected_progress_rate for m in rec.milestone_ids) / len(rec.milestone_ids)
+            elif rec.deliverable_ids:
+                total_d_weight = sum(d.weight for d in rec.deliverable_ids)
+                if total_d_weight > 0:
+                    rec.expected_progress_rate = sum(d.expected_progress_rate * d.weight for d in rec.deliverable_ids) / total_d_weight
+                else:
+                    rec.expected_progress_rate = sum(d.expected_progress_rate for d in rec.deliverable_ids) / len(rec.deliverable_ids)
+            elif rec.task_ids:
+                total_t_weight = sum(t.weight for t in rec.task_ids)
+                if total_t_weight > 0:
+                    rec.expected_progress_rate = sum(
+                        (100.0 if t.date_deadline and t.date_deadline < today else 0.0) * t.weight
+                        for t in rec.task_ids
+                    ) / total_t_weight
+                else:
+                    rec.expected_progress_rate = sum(
+                        (100.0 if t.date_deadline and t.date_deadline < today else 0.0)
+                        for t in rec.task_ids
+                    ) / len(rec.task_ids)
+            else:
+                rec.expected_progress_rate = 0.0
+
+    @api.model
+    def _cron_recompute_expected_progress(self):
+        """Refresh deadline-based expected progress bottom-up across all 5 portfolio levels."""
+        for model_name in (
+            'pm.deliverable',
+            'pm.milestone',
+            'pm.project',
+            'pm.initiative',
+            'pm.strategic.objective',
+        ):
+            records = self.env[model_name].with_context(active_test=False).search([])
+            if records:
+                records._compute_expected_progress_rate()
+        self.env.flush_all()
+
     @api.depends('task_count', 'closed_task_count', 'progress_rate', 'milestone_ids.state', 'milestone_ids.progress_rate')
     def _compute_project_status(self):
         for rec in self:
@@ -730,6 +811,17 @@ class PmProject(models.Model):
         elif proj_domain:
             task_domain.append(('id', '=', -1)) # No projects matched filters
 
+        # Strategic Objectives Data
+        obj_domain = [('initiative_ids', 'in', [int(initiative_id)])] if initiative_id else []
+        dashboard_objectives = self.env['pm.strategic.objective'].search(obj_domain)
+        total_strategic_objectives = len(dashboard_objectives)
+        objective_avg_progress = round(
+            sum(o.progress_rate for o in dashboard_objectives) / total_strategic_objectives, 1
+        ) if total_strategic_objectives else 0.0
+        objective_avg_expected = round(
+            sum(o.expected_progress_rate for o in dashboard_objectives) / total_strategic_objectives, 1
+        ) if total_strategic_objectives else 0.0
+
         # Strategic Initiatives Data
         init_domain = [('id', '=', int(initiative_id))] if initiative_id else []
         dashboard_initiatives = self.env['pm.initiative'].search(init_domain, order='date_start desc, id desc')
@@ -737,6 +829,7 @@ class PmProject(models.Model):
         active_initiatives = len(dashboard_initiatives.filtered(lambda i: i.state == 'in_progress'))
         achieved_initiatives = len(dashboard_initiatives.filtered(lambda i: i.state == 'achieved'))
         initiative_avg_progress = round(sum(i.progress_rate for i in dashboard_initiatives) / total_initiatives, 1) if total_initiatives else 0.0
+        initiative_avg_expected = round(sum(i.expected_progress_rate for i in dashboard_initiatives) / total_initiatives, 1) if total_initiatives else 0.0
 
         initiative_table = [{
             'id': i.id,
@@ -748,6 +841,7 @@ class PmProject(models.Model):
             'strategic_objective': ', '.join(i.strategic_objective_ids.mapped('name')) if i.strategic_objective_ids else 'Corporate Strategy',
             'project_count': i.project_count,
             'progress_rate': round(i.progress_rate, 1),
+            'expected_progress_rate': round(i.expected_progress_rate, 1),
             'date_start': str(i.date_start or ''),
             'date_end': str(i.date_end or ''),
         } for i in dashboard_initiatives]
@@ -775,6 +869,7 @@ class PmProject(models.Model):
 
         total_projects = len(projects)
         portfolio_progress = round(sum(p.progress_rate for p in projects) / total_projects, 1) if total_projects else 0.0
+        portfolio_expected_progress = round(sum(p.expected_progress_rate for p in projects) / total_projects, 1) if total_projects else 0.0
 
         health_counts = {
             'on_track': len(projects.filtered(lambda p: p.health_state in ('on_track', 'done'))),
@@ -816,7 +911,7 @@ class PmProject(models.Model):
             'impact': dict(r._fields['impact'].selection).get(r.impact, r.impact),
             'mitigation': r.mitigation or 'None documented',
             'status': r.status,
-            'owner_name': r.owner_id.exists().name if r.owner_id and r.owner_id.exists() else 'Unassigned'
+            'owner_name': r._get_owner_display_name()
         } for r in risks]
 
         # Upcoming & Overdue Tasks/Deliverables Table
@@ -849,7 +944,7 @@ class PmProject(models.Model):
             'assignees': ', '.join(t.user_ids.exists().mapped('name')) or 'Unassigned',
             'stage': t.stage_id.name if t.stage_id else 'Blocked',
             'date_deadline': str(t.date_deadline or 'No deadline'),
-            'priority': t.priority or '1',
+            'priority': t.priority or '2',
             'is_overdue': bool(t.date_deadline and t.date_deadline < today)
         } for t in blocked_tasks_list]
 
@@ -863,13 +958,17 @@ class PmProject(models.Model):
         return {
             'kpi': {
                 # Feedback Line 52: Row one order: Objectives, Initiatives, Projects, Health, Milestone, Deliverables
-                'total_strategic_objectives': self.env['pm.strategic.objective'].search_count([]),
+                'total_strategic_objectives': total_strategic_objectives,
+                'objective_avg_progress': objective_avg_progress,
+                'objective_avg_expected': objective_avg_expected,
                 'total_initiatives': total_initiatives,
                 'active_initiatives': active_initiatives,
                 'achieved_initiatives': achieved_initiatives,
                 'initiative_avg_progress': initiative_avg_progress,
+                'initiative_avg_expected': initiative_avg_expected,
                 'total_projects': total_projects,
                 'portfolio_progress': portfolio_progress,
+                'portfolio_expected_progress': portfolio_expected_progress,
                 'health_counts': health_counts,
                 'total_milestones': len(milestones),
                 'completed_milestones': len(milestones.filtered(lambda m: m.progress_rate >= 100.0 or m.state == 'completed')),
@@ -985,7 +1084,7 @@ class PmProject(models.Model):
             'assignees': ', '.join(t.user_ids.exists().mapped('name')) or (t.owner_id.exists().name if t.owner_id else 'Unassigned'),
             'date_deadline': str(t.date_deadline),
             'stage': t.stage_id.name if t.stage_id else 'In Progress',
-            'priority': t.priority or '1',
+            'priority': t.priority or '2',
         } for t in overdue_list]
 
         # Blocked tasks table
@@ -1002,7 +1101,7 @@ class PmProject(models.Model):
             'assignees': ', '.join(t.user_ids.exists().mapped('name')) or (t.owner_id.exists().name if t.owner_id else 'Unassigned'),
             'date_deadline': str(t.date_deadline or 'None'),
             'stage': t.stage_id.name if t.stage_id else 'Blocked',
-            'priority': t.priority or '1',
+            'priority': t.priority or '2',
         } for t in blocked_list]
 
         # Metadata for filters (Requester, Task owner, Task type)

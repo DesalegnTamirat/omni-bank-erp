@@ -9,8 +9,8 @@
         <field name="orientation">Portrait</field>
         <field name="margin_top">8</field>
         <field name="margin_bottom">10</field>
-        <field name="margin_left">10</field>
-        <field name="margin_right">10</field>
+        <field name="margin_left">9</field>
+        <field name="margin_right">9</field>
         <field name="header_line" eval="False"/>
         <field name="header_spacing">0</field>
         <field name="dpi">96</field>
@@ -35,272 +35,440 @@
             <t t-foreach="docs" t-as="doc">
                 <t t-call="web.basic_layout">
                     <style type="text/css">
-                        .page table.o_ignore_layout_styling::before {
-                            content: none !important;
-                            border: none !important;
+                        .stmt-page {
+                            padding: 4px 8px 10px 8px;
+                            font-family: 'DejaVu Sans', 'Helvetica Neue', Arial, sans-serif;
+                            color: #111827;
+                            font-size: 11px;
+                            line-height: 1.4;
                         }
-                        .page table.o_ignore_layout_styling,
-                        .page table.o_ignore_layout_styling thead,
-                        .page table.o_ignore_layout_styling tbody,
-                        .page table.o_ignore_layout_styling tr,
-                        .page table.o_ignore_layout_styling th,
-                        .page table.o_ignore_layout_styling td {
-                            border: 0 none !important;
-                            border-style: none !important;
-                            border-width: 0 !important;
-                            border-collapse: separate !important;
-                            border-spacing: 0 !important;
-                            outline: none !important;
-                            box-shadow: none !important;
+                        .stmt-page table {
+                            width: 100%;
+                            border-collapse: collapse !important;
+                            margin-bottom: 12px;
+                        }
+                        .stmt-page table,
+                        .stmt-page th,
+                        .stmt-page td {
+                            border-color: #d1d5db;
+                        }
+                        .stmt-info-table td {
+                            border: none !important;
+                            border-bottom: 1px solid #e5e7eb !important;
+                            padding: 5px 6px !important;
+                            font-size: 11px;
+                            vertical-align: middle;
+                        }
+                        .stmt-info-label {
+                            font-weight: 700;
+                            color: #374151;
+                            background-color: #f9fafb;
+                            width: 18%;
+                        }
+                        .stmt-info-val {
+                            color: #111827;
+                            font-weight: 500;
+                            width: 32%;
+                        }
+                        .stmt-section-title {
+                            margin: 12px 0 6px 0;
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: #800020;
+                            border-bottom: 2px solid #800020;
+                            padding-bottom: 3px;
+                            text-transform: uppercase;
+                            letter-spacing: 0.4px;
+                        }
+                        .stmt-grid th {
+                            background-color: #f3f4f6 !important;
+                            color: #111827 !important;
+                            font-weight: 700 !important;
+                            padding: 6px 7px !important;
+                            border: 1px solid #cbd5e1 !important;
+                            font-size: 10.5px;
+                        }
+                        .stmt-grid td {
+                            padding: 5px 7px !important;
+                            border: 1px solid #e2e8f0 !important;
+                            color: #111827;
+                            font-size: 10.5px;
+                            vertical-align: top;
+                        }
+                        .stmt-num {
+                            text-align: right !important;
+                            font-weight: 600;
+                            font-variant-numeric: tabular-nums;
+                            white-space: nowrap;
+                            color: #111827;
+                        }
+                        .stmt-summary-row td {
+                            background-color: #f8fafc !important;
+                            font-weight: 700 !important;
+                            color: #111827 !important;
+                            border-top: 1.5px solid #94a3b8 !important;
+                            border-bottom: 1.5px solid #94a3b8 !important;
+                        }
+                        .stmt-net-row td {
+                            background-color: #fdf2f4 !important;
+                            font-weight: 700 !important;
+                            color: #800020 !important;
+                            border-top: 2px solid #800020 !important;
+                            border-bottom: 2px solid #800020 !important;
                         }
                     </style>
-                    <div class="page" style="padding: 4px 12px 8px 12px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #333333; font-size: 13px;">
+                    <div class="page stmt-page">
                         <t t-set="emp" t-value="doc.employee_id.sudo()"/>
-                        
-                        <!-- Header Section (Borderless div layout to avoid Odoo table box borders) -->
-                        <div style="width: 100%; overflow: hidden; border-bottom: 2px solid #800020; padding-bottom: 10px; margin-bottom: 14px;">
-                            <div style="float: left; width: 30%; text-align: left;">
-                                <t t-if="emp.company_id.logo">
-                                    <img t-att-src="image_data_uri(emp.company_id.logo)" style="max-height: 68px;" alt="Logo"/>
+                        <t t-set="res" t-value="doc.resignation_id.sudo()"/>
+                        <t t-set="comp" t-value="(emp and emp.company_id.sudo()) or doc.env.company.sudo()"/>
+                        <t t-set="signatory_title" t-value="(comp.signatory_job_id and comp.signatory_job_id.name) or comp.certificate_signatory_title or ''"/>
+                        <t t-set="type_labels" t-value="dict(doc.line_ids._fields['line_type'].selection) if doc.line_ids else {'earning': 'Entitlement', 'deduction': 'Deduction', 'tax': 'Tax', 'summary': 'Summary'}"/>
+                        <t t-set="rule_label" t-value="dict(doc._fields['net_posting_target'].selection).get(doc.net_posting_target, doc.net_posting_target or 'N/A')"/>
+                        <t t-set="cbs_status_label" t-value="dict(doc._fields['cbs_payment_status'].selection).get(doc.cbs_payment_status, doc.cbs_payment_status or 'Not Posted')"/>
+                        <t t-set="od_status_label" t-value="dict(doc._fields['od_recovery_status'].selection).get(doc.od_recovery_status, doc.od_recovery_status or 'N/A')"/>
+
+                        <!-- Header Section -->
+                        <div style="width: 100%; overflow: hidden; border-bottom: 2px solid #800020; padding-bottom: 8px; margin-bottom: 12px;">
+                            <div style="float: left; width: 28%; text-align: left;">
+                                <t t-if="comp and comp.logo">
+                                    <img t-att-src="image_data_uri(comp.logo)" style="max-height: 64px;" alt="Logo"/>
                                 </t>
                                 <t t-else="">
-                                    <img src="/hr_resignation/static/src/img/bunna_logo.png" style="max-height: 68px;" alt="Logo"/>
+                                    <img src="/hr_resignation/static/src/img/bunna_logo.png" style="max-height: 64px;" alt="Logo"/>
                                 </t>
                             </div>
-                            <div style="float: right; width: 70%; text-align: right; padding-top: 4px;">
-                                <h2 style="margin: 0; color: #800020; font-size: 20px; font-weight: bold; text-transform: uppercase;">
-                                    BUNNA BANK S.C.
+                            <div style="float: right; width: 72%; text-align: right; padding-top: 2px;">
+                                <h2 style="margin: 0; color: #800020; font-size: 18px; font-weight: 700; text-transform: uppercase;">
+                                    <t t-out="(comp and comp.name) or 'BUNNA BANK S.C.'"/>
                                 </h2>
-                                <p style="margin: 3px 0 0 0; color: #555555; font-size: 12px; font-weight: bold;">
-                                    Human Resources Management Directorate
-                                </p>
-                                <p style="margin: 2px 0 0 0; color: #777777; font-size: 11px;">
-                                    Employee Final Settlement Statement
+                                <t t-if="signatory_title">
+                                    <p style="margin: 3px 0 0 0; color: #1f2937; font-size: 11.5px; font-weight: 700;">
+                                        <t t-out="signatory_title"/>
+                                    </p>
+                                </t>
+                                <p style="margin: 3px 0 0 0; color: #374151; font-size: 11px;">
+                                    Reference: <strong><t t-out="(res and res.name) or ('SET-%s' % doc.id)"/></strong>
+                                    &amp;nbsp;|&amp;nbsp;
+                                    Status: <span style="background-color: #15803d; color: #ffffff; padding: 2px 7px; border-radius: 3px; font-weight: 700; font-size: 10px;">PAID</span>
                                 </p>
                             </div>
                         </div>
 
                         <!-- Statement Title -->
-                        <div style="text-align: center; margin-bottom: 14px;">
-                            <h3 style="margin: 0; font-size: 16px; font-weight: bold; text-transform: uppercase; color: #800020; letter-spacing: 1px;">
+                        <div style="text-align: center; margin-bottom: 10px;">
+                            <h3 style="margin: 0; font-size: 15px; font-weight: 700; text-transform: uppercase; color: #800020; letter-spacing: 0.6px;">
                                 FINAL SEPARATION SETTLEMENT STATEMENT
                             </h3>
                         </div>
 
-                        <!-- Employee Details -->
-                        <table style="width: 100%; margin-bottom: 20px; border-collapse: collapse; font-size: 12px;">
+                        <!-- Employee & Separation Context -->
+                        <table class="stmt-info-table">
                             <tr>
-                                <td style="width: 20%; padding: 5px 0; font-weight: bold; color: #666666;">Employee Name:</td>
-                                <td style="width: 30%; padding: 5px 0; border-bottom: 1px solid #e0e0e0; font-weight: bold;"><t t-out="emp.name"/></td>
-                                <td style="width: 5%;">&amp;nbsp;</td>
-                                <td style="width: 20%; padding: 5px 0; font-weight: bold; color: #666666;">Employee ID:</td>
-                                <td style="width: 25%; padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="emp.identification_id or emp.barcode or 'N/A'"/></td>
+                                <td class="stmt-info-label">Employee Name</td>
+                                <td class="stmt-info-val" style="font-weight: 700;"><t t-out="emp.name"/></td>
+                                <td class="stmt-info-label">Employee / CBS ID</td>
+                                <td class="stmt-info-val"><t t-out="emp.employee_identification or emp.identification_id or emp.barcode or 'N/A'"/></td>
                             </tr>
                             <tr>
-                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">Job Position:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="emp.job_id.name or 'N/A'"/></td>
-                                <td>&amp;nbsp;</td>
-                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">Department:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="emp.department_id.name or 'N/A'"/></td>
+                                <td class="stmt-info-label">Job Position</td>
+                                <td class="stmt-info-val"><t t-out="emp.job_id.name or 'N/A'"/></td>
+                                <td class="stmt-info-label">Department</td>
+                                <td class="stmt-info-val"><t t-out="emp.department_id.name or 'N/A'"/></td>
                             </tr>
                             <tr>
-                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">Date Joined:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="emp.start_date"/></td>
-                                <td>&amp;nbsp;</td>
-                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">Resignation Requested:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.resignation_id.application_date"/></td>
+                                <td class="stmt-info-label">Date Joined</td>
+                                <td class="stmt-info-val"><t t-out="doc.joined_date or emp.start_date or 'N/A'"/></td>
+                                <td class="stmt-info-label">Request Date</td>
+                                <td class="stmt-info-val"><t t-out="(res and res.application_date) or 'N/A'"/></td>
                             </tr>
                             <tr>
-                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">Separation Reason:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.separation_reason or doc.resignation_id.resignation_type_id.name"/></td>
-                                <td>&amp;nbsp;</td>
-                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">Last Working Day:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0; font-weight: bold; color: #800020;">
-                                    <t t-out="doc.resignation_id.release_date or doc.resignation_id.expected_last_day"/>
+                                <td class="stmt-info-label">Separation Reason</td>
+                                <td class="stmt-info-val"><t t-out="doc.separation_reason or (res and res.resignation_type_id.name) or 'N/A'"/></td>
+                                <td class="stmt-info-label">Release Date</td>
+                                <td class="stmt-info-val" style="font-weight: 700; color: #800020;">
+                                    <t t-out="(res and (res.release_date or res.expected_last_day)) or doc.settlement_date or 'N/A'"/>
                                 </td>
                             </tr>
                             <tr>
-                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">Years of Service:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.service_duration_display or ('%.2f Years' % (doc.service_years or 0.0))"/></td>
-                                <td>&amp;nbsp;</td>
-                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">PF Service Period:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.service_duration_display or ('%.2f Years' % (doc.service_years or 0.0))"/></td>
+                                <td class="stmt-info-label">Years of Service</td>
+                                <td class="stmt-info-val"><t t-out="doc.service_duration_display or ('%.2f Years' % (doc.service_years or 0.0))"/></td>
+                                <td class="stmt-info-label">Notice Period Served</td>
+                                <td class="stmt-info-val">
+                                    <t t-if="res and res.notice_period_accepted == 'yes'">Yes</t>
+                                    <t t-elif="res and res.notice_period_accepted == 'no'"><strong style="color: #b91c1c;">No (1-Month Notice Liability)</strong></t>
+                                    <t t-else="">N/A</t>
+                                </td>
                             </tr>
                         </table>
 
-                        <!-- Entitlements & Benefits Table -->
-                        <h4 style="margin: 15px 0 8px 0; color: #800020; border-bottom: 1px solid #800020; padding-bottom: 3px;">1. Entitlements &amp; Benefits</h4>
-                        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 12px;">
+                        <!-- Section 1: Complete Settlement Breakdown -->
+                        <h4 class="stmt-section-title">1. Settlement Breakdown</h4>
+                        <table class="stmt-grid">
                             <thead>
-                                <tr style="background-color: #f9f9f9; border-bottom: 2px solid #dddddd;">
-                                    <th style="text-align: left; padding: 8px; width: 60%;">Description</th>
-                                    <th style="text-align: left; padding: 8px; width: 15%;">Status</th>
-                                    <th style="text-align: right; padding: 8px; width: 25%;">Amount (ETB)</th>
+                                <tr>
+                                    <th style="text-align: left; width: 24%;">Description</th>
+                                    <th style="text-align: left; width: 10%;">Type</th>
+                                    <th style="text-align: right; width: 14%;">Amount (ETB)</th>
+                                    <th style="text-align: left; width: 14%;">Account</th>
+                                    <th style="text-align: left; width: 12%;">Flag</th>
+                                    <th style="text-align: left; width: 26%;">Notes</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr style="border-bottom: 1px solid #eeeeee;">
-                                    <td style="padding: 8px; font-weight: bold;">Provident Fund Benefit (CBS Staged Account)</td>
-                                    <td style="padding: 8px;">
-                                        <t t-if="doc.pf_eligible">Eligible</t>
-                                        <t t-else="">Not Eligible</t>
-                                    </td>
-                                    <td style="padding: 8px; text-align: right;">
-                                        <t t-out="'{:,.2f}'.format(doc.pf_amount or 0.0)"/>
-                                    </td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid #eeeeee;">
-                                    <td style="padding: 8px; font-weight: bold;">Severance Pay</td>
-                                    <td style="padding: 8px;">
-                                        <t t-if="doc.severance_eligible">Eligible</t>
-                                        <t t-else="">Not Eligible</t>
-                                    </td>
-                                    <td style="padding: 8px; text-align: right;">
-                                        <t t-out="'{:,.2f}'.format(doc.severance_amount or 0.0)"/>
-                                    </td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid #eeeeee;">
-                                    <td style="padding: 8px; font-weight: bold;">Accrued Unutilized Leave Pay</td>
-                                    <td style="padding: 8px;">
-                                        <t t-set="leave_days" t-value="((doc.resignation_id.total_accrued_leave or 0.0) + (doc.resignation_id.total_scheduled_leave or 0.0)) if doc.resignation_id else 0.0"/>
-                                        <t t-out="'%.2f' % leave_days"/> Days
-                                    </td>
-                                    <td style="padding: 8px; text-align: right;">
-                                        <t t-out="'{:,.2f}'.format(doc.accrued_leave_pay or 0.0)"/>
-                                    </td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid #eeeeee;">
-                                    <td style="padding: 8px; font-weight: bold;">Remaining Salary (Prorated)</td>
-                                    <td style="padding: 8px;">Completed</td>
-                                    <td style="padding: 8px; text-align: right;">
-                                        <t t-out="'{:,.2f}'.format(doc.remaining_salary or 0.0)"/>
-                                    </td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid #eeeeee;">
-                                    <td style="padding: 8px; font-weight: bold;">Other Separation Benefits</td>
-                                    <td style="padding: 8px;">Calculated</td>
-                                    <td style="padding: 8px; text-align: right;">
-                                        <t t-out="'{:,.2f}'.format(doc.other_benefits or 0.0)"/>
-                                    </td>
-                                </tr>
-                                <tr style="background-color: #f2f2f2; font-weight: bold; border-top: 2px solid #cccccc; border-bottom: 2px solid #cccccc;">
-                                    <td colspan="2" style="padding: 8px; text-align: left;">Gross Entitlement Total:</td>
-                                    <td style="padding: 8px; text-align: right; color: #800020;">
-                                        <t t-out="'{:,.2f}'.format(doc.total_payment or 0.0)"/>
-                                    </td>
-                                </tr>
+                                <t t-foreach="doc.line_ids.sorted(key=lambda l: (l.sequence, l.id))" t-as="line">
+                                    <t t-set="is_sum" t-value="line.line_type == 'summary'"/>
+                                    <t t-set="is_net" t-value="is_sum and (line.name or '').strip().lower() == 'net payment'"/>
+                                    <tr t-att-class="'stmt-net-row' if is_net else ('stmt-summary-row' if is_sum else '')">
+                                        <td><t t-out="line.name"/></td>
+                                        <td><t t-out="type_labels.get(line.line_type, line.line_type)"/></td>
+                                        <td class="stmt-num"><t t-out="'{:,.2f}'.format(line.amount or 0.0)"/></td>
+                                        <td style="font-variant-numeric: tabular-nums; white-space: nowrap;"><t t-out="line.account or ''"/></td>
+                                        <td><t t-out="line.flag or ''"/></td>
+                                        <td style="color: #374151;"><t t-out="line.notes or ''"/></td>
+                                    </tr>
+                                </t>
                             </tbody>
                         </table>
 
-                        <!-- Deductions Table -->
-                        <h4 style="margin: 15px 0 8px 0; color: #800020; border-bottom: 1px solid #800020; padding-bottom: 3px;">2. Deductions &amp; Liabilities Offset</h4>
-                        <table style="width: 100%; border-collapse: collapse; margin-bottom: 25px; font-size: 12px;">
-                            <thead>
-                                <tr style="background-color: #f9f9f9; border-bottom: 2px solid #dddddd;">
-                                    <th style="text-align: left; padding: 8px; width: 60%;">Description</th>
-                                    <th style="text-align: left; padding: 8px; width: 15%;">Authorization</th>
-                                    <th style="text-align: right; padding: 8px; width: 25%;">Amount (ETB)</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr style="border-bottom: 1px solid #eeeeee;">
-                                    <td style="padding: 8px; font-weight: bold;">Outstanding Staff Loans, RSSA &amp; Guarantees Deductions</td>
-                                    <td style="padding: 8px;">
-                                        <t t-if="doc.settlement_authorized">Authorized</t>
-                                        <t t-else="">Not Authorized</t>
-                                    </td>
-                                    <td style="padding: 8px; text-align: right;">
-                                        <t t-out="'{:,.2f}'.format(doc.outstanding_debt_deduction or 0.0)"/>
-                                    </td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid #eeeeee;">
-                                    <td style="padding: 8px; font-weight: bold;">Income Tax Deduction</td>
-                                    <td style="padding: 8px;">Applicable</td>
-                                    <td style="padding: 8px; text-align: right;">
-                                        <t t-out="'{:,.2f}'.format(doc.income_tax_deduction or 0.0)"/>
-                                    </td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid #eeeeee;">
-                                    <td style="padding: 8px; font-weight: bold;">Pension Deduction</td>
-                                    <td style="padding: 8px;">Applicable</td>
-                                    <td style="padding: 8px; text-align: right;">
-                                        <t t-out="'{:,.2f}'.format(doc.pension_deduction or 0.0)"/>
-                                    </td>
-                                </tr>
-                                <tr style="background-color: #f2f2f2; font-weight: bold; border-top: 2px solid #cccccc; border-bottom: 2px solid #cccccc;">
-                                    <td colspan="2" style="padding: 8px; text-align: left;">Total Deductions:</td>
-                                    <td style="padding: 8px; text-align: right;">
-                                        <t t-set="total_deductions" t-value="(doc.outstanding_debt_deduction if doc.settlement_authorized else 0.0) + (doc.income_tax_deduction or 0.0) + (doc.pension_deduction or 0.0)"/>
-                                        <t t-out="'{:,.2f}'.format(total_deductions)"/>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-
-                        <!-- Net Payable Summary -->
-                        <div style="background-color: #800020; color: #ffffff; padding: 10px 12px; font-size: 14px; font-weight: bold; border-radius: 4px; overflow: hidden; margin-bottom: 18px;">
-                            <div style="float: left; width: 60%; text-align: left;">
-                                NET PAYABLE AMOUNT TO EMPLOYEE:
+                        <!-- Net Settlement Summary Banner -->
+                        <div style="background-color: #800020; color: #ffffff; padding: 9px 12px; font-size: 13px; font-weight: 700; border-radius: 4px; overflow: hidden; margin-bottom: 12px;">
+                            <div style="float: left; width: 62%; text-align: left;">
+                                <t t-if="(doc.net_payment or 0.0) &lt; -0.005">NET EMPLOYEE LIABILITY / SHORTFALL:</t>
+                                <t t-else="">NET SETTLEMENT AMOUNT:</t>
                             </div>
-                            <div style="float: right; width: 40%; text-align: right; font-size: 16px;">
+                            <div style="float: right; width: 38%; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums;">
                                 ETB <t t-out="'{:,.2f}'.format(doc.net_payment or 0.0)"/>
                             </div>
                         </div>
 
-                        <!-- Settlement Audit & Approval Logs -->
-                        <div style="margin-top: 16px; page-break-inside: avoid;">
-                            <h4 style="margin: 0 0 6px 0; font-size: 12px; color: #800020; border-bottom: 1px solid #800020; padding-bottom: 3px; text-transform: uppercase;">
-                                3. Audit &amp; Processing Logs
-                            </h4>
-                            <table style="width: 100%; border-collapse: collapse; font-size: 10.5px;">
+                        <!-- Section 2: Paid vs Not Paid / Remaining Details -->
+                        <div style="page-break-inside: avoid;">
+                            <h4 class="stmt-section-title">2. Payment Execution &amp; Outstanding Balances</h4>
+
+                            <!-- 2A. Disbursed / Settled -->
+                            <table class="stmt-grid" style="margin-bottom: 8px;">
                                 <thead>
-                                    <tr style="background-color: #f9f9f9; border-bottom: 1px solid #dddddd;">
-                                        <th style="text-align: left; padding: 5px 8px; width: 34%;">Stage / Action</th>
-                                        <th style="text-align: left; padding: 5px 8px; width: 38%;">Performed By</th>
-                                        <th style="text-align: right; padding: 5px 8px; width: 28%;">Date &amp; Time</th>
+                                    <tr>
+                                        <th colspan="4" style="text-align: left; background-color: #dcfce7 !important; color: #166534 !important;">
+                                            Disbursed &amp; CBS Settlement Details
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td style="width: 25%; font-weight: 700; color: #374151; background-color: #f9fafb;">Payment Rule Applied</td>
+                                        <td style="width: 25%;"><t t-out="rule_label"/></td>
+                                        <td style="width: 25%; font-weight: 700; color: #374151; background-color: #f9fafb;">CBS Payment Status</td>
+                                        <td style="width: 25%;"><strong><t t-out="cbs_status_label"/></strong></td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">Paid to Salary Account</td>
+                                        <td class="stmt-num" style="text-align: left !important;">ETB <t t-out="'{:,.2f}'.format(doc.journal_posted_salary or 0.0)"/></td>
+                                        <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">Paid / Offset to OD Loan</td>
+                                        <td class="stmt-num" style="text-align: left !important;">
+                                            ETB <t t-out="'{:,.2f}'.format(doc.journal_posted_od or 0.0)"/>
+                                            <t t-if="doc.cbs_od_account"> (A/C: <t t-out="doc.cbs_od_account"/>)</t>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">CBS Transaction ID / Date</td>
+                                        <td>
+                                            <t t-out="doc.cbs_tran_id or 'N/A'"/>
+                                            <t t-if="doc.cbs_tran_date"> (<t t-out="doc.cbs_tran_date"/>)</t>
+                                        </td>
+                                        <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">CBS Request Ref / Posted</td>
+                                        <td>
+                                            <t t-out="doc.cbs_request_ref or 'N/A'"/>
+                                            <t t-if="doc.cbs_posted_amount"> (ETB <t t-out="'{:,.2f}'.format(doc.cbs_posted_amount)"/> / <t t-out="doc.cbs_leg_count or 0"/> legs)</t>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">Provident Fund (Staged CBS)</td>
+                                        <td colspan="3">
+                                            <t t-if="doc.pf_eligible == 'yes'">
+                                                <strong>Eligible — ETB <t t-out="'{:,.2f}'.format(doc.pf_amount or 0.0)"/></strong>
+                                                <t t-if="doc.cbs_pf_account"> (CBS PF A/C: <t t-out="doc.cbs_pf_account"/> — held separately in CBS PF account)</t>
+                                            </t>
+                                            <t t-else="">
+                                                Not Eligible (ETB 0.00<t t-if="doc.pf_ineligible_reason"> — <t t-out="doc.pf_ineligible_reason"/></t>)
+                                            </t>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+
+                            <!-- 2B. Outstanding / Non-Payable -->
+                            <table class="stmt-grid">
+                                <thead>
+                                    <tr>
+                                        <th colspan="4" style="text-align: left; background-color: #fef3c7 !important; color: #92400e !important;">
+                                            Outstanding Balances &amp; Non-Payable Items
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td style="width: 25%; font-weight: 700; color: #374151; background-color: #f9fafb;">Initial OD Loan Balance</td>
+                                        <td class="stmt-num" style="width: 25%; text-align: left !important;">ETB <t t-out="'{:,.2f}'.format(doc.journal_initial_od or 0.0)"/></td>
+                                        <td style="width: 25%; font-weight: 700; color: #374151; background-color: #f9fafb;">Remaining Unpaid OD Loan</td>
+                                        <td class="stmt-num" style="width: 25%; text-align: left !important; color: #800020;">
+                                            ETB <t t-out="'{:,.2f}'.format(doc.journal_unpaid_od or 0.0)"/>
+                                            (<t t-out="od_status_label"/>)
+                                        </td>
+                                    </tr>
+                                    <t t-if="doc.od_subsequent_covered or doc.od_clearance_verified_date">
+                                        <tr>
+                                            <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">CBS OD Clearance Check</td>
+                                            <td colspan="3">
+                                                <t t-if="doc.od_subsequent_covered"><strong style="color: #15803d;">Covered in CBS</strong></t>
+                                                <t t-else="">Live CBS Balance: ETB <t t-out="'{:,.2f}'.format(doc.od_verified_live_balance or 0.0)"/></t>
+                                                <t t-if="doc.od_clearance_notes"> — <t t-out="doc.od_clearance_notes"/></t>
+                                            </td>
+                                        </tr>
+                                    </t>
+                                    <t t-if="(doc.journal_staff_receivable or 0.0) &gt;= 0.01 or (doc.employee_liability_remaining or 0.0) &gt;= 0.01 or doc.liability_subsequent_settled or (res and (res.liability or 0.0) &gt;= 0.01)">
+                                        <tr>
+                                            <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">Employee Liability / Shortfall</td>
+                                            <td class="stmt-num" style="text-align: left !important;">
+                                                Staff Revolving: ETB <t t-out="'{:,.2f}'.format(doc.journal_staff_receivable or 0.0)"/>
+                                                <t t-if="res and (res.liability or 0.0) &gt;= 0.01"> | Notice Liability: ETB <t t-out="'{:,.2f}'.format(res.liability or 0.0)"/></t>
+                                            </td>
+                                            <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">Liability Repayment Status</td>
+                                            <td>
+                                                <t t-if="doc.liability_subsequent_settled">
+                                                    <strong style="color: #15803d;">Settled</strong>
+                                                    <t t-if="doc.liability_settlement_notes"> — <t t-out="doc.liability_settlement_notes"/></t>
+                                                </t>
+                                                <t t-else="">
+                                                    <strong style="color: #b91c1c;">Remaining: ETB <t t-out="'{:,.2f}'.format(doc.employee_liability_remaining or 0.0)"/></strong>
+                                                </t>
+                                            </td>
+                                        </tr>
+                                    </t>
+                                    <t t-if="res and res.notice_period_accepted == 'no'">
+                                        <tr>
+                                            <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">Salary &amp; Allowances (Not Paid)</td>
+                                            <td colspan="3" style="color: #b91c1c; font-weight: 600;">
+                                                Not Eligible (ETB 0.00) — Notice period not served; 1-month notice liability applies.
+                                            </td>
+                                        </tr>
+                                    </t>
+                                    <t t-if="doc.severance_eligible != 'yes'">
+                                        <tr>
+                                            <td style="font-weight: 700; color: #374151; background-color: #f9fafb;">Severance Pay (Not Paid)</td>
+                                            <td colspan="3">
+                                                Not Eligible (ETB 0.00<t t-if="doc.severance_ineligible_reason"> — <t t-out="doc.severance_ineligible_reason"/></t>)
+                                            </td>
+                                        </tr>
+                                    </t>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Section 3: Posted Journal Entries -->
+                        <t t-if="doc.journal_line_ids">
+                            <div style="page-break-inside: avoid;">
+                                <h4 class="stmt-section-title">3. Posted Journal Entries</h4>
+                                <table class="stmt-grid">
+                                    <thead>
+                                        <tr>
+                                            <th style="text-align: left; width: 22%;">Account</th>
+                                            <th style="text-align: center; width: 8%;">D/C</th>
+                                            <th style="text-align: right; width: 16%;">Amount (ETB)</th>
+                                            <th style="text-align: left; width: 28%;">Type</th>
+                                            <th style="text-align: left; width: 26%;">Remark</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="doc.journal_line_ids.sorted(key=lambda j: (j.sequence, j.id))" t-as="jline">
+                                            <tr>
+                                                <td style="font-variant-numeric: tabular-nums;"><t t-out="jline.account or ''"/></td>
+                                                <td style="text-align: center; font-weight: 700;"><t t-out="jline.flag"/></td>
+                                                <td class="stmt-num"><t t-out="'{:,.2f}'.format(jline.amount or 0.0)"/></td>
+                                                <td><t t-out="jline.entry_type or ''"/></td>
+                                                <td style="color: #374151;"><t t-out="jline.remark or ''"/></td>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                    <tfoot>
+                                        <tr class="stmt-summary-row">
+                                            <td colspan="2">Totals</td>
+                                            <td class="stmt-num">
+                                                D: <t t-out="'{:,.2f}'.format(doc.journal_total_debit or 0.0)"/> / C: <t t-out="'{:,.2f}'.format(doc.journal_total_credit or 0.0)"/>
+                                            </td>
+                                            <td colspan="2">&amp;nbsp;</td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </t>
+
+                        <!-- Section 4: Audit & Processing Logs -->
+                        <div style="page-break-inside: avoid;">
+                            <h4 class="stmt-section-title">4. Audit &amp; Processing Logs</h4>
+                            <table class="stmt-grid">
+                                <thead>
+                                    <tr>
+                                        <th style="text-align: left; width: 34%;">Stage / Action</th>
+                                        <th style="text-align: left; width: 38%;">Performed By</th>
+                                        <th style="text-align: right; width: 28%;">Date &amp; Time</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <t t-set="conf_user" t-value="doc.confirmed_by_id or doc.audited_by_id"/>
                                     <t t-set="conf_dt" t-value="doc.confirmed_date or doc.audited_date"/>
-                                    <tr style="border-bottom: 1px solid #eeeeee;">
-                                        <td style="padding: 5px 8px; font-weight: bold; color: #555555;">Processed (Calculated &amp; Submitted)</td>
-                                        <td style="padding: 5px 8px;"><t t-out="doc.processed_by_id.sudo().name if doc.processed_by_id else 'Pending'"/></td>
-                                        <td style="padding: 5px 8px; text-align: right;"><t t-out="context_timestamp(doc.processed_date).strftime('%Y-%m-%d %H:%M') if doc.processed_date else 'Pending'"/></td>
+                                    <tr>
+                                        <td style="font-weight: 700; color: #374151;">Processed (Calculated &amp; Submitted)</td>
+                                        <td><t t-out="doc.processed_by_id.sudo().name if doc.processed_by_id else 'Pending'"/></td>
+                                        <td style="text-align: right;"><t t-out="context_timestamp(doc.processed_date).strftime('%Y-%m-%d %H:%M') if doc.processed_date else 'Pending'"/></td>
                                     </tr>
-                                    <tr style="border-bottom: 1px solid #eeeeee;">
-                                        <td style="padding: 5px 8px; font-weight: bold; color: #555555;">Audited &amp; Confirmed</td>
-                                        <td style="padding: 5px 8px;"><t t-out="conf_user.sudo().name if conf_user else 'Pending'"/></td>
-                                        <td style="padding: 5px 8px; text-align: right;"><t t-out="context_timestamp(conf_dt).strftime('%Y-%m-%d %H:%M') if conf_dt else 'Pending'"/></td>
+                                    <tr>
+                                        <td style="font-weight: 700; color: #374151;">Audited &amp; Confirmed</td>
+                                        <td><t t-out="conf_user.sudo().name if conf_user else 'Pending'"/></td>
+                                        <td style="text-align: right;"><t t-out="context_timestamp(conf_dt).strftime('%Y-%m-%d %H:%M') if conf_dt else 'Pending'"/></td>
                                     </tr>
-                                    <tr style="border-bottom: 1px solid #eeeeee;">
-                                        <td style="padding: 5px 8px; font-weight: bold; color: #555555;">Payment Executed</td>
-                                        <td style="padding: 5px 8px;"><t t-out="doc.paid_by_id.sudo().name if doc.paid_by_id else 'Pending'"/></td>
-                                        <td style="padding: 5px 8px; text-align: right;"><t t-out="context_timestamp(doc.paid_date).strftime('%Y-%m-%d %H:%M') if doc.paid_date else 'Pending'"/></td>
+                                    <t t-if="doc.cbs_posted_by_id or doc.cbs_posted_date">
+                                        <tr>
+                                            <td style="font-weight: 700; color: #374151;">Posted to CBS</td>
+                                            <td><t t-out="doc.cbs_posted_by_id.sudo().name if doc.cbs_posted_by_id else 'System'"/></td>
+                                            <td style="text-align: right;"><t t-out="context_timestamp(doc.cbs_posted_date).strftime('%Y-%m-%d %H:%M') if doc.cbs_posted_date else 'N/A'"/></td>
+                                        </tr>
+                                    </t>
+                                    <tr>
+                                        <td style="font-weight: 700; color: #374151;">Payment Executed</td>
+                                        <td><t t-out="doc.paid_by_id.sudo().name if doc.paid_by_id else 'Pending'"/></td>
+                                        <td style="text-align: right;"><t t-out="context_timestamp(doc.paid_date).strftime('%Y-%m-%d %H:%M') if doc.paid_date else 'Pending'"/></td>
                                     </tr>
+                                    <t t-if="doc.liability_settled_by_id or doc.liability_settled_date">
+                                        <tr>
+                                            <td style="font-weight: 700; color: #374151;">Employee Liability Confirmed Settled</td>
+                                            <td><t t-out="doc.liability_settled_by_id.sudo().name if doc.liability_settled_by_id else 'N/A'"/></td>
+                                            <td style="text-align: right;"><t t-out="context_timestamp(doc.liability_settled_date).strftime('%Y-%m-%d %H:%M') if doc.liability_settled_date else 'N/A'"/></td>
+                                        </tr>
+                                    </t>
                                 </tbody>
                             </table>
 
                             <t t-if="doc.audit_log_ids">
-                                <h5 style="margin: 10px 0 4px 0; font-size: 11px; color: #800020; font-weight: bold;">Manual Adjustment Logs</h5>
-                                <table style="width: 100%; border-collapse: collapse; font-size: 10px;">
+                                <h5 style="margin: 8px 0 4px 0; font-size: 11px; color: #800020; font-weight: 700;">Manual Adjustment Logs</h5>
+                                <table class="stmt-grid">
                                     <thead>
-                                        <tr style="background-color: #f9f9f9; border-bottom: 1px solid #dddddd;">
-                                            <th style="text-align: left; padding: 4px 6px;">Item</th>
-                                            <th style="text-align: right; padding: 4px 6px;">Previous</th>
-                                            <th style="text-align: right; padding: 4px 6px;">New</th>
-                                            <th style="text-align: left; padding: 4px 6px;">Modified By</th>
-                                            <th style="text-align: left; padding: 4px 6px;">Justification</th>
+                                        <tr>
+                                            <th style="text-align: left;">Item</th>
+                                            <th style="text-align: right;">Previous</th>
+                                            <th style="text-align: right;">New</th>
+                                            <th style="text-align: left;">Modified By</th>
+                                            <th style="text-align: left;">Justification</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         <t t-foreach="doc.audit_log_ids" t-as="log">
-                                            <tr style="border-bottom: 1px solid #eeeeee;">
-                                                <td style="padding: 4px 6px; font-weight: bold;"><t t-out="log.item_name"/></td>
-                                                <td style="padding: 4px 6px; text-align: right;"><t t-out="'{:,.2f}'.format(log.old_amount or 0.0)"/></td>
-                                                <td style="padding: 4px 6px; text-align: right;"><t t-out="'{:,.2f}'.format(log.new_amount or 0.0)"/></td>
-                                                <td style="padding: 4px 6px;"><t t-out="log.user_id.sudo().name"/> (<t t-out="context_timestamp(log.timestamp).strftime('%Y-%m-%d %H:%M')"/>)</td>
-                                                <td style="padding: 4px 6px;"><t t-out="log.justification"/></td>
+                                            <tr>
+                                                <td style="font-weight: 700;"><t t-out="log.item_name"/></td>
+                                                <td class="stmt-num"><t t-out="'{:,.2f}'.format(log.old_amount or 0.0)"/></td>
+                                                <td class="stmt-num"><t t-out="'{:,.2f}'.format(log.new_amount or 0.0)"/></td>
+                                                <td><t t-out="log.user_id.sudo().name"/> (<t t-out="context_timestamp(log.timestamp).strftime('%Y-%m-%d %H:%M')"/>)</td>
+                                                <td><t t-out="log.justification"/></td>
                                             </tr>
                                         </t>
                                     </tbody>

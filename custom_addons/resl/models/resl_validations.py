@@ -15,6 +15,10 @@ _NON_PERMANENT_TERMS = {
 }
 
 
+def _no_employee_message():
+    return _("No employee specified.")
+
+
 class ReslValidations(models.AbstractModel):
     _name = 'resl.validations'
     _description = 'Shared validations for RESL Staff Loan flows (BRD 18.2 & 18.3)'
@@ -45,11 +49,11 @@ class ReslValidations(models.AbstractModel):
             ou = getattr(emp, fname, False)
             if ou:
                 return ou
-        Version = self.env.get('hr.version')
-        if Version is not None and 'operating_unit_id' in Version._fields \
-                and 'employee_id' in Version._fields:
-            order = 'date_version desc, id desc' if 'date_version' in Version._fields else 'id desc'
-            version = Version.sudo().search(
+        version_model = self.env.get('hr.version')
+        if version_model is not None and 'operating_unit_id' in version_model._fields \
+                and 'employee_id' in version_model._fields:
+            order = 'date_version desc, id desc' if 'date_version' in version_model._fields else 'id desc'
+            version = version_model.sudo().search(
                 [('employee_id', '=', emp.id), ('operating_unit_id', '!=', False)],
                 order=order, limit=1,
             )
@@ -72,7 +76,7 @@ class ReslValidations(models.AbstractModel):
         Returns (is_eligible: bool, reason: str or None).
         """
         if not employee:
-            return False, _("No employee specified.")
+            return False, _no_employee_message()
         emp = employee.sudo()
         ou = self.get_employee_operating_unit(emp)
         if not ou:
@@ -100,14 +104,14 @@ class ReslValidations(models.AbstractModel):
         Returns (is_eligible: bool, reason: str).
         """
         if not employee:
-            return False, _("No employee specified.")
+            return False, _no_employee_message()
 
         emp_id = employee.id
 
         # 1. Check disciplinary.action model
         try:
-            DisciplinaryAction = self.env['disciplinary.action'].sudo()
-            active_actions = DisciplinaryAction.search([
+            disciplinary_model = self.env['disciplinary.action'].sudo()
+            active_actions = disciplinary_model.search([
                 ('employee_name', '=', emp_id),
                 ('state', 'in', ['explain', 'submitted', 'action'])
             ], limit=1)
@@ -120,7 +124,7 @@ class ReslValidations(models.AbstractModel):
 
         # 2. Check discipline.action model
         try:
-            DisciplineAction = self.env['discipline.action'].sudo()
+            discipline_model = self.env['discipline.action'].sudo()
             today = fields.Date.context_today(self)
             domain = [
                 ('employee_name', '=', emp_id),
@@ -130,7 +134,7 @@ class ReslValidations(models.AbstractModel):
                 ('status', '=', 'approved'),
                 ('end_date', '>=', today)
             ]
-            active_penalties = DisciplineAction.search(domain, limit=1)
+            active_penalties = discipline_model.search(domain, limit=1)
             if active_penalties:
                 return False, _(
                     "Employee has an active or unexpired disciplinary penalty/investigation (%s)."
@@ -150,13 +154,13 @@ class ReslValidations(models.AbstractModel):
         Returns (is_eligible: bool, reason: str).
         """
         if not employee:
-            return False, _("No employee specified.")
+            return False, _no_employee_message()
 
         emp_id = employee.id
         today = fields.Date.context_today(self)
 
         try:
-            Leave = self.env['hr.leave'].sudo()
+            leave_model = self.env['hr.leave'].sudo()
         except KeyError:
             # hr_holidays (Time Off) not installed on this database.
             return True, ""
@@ -168,10 +172,10 @@ class ReslValidations(models.AbstractModel):
                 '|', ('date_to', '=', False), ('date_to', '>=', today),
                 ('holiday_status_id.name', 'ilike', 'suspen'),
             ]
-            state_field = 'state' if 'state' in Leave._fields else None
+            state_field = 'state' if 'state' in leave_model._fields else None
             if state_field:
                 domain.append(('state', 'in', ['validate', 'validate1']))
-            active_suspension = Leave.search(domain, limit=1)
+            active_suspension = leave_model.search(domain, limit=1)
             if active_suspension:
                 return False, _(
                     "Employee is currently on an active suspension (%s)."
@@ -213,8 +217,9 @@ class ReslValidations(models.AbstractModel):
             return contract.state in ('open', 'running', 'active')
         if hasattr(contract, 'active'):
             return bool(contract.active)
-        end_field = 'contract_date_end' if hasattr(contract, 'contract_date_end') else (
-            'date_end' if hasattr(contract, 'date_end') else None
+        end_field = next(
+            (name for name in ('contract_date_end', 'date_end') if hasattr(contract, name)),
+            None,
         )
         if end_field:
             end_date = getattr(contract, end_field, False)
@@ -234,25 +239,49 @@ class ReslValidations(models.AbstractModel):
         emp = employee.sudo()
         if 'is_permanent' in emp._fields:
             return _("is_permanent=%s") % bool(emp.is_permanent)
-        if 'employee_type' in emp._fields and emp.employee_type:
-            type_desc = emp.employee_type
-        else:
-            type_desc = None
+        not_set = _("not set")
+        type_desc = (emp.employee_type if 'employee_type' in emp._fields else None) or not_set
         contract = False
         if loan and hasattr(loan, '_get_latest_contract'):
             contract = loan._get_latest_contract(emp, sudo=True)
         if not contract:
-            return _("employee_type=%s, no contract on file") % (type_desc or _("not set"))
+            return _("employee_type=%s, no contract on file") % type_desc
         contract_type = getattr(contract, 'contract_type_id', False)
         if contract_type:
             contract_type_name = "%s (code: %s)" % (contract_type.name, getattr(contract_type, 'code', False) or '-')
         else:
-            contract_type_name = _("not set")
-        desc = _("employee_type=%s, contract type=%s") % (type_desc or _("not set"), contract_type_name)
-        trial_end = getattr(contract, 'trial_date_end', False) or getattr(contract, 'probation_end_date', False)
-        if trial_end and trial_end >= fields.Date.context_today(self):
+            contract_type_name = not_set
+        desc = _("employee_type=%s, contract type=%s") % (type_desc, contract_type_name)
+        if self._in_trial_period(contract):
+            trial_end = getattr(contract, 'trial_date_end', False) or getattr(contract, 'probation_end_date', False)
             desc += _(", still in trial/probation until %s") % trial_end
         return desc
+
+    @api.model
+    def _in_trial_period(self, contract):
+        """Odoo 19: hr.version uses 'trial_date_end'; older hr.contract used
+        'probation_end_date'. True while today is on/before that date."""
+        trial_end = getattr(contract, 'trial_date_end', False) or getattr(contract, 'probation_end_date', False)
+        return bool(trial_end) and trial_end >= fields.Date.context_today(self)
+
+    @api.model
+    def _resolve_latest_contract(self, emp, loan=None):
+        """The employee's current/latest contract (or hr.version in Odoo 19)."""
+        if loan and hasattr(loan, '_get_latest_contract'):
+            return loan._get_latest_contract(emp, sudo=True)
+        # Fallback when called without a loan record: mirror
+        # loan._get_latest_contract's Odoo 19 (hr.version) logic.
+        for fld in ('version_id', 'current_version_id'):
+            version = getattr(emp, fld, False)
+            if version:
+                return version
+        for fld in ('version_ids', 'contract_ids'):
+            versions = getattr(emp, fld, False)
+            if versions:
+                if hasattr(versions, 'date_start'):
+                    return versions.sorted('date_start', reverse=True)[:1]
+                return versions[:1]
+        return emp.contract_id if getattr(emp, 'contract_id', False) else False
 
     @api.model
     def _label_says_permanent(self, label):
@@ -356,75 +385,79 @@ class ReslValidations(models.AbstractModel):
         if has_employee_type and emp.employee_type != 'employee':
             return False
 
-        # Resolve the employee's current/latest contract (or hr.version in
-        # Odoo 19).
-        contract = False
-        if loan and hasattr(loan, '_get_latest_contract'):
-            contract = loan._get_latest_contract(emp, sudo=True)
-        else:
-            # Fallback when called without a loan record: mirror
-            # loan._get_latest_contract's Odoo 19 (hr.version) logic.
-            for fld in ('version_id', 'current_version_id'):
-                version = getattr(emp, fld, False)
-                if version:
-                    contract = version
-                    break
-            if not contract:
-                for fld in ('version_ids', 'contract_ids'):
-                    versions = getattr(emp, fld, False)
-                    if versions:
-                        contract = versions.sorted('date_start', reverse=True)[:1] if hasattr(versions, 'date_start') else versions[:1]
-                        break
-            if not contract and getattr(emp, 'contract_id', False):
-                contract = emp.contract_id
-
         # No contract on file at all -> cannot confirm permanence.
+        contract = self._resolve_latest_contract(emp, loan)
         if not contract:
             return False
 
         # 3. Currently within a probation/trial period -> not eligible, no
-        # matter what the contract type or employee_type says (Odoo 19:
-        # hr.version uses 'trial_date_end'; older hr.contract used
-        # 'probation_end_date').
-        trial_end = getattr(contract, 'trial_date_end', False) or getattr(contract, 'probation_end_date', False)
-        if trial_end:
-            today = fields.Date.context_today(self)
-            if trial_end >= today:
-                return False
+        # matter what the contract type or employee_type says.
+        if self._in_trial_period(contract):
+            return False
 
         # NOTE: whether the contract is currently active/in force is
-        # deliberately NOT re-checked here. That is a separate concern
-        # (FR-RESL-009, enforced independently in check_borrower_eligibility
-        # / ensure_guarantor_is_eligible via _is_contract_active). Folding it
-        # in here caused a genuinely permanent employee (contract type says
-        # "Permanent") whose contract happened to fail the active check to
-        # ALSO be reported as "not permanent staff" — a second, misleading
-        # error for the same single root cause. Employment status
-        # (permanent vs. not) must be judged only on the contract-type /
-        # employee_type signals below; both validations are still run and
-        # still enforced, they simply no longer cascade into one another.
+        # deliberately NOT re-checked here (FR-RESL-009 is enforced
+        # independently in check_borrower_eligibility /
+        # ensure_guarantor_is_eligible via _is_contract_active), so one root
+        # cause never produces two misleading errors.
 
         # 4. Contract type name, if set, is the ONLY thing consulted from
-        # here on — and it is a strict allow-list: the type must
-        # explicitly say "permanent" (or an accepted equivalent) to pass.
-        # Any other named type — whether it matches a known non-permanent
-        # keyword or is simply unrecognised — is rejected outright. There
-        # is deliberately no fallback to employee_type here: once a
-        # contract type is on file, it is authoritative and must not be
-        # overridden by the more generic employee_type field.
+        # here on - a strict allow-list: the type must explicitly say
+        # "permanent" (or an accepted equivalent) to pass. There is
+        # deliberately no fallback to employee_type once a type is on file.
         if hasattr(contract, 'contract_type_id') and contract.contract_type_id:
             return self._contract_type_says_permanent(contract.contract_type_id)
 
-        # 5. No contract type recorded at all: there is now no explicit
-        # "permanent" signal left to check. Being merely an active,
-        # non-probationary employee with employee_type == 'employee' is
-        # NOT sufficient — that is the generic default for virtually every
-        # member of staff, permanent or not, and treating it as a "yes"
-        # silently let any ordinary active employee pass as a permanent
-        # guarantor whenever their contract type field was left blank.
-        # Per the strict allow-list rule this method documents, an absent
+        # 5. No contract type recorded at all: there is no explicit
+        # "permanent" signal left, so per the strict allow-list an absent
         # signal must reject, not default to permanent.
         return False
+
+    @api.model
+    @api.model
+    def _loan_contract_active(self, loan, emp):
+        contract = loan._get_latest_contract(emp, sudo=True) if hasattr(loan, '_get_latest_contract') else False
+        return self._is_contract_active(contract)
+
+    @staticmethod
+    def _loan_months_of_service(loan, emp):
+        return loan._months_of_service(emp) if hasattr(loan, '_months_of_service') else 0
+
+    @api.model
+    def _status_reasons(self, emp):
+        """Disciplinary status and suspension leave (FR-RESL-003)."""
+        reasons = []
+        ok, reason = self.check_employee_disciplinary_status(emp)
+        if not ok:
+            reasons.append(_("Disciplinary Status: %s") % reason)
+        ok, reason = self.check_employee_suspension_leave(emp)
+        if not ok:
+            reasons.append(_("Suspension: %s") % reason)
+        return reasons
+
+    @api.model
+    def _retirement_reasons(self, loan, emp):
+        """Retirement eligibility (18.2, FR-RESL-004)."""
+        years_left = loan._years_to_retirement(emp, retirement_age=60) if hasattr(loan, '_years_to_retirement') else None
+        if years_left is None or years_left > 2:
+            return []
+        reasons = [
+            _("Retirement Eligibility: Employee is within two years of mandatory retirement "
+              "(age 58 or older) and is not eligible to apply for a new RSSA loan.")
+        ]
+        # Existing outstanding balance
+        outstanding_loans = self.env['resl.loan'].sudo().search([
+            ('employee_id', '=', emp.id),
+            ('status', '=', 'approved'),
+            ('id', '!=', loan.id if loan else 0),
+        ])
+        total_unsettled = sum(float(rec.approved_amount or 0.0) for rec in outstanding_loans)
+        if total_unsettled > 0:
+            reasons.append(
+                _("Retirement Eligibility: Employees aged 58 or older with an outstanding RSSA "
+                  "balance cannot be granted a new loan until existing loans are fully settled.")
+            )
+        return reasons
 
     @api.model
     def check_borrower_eligibility(self, loan, employee=None, raise_exception=True):
@@ -446,8 +479,7 @@ class ReslValidations(models.AbstractModel):
         reasons = []
 
         # 1. Employment Contract: Must be Active (18.2, FR-RESL-009)
-        contract = loan._get_latest_contract(emp, sudo=True) if hasattr(loan, '_get_latest_contract') else False
-        if not self._is_contract_active(contract):
+        if not self._loan_contract_active(loan, emp):
             reasons.append(
                 _("Employment Contract: Borrower does not have an active employment contract.")
             )
@@ -462,50 +494,20 @@ class ReslValidations(models.AbstractModel):
             )
 
         # 3. Minimum Service: At least 3 months continuous service (18.2, FR-RESL-002)
-        months_service = loan._months_of_service(emp) if hasattr(loan, '_months_of_service') else 0
-        if months_service < 3:
+        months_service = self._loan_months_of_service(loan, emp)
+        min_months = loan._term_config()[0]
+        if months_service < min_months:
             reasons.append(
-                _("Minimum Service: Borrower has %s month(s) of continuous service. "
-                  "At least 3 months continuous service is required before applying.")
-                % months_service
+                _("Minimum Service: Borrower has %(months)s month(s) of continuous service. "
+                  "At least %(min)s months continuous service is required before applying.")
+                % {'months': months_service, 'min': min_months}
             )
 
-        # 4. Retirement Eligibility (18.2, FR-RESL-004)
-        years_left = loan._years_to_retirement(emp, retirement_age=60) if hasattr(loan, '_years_to_retirement') else None
-        if years_left is not None and years_left <= 2:
-            reasons.append(
-                _("Retirement Eligibility: Employee is within two years of mandatory retirement "
-                  "(age 58 or older) and is not eligible to apply for a new RSSA loan.")
-            )
+        # 4. Retirement Eligibility (18.2, FR-RESL-004) incl. outstanding balance
+        reasons += self._retirement_reasons(loan, emp)
 
-        # Check existing outstanding balance if near retirement or general
-        outstanding_loans = self.env['resl.loan'].sudo().search([
-            ('employee_id', '=', emp.id),
-            ('status', '=', 'approved'),
-            ('id', '!=', loan.id if loan else 0),
-        ])
-        if outstanding_loans:
-            total_unsettled = sum(float(l.approved_amount or 0.0) for l in outstanding_loans)
-            if years_left is not None and years_left <= 2 and total_unsettled > 0:
-                reasons.append(
-                    _("Retirement Eligibility: Employees aged 58 or older with an outstanding RSSA "
-                      "balance cannot be granted a new loan until existing loans are fully settled.")
-                )
-
-        # 5. Employee Disciplinary Status: Must be Eligible (18.2, FR-RESL-003)
-        disp_eligible, disp_reason = self.check_employee_disciplinary_status(emp)
-        if not disp_eligible:
-            reasons.append(
-                _("Disciplinary Status: %s") % disp_reason
-            )
-
-        # 6. Suspense Leave: Must not be on an active administrative
-        # suspension recorded via Time Off (18.2, FR-RESL-003)
-        susp_eligible, susp_reason = self.check_employee_suspension_leave(emp)
-        if not susp_eligible:
-            reasons.append(
-                _("Suspension: %s") % susp_reason
-            )
+        # 5 + 6. Disciplinary status and suspension leave (18.2, FR-RESL-003)
+        reasons += self._status_reasons(emp)
 
         if reasons:
             if raise_exception:
@@ -516,6 +518,30 @@ class ReslValidations(models.AbstractModel):
             return False, reasons
 
         return True, []
+
+    @api.model
+    def _actor_reasons(self, loan, emp, role):
+        """Why a linked employee may not act on a request as `role`."""
+        reasons = []
+        if not self._loan_contract_active(loan, emp):
+            reasons.append(_("Employment Contract: %s does not have an active employment contract.") % role)
+
+        if not self.is_permanent_employee(emp, loan):
+            reasons.append(
+                _("Employment Status: %(role)s must be permanent staff. Employees under probation, "
+                  "contract employment, or any other non-permanent terms are not eligible "
+                  "(detected contract type: %(detail)s).")
+                % {'role': role, 'detail': self._describe_contract_type(emp, loan)}
+            )
+
+        months = self._loan_months_of_service(loan, emp)
+        if months < 3:
+            reasons.append(
+                _("Minimum Service: %(role)s has %(months)s month(s) of continuous service. "
+                  "At least 3 months continuous service is required.")
+                % {'role': role, 'months': months}
+            )
+        return reasons + self._status_reasons(emp)
 
     @api.model
     def check_actor_eligibility(self, loan, user=None, role=None, raise_exception=True):
@@ -545,39 +571,12 @@ class ReslValidations(models.AbstractModel):
             return True, []
 
         emp = self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
-        if not emp:
+        if emp:
+            reasons = self._actor_reasons(loan, emp, role)
+        else:
             reasons = [_("%(role)s: user '%(user)s' is not linked to an employee record, "
                          "so their eligibility cannot be verified.")
                        % {'role': role, 'user': user.name}]
-        else:
-            reasons = []
-            contract = loan._get_latest_contract(emp, sudo=True) if hasattr(loan, '_get_latest_contract') else False
-            if not self._is_contract_active(contract):
-                reasons.append(_("Employment Contract: %s does not have an active employment contract.") % role)
-
-            if not self.is_permanent_employee(emp, loan):
-                reasons.append(
-                    _("Employment Status: %(role)s must be permanent staff. Employees under probation, "
-                      "contract employment, or any other non-permanent terms are not eligible "
-                      "(detected contract type: %(detail)s).")
-                    % {'role': role, 'detail': self._describe_contract_type(emp, loan)}
-                )
-
-            months = loan._months_of_service(emp) if hasattr(loan, '_months_of_service') else 0
-            if months < 3:
-                reasons.append(
-                    _("Minimum Service: %(role)s has %(months)s month(s) of continuous service. "
-                      "At least 3 months continuous service is required.")
-                    % {'role': role, 'months': months}
-                )
-
-            ok, reason = self.check_employee_disciplinary_status(emp)
-            if not ok:
-                reasons.append(_("Disciplinary Status: %s") % reason)
-
-            ok, reason = self.check_employee_suspension_leave(emp)
-            if not ok:
-                reasons.append(_("Suspension: %s") % reason)
 
         if reasons:
             if raise_exception:
@@ -641,86 +640,123 @@ class ReslValidations(models.AbstractModel):
             return
 
         g_emp = guarantor_employee.sudo()
+        rules = (
+            self._rule_not_borrower,          # 0
+            self._rule_permanent,             # 1 (FIRST: no misleading contract message)
+            self._rule_active_contract,       # 2
+            self._rule_minimum_service,       # 3
+            self._rule_retirement,            # 4
+            self._rule_disciplinary,          # 5
+            self._rule_suspension,            # 5b
+            self._rule_salary,                # 5c
+            self._rule_guarantee_limit,       # 6
+            self._rule_borrower_limit,        # 7
+        )
+        for rule in rules:
+            problem = rule(loan, g_emp, exclude_loan_id)
+            if problem:
+                yield problem
+                return
 
+    # Each _rule_* returns (short_reason, full_message) or None.
+
+    @api.model
+    def _rule_not_borrower(self, loan, g_emp, exclude_loan_id=None):
         # 0. Cannot guarantee oneself
         if loan.employee_id and loan.employee_id.id == g_emp.id:
-            yield (_("This is the borrower"),
-                   _("Borrower cannot act as their own guarantor."))
-            return
+            return (_("This is the borrower"),
+                    _("Borrower cannot act as their own guarantor."))
+        return None
 
-        # 1. Permanent staff — checked FIRST so a non-permanent guarantor
-        # always gets this error, never a misleading contract message.
+    @api.model
+    def _rule_permanent(self, loan, g_emp, exclude_loan_id=None):
+        # 1. Permanent staff (FR-RESL-007)
         message = self._permanent_problem(g_emp, loan)
         if message:
-            yield (_("Not permanent staff (%s)") % self._describe_contract_type(g_emp, loan), message)
-            return
+            return (_("Not permanent staff (%s)") % self._describe_contract_type(g_emp, loan), message)
+        return None
 
+    @api.model
+    def _rule_active_contract(self, loan, g_emp, exclude_loan_id=None):
         # 2. Active employment contract (FR-RESL-007, FR-RESL-009)
-        contract = loan._get_latest_contract(g_emp, sudo=True) if hasattr(loan, '_get_latest_contract') else False
-        if not self._is_contract_active(contract):
-            yield (_("No active employment contract"),
-                   _("Guarantor '%s' does not have an active employment contract.") % g_emp.name)
-            return
+        if self._loan_contract_active(loan, g_emp):
+            return None
+        return (_("No active employment contract"),
+                _("Guarantor '%s' does not have an active employment contract.") % g_emp.name)
 
+    @api.model
+    def _rule_minimum_service(self, loan, g_emp, exclude_loan_id=None):
         # 3. Minimum service: 3 months continuous (18.2)
-        months = loan._months_of_service(g_emp) if hasattr(loan, '_months_of_service') else 0
-        if months < 3:
-            yield (_("Only %s month(s) of service (3 required)") % months,
-                   _("Guarantor '%s' has only %s month(s) of continuous service. "
-                     "At least 3 months continuous service is required (18.2).") % (g_emp.name, months))
-            return
+        months = self._loan_months_of_service(loan, g_emp)
+        if months >= 3:
+            return None
+        return (_("Only %s month(s) of service (3 required)") % months,
+                _("Guarantor '%s' has only %s month(s) of continuous service. "
+                  "At least 3 months continuous service is required (18.2).") % (g_emp.name, months))
 
+    @api.model
+    def _rule_retirement(self, loan, g_emp, exclude_loan_id=None):
         # 4. Retirement (FR-RESL-004)
         years_left = loan._years_to_retirement(g_emp, retirement_age=60) if hasattr(loan, '_years_to_retirement') else None
-        if years_left is not None and years_left <= 2:
-            yield (_("Within 2 years of retirement"),
-                   _("Guarantor '%s' is within two years of mandatory retirement (age 58 or older) "
-                     "and is not eligible to serve as a guarantor.") % g_emp.name)
-            return
+        if years_left is None or years_left > 2:
+            return None
+        return (_("Within 2 years of retirement"),
+                _("Guarantor '%s' is within two years of mandatory retirement (age 58 or older) "
+                  "and is not eligible to serve as a guarantor.") % g_emp.name)
 
+    @api.model
+    def _rule_disciplinary(self, loan, g_emp, exclude_loan_id=None):
         # 5. Disciplinary status (FR-RESL-003)
         disp_eligible, disp_reason = self.check_employee_disciplinary_status(g_emp)
-        if not disp_eligible:
-            yield (_("Disciplinary: %s") % disp_reason,
-                   _("Guarantor '%s' is not eligible due to disciplinary status: %s.")
-                   % (g_emp.name, disp_reason))
-            return
+        if disp_eligible:
+            return None
+        return (_("Disciplinary: %s") % disp_reason,
+                _("Guarantor '%s' is not eligible due to disciplinary status: %s.")
+                % (g_emp.name, disp_reason))
 
+    @api.model
+    def _rule_suspension(self, loan, g_emp, exclude_loan_id=None):
         # 5b. Suspension leave (FR-RESL-003)
         susp_eligible, susp_reason = self.check_employee_suspension_leave(g_emp)
-        if not susp_eligible:
-            yield (susp_reason,
-                   _("Guarantor '%s' is not eligible: %s.") % (g_emp.name, susp_reason))
-            return
+        if susp_eligible:
+            return None
+        return (susp_reason,
+                _("Guarantor '%s' is not eligible: %s.") % (g_emp.name, susp_reason))
 
-        # 5c. Salary (FR-RESL-007): the guarantor's basic salary must be equal
-        # to or greater than the borrower's, OR - when it is lower - the request
-        # needs a SECOND guarantor and the combined salaries of the two must be
-        # equal to or greater than the borrower's.
-        #   - no other guarantor on the request yet: a lower-salary guarantor is
-        #     accepted as the first of two (the request then waits for a second).
-        #   - another guarantor already on the request: the combined salary of
-        #     both must cover the borrower, otherwise this one is refused.
-        # Deliberately generic messages: never disclose salary figures.
-        if loan.employee_id and hasattr(loan, '_employee_current_wage'):
-            borrower_salary = float(loan._employee_current_wage(loan.employee_id.sudo()) or 0.0)
-            if borrower_salary:
-                g_wage = float(loan._employee_current_wage(g_emp) or 0.0)
-                if g_wage < borrower_salary:
-                    others = [
-                        o for o in self._active_guarantors(loan) if o.id != g_emp.id
-                    ]
-                    if others:
-                        combined = g_wage + sum(
-                            float(loan._employee_current_wage(o.sudo()) or 0.0) for o in others
-                        )
-                        if combined < borrower_salary:
-                            yield (_("Not eligible"),
-                                   _("Guarantor '%s' is not eligible as a guarantor for this request.") % g_emp.name)
-                            return
+    @api.model
+    def _rule_salary(self, loan, g_emp, exclude_loan_id=None):
+        """5c. Salary (FR-RESL-007): the guarantor's basic salary must be equal
+        to or greater than the borrower's, OR - when it is lower - the request
+        needs a SECOND guarantor and the combined salaries of the two must be
+        equal to or greater than the borrower's.
+          - no other guarantor on the request yet: a lower-salary guarantor is
+            accepted as the first of two (the request then waits for a second).
+          - another guarantor already on the request: the combined salary of
+            both must cover the borrower, otherwise this one is refused.
+        Deliberately generic messages: never disclose salary figures."""
+        if not (loan.employee_id and hasattr(loan, '_employee_current_wage')):
+            return None
+        borrower_salary = float(loan._employee_current_wage(loan.employee_id.sudo()) or 0.0)
+        if not borrower_salary:
+            return None
+        g_wage = float(loan._employee_current_wage(g_emp) or 0.0)
+        if g_wage >= borrower_salary:
+            return None
+        others = [o for o in self._active_guarantors(loan) if o.id != g_emp.id]
+        if not others:
+            return None
+        combined = g_wage + sum(
+            float(loan._employee_current_wage(o.sudo()) or 0.0) for o in others
+        )
+        if combined >= borrower_salary:
+            return None
+        return (_("Not eligible"),
+                _("Guarantor '%s' is not eligible as a guarantor for this request.") % g_emp.name)
 
+    @api.model
+    def _rule_guarantee_limit(self, loan, g_emp, exclude_loan_id=None):
         # 6. Guarantee limit: max 2 active borrowers (FR-RESL-008)
-        Guarantee = self.env['resl.loan.guarantee'].sudo()
+        guarantee_model = self.env['resl.loan.guarantee'].sudo()
         domain = [
             ('guarantor_id', '=', g_emp.id),
             ('state', '=', 'accepted'),
@@ -728,32 +764,33 @@ class ReslValidations(models.AbstractModel):
         ]
         if exclude_loan_id:
             domain.append(('loan_id', '!=', int(exclude_loan_id)))
-        guarantees = Guarantee.search(domain)
+        guarantees = guarantee_model.search(domain)
         unique_borrowers = set(guarantees.mapped('loan_id.employee_id.id'))
-        current_borrower = loan.employee_id.id if loan.employee_id else None
-        if current_borrower in unique_borrowers:
-            unique_borrowers.remove(current_borrower)
+        unique_borrowers.discard(loan.employee_id.id if loan.employee_id else None)
         max_borrowers = self.guarantee_max()
-        if len(unique_borrowers) >= max_borrowers:
-            yield (_("Already guarantees %s borrowers (maximum)") % max_borrowers,
-                   _("Guarantor '%(name)s' already guarantees the maximum allowed number of active "
-                     "borrowers (%(n)s).") % {'name': g_emp.name, 'n': max_borrowers})
-            return
+        if len(unique_borrowers) < max_borrowers:
+            return None
+        return (_("Already guarantees %s borrowers (maximum)") % max_borrowers,
+                _("Guarantor '%(name)s' already guarantees the maximum allowed number of active "
+                  "borrowers (%(n)s).") % {'name': g_emp.name, 'n': max_borrowers})
 
+    @api.model
+    def _rule_borrower_limit(self, loan, g_emp, exclude_loan_id=None):
         # 7. Borrower-side limit: an employee can have at most 2 DISTINCT
         # guarantors across all of their requests. A guarantor the borrower
         # already used before is always fine; a NEW one is refused once the
         # borrower has 2 already (they must pick one of those two).
-        if loan.employee_id:
-            known = self.borrower_guarantor_employees(loan, exclude_loan_id)
-            if g_emp.id not in known.ids and len(known) >= self.guarantor_max():
-                names = ", ".join(known.mapped('name'))
-                yield (_("Borrower already has %(n)s guarantors (%(names)s)") % {
-                           'n': self.guarantor_max(), 'names': names},
-                       _("This employee already has %(n)s guarantors (%(names)s) on previous "
-                         "requests. Please choose one of them for this request.") % {
-                           'n': self.guarantor_max(), 'names': names})
-                return
+        if not loan.employee_id:
+            return None
+        known = self.borrower_guarantor_employees(loan, exclude_loan_id)
+        if g_emp.id in known.ids or len(known) < self.guarantor_max():
+            return None
+        names = ", ".join(known.mapped('name'))
+        return (_("Borrower already has %(n)s guarantors (%(names)s)") % {
+                    'n': self.guarantor_max(), 'names': names},
+                _("This employee already has %(n)s guarantors (%(names)s) on previous "
+                  "requests. Please choose one of them for this request.") % {
+                    'n': self.guarantor_max(), 'names': names})
 
     # ── Two-guarantor (combined salary) support ───────────────────────────
 
@@ -896,9 +933,7 @@ class ReslValidations(models.AbstractModel):
         """
         18.2 & FR-RESL-007: Guarantor salary must be equal to or greater than borrower salary.
         """
-        if not loans:
-            return True
-        for loan in loans:
+        for loan in loans or []:
             borrower_salary = float(loan._employee_current_wage(loan.employee_id.sudo()) or 0.0)
             if not borrower_salary:
                 continue

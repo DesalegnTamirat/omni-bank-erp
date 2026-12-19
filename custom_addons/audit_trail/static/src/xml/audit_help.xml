@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+
+<t t-name="audit_trail.AuditHelp">
+  <div class="o_audit_dashboard_root">
+
+    <!-- Bunna Coffee Hero Header -->
+    <div class="bb-hero-banner">
+      <div class="bb-brand-wrap">
+        <div class="bb-logo-box">
+          <img src="/audit_trail/static/src/img/bunna_logo.png" alt="Bunna Bank"/>
+        </div>
+        <div>
+          <div class="bb-hero-eyebrow">BUNNA BANK S.C. · AUDIT TRAIL DOCUMENTATION</div>
+          <h4 class="bb-hero-title">Audit Trail Module Guide &amp; Configuration Help</h4>
+        </div>
+      </div>
+
+      <div class="d-flex align-items-center flex-wrap gap-2">
+        <input type="text"
+               class="form-control form-control-sm"
+               style="min-width:230px;background:#FDFBF7;color:#3B2F2F;border:1px solid #D4B996;border-radius:8px;"
+               placeholder="Search features, models, settings..."
+               t-model="state.search"/>
+        <button class="bb-filter-btn" t-on-click="() => this.openAction('audit_trail.action_audit_config')">
+          <i class="fa fa-sliders me-1"/>Settings
+        </button>
+        <button class="bb-filter-btn" t-on-click="() => this.openAction('audit_trail.action_audit_dashboard_client')">
+          <i class="fa fa-tachometer me-1"/>Dashboard
+        </button>
+      </div>
+    </div>
+
+    <!-- Section Jump Pills -->
+    <div class="bb-quick-actions">
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'all' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('all')">
+        <i class="fa fa-th-list"/> All Sections
+      </button>
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'orm' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('orm')">
+        <i class="fa fa-database"/> ORM Auditing
+      </button>
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'deletion' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('deletion')">
+        <i class="fa fa-shield"/> Deletion Policy
+      </button>
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'retention' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('retention')">
+        <i class="fa fa-archive"/> Log Retention
+      </button>
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'reports' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('reports')">
+        <i class="fa fa-file-pdf-o"/> Reports
+      </button>
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'cron' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('cron')">
+        <i class="fa fa-cogs"/> Lifecycle &amp; Crons
+      </button>
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'privacy' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('privacy')">
+        <i class="fa fa-lock"/> Privacy Gate
+      </button>
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'profile' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('profile')">
+        <i class="fa fa-id-card-o"/> Profile Validation
+      </button>
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'security' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('security')">
+        <i class="fa fa-users"/> Roles &amp; Access
+      </button>
+    </div>
+
+    <!-- Help Cards Grid -->
+    <div class="row g-3">
+
+      <!-- 1. Automatic ORM Activity Auditing -->
+      <div class="col-lg-6" t-if="showSection('orm', 'orm auditing create write unlink audit.rule audit.log odoobot diff before after')">
+        <div class="bb-panel">
+          <div class="bb-panel-header">
+            <div class="bb-panel-title">
+              <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-database"/></div>
+              <span>1. Automatic ORM Activity Auditing</span>
+            </div>
+            <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openAction('audit_trail.action_audit_rule')">
+              Open Audit Rules
+            </button>
+          </div>
+          <ul class="mb-0 ps-3" style="font-size:13.5px;line-height:1.65;color:#3B2F2F;">
+            <li><strong>Global Interception:</strong> Intercepts <code>create</code>, <code>write</code>, and <code>unlink</code> operations on business models configured in <code>audit.rule</code>.</li>
+            <li><strong>Auto-Discovery:</strong> Click <em>Sync Business Models</em> in Settings or Audit Rules to register all non-framework business models automatically.</li>
+            <li><strong>Immutable Audit Logs:</strong> Stores field-level <em>Before / After</em> diffs, user, login, linked employee, IP address, module, and timestamp in <code>audit.log</code>.</li>
+            <li><strong>OdooBot Filter:</strong> Enable <em>Exclude OdooBot Automated Logs</em> in Settings to keep background cron writes from flooding logs while preserving human actions and compliance events.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 2. Centralized Deletion Governance -->
+      <div class="col-lg-6" t-if="showSection('deletion', 'deletion policy soft delete permanent block archive audit.delete.policy audit.archived.record restore purge')">
+        <div class="bb-panel">
+          <div class="bb-panel-header">
+            <div class="bb-panel-title">
+              <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-shield"/></div>
+              <span>2. Centralized Deletion Governance &amp; Soft-Delete Archive</span>
+            </div>
+            <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openAction('audit_trail.action_open_audit_delete_policies')">
+              Deletion Policies
+            </button>
+          </div>
+          <ul class="mb-0 ps-3" style="font-size:13.5px;line-height:1.65;color:#3B2F2F;">
+            <li><strong>Policy Precedence:</strong> Model override in <code>audit.rule</code> &gt; Module policy in <code>audit.delete.policy</code> &gt; Default policy in <code>audit.config</code>.</li>
+            <li><strong>Available Policies:</strong> <em>Soft Delete</em>, <em>Soft Delete if Native Field Exists Else Permanent</em>, <em>Permanent Delete</em>, or <em>Block All Deletions</em>.</li>
+            <li><strong>Central Archive Registry:</strong> Models without native <code>active</code>, <code>is_active</code>, or archive-like <code>state</code>/<code>status</code> fields are archived in <code>audit.archived.record</code> and hidden from active queries.</li>
+            <li><strong>Recovery &amp; Purge:</strong> Audit Managers can restore archived records or permanently purge them from <em>Audit &gt; Archived Records</em>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 3. Log Retention & Immutable Audit History -->
+      <div class="col-lg-6" t-if="showSection('retention', 'log retention archive audit.log.archive history cron expiry days batch')">
+        <div class="bb-panel">
+          <div class="bb-panel-header">
+            <div class="bb-panel-title">
+              <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-archive"/></div>
+              <span>3. Log Retention &amp; Immutable Audit History</span>
+            </div>
+            <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openAction('audit_trail.action_audit_log_archive')">
+              Audit History
+            </button>
+          </div>
+          <ul class="mb-0 ps-3" style="font-size:13.5px;line-height:1.65;color:#3B2F2F;">
+            <li><strong>Retention Window:</strong> Configure <em>Log Retention Period (Days)</em> (default 365 days) under <em>Settings &gt; General &amp; Log Retention</em>.</li>
+            <li><strong>Automated &amp; Manual Archival:</strong> A daily scheduled job moves expired active logs in batches into <code>audit.log.archive</code>. Admins can also trigger <em>Archive Expired Logs Now</em> or <em>Archive All Active Logs Now</em>.</li>
+            <li><strong>Strict Immutability:</strong> Archived logs cannot be modified or deleted by any user (including administrators), preserving tamper-evident history.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 4. Consolidated Audit Reporting -->
+      <div class="col-lg-6" t-if="showSection('reports', 'consolidated report pdf excel xlsx unified sql audit.report.wizard audit.log.unified.report')">
+        <div class="bb-panel">
+          <div class="bb-panel-header">
+            <div class="bb-panel-title">
+              <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-file-pdf-o"/></div>
+              <span>4. Consolidated Audit Reporting (Screen, PDF &amp; Excel)</span>
+            </div>
+            <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openAction('audit_trail.action_open_audit_report_wizard')">
+              Open Report Wizard
+            </button>
+          </div>
+          <ul class="mb-0 ps-3" style="font-size:13.5px;line-height:1.65;color:#3B2F2F;">
+            <li><strong>Unified SQL View:</strong> <code>audit.log.unified.report</code> merges active logs and archived history for seamless querying, pivot tables, and charts.</li>
+            <li><strong>Smart Filtering:</strong> Filter by date range, log source (Current / Archived / Both), Employees or Users (auto-linked), Event Types, and Models.</li>
+            <li><strong>Multi-Format Output:</strong> Render an executive summary on screen (<em>View on Page</em>), open an interactive list, or export branded <strong>PDF</strong> and <strong>Excel (.xlsx)</strong> reports.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 5. Module Lifecycle & Cron Monitoring -->
+      <div class="col-lg-6" t-if="showSection('cron', 'module lifecycle install upgrade uninstall cron scheduled job execution history dashboard upcoming running failed')">
+        <div class="bb-panel">
+          <div class="bb-panel-header">
+            <div class="bb-panel-title">
+              <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-cogs"/></div>
+              <span>5. Module Lifecycle &amp; Cron Execution Monitoring</span>
+            </div>
+            <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openAction('audit_trail.action_audit_cron_jobs')">
+              Scheduled Jobs
+            </button>
+          </div>
+          <ul class="mb-0 ps-3" style="font-size:13.5px;line-height:1.65;color:#3B2F2F;">
+            <li><strong>Module Lifecycle Auditing:</strong> Automatically logs module <code>install</code>, <code>upgrade</code>, and <code>uninstall</code> events with before/after versions and states. Apps access is restricted to System Admins.</li>
+            <li><strong>Cron Execution History:</strong> Records every scheduled or manual cron run in <code>audit.cron.history</code> with status, duration, processed count, and error tracebacks.</li>
+            <li><strong>Dashboard Cron Summary:</strong> Shows active/disabled/failed counts, live running crons, and upcoming runs using quick presets (15m, 30m, 60m, 24h, 7d) or custom minute/hour/day windows.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 6. First-Login Privacy Policy Gate -->
+      <div class="col-lg-6" t-if="showSection('privacy', 'privacy policy gate first login version accept decline logo audit.privacy.acceptance')">
+        <div class="bb-panel">
+          <div class="bb-panel-header">
+            <div class="bb-panel-title">
+              <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-lock"/></div>
+              <span>6. First-Login Privacy Policy Gate</span>
+            </div>
+            <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openAction('audit_trail.action_audit_privacy_acceptance')">
+              Acceptance Logs
+            </button>
+          </div>
+          <ul class="mb-0 ps-3" style="font-size:13.5px;line-height:1.65;color:#3B2F2F;">
+            <li><strong>Blocking Login Gate:</strong> Redirects internal users on backend entry to <code>/audit/privacy_policy</code> until the active policy version is accepted.</li>
+            <li><strong>Compliance Logging:</strong> Logs every <em>Accept &amp; Continue</em> or <em>Decline &amp; Logout</em> action with policy version, employee, timestamp, and IP address.</li>
+            <li><strong>Admin Controls:</strong> Customize policy title, rich HTML content, and Base64 screen logo in Settings, or click <em>Require Re-acceptance</em> to bump the version and re-gate all users.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 7. Employee Profile Data Validation & Discuss Chat -->
+      <div class="col-lg-6" t-if="showSection('profile', 'profile validation confirmation discrepancy fields discuss chat notification cycle resolve salary')">
+        <div class="bb-panel">
+          <div class="bb-panel-header">
+            <div class="bb-panel-title">
+              <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-id-card-o"/></div>
+              <span>7. Employee Profile Data Validation &amp; Discuss Chat</span>
+            </div>
+            <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openAction('audit_trail.action_audit_profile_confirmation')">
+              Confirmation Status
+            </button>
+          </div>
+          <ul class="mb-0 ps-3" style="font-size:13.5px;line-height:1.65;color:#3B2F2F;">
+            <li><strong>Employee Verification Screen:</strong> After accepting the Privacy Policy, employees verify configured HR fields and Basic Salary/Wage on <code>/audit/profile_confirmation</code>.</li>
+            <li><strong>Mandatory Field + Note Discrepancy:</strong> When reporting incorrect info, employees must select at least one incorrect field from the multi-select dropdown and provide explanation notes.</li>
+            <li><strong>Discuss Chat Escalation &amp; Reminders:</strong> Discrepancies immediately notify configured recipients (or Audit/HR Managers) via direct Odoo Chat with clickable links. Clicking <em>Resolve &amp; Notify Employee</em> resets the employee to pending re-confirmation and sends a chat link.</li>
+            <li><strong>Cycle &amp; Branding:</strong> Configure displayed fields, salary visibility, first-time/post-update messages, Base64 logo, or start a new cycle from Settings.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 8. Roles & Access Control -->
+      <div class="col-lg-6" t-if="showSection('security', 'security roles access audit viewer manager read only permissions')">
+        <div class="bb-panel">
+          <div class="bb-panel-header">
+            <div class="bb-panel-title">
+              <div class="bb-kpi-icon" style="width:28px;height:28px;"><i class="fa fa-users"/></div>
+              <span>8. Roles &amp; Access Control</span>
+            </div>
+            <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openAction('audit_trail.action_audit_config')">
+              Open Settings
+            </button>
+          </div>
+          <ul class="mb-0 ps-3" style="font-size:13.5px;line-height:1.65;color:#3B2F2F;">
+            <li><strong>Regular Employees (<code>base.group_user</code>):</strong> Cannot see Audit app menus; can only access the Privacy Policy gate and their own <em>My Profile Confirmation</em> screen.</li>
+            <li><strong>Audit / Viewer (<code>group_audit_user</code>):</strong> Strictly <strong>read-only</strong> across Audit Logs, Audit History, Privacy Acceptances, Employee Confirmations, Archived Records, Rules, and Configs, with full ability to generate and export <strong>Consolidated Audit Reports</strong>.</li>
+            <li><strong>Audit / Manager (<code>group_audit_manager</code>):</strong> Full administrative access to Configuration, Audit Rules, Deletion Policies, Scheduled Cron Management, discrepancy resolution/reminders, and restoring/purging archived records.</li>
+          </ul>
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+</t>
+
+</templates>

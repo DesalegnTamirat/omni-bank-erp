@@ -279,6 +279,12 @@ class SuccessionCandidatePlanWizard(models.TransientModel):
             cand_vals['exam_exemption_reason'] = exam_line[0].waiver_reason if exam_line[0].waived else False
 
         cand.with_context(skip_apply_scope=True).write(cand_vals)
+        if cand.plan_include_spmc and cand.eval_line_ids:
+            cand.sudo()._sync_spmc_eval_records()
+        else:
+            stale = cand.spmc_eval_ids.filtered(lambda e: not e.submitted)
+            if stale:
+                stale.sudo().unlink()
         cand._refresh_assessment_scores()
         return {
             'type': 'ir.actions.client',

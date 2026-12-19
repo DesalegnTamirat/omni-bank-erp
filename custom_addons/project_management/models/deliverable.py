@@ -40,6 +40,7 @@ class PmDeliverable(models.Model):
     task_count = fields.Integer(string='Total Tasks', compute='_compute_task_stats', store=True)
     closed_task_count = fields.Integer(string='Completed Tasks', compute='_compute_task_stats', store=True)
     progress_rate = fields.Float(string='Progress (%)', compute='_compute_task_stats', store=True)
+    expected_progress_rate = fields.Float(string='Expected Progress (%)', compute='_compute_expected_progress_rate', store=True)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -141,6 +142,12 @@ class PmDeliverable(models.Model):
                     rec.progress_rate = sum(t.progress_rate for t in rec.task_ids) / total
             else:
                 rec.progress_rate = 0.0
+
+    @api.depends('date_deadline')
+    def _compute_expected_progress_rate(self):
+        today = date.today()
+        for rec in self:
+            rec.expected_progress_rate = 100.0 if (rec.date_deadline and rec.date_deadline < today) else 0.0
 
     @api.depends('task_count', 'closed_task_count', 'progress_rate', 'date_deadline', 'is_state_manual',
                  'task_ids.is_blocked', 'task_ids.is_closed')

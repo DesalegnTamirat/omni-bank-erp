@@ -1,0 +1,60 @@
+.o_access_denied {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 2rem;
+    background: var(--bs-body-bg);
+    overflow: auto;
+
+    .o_access_denied_card {
+        max-width: 480px;
+        width: 100%;
+        padding: 3rem 2.5rem;
+        text-align: center;
+        background: var(--bs-body-bg);
+        border: 1px solid var(--bs-border-color);
+        border-radius: 1rem;
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08);
+    }
+
+    .o_access_denied_icon {
+        width: 88px;
+        height: 88px;
+        margin: 0 auto 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        font-size: 2.5rem;
+        color: var(--bs-danger);
+        background: rgba(var(--bs-danger-rgb), 0.1);
+    }
+
+    .o_access_denied_title {
+        margin-bottom: 0.75rem;
+        font-size: 1.75rem;
+        font-weight: 600;
+    }
+
+    .o_access_denied_msg {
+        margin-bottom: 2rem;
+        color: var(--bs-secondary-color);
+        line-height: 1.6;
+    }
+
+    .o_access_denied_actions {
+        display: flex;
+        gap: 0.75rem;
+        justify-content: center;
+        flex-wrap: wrap;
+    }
+
+    .o_access_denied_ref {
+        margin-top: 2rem;
+        padding-top: 1rem;
+        border-top: 1px dashed var(--bs-border-color);
+        font-size: 0.8rem;
+        color: var(--bs-secondary-color);
+    }
+}

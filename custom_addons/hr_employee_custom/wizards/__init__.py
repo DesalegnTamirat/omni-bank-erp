@@ -15,3 +15,5 @@ from . import hr_career_excel_report_wizard
 from . import hr_career_aspiration_cancel_wizard
 from . import hr_career_idp_extension_wizard
 from . import supplementary_role_revoke_wizard
+from . import hr_wage_change_wizard
+from . import hr_career_discussion_clarification_wizard

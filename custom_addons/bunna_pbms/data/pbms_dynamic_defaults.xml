@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<odoo noupdate="1">
+<odoo>
+    <!-- Ensure previously seeded workflow & access control XMLIDs update during module upgrades -->
+    <function model="pbms.planning.category.definition" name="_sync_unlock_workflow_access_noupdate"/>
+
     <!-- ======================================================== -->
     <!-- 1. STANDARD PRIVILEGES SEEDING                           -->
     <!-- ======================================================== -->
@@ -171,6 +174,14 @@
         <field name="description">Allows Head Office functional reviewers to review submitted plans.</field>
     </record>
 
+    <record id="priv_deputy_chief_approve" model="pbms.privilege">
+        <field name="name">PBMS Deputy Chief Endorse</field>
+        <field name="code">priv_deputy_chief_approve</field>
+        <field name="sequence">138</field>
+        <field name="action_type">deputy_chief_approve</field>
+        <field name="description">Allows Deputy Chief endorsement of subordinate plans.</field>
+    </record>
+
     <record id="priv_chief_review" model="pbms.privilege">
         <field name="name">Respective Chief Review</field>
         <field name="code">priv_chief_review</field>
@@ -313,17 +324,30 @@
     </record>
 
     <record id="role_respective_chief" model="pbms.role.definition">
-        <field name="name">Respective Chief</field>
+        <field name="name">PBMS Respective Chief</field>
         <field name="code">role_respective_chief</field>
         <field name="sequence">50</field>
         <field name="org_level">ho</field>
         <field name="privilege_ids" eval="[(6, 0, [
             ref('priv_view'),
+            ref('priv_create'),
+            ref('priv_edit'),
+            ref('priv_submit'),
             ref('priv_chief_approve'),
             ref('priv_ho_return')
         ])]"/>
         <field name="group_ids" eval="[(6, 0, [ref('bunna_pbms.group_pbms_respective_chief')])]"/>
         <field name="description">Executive Chief level review for departmental and workforce plans.</field>
+    </record>
+
+    <record id="role_pbms_deputy_chief" model="pbms.role.definition">
+        <field name="name">PBMS Deputy Chief</field>
+        <field name="code">role_pbms_deputy_chief</field>
+        <field name="sequence">51</field>
+        <field name="org_level">ho</field>
+        <field name="privilege_ids" eval="[(6, 0, [ref('priv_view'), ref('priv_deputy_chief_approve'), ref('priv_ho_return')])]"/>
+        <field name="group_ids" eval="[(6, 0, [ref('bunna_pbms.group_pbms_deputy_chief')])]"/>
+        <field name="description">Deputy Chief review and endorsement for subordinate plans.</field>
     </record>
 
     <record id="role_people_solutions" model="pbms.role.definition">
@@ -443,7 +467,7 @@
         <field name="org_level">district</field>
         <field name="role_id" ref="role_district_reviewer"/>
         <field name="required_privilege_id" ref="priv_district_endorse"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">20</field>
     </record>
 
@@ -454,7 +478,7 @@
         <field name="org_level">ho</field>
         <field name="role_id" ref="role_ho_reviewer"/>
         <field name="required_privilege_id" ref="priv_ho_approve"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">30</field>
     </record>
 
@@ -559,7 +583,7 @@
         <field name="org_level">district</field>
         <field name="role_id" ref="role_district_reviewer"/>
         <field name="required_privilege_id" ref="priv_district_approve"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">20</field>
     </record>
 
@@ -570,7 +594,7 @@
         <field name="org_level">ho</field>
         <field name="role_id" ref="role_ho_reviewer"/>
         <field name="required_privilege_id" ref="priv_ho_approve"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">30</field>
     </record>
 
@@ -685,7 +709,7 @@
         <field name="org_level">ho</field>
         <field name="role_id" ref="role_respective_chief"/>
         <field name="required_privilege_id" ref="priv_chief_approve"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">20</field>
     </record>
 
@@ -696,7 +720,7 @@
         <field name="org_level">ho</field>
         <field name="role_id" ref="role_people_solutions"/>
         <field name="required_privilege_id" ref="priv_ps_approve"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">30</field>
     </record>
 
@@ -707,7 +731,7 @@
         <field name="org_level">ho</field>
         <field name="role_id" ref="role_cpco"/>
         <field name="required_privilege_id" ref="priv_cpco_approve"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">40</field>
     </record>
 
@@ -869,7 +893,7 @@
         <field name="org_level">ho</field>
         <field name="role_id" ref="role_respective_chief"/>
         <field name="required_privilege_id" ref="priv_chief_approve"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">20</field>
     </record>
 

@@ -91,15 +91,15 @@
                         </group>
                         <group string="Operating Unit, Department, Grade &amp; Position Transition">
                             <group string="From (Previous State)">
-                                <field name="from_operating_unit_id"/>
-                                <field name="from_department_id"/>
-                                <field name="from_grade_id"/>
-                                <field name="from_job_id"/>
+                                <field name="from_operating_unit_id" readonly="1" force_save="1"/>
+                                <field name="from_department_id" readonly="1" force_save="1"/>
+                                <field name="from_grade_id" readonly="1" force_save="1"/>
+                                <field name="from_job_id" readonly="1" force_save="1"/>
                             </group>
                             <group string="To (New State)">
                                 <field name="to_operating_unit_id"/>
-                                <field name="to_department_id"/>
-                                <field name="to_grade_id"/>
+                                <field name="to_department_id" readonly="1" force_save="1"/>
+                                <field name="to_grade_id" readonly="1" force_save="1"/>
                                 <field name="to_job_id"/>
                             </group>
                         </group>

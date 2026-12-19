@@ -84,8 +84,8 @@
                             </group>
                             <group string="Delegation Schedule &amp; Period">
                                 <field name="start_date" readonly="state != 'draft'"/>
-                                <field name="end_date" readonly="state in ('cancelled', 'rejected', 'pending_approval') or (state == 'submitted' and not extend_delegate)"/>
-                                <field name="duration_days" readonly="1"/>
+                                <field name="end_date" readonly="1" force_save="1"/>
+                                <field name="duration_days" required="1" readonly="state in ('cancelled', 'rejected', 'pending_approval') or (state == 'submitted' and not extend_delegate)"/>
                                 <field name="is_long_term_delegation" readonly="1" widget="boolean"/>
                                 <field name="can_extend_delegate" invisible="1"/>
                                 <field name="extend_delegate" invisible="not can_extend_delegate or state != 'submitted'"/>
@@ -139,7 +139,30 @@
                                         <field name="delegated_operating_unit_id" readonly="1"/>
                                         <field name="supplementary_role_id" readonly="1" invisible="not supplementary_role_id"/>
                                         <field name="job_history_id" readonly="1" invisible="not job_history_id"/>
+                                        <field name="is_managerial_delegation" invisible="1"/>
                                     </group>
+                                    <group string="Acting / Delegation Allowance Calculation" invisible="not supplementary_role_id or not is_managerial_delegation">
+                                        <field name="allowance_calculation_scenario" readonly="1"/>
+                                        <field name="assumed_grade_id" readonly="1"/>
+                                        <field name="delegate_current_salary" readonly="1"/>
+                                        <field name="assumed_grade_base_salary" readonly="1"/>
+                                        <field name="next_increment_salary" readonly="1" invisible="allowance_calculation_scenario != 'current_grade_next_step'"/>
+                                        <field name="applicable_salary_amount" readonly="1"/>
+                                        <field name="acting_allowance_basis" readonly="1"/>
+                                    </group>
+                                </group>
+                                <group string="Payroll Cycle Allowance Schedule" invisible="not supplementary_role_id or not is_managerial_delegation">
+                                    <field name="delegation_payout_ids" nolabel="1" readonly="1">
+                                        <list string="Payroll Period Payouts">
+                                            <field name="hr_period_name" string="Payroll Period"/>
+                                            <field name="payment_date" string="Payment Date"/>
+                                            <field name="start_date" string="Effective Start"/>
+                                            <field name="end_date" string="Effective End"/>
+                                            <field name="effective_days" string="Eligible Days"/>
+                                            <field name="rate_summary" string="Rate Breakdown"/>
+                                            <field name="payout_value" string="Payable Amount (ETB)"/>
+                                        </list>
+                                    </field>
                                 </group>
                             </page>
                             <page string="Cancellation Details" name="cancellation_page" invisible="state != 'cancelled'">

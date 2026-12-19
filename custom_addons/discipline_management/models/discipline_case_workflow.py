@@ -11,12 +11,55 @@ _logger = logging.getLogger(__name__)
 class DisciplineCaseWorkflow(models.Model):
     _inherit = 'discipline.case'
 
+    def _check_case_action_access(self, allowed_states=None, forbid_subject_employee=True, require_any_role=None, action_label=None):
+        """Enforce stage and role authorization for disciplinary case workflow actions."""
+        if self.env.su:
+            return
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        label = action_label or _('this action')
+        for rec in self:
+            if allowed_states and rec.state not in allowed_states:
+                raise UserError(_('Workflow Error: %s is not allowed when case %s is in stage "%s".') % (label, rec.name, rec.state))
+            if is_admin:
+                continue
+            if forbid_subject_employee:
+                emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
+                if emp_sudo and emp_sudo.user_id and emp_sudo.user_id.id == user.id:
+                    raise UserError(_('Access Restriction: You cannot perform %s on your own disciplinary case.') % label)
+            if require_any_role:
+                role_map = {
+                    'supervisor': bool(
+                        rec.is_case_direct_supervisor or
+                        (rec.initiator_id and rec.initiator_id.id == user.id) or
+                        (rec.reported_by_id and rec.reported_by_id.user_id and rec.reported_by_id.user_id.id == user.id)
+                    ),
+                    'director': bool(
+                        rec.is_case_director_user or rec.is_director_user or
+                        (rec.director_id and rec.director_id.id == user.id) or
+                        user.has_group('discipline_management.group_discipline_director')
+                    ),
+                    'chief': bool(rec.is_case_chief_user or rec.is_chief_user or (rec.chief_id and rec.chief_id.id == user.id)),
+                    'ceo': bool(rec.is_ceo_user),
+                    'cpco': bool(rec.is_cpco_user),
+                    'pomd': bool(rec.is_pomd_user),
+                    'auditor': bool(rec.is_auditor_user),
+                    'admin': bool(rec.is_hr_admin or is_admin),
+                }
+                if not any(role_map.get(r, False) for r in require_any_role):
+                    raise UserError(_('Authority Restriction: You are not authorized to perform %s on case %s.') % (label, rec.name))
+
     def action_delete_draft(self):
         """Allow creators to safely purge draft cases and redirect back to case list."""
         self.ensure_one()
         if self.state != 'draft':
             raise UserError(_('Only draft cases can be deleted.'))
-        self.unlink()
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        is_creator = bool(self.create_uid and self.create_uid.id == user.id)
+        if not (is_admin or is_creator or self.env.su):
+            raise UserError(_('Permission Denied: Only the case creator or an HR Administrator can delete draft cases.'))
+        self.sudo().unlink()
         return {
             'type': 'ir.actions.act_window',
             'name': _('Disciplinary Cases'),
@@ -31,7 +74,12 @@ class DisciplineCaseWorkflow(models.Model):
         self.ensure_one()
         if self.state != 'initiated':
             raise UserError(_('Only initiated cases can be withdrawn/soft-deleted.'))
-        self.unlink()
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        is_creator = bool(self.create_uid and self.create_uid.id == user.id)
+        if not (is_admin or is_creator or self.env.su):
+            raise UserError(_('Permission Denied: Only the case creator or an HR Administrator can withdraw initiated cases.'))
+        self.sudo().unlink()
         return {
             'type': 'ir.actions.act_window',
             'name': _('Disciplinary Cases'),
@@ -42,6 +90,11 @@ class DisciplineCaseWorkflow(models.Model):
         }
 
     def action_initiate(self):
+        self._check_case_action_access(
+            allowed_states=['draft'],
+            forbid_subject_employee=True,
+            action_label=_('Initiate Case'),
+        )
         for rec in self:
             if not rec.description:
                 raise UserError(_('Detailed Description is mandatory before initiating a case.'))
@@ -101,7 +154,8 @@ class DisciplineCaseWorkflow(models.Model):
                         "Please click the 'Escalate to Next Hierarchy' button to route this case for formal review."
                     ) % (cfg_display, rec.offense_id.name or rec.severity_level_id.name or ''))
 
-            rec.with_context(force_write=True).write({'state': 'initiated'})
+            target_state = 'ceo_review' if (rec.case_action_track == 'committee_escalation' and rec.is_ceo_user) else 'initiated'
+            rec.with_context(force_write=True).write({'state': target_state})
 
             emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
             rep_sudo = rec.reported_by_id.sudo() if rec.reported_by_id else False
@@ -136,6 +190,12 @@ class DisciplineCaseWorkflow(models.Model):
 
     def action_coach_submit_to_director(self):
         """Submit the disciplinary case to the Directorate Director / Deputy Chief for intermediate review."""
+        self._check_case_action_access(
+            allowed_states=['draft', 'initiated'],
+            forbid_subject_employee=True,
+            require_any_role=('supervisor', 'director', 'chief', 'pomd', 'cpco', 'ceo', 'admin'),
+            action_label=_('Escalate to Next Hierarchy'),
+        )
         for rec in self:
             if not rec.description:
                 raise UserError(_('Detailed Description is mandatory before escalating a case to the next hierarchy.'))
@@ -179,20 +239,72 @@ class DisciplineCaseWorkflow(models.Model):
 
     def action_director_forward_to_chief(self):
         """Director endorses and forwards the case to the Respective Chief Officer."""
+        self._check_case_action_access(
+            allowed_states=['draft', 'initiated', 'submitted_director'],
+            forbid_subject_employee=True,
+            require_any_role=('director', 'chief', 'cpco', 'ceo', 'admin'),
+            action_label=_('Forward Case to Chief'),
+        )
         for rec in self:
             rec.action_submit_to_chief()
 
     def action_director_resolve(self):
         """Director directly resolves/enforces the case within departmental authority."""
+        self._check_case_action_access(
+            allowed_states=['draft', 'initiated', 'submitted_director'],
+            forbid_subject_employee=True,
+            require_any_role=('director', 'chief', 'cpco', 'ceo', 'admin'),
+            action_label=_('Director Resolve'),
+        )
         for rec in self:
             rec.action_approve_and_enforce()
 
     def action_submit_to_chief(self):
         """Submit the disciplinary case to the respective Chief Officer for review and escalation routing."""
+        self._check_case_action_access(
+            allowed_states=['draft', 'initiated', 'submitted_director'],
+            forbid_subject_employee=True,
+            require_any_role=('supervisor', 'director', 'chief', 'pomd', 'cpco', 'ceo', 'admin'),
+            action_label=_('Submit to Chief'),
+        )
+        ceo_user = self.env['hr.employee'].sudo().get_ceo_user()
         for rec in self:
             if not rec.chief_id:
                 dir_u, chief_u = rec._resolve_case_hierarchy_stakeholders()
                 rec.chief_id = chief_u
+            is_direct_to_ceo = bool(rec.chief_id and ceo_user and rec.chief_id.id == ceo_user.id)
+            if is_direct_to_ceo:
+                rec.sudo().with_context(force_write=True, force_escalate=True).write({
+                    'case_action_track': 'committee_escalation',
+                    'state': 'ceo_review',
+                    'escalation_target': 'ceo',
+                    'reviewer_id': ceo_user.id,
+                    'chief_id': ceo_user.id,
+                })
+                partners_to_notify = []
+                if ceo_user.partner_id:
+                    partners_to_notify.append(ceo_user.partner_id.id)
+                emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
+                if emp_sudo and emp_sudo.user_id and emp_sudo.user_id.partner_id:
+                    partners_to_notify.append(emp_sudo.user_id.partner_id.id)
+                rec.message_post(
+                    body=Markup(_('Case <strong>%s</strong> submitted directly to Chief Executive Officer (%s) for CEO review.') % (rec.name, ceo_user.name)),
+                    partner_ids=list(set(partners_to_notify)) if partners_to_notify else False,
+                )
+                if ceo_user.partner_id:
+                    rec.sudo().message_subscribe(partner_ids=[ceo_user.partner_id.id])
+                rec._notify_assigned_secretaries_on_routing(ceo_user, 'CEO Review')
+                try:
+                    rec._send_executive_routing_official_email(
+                        stage_key='ceo_review',
+                        recipient_user=ceo_user,
+                        cc_users=[rec.director_id if rec.director_id else False],
+                        extra_details={'extra_remarks': getattr(rec, 'director_review_notes', '') or ''},
+                    )
+                except Exception as e:
+                    _logger.warning("Failed to dispatch CEO review email for %s: %s", rec.name, e)
+                continue
+
             rec.sudo().with_context(force_write=True, force_escalate=True).write({
                 'case_action_track': 'committee_escalation',
                 'state': 'submitted_chief',
@@ -217,13 +329,19 @@ class DisciplineCaseWorkflow(models.Model):
                         stage_key='chief_review',
                         recipient_user=rec.chief_id,
                         cc_users=[rec.director_id if rec.director_id else False],
-                        extra_details={'extra_remarks': rec.director_review_notes or ''},
+                        extra_details={'extra_remarks': getattr(rec, 'director_review_notes', '') or ''},
                     )
                 except Exception as e:
                     _logger.warning("Failed to dispatch chief review email for %s: %s", rec.name, e)
 
     def action_chief_exonerate(self):
         """Chief Officer reviews and officially exonerates the employee, dropping all charges."""
+        self._check_case_action_access(
+            allowed_states=['submitted_director', 'submitted_chief', 'ceo_review'],
+            forbid_subject_employee=True,
+            require_any_role=('chief', 'cpco', 'ceo', 'admin'),
+            action_label=_('Chief Exonerate'),
+        )
         for rec in self:
             rec.with_context(force_write=True).write({
                 'state': 'closed',
@@ -258,6 +376,80 @@ class DisciplineCaseWorkflow(models.Model):
     def action_chief_escalate_to_audit(self):
         """Disallowed per policy governance: Only CEO can refer cases to Internal Audit for investigation."""
         raise UserError(_("Authority Restriction: Executive Chiefs cannot directly refer cases to Internal Audit. Please refer the case to the Chief Executive Officer (CEO) for investigation referral."))
+
+    def action_executive_close_case(self):
+        """Allow Deputy Chief, Chief, or CEO to close an undecided formal escalation case without exoneration."""
+        today = fields.Date.context_today(self)
+        for rec in self:
+            if rec.state not in ('submitted_chief', 'ceo_review'):
+                raise UserError(_('Cases can only be closed directly during Executive Review or CEO Review.'))
+            if not self.env.su:
+                emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
+                if emp_sudo and emp_sudo.user_id and emp_sudo.user_id.id == self.env.user.id:
+                    raise UserError(_('Access Restriction: You cannot close your own disciplinary case.'))
+                if rec.state == 'submitted_chief' and not (rec.is_case_chief_user or rec.is_hr_admin):
+                    raise UserError(_('Authority Restriction: Only the active reviewing Deputy Chief / Chief or HR Admin can close this case.'))
+                if rec.state == 'ceo_review' and not (rec.is_ceo_user or rec.is_hr_admin):
+                    raise UserError(_('Authority Restriction: Only the CEO or HR Admin can close this case at CEO Review.'))
+
+            if rec.state == 'submitted_chief':
+                if getattr(rec, 'is_current_reviewer_deputy_chief', False):
+                    justification = (rec.deputy_chief_review_notes or '').strip()
+                    if not justification:
+                        raise UserError(_('Justification Required: Please enter your closure justification in the Deputy Chief Review Remarks field before closing this case.'))
+                else:
+                    justification = (rec.chief_review_notes or '').strip()
+                    if not justification:
+                        raise UserError(_('Justification Required: Please enter your closure justification in the Executive Remark field before closing this case.'))
+            else:
+                justification = (rec.ceo_assignment_notes or rec.ceo_committee_notes or '').strip()
+                if not justification:
+                    raise UserError(_('Justification Required: Please enter your closure justification in the CEO Executive Directives / Notes field before closing this case.'))
+
+            stage_label = dict(rec._fields['state'].selection).get(rec.state, rec.state)
+            emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
+            emp_user = emp_sudo.user_id if (emp_sudo and emp_sudo.user_id) else False
+            emp_partner_id = emp_user.partner_id.id if (emp_user and emp_user.partner_id) else False
+            was_emp_notified = bool(
+                emp_partner_id and (
+                    rec.sudo().suspension_ids
+                    or rec.sudo().investigation_ids
+                    or rec.sudo().committee_meeting_ids
+                    or emp_partner_id in rec.sudo().message_partner_ids.ids
+                    or emp_partner_id in rec.sudo().message_ids.mapped('notified_partner_ids').ids
+                )
+            )
+
+            rec.with_context(force_write=True).write({
+                'state': 'closed',
+                'penalty_percentage': 0.0,
+                'fine_days': 0.0,
+                'active_duration_days': 0,
+                'final_decision_date': today,
+                'approver_id': self.env.user.id,
+            })
+            rec._sync_linked_suspensions('exonerate')
+
+            closure_msg = Markup(_(
+                'Case <strong>%s</strong> closed without disciplinary proceeding by %s during %s.<br/><strong>Justification:</strong> %s'
+            ) % (rec.name, self.env.user.name, stage_label, justification))
+
+            initiator_user = rec.initiator_id or (rec.sudo().reported_by_id.user_id if rec.sudo().reported_by_id else False)
+            partners_to_notify = []
+            if initiator_user and initiator_user.partner_id and initiator_user.id != self.env.user.id:
+                partners_to_notify.append(initiator_user.partner_id.id)
+            if was_emp_notified and emp_partner_id and emp_user.id != self.env.user.id:
+                partners_to_notify.append(emp_partner_id)
+
+            rec.message_post(
+                body=closure_msg,
+                partner_ids=list(set(partners_to_notify)) if partners_to_notify else False,
+            )
+
+            if initiator_user and initiator_user.partner_id and initiator_user.id != self.env.user.id:
+                rec._post_discuss_dm(self.env.user, initiator_user, closure_msg, subscribe_case=False)
+            if was_emp_notified and emp_user and emp_user.partner_id and emp_user.id not in (self.env.user.id, initiator_user.id if initiator_user else 0):
+                rec._post_discuss_dm(self.env.user, emp_user, closure_msg, subscribe_case=False)
 
     def action_escalate_case(self):
         """
@@ -300,7 +492,9 @@ class DisciplineCaseWorkflow(models.Model):
                     partner_ids=list(set(partners_to_notify)) if partners_to_notify else False,
                 )
                 if target_user and target_user.partner_id:
+                    rec.sudo().message_subscribe(partner_ids=[target_user.partner_id.id])
                     rec._send_discuss_direct_message(current_user, target_user.partner_id, notification_body)
+                    rec._notify_assigned_secretaries_on_routing(target_user)
                 if target_user:
                     try:
                         rec._send_executive_routing_official_email(
@@ -357,6 +551,12 @@ class DisciplineCaseWorkflow(models.Model):
 
     def action_ceo_announce_audit_and_suspend(self):
         """CEO action: formally announce case to Audit Directorate for investigation and instruct Committee Secretary (POMD) to suspend the employee."""
+        self._check_case_action_access(
+            allowed_states=['submitted_chief', 'ceo_review'],
+            forbid_subject_employee=True,
+            require_any_role=('ceo', 'admin'),
+            action_label=_('CEO Announce Audit & Suspend'),
+        )
         for rec in self:
             rec.with_context(force_write=True).write({'state': 'investigating'})
             
@@ -461,10 +661,14 @@ class DisciplineCaseWorkflow(models.Model):
                         partner_ids=[cpco_user.partner_id.id] if (cpco_user and cpco_user.partner_id) else False,
                     )
 
+            committee_note_html = Markup(
+                '<br/><strong>%s:</strong><br/><em>%s</em>'
+            ) % (_('CEO Note to Committee'), rec.ceo_committee_notes) if rec.ceo_committee_notes else ''
+
             rec.message_post(
                 body=Markup(_(
-                    'Case and Audit Investigation forwarded by Chief Executive Officer (CEO: %s) to Disciplinary Committee Chairman (CPCO: %s) for review.'
-                ) % (self.env.user.name, cpco_name)),
+                    'Case and Audit Investigation forwarded by Chief Executive Officer (CEO: %s) to Disciplinary Committee Chairman (CPCO: %s) for review.%s'
+                ) % (self.env.user.name, cpco_name, committee_note_html)),
                 partner_ids=[cpco_user.partner_id.id] if (cpco_user and cpco_user.partner_id) else False,
             )
             rec._send_ceo_forward_to_chair_discuss_notification()
@@ -475,7 +679,7 @@ class DisciplineCaseWorkflow(models.Model):
                         stage_key='chairman_review',
                         recipient_user=cpco_user,
                         cc_users=[sec_user, self.env.user],
-                        extra_details={'extra_remarks': rec.ceo_assignment_notes or ''},
+                        extra_details={'extra_remarks': rec.ceo_committee_notes or rec.ceo_assignment_notes or ''},
                     )
                 except Exception as e:
                     _logger.warning("Failed to dispatch chairman review email for %s: %s", rec.name, e)
@@ -504,13 +708,17 @@ class DisciplineCaseWorkflow(models.Model):
             if ceo_user and ceo_user.partner_id:
                 partners_to_notify.append(ceo_user.partner_id.id)
 
+            chair_remark_html = ''
+            if (rec.chair_forward_notes or '').strip():
+                chair_remark_html = _('<br/>• Chairman Remark: %s') % (rec.chair_forward_notes or '').strip()
+
             rec.message_post(
                 body=Markup(_(
                     '<strong>CPCO Action — Case &amp; Investigation Referred to Committee Secretary (POMD):</strong><br/>'
                     '• Decision Maker: %s (CPCO)<br/>'
                     '• Action: Case referred to Committee Secretary (%s) to schedule the formal committee hearing.<br/>'
-                    '• Status: Locked for Committee Review (committee_review)'
-                ) % (self.env.user.name, sec_name)),
+                    '• Status: Locked for Committee Review (committee_review)%s'
+                ) % (self.env.user.name, sec_name, chair_remark_html)),
                 partner_ids=list(set(partners_to_notify)) if partners_to_notify else False,
             )
             # Tag & notify secretary on released investigations
@@ -536,7 +744,7 @@ class DisciplineCaseWorkflow(models.Model):
                         cc_users=[self.env.user],
                     )
                 except Exception as e:
-                    _logger.warning("Failed to dispatch secretary review email for %s: %s", rec.name, e)
+                    _logger.warning("Failed to dispatch POMD review email for case %s (%s)", rec.name, type(e).__name__)
 
     def action_ceo_forward_to_committee(self):
         """Forward directly to committee chair."""
@@ -608,18 +816,36 @@ class DisciplineCaseWorkflow(models.Model):
         return self.action_cpco_endorse_exoneration()
 
     def action_start_investigation(self):
+        self._check_case_action_access(
+            allowed_states=['initiated', 'submitted_director', 'submitted_chief', 'ceo_review'],
+            forbid_subject_employee=True,
+            require_any_role=('auditor', 'ceo', 'cpco', 'admin'),
+            action_label=_('Start Investigation'),
+        )
         for rec in self:
             rec.reviewer_id = self.env.user
             rec.with_context(force_write=True).write({'state': 'investigating'})
             rec.message_post(body=_('Investigation process started by %s.') % self.env.user.name)
 
     def action_send_to_committee(self):
+        self._check_case_action_access(
+            allowed_states=['initiated', 'investigating', 'ceo_review', 'submitted_chief'],
+            forbid_subject_employee=True,
+            require_any_role=('pomd', 'cpco', 'ceo', 'admin'),
+            action_label=_('Send to Committee'),
+        )
         for rec in self:
             rec.with_context(force_write=True).write({'state': 'committee_review', 'is_locked_for_committee': True})
             rec.message_post(body=_('Case submitted for Disciplinary Committee Review and locked for feedback.'))
 
     def action_committee_feedback_received(self):
         """Unlock case when committee feedback is received and notify HR officer."""
+        self._check_case_action_access(
+            allowed_states=['committee_review'],
+            forbid_subject_employee=True,
+            require_any_role=('pomd', 'cpco', 'ceo', 'admin'),
+            action_label=_('Committee Feedback Received'),
+        )
         for rec in self:
             rec.with_context(force_write=True).write({'is_locked_for_committee': False})
             rec.message_post(body=_('Committee feedback received. Case unlocked for review.'))
@@ -630,6 +856,16 @@ class DisciplineCaseWorkflow(models.Model):
         existing_meeting = self.committee_meeting_ids.filtered(lambda m: m.state not in ('completed', 'cancelled'))[:1]
         if existing_meeting:
             return self.action_open_active_committee_meeting()
+        if not self.env.su and not self.env.user.has_group('base.group_system'):
+            EmpModel = self.env['hr.employee'].sudo()
+            cpco_user = EmpModel.get_cpco_user()
+            sec_user = EmpModel.get_secretary_user()
+            is_actual_cpco = bool(
+                (cpco_user and self.env.user.id == cpco_user.id)
+                or (self.env.user.has_group('discipline_management.group_discipline_cpco') and not (sec_user and self.env.user.id == sec_user.id))
+            )
+            if is_actual_cpco or not self.is_pomd_user:
+                raise UserError(_('Authority Restriction: Only the Committee Secretary (POMD) can schedule a Disciplinary Committee Meeting.'))
 
         EmpModel = self.env['hr.employee'].sudo()
         case_sudo = self.sudo()
@@ -724,6 +960,12 @@ class DisciplineCaseWorkflow(models.Model):
         }
 
     def action_submit_for_approval(self):
+        self._check_case_action_access(
+            allowed_states=['committee_review'],
+            forbid_subject_employee=True,
+            require_any_role=('pomd', 'cpco', 'ceo', 'admin'),
+            action_label=_('Submit for Approval'),
+        )
         recom_to_punishment = {
             'dismissal': 'dismissal',
             'final_warning': 'final_warning_penalty',
@@ -752,6 +994,12 @@ class DisciplineCaseWorkflow(models.Model):
 
     def action_return_revision(self):
         """Return case to Initiator / Line Manager for revision."""
+        self._check_case_action_access(
+            allowed_states=['pending_approval', 'submitted_chief', 'ceo_review'],
+            forbid_subject_employee=True,
+            require_any_role=('director', 'chief', 'pomd', 'cpco', 'ceo', 'admin'),
+            action_label=_('Return for Revision'),
+        )
         for rec in self:
             if rec.state not in ['pending_approval', 'submitted_chief', 'ceo_review']:
                 raise UserError(_('Only cases under review/pending approval can be returned for revision.'))
@@ -760,6 +1008,12 @@ class DisciplineCaseWorkflow(models.Model):
 
     def action_reject(self):
         """Reject disciplinary case."""
+        self._check_case_action_access(
+            allowed_states=['pending_approval', 'initiated', 'investigating', 'submitted_chief', 'ceo_review'],
+            forbid_subject_employee=True,
+            require_any_role=('chief', 'pomd', 'cpco', 'ceo', 'admin'),
+            action_label=_('Reject Case'),
+        )
         for rec in self:
             if rec.state not in ['pending_approval', 'initiated', 'investigating', 'submitted_chief', 'ceo_review']:
                 raise UserError(_('Case cannot be rejected in its current state.'))
@@ -770,12 +1024,17 @@ class DisciplineCaseWorkflow(models.Model):
     def action_acknowledge_receipt(self):
         """Record official delivery and acknowledgment of the disciplinary notice, starting the appeal window."""
         for rec in self:
-            rec.delivery_receipt_date = fields.Date.context_today(self)
+            rec.with_context(force_write=True).write({'delivery_receipt_date': fields.Date.context_today(self)})
             rec.message_post(body=_('Disciplinary decision letter delivery acknowledged on %s. 10-day appeal countdown is active.') % rec.delivery_receipt_date)
 
     def action_open_signoff_wizard(self):
-        """Open the digital sign-off and enforcement modal popup."""
+        """Pre-validate required fields and open the digital sign-off and enforcement modal popup."""
         self.ensure_one()
+        if self.case_action_track == 'direct_enforce':
+            if not self.severity_level_id:
+                raise UserError(_('Severity Level is required for Coach Direct Enforcement.'))
+            if not self.description:
+                raise UserError(_('Detailed Description of Misconduct is required before enforcing this case.'))
         return {
             'name': _('Official Disciplinary Digital Sign-Off & Enforcement'),
             'type': 'ir.actions.act_window',
@@ -818,6 +1077,12 @@ class DisciplineCaseWorkflow(models.Model):
             current_user = self.env.user
             # For Coach Direct Enforcement track (not formal escalation)
             if rec.case_action_track == 'direct_enforce':
+                rec._check_case_action_access(
+                    allowed_states=['draft', 'initiated', 'submitted_director', 'submitted_chief'],
+                    forbid_subject_employee=True,
+                    require_any_role=('supervisor', 'director', 'chief', 'cpco', 'ceo', 'admin'),
+                    action_label=_('Enforce Decision'),
+                )
                 if not rec.severity_level_id:
                     raise UserError(_('Severity Level is required for Coach Direct Enforcement.'))
                 if not rec.description:
@@ -890,8 +1155,10 @@ class DisciplineCaseWorkflow(models.Model):
                 except Exception:
                     pass
 
-            rec.signatory_id = current_user
-            rec.approver_id = current_user
+            rec.with_context(force_write=True).write({
+                'signatory_id': current_user.id,
+                'approver_id': current_user.id,
+            })
             rec._validate_segregation_of_duties()
 
             # Verify linked committee meetings are completed with quorum (only if committee route)
@@ -900,10 +1167,12 @@ class DisciplineCaseWorkflow(models.Model):
                     if meeting.state != 'completed' or not meeting.is_quorum_met:
                         raise UserError(_('Cannot enforce case decision. Linked committee meeting (%s) must be in Completed state with valid panel quorum.') % meeting.name)
 
-            rec.final_decision_date = fields.Date.context_today(self)
-            if not rec.delivery_receipt_date:
-                rec.delivery_receipt_date = rec.final_decision_date
-            rec.with_context(force_write=True).write({'state': 'enforced'})
+            today_d = fields.Date.context_today(self)
+            rec.with_context(force_write=True).write({
+                'final_decision_date': today_d,
+                'delivery_receipt_date': rec.delivery_receipt_date or today_d,
+                'state': 'enforced',
+            })
 
             # Update employee disciplinary record and set internal mobility restrictions
             is_ineligible = (
@@ -922,13 +1191,22 @@ class DisciplineCaseWorkflow(models.Model):
             if rec.is_demotion_decided or rec.punishment_type == 'demotion' or rec.decided_punishment_type == 'demotion':
                 rec.action_apply_demotion()
 
+            # Dismissal Handling & Separation Workflow (Sync suspensions before generating payroll lines)
+            is_dismissal = (rec.punishment_type == 'dismissal' or rec.decided_punishment_type == 'dismissal')
+            if is_dismissal:
+                rec._sync_linked_suspensions('dismissal')
+                rec.action_approve_dismissal()
+            elif rec.punishment_type == 'exonerate' or rec.decided_punishment_type == 'exonerate':
+                rec._sync_linked_suspensions('exonerate')
+            else:
+                # For non-dismissal decisions (Demotion, Warnings, Fines), auto-reinstate any active precautionary suspensions
+                rec._sync_linked_suspensions('reinstate')
+
             # Immediate Payroll Deduction: Financial penalties are scheduled immediately upon enforcement
             # regardless of whether the appeal window is open or what the appeal status is.
-            is_dismissal = (rec.punishment_type == 'dismissal' or rec.decided_punishment_type == 'dismissal')
             has_financial_penalty = (
                 (not rec.is_managerial and rec.penalty_percentage > 0.0) or
-                (rec.is_managerial and rec.fine_days > 0.0) or
-                (is_dismissal and bool(rec.suspension_ids.filtered(lambda s: s.suspension_type == 'without_pay' and s.state in ['active', 'extended', 'completed', 'converted_dismissal'])))
+                (rec.is_managerial and rec.fine_days > 0.0)
             )
             if has_financial_penalty:
                 rec.with_context(force_write=True).write({'deduction_status': 'scheduled'})
@@ -939,17 +1217,6 @@ class DisciplineCaseWorkflow(models.Model):
                     ('case_id', '=', rec.id),
                     ('state', '=', 'pending')
                 ]).unlink()
-
-            # Dismissal Handling & Separation Workflow (Only triggered when final sanction is dismissal)
-            is_dismissal = (rec.punishment_type == 'dismissal' or rec.decided_punishment_type == 'dismissal')
-            if is_dismissal:
-                rec._sync_linked_suspensions('dismissal')
-                rec.action_approve_dismissal()
-            elif rec.punishment_type == 'exonerate' or rec.decided_punishment_type == 'exonerate':
-                rec._sync_linked_suspensions('exonerate')
-            else:
-                # For non-dismissal decisions (Demotion, Warnings, Fines), auto-reinstate any active precautionary suspensions
-                rec._sync_linked_suspensions('reinstate')
 
             # Fast executive notification to chatter and Discuss direct message to employee
             rec._post_enforcement_notification()
@@ -971,7 +1238,7 @@ class DisciplineCaseWorkflow(models.Model):
 
             # Only for Disciplinary Committee track cases enforced by CPCO, formally brief CEO
             is_committee_enforcement = (
-                rec.case_action_track == 'committee' or bool(rec.committee_meeting_ids)
+                rec.case_action_track == 'committee_escalation' or bool(rec.committee_meeting_ids)
             ) and rec.case_action_track != 'direct_enforce'
             if is_committee_enforcement and not rec.is_ceo_user and hasattr(rec, '_send_committee_enforcement_ceo_notification'):
                 rec._send_committee_enforcement_ceo_notification()
@@ -1012,15 +1279,13 @@ class DisciplineCaseWorkflow(models.Model):
             if rec.state not in ('enforced', 'closed', 'appealed'):
                 continue
 
-            is_dismissal_case = (rec.punishment_type == 'dismissal' or rec.decided_punishment_type == 'dismissal')
             has_financial_penalty = (
                 (not rec.is_managerial and rec.penalty_percentage > 0.0) or
-                (rec.is_managerial and rec.fine_days > 0.0) or
-                (is_dismissal_case and bool(rec.suspension_ids.filtered(lambda s: s.suspension_type == 'without_pay' and s.state in ['active', 'extended', 'completed', 'converted_dismissal'])))
+                (rec.is_managerial and rec.fine_days > 0.0)
             )
             if not has_financial_penalty:
                 if rec.deduction_status not in ('refund_scheduled', 'refunded'):
-                    rec.deduction_status = 'not_applicable'
+                    rec.with_context(force_write=True).write({'deduction_status': 'not_applicable'})
                 pending_pens = self.env['discipline.payroll.penalty'].sudo().search([
                     ('case_id', '=', rec.id),
                     ('transaction_type', '=', 'deduction'),
@@ -1096,43 +1361,21 @@ class DisciplineCaseWorkflow(models.Model):
                     'notes': _('Penalty cancelled / waived following exoneration for Case %s.') % rec.name
                 })
 
-            # 2. Unpaid suspension deductions: Applicable ONLY for Dismissals.
-            is_dismissal_case = (rec.punishment_type == 'dismissal' or rec.decided_punishment_type == 'dismissal')
-            active_swp = rec.suspension_ids.filtered(
-                lambda s: s.suspension_type == 'without_pay' and s.state in ['active', 'extended', 'completed', 'converted_dismissal']
-            )
-            existing_swp_pens = self.env['discipline.payroll.penalty'].sudo().search([
+            # Suspension payroll deductions are handled manually by Payroll (not auto-generated here).
+            # Cancel any legacy pending suspension_without_pay lines if present.
+            legacy_swp = self.env['discipline.payroll.penalty'].sudo().search([
                 ('case_id', '=', rec.id),
-                ('penalty_type', '=', 'suspension_without_pay')
+                ('penalty_type', '=', 'suspension_without_pay'),
+                ('state', '=', 'pending'),
             ])
-            if is_dismissal_case:
-                for susp in active_swp:
-                    swp_for_susp = existing_swp_pens.filtered(lambda p: p.suspension_id.id == susp.id)
-                    if not swp_for_susp:
-                        self.env['discipline.payroll.penalty'].sudo().create({
-                            'case_id': rec.id,
-                            'employee_id': rec.employee_id.id,
-                            'transaction_type': 'deduction',
-                            'penalty_type': 'suspension_without_pay',
-                            'suspension_id': susp.id,
-                            'suspension_days': susp.working_days_count,
-                            'effective_date': eff_date,
-                            'payroll_month': rec.payroll_month or target_month,
-                            'state': 'pending',
-                            'notes': _('Enforced without-pay suspension deduction for %d days for Case %s (Payroll Month: %s - Dismissal).') % (
-                                susp.working_days_count, rec.name, month_display
-                            )
-                        })
-            else:
-                pending_swp = existing_swp_pens.filtered(lambda p: p.state == 'pending')
-                if pending_swp:
-                    pending_swp.unlink()
+            if legacy_swp:
+                legacy_swp.unlink()
 
             if not has_financial_penalty:
                 if rec.deduction_status not in ('refund_scheduled', 'refunded'):
-                    rec.deduction_status = 'not_applicable'
+                    rec.with_context(force_write=True).write({'deduction_status': 'not_applicable'})
             elif rec.deduction_status not in ('transferred', 'deducted', 'refund_scheduled', 'refunded'):
-                rec.deduction_status = 'scheduled'
+                rec.with_context(force_write=True).write({'deduction_status': 'scheduled'})
 
     _process_appeal_window_deductions = action_process_appeal_window_deductions
 
@@ -1149,12 +1392,18 @@ class DisciplineCaseWorkflow(models.Model):
     def action_coach_exonerate_attendance(self):
         """Allows direct coach / manager to exonerate an auto-initiated attendance case upon reviewing valid justification."""
         self.ensure_one()
+        self._check_case_action_access(
+            allowed_states=['draft', 'initiated'],
+            forbid_subject_employee=True,
+            require_any_role=('supervisor', 'director', 'chief', 'pomd', 'cpco', 'ceo', 'admin'),
+            action_label=_('Exonerate Attendance Case'),
+        )
         if not self.is_system_generated:
             raise UserError(_('Only system-generated attendance cases can be exonerated directly by the coach.'))
         if self.state not in ('draft', 'initiated'):
             raise UserError(_('Case cannot be exonerated in current state.'))
         
-        self.write({
+        self.with_context(force_write=True).write({
             'state': 'closed',
             'is_revoked': True,
             'revocation_reason': _('Exonerated by Direct Coach / Manager upon review of attendance justification.'),
@@ -1263,10 +1512,28 @@ class DisciplineCaseWorkflow(models.Model):
                 'reason': _('Disciplinary dismissal under Case %s.') % self.name,
             })
 
+    def _can_user_revoke_case(self):
+        """Return True if the current user is CPCO, POMD / POMD Director / Committee Secretary, or HR Admin."""
+        user = self.env.user
+        if (
+            self.env.su
+            or user.has_group('discipline_management.group_discipline_admin')
+            or user.has_group('base.group_system')
+            or user.has_group('discipline_management.group_discipline_cpco')
+            or user.has_group('discipline_management.group_discipline_pomd')
+            or user.has_group('discipline_management.group_discipline_pomd_director')
+        ):
+            return True
+        EmpModel = self.env['hr.employee'].sudo()
+        cpco_user = EmpModel.get_cpco_user()
+        pomd_user = EmpModel.get_pomd_user()
+        sec_user = EmpModel.get_secretary_user()
+        return user.id in {u.id for u in (cpco_user, pomd_user, sec_user) if u}
+
     def action_open_revocation_wizard(self):
         self.ensure_one()
-        if not self.env.user.has_group('discipline_management.group_discipline_admin'):
-            raise UserError(_('Revocation Authority Violation: Only HR Administrators can initiate case revocation.'))
+        if not self._can_user_revoke_case():
+            raise UserError(_('Revocation Authority Violation: Only CPCO, POMD / Committee Secretary, or HR Administrators can initiate case revocation.'))
         if self.is_exonerated_case or self.punishment_type == 'exonerate' or self.appeal_outcome_type == 'exonerated':
             raise UserError(_('Invalid Action: Case "%s" has already been fully exonerated on appeal. An exonerated case has no active penalties and cannot be revoked.') % self.name)
         return {
@@ -1483,9 +1750,9 @@ class DisciplineCaseWorkflow(models.Model):
     def action_audit_submit_to_ceo(self):
         """Internal Audit Directorate submits audit-initiated case directly to CEO."""
         for rec in self:
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'ceo_review',
-                'case_action_track': 'audit_referral',
+                'case_action_track': 'committee_escalation',
             })
             rec.message_post(body=_('Case %s submitted by Internal Audit Directorate directly to Chief Executive Officer (CEO) for executive review.') % rec.name)
             ceo_user = self.env['hr.employee'].sudo().get_ceo_user()

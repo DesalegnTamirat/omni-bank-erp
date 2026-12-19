@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import models, fields, api, _
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 class BunnaNotificationManager(models.Model):
     """
@@ -54,6 +54,151 @@ class BunnaNotificationManager(models.Model):
         help="Total failed/bounced delivery notifications in the system."
     )
 
+    # ── Scheduled Mail & Notification Archiving Configuration ──
+    archiving_enabled = fields.Boolean(
+        string='Enable Scheduled Archiving',
+        default=True,
+        help="Automatically archive eligible mail messages and notifications on schedule.",
+    )
+    archive_retention_days = fields.Integer(
+        string='Retention Period (Days)',
+        default=0,
+        help="Set to 0 to archive ALL active mail messages and notifications immediately when executed. "
+             "Set > 0 to keep messages created within the last N days active.",
+    )
+    archive_batch_size = fields.Integer(
+        string='Batch Size',
+        default=1000,
+        help="Number of mail.message records processed per transaction batch (10 to 5000).",
+    )
+    archive_max_batches_per_run = fields.Integer(
+        string='Max Batches Per Run',
+        default=0,
+        help="Maximum batches per execution. Set to 0 (recommended) for unlimited batches so the entire "
+             "eligible active table is moved to history in one run.",
+    )
+    archive_interval_number = fields.Integer(
+        string='Archiving Frequency',
+        default=1,
+        help="Interval number synchronized with the Mail Archiving Cron Job.",
+    )
+    archive_interval_type = fields.Selection(
+        [('hours', 'Hours'), ('days', 'Days'), ('weeks', 'Weeks')],
+        string='Frequency Unit',
+        default='days',
+        help="Interval unit synchronized with the Mail Archiving Cron Job.",
+    )
+    archive_only_read_notifications = fields.Boolean(
+        string='Protect Unread Notifications',
+        default=False,
+        help="When enabled, messages with unread notifications are kept active until read. "
+             "Leave disabled to move both read and unread notifications into history.",
+    )
+    archive_exclude_discuss_channels = fields.Boolean(
+        string='Protect Discuss Channel Chats',
+        default=False,
+        help="When enabled, live Discuss channel conversations are excluded from automatic archiving.",
+    )
+    archive_protect_pending_emails = fields.Boolean(
+        string='Protect Outgoing / Pending Emails',
+        default=False,
+        help="When enabled, messages with outgoing mail.mail or 'ready'/'process' notifications remain active.",
+    )
+    archive_protect_pinned = fields.Boolean(
+        string='Protect Pinned Messages',
+        default=False,
+        help="When enabled, pinned chatter messages remain active.",
+    )
+
+    archived_messages_total = fields.Integer(
+        string='Archived Messages',
+        compute='_compute_archive_metrics',
+    )
+    archived_notifications_total = fields.Integer(
+        string='Archived Notifications',
+        compute='_compute_archive_metrics',
+    )
+    last_archive_date = fields.Datetime(
+        string='Last Archive Execution',
+        compute='_compute_archive_metrics',
+    )
+    last_archive_status = fields.Char(
+        string='Last Archive Status',
+        compute='_compute_archive_metrics',
+    )
+
+    @api.constrains('archive_retention_days', 'archive_batch_size', 'archive_max_batches_per_run', 'archive_interval_number')
+    def _check_archive_settings(self):
+        for rec in self:
+            if rec.archive_retention_days is not None and rec.archive_retention_days < 0:
+                raise ValidationError(_("Retention Period (Days) cannot be negative (use 0 to archive all active messages)."))
+            if rec.archive_batch_size is not None and (rec.archive_batch_size < 10 or rec.archive_batch_size > 5000):
+                raise ValidationError(_("Batch Size must be between 10 and 5000."))
+            if rec.archive_max_batches_per_run is not None and rec.archive_max_batches_per_run < 0:
+                raise ValidationError(_("Max Batches Per Run cannot be negative (use 0 for unlimited)."))
+            if rec.archive_interval_number is not None and rec.archive_interval_number < 1:
+                raise ValidationError(_("Archiving Frequency must be at least 1."))
+
+    @api.model
+    def _register_hook(self):
+        super()._register_hook()
+        try:
+            with self.env.cr.savepoint(flush=False):
+                self.env.cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('hr_emp_custom_notif_mgr'))")
+                if not self.env.cr.fetchone()[0]:
+                    return
+                self._ensure_full_sweep_defaults_once()
+        except Exception:
+            pass
+
+    @api.model
+    def _ensure_full_sweep_defaults_once(self):
+        """One-time migration hook on module load/upgrade to enable full-sweep archiving defaults."""
+        cr = self.env.cr
+        cr.execute("""
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'bunna_notification_manager'
+              AND column_name = 'archive_protect_pending_emails'
+        """)
+        if not cr.fetchone():
+            return
+        ICP = self.env['ir.config_parameter'].sudo()
+        flag_key = 'hr_employee_custom.mail_archive_full_sweep_v1'
+        if ICP.get_param(flag_key):
+            return
+        cfg = self.sudo().get_config()
+        cfg.write({
+            'archiving_enabled': True,
+            'archive_retention_days': 0,
+            'archive_batch_size': 1000,
+            'archive_max_batches_per_run': 0,
+            'archive_only_read_notifications': False,
+            'archive_exclude_discuss_channels': False,
+            'archive_protect_pending_emails': False,
+            'archive_protect_pinned': False,
+        })
+        cfg._sync_archive_cron()
+        ICP.set_param(flag_key, '1')
+
+    def _sync_archive_cron(self):
+        cron = self.env.ref('hr_employee_custom.ir_cron_archive_mail_messages', raise_if_not_found=False)
+        if not cron:
+            return
+        cfg = self.sudo().get_config()
+        if cfg:
+            cron.sudo().write({
+                'active': bool(cfg.archiving_enabled),
+                'interval_number': max(1, int(cfg.archive_interval_number or 1)),
+                'interval_type': cfg.archive_interval_type or 'days',
+            })
+
+    def write(self, vals):
+        res = super().write(vals)
+        cron_fields = {'archiving_enabled', 'archive_interval_number', 'archive_interval_type', 'active'}
+        if cron_fields & set(vals):
+            self._sync_archive_cron()
+        return res
+
     @api.model
     def get_config(self):
         """Returns the active notification configuration singleton."""
@@ -85,6 +230,74 @@ class BunnaNotificationManager(models.Model):
             rec.total_unread_count = total_unread
             rec.my_unread_count = my_unread
             rec.total_failure_count = total_failures
+
+    def _compute_archive_metrics(self):
+        MsgHist = self.env['mail.message.history'].sudo() if 'mail.message.history' in self.env else False
+        NotifHist = self.env['mail.notification.history'].sudo() if 'mail.notification.history' in self.env else False
+        LogModel = self.env['mail.archive.execution.log'].sudo() if 'mail.archive.execution.log' in self.env else False
+
+        arch_msgs = MsgHist.search_count([]) if MsgHist else 0
+        arch_notifs = NotifHist.search_count([]) if NotifHist else 0
+        last_log = LogModel.search([], order='execution_date desc, id desc', limit=1) if LogModel else False
+        state_map = dict(LogModel._fields['state'].selection) if LogModel else {}
+        last_dt = last_log.execution_date if last_log else False
+        last_st = (
+            f"{state_map.get(last_log.state, last_log.state)} "
+            f"({last_log.archived_messages_count} msgs / {last_log.archived_notifications_count} notifs)"
+            if last_log else _("Never Run")
+        )
+        for rec in self:
+            rec.archived_messages_total = arch_msgs
+            rec.archived_notifications_total = arch_notifs
+            rec.last_archive_date = last_dt
+            rec.last_archive_status = last_st
+
+    def action_open_mail_message_history(self):
+        """Open the read-only archived Mail Message History view."""
+        if not (
+            self.env.user.has_group('hr.group_hr_user')
+            or self.env.user.has_group('hr.group_hr_manager')
+            or self.env.user.has_group('base.group_system')
+            or self.env.su
+        ):
+            raise AccessError(_("You are not authorized to access Mail Message History."))
+        return self.env['ir.actions.act_window']._for_xml_id('hr_employee_custom.action_mail_message_history')
+
+    def action_open_archive_logs(self):
+        """Open Mail Archiving Execution Logs."""
+        if not (
+            self.env.user.has_group('hr.group_hr_user')
+            or self.env.user.has_group('hr.group_hr_manager')
+            or self.env.user.has_group('base.group_system')
+            or self.env.su
+        ):
+            raise AccessError(_("You are not authorized to view Mail Archive Execution Logs."))
+        return self.env['ir.actions.act_window']._for_xml_id('hr_employee_custom.action_mail_archive_execution_log')
+
+    def action_run_mail_archiving_now(self):
+        """Manually trigger one scheduled archiving cycle immediately."""
+        if not (self.env.user.has_group('base.group_system') or self.env.user.has_group('hr.group_hr_manager')):
+            raise AccessError(_("Only HR Managers or System Administrators can manually execute mail archiving."))
+        log_rec = self.env['mail.message.history'].sudo()._run_scheduled_archiving(trigger_mode='manual')
+        if not log_rec:
+            raise UserError(_("Archiving could not start. Please ensure settings are valid."))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Mail Archiving Completed'),
+                'message': _(
+                    'Archived %(msgs)d messages and %(notifs)d notifications (Failed: %(fail)d).'
+                ) % {
+                    'msgs': log_rec.archived_messages_count,
+                    'notifs': log_rec.archived_notifications_count,
+                    'fail': log_rec.failed_records_count,
+                },
+                'type': 'warning' if log_rec.failed_records_count else 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
 
     def action_clear_my_backlog(self):
         """Marks all pending unread notifications for the current user as read."""

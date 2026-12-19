@@ -5,7 +5,6 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 MANAGER_GROUP = 'custom_bunna_survey.group_bunna_feedback_manager'
-HANDLER_GROUP = 'custom_bunna_survey.group_bunna_feedback_handler'
 
 
 class BunnaFeedbackCategory(models.Model):

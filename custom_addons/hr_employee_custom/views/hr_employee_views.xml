@@ -56,6 +56,19 @@
             <!-- 7. Hide Note section -->
             <xpath expr="//group[@name='note']" position="replace"/>
 
+            <!-- 8. Lock direct wage editing and route through Salary Change Wizard -->
+            <xpath expr="//div[@name='wage']//field[@name='wage']" position="attributes">
+                <attribute name="readonly">1</attribute>
+            </xpath>
+            <xpath expr="//div[@name='wage']" position="inside">
+                <button name="action_open_wage_change_wizard"
+                        string="Change Salary"
+                        type="object"
+                        class="btn-link ps-2"
+                        icon="fa-edit"
+                        groups="hr.group_hr_user,hr.group_hr_manager,hr_employee_custom.group_hr_contract_manager"/>
+            </xpath>
+
             <!-- 8. Calendar mismatch warning near resource_calendar_id -->
             <xpath expr="//field[@name='resource_calendar_id']" position="replace">
                 <field name="calendar_mismatch" invisible="1"/>

@@ -27,6 +27,16 @@ class PerformanceFiscalYear(models.Model):
         'A Fiscal Year with this name already exists.',
     )
 
+    @api.model
+    def _get_open_fiscal_year_ids(self):
+        """Return active fiscal years whose date range includes today."""
+        today = fields.Date.context_today(self)
+        return self.sudo().search([
+            ('active', '=', True),
+            ('date_start', '<=', today),
+            ('date_end', '>=', today),
+        ]).ids
+
     @api.constrains('date_start', 'date_end')
     def _check_dates(self):
         for rec in self:

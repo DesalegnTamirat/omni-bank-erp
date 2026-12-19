@@ -1,5 +1,6 @@
 from odoo import api, models,fields,_
 from odoo.exceptions import UserError
+from .hr_wage_history import round_half_up_wage
 class re_instating_details(models.Model):
     _name = "re.instating"
     _description = "Re Instating Form"
@@ -77,7 +78,7 @@ class re_instating_details(models.Model):
             "job_id": self.new_job_title.id,
             "job_grade": self.new_job_grade.id,
             "trial_date_end": self.trial_date_end,
-            "wage": self.wage,
+            "wage": round_half_up_wage(self.wage),
         }
         self.env["hr.version"].create(vals)
         vals1={

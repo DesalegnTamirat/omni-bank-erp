@@ -324,7 +324,7 @@ class KmsDashboardDocument(models.Model):
                 'endorsements': ex.endorsements_count or 0,
                 'willing_to_mentor': bool(ex.willing_to_mentor),
                 'skills': [s.name for s in ex.skill_ids[:4]],
-                'avatar_url': f'/web/image/hr.employee/{ex.employee_id.id}/image_128' if ex.employee_id else '',
+                'avatar_url': f'/bunna_kms_lms/employee_avatar/{ex.employee_id.id}' if ex.employee_id else '',
             })
 
         # ------------------------------------------------------------------
@@ -414,7 +414,7 @@ class KmsDashboardDocument(models.Model):
                 'name': e_rec.name,
                 'department': e_rec.department_id.name if e_rec.department_id else '',
                 'points': round(total_pts, 1),
-                'avatar_url': f'/web/image/hr.employee/{e_id}/image_128',
+                'avatar_url': f'/bunna_kms_lms/employee_avatar/{e_id}',
                 'is_me': bool(emp and e_id == emp.id),
             })
 
@@ -431,7 +431,7 @@ class KmsDashboardDocument(models.Model):
             'score': round(w.score_achieved or 0.0, 1),
             'month': w.month,
             'year': w.year,
-            'avatar_url': f'/web/image/hr.employee/{w.winner_employee_id.id}/image_128' if w.winner_employee_id else '',
+            'avatar_url': f'/bunna_kms_lms/employee_avatar/{w.winner_employee_id.id}' if w.winner_employee_id else '',
         } for w in winners]
 
         # ------------------------------------------------------------------
@@ -578,7 +578,7 @@ class KmsDashboardDocument(models.Model):
             'user_info': {
                 'name': emp.name if emp else user.name,
                 'department': emp.department_id.name if emp and emp.department_id else _('Enterprise Knowledge Portal'),
-                'avatar_url': f'/web/image/hr.employee/{emp.id}/image_128' if emp else '',
+                'avatar_url': f'/bunna_kms_lms/employee_avatar/{emp.id}' if emp else '',
                 'role_label': role_label,
                 'is_admin': is_admin,
                 'is_reviewer': is_reviewer,

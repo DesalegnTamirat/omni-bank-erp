@@ -8,7 +8,7 @@
                 <list decoration-danger="is_sla_overdue" decoration-success="state == 'decided'">
                     <field name="name"/>
                     <field name="case_id"/>
-                    <field name="employee_id"/>
+                    <field name="employee_display_name" string="Appellant Employee"/>
                     <field name="appeal_level"/>
                     <field name="designated_appeal_authority_display" string="Authority"/>
                     <field name="submission_date"/>
@@ -95,7 +95,7 @@
                                 <field name="case_id" readonly="is_case_readonly or state != 'draft'" force_save="1"
                                        domain="[('id', 'in', allowed_case_ids)]"
                                        options="{'no_create': True, 'no_open': True}"/>
-                                <field name="employee_id" readonly="1"/>
+                                <field name="employee_display_name" string="Appellant Employee" readonly="1"/>
                                 <field name="appeal_level" readonly="1"/>
                                 <field name="parent_appeal_id" invisible="appeal_level == 'first'" readonly="1"/>
                                 <field name="child_appeal_ids" invisible="not child_appeal_ids" readonly="1" widget="many2many_tags"/>
@@ -106,7 +106,7 @@
                                 <field name="is_auto_escalated" readonly="1" invisible="not is_auto_escalated"/>
                             </group>
                             <group string="Appeal Submission &amp; Authority">
-                                <field name="submission_date" readonly="state != 'draft'"/>
+                                <field name="submission_date" readonly="state != 'draft' or not is_appellant_employee"/>
                                 <field name="sla_review_deadline" readonly="1" invisible="state not in ('submitted', 'under_review')"/>
                                 <field name="acceptance_state" readonly="1" widget="badge"
                                        decoration-info="acceptance_state == 'pending'"
@@ -126,13 +126,13 @@
                                        readonly="1"/>
                                 <field name="reviewer_id" invisible="state in ('draft', 'submitted')" readonly="1"/>
                                 <field name="review_date" invisible="state in ('draft', 'submitted')" readonly="1"/>
-                                <field name="supporting_document" filename="document_filename" readonly="state != 'draft'"/>
+                                <field name="supporting_document" filename="document_filename" readonly="state != 'draft' or not is_appellant_employee"/>
                                 <field name="document_filename" invisible="1"/>
                             </group>
                         </group>
                         <notebook>
                             <page string="Appeal Grounds" name="appeal_grounds">
-                                <field name="appeal_grounds" readonly="state != 'draft'" placeholder="Explain grounds for appeal, new evidence, or mitigating circumstances..." class="w-100" style="min-height: 120px;"/>
+                                <field name="appeal_grounds" readonly="state != 'draft' or not is_appellant_employee" placeholder="Explain grounds for appeal, new evidence, or mitigating circumstances..." class="w-100" style="min-height: 120px;"/>
                             </page>
                             <page string="Case &amp; Misconduct Summary" name="case_summary">
                                 <!-- ROW 1: EMPLOYEE PROFILE & MISCONDUCT/PENALTY (2 BALANCED CARDS) -->
@@ -149,7 +149,7 @@
                                             <table class="table table-sm table-borderless mb-0">
                                                 <tr>
                                                     <td class="text-muted fw-bold" style="width: 38%;"><i class="fa fa-user me-2 text-muted"/>Employee Name:</td>
-                                                    <td><field name="employee_id" readonly="1" class="fw-bold text-dark"/></td>
+                                                    <td><field name="employee_display_name" string="Appellant Employee" readonly="1" class="fw-bold text-dark"/></td>
                                                 </tr>
                                                 <tr>
                                                     <td class="text-muted fw-bold"><i class="fa fa-building me-2 text-muted"/>Work Unit:</td>
@@ -333,11 +333,12 @@
                             </page>
                             <page string="Committee Review &amp; Recommendations" invisible="state not in ('committee_review', 'under_review', 'decided') or (not committee_appeal_recommendation and state != 'committee_review')">
                                 <group>
-                                    <field name="committee_appeal_recommendation" readonly="state != 'committee_review'" placeholder="Record Disciplinary Committee deliberations and recommended outcome for CEO final decision..."/>
+                                    <field name="committee_appeal_recommendation" readonly="state != 'committee_review' or not can_user_review_current_stage" placeholder="Record Disciplinary Committee deliberations and recommended outcome for CEO final decision..."/>
                                 </group>
                             </page>
                             <page string="Decision Outcome &amp; Revised Actions" invisible="state in ('draft', 'submitted')">
                                 <field name="is_managerial" invisible="1"/>
+                                <field name="prior_appeal_history_html" widget="html" readonly="1" nolabel="1" invisible="not prior_appeal_history_html"/>
                                 <group>
                                     <group string="Original Enforced Penalty (Reference)">
                                         <field name="original_punishment_type" readonly="1"/>
@@ -353,14 +354,12 @@
                                 </group>
                                 <separator string="Decision Justification &amp; Rationale"/>
                                 <field name="appeal_decision_notes" placeholder="Appeal authority justification for upholding, overturning, or reducing penalty..." readonly="state not in ('under_review', 'committee_review') or not can_user_review_current_stage" required="state in ('under_review', 'committee_review')" class="w-100" style="min-height: 120px;"/>
-                                <group string="Appellate Authority Digital Sign-off" invisible="state in ('draft', 'submitted')">
+                                <group string="Appellate Authority Digital Sign-off" invisible="state != 'decided'">
                                     <field name="designated_appeal_authority_display" string="Authorized Appellate Reviewer" readonly="1"/>
-                                    <field name="reviewer_signature" widget="signature" string="Digital Signature" readonly="state in ('decided', 'closed') or not can_user_review_current_stage" required="state in ('under_review', 'committee_review') and decision_outcome in ('upheld', 'penalty_reduced')" help="Draw your digital signature to authenticate the official appeal decision notice."/>
-                                    <div class="mt-2" invisible="state in ('decided', 'closed') or not can_user_review_current_stage">
-                                        <button name="action_load_saved_signature" string="Load My Saved Signature" type="object" class="btn btn-outline-primary btn-sm" icon="fa-download"/>
-                                    </div>
-                                    <div class="text-muted small mt-1" invisible="state not in ('decided', 'closed')">
-                                        <span invisible="not reviewer_signature"><i class="fa fa-lock text-success me-1"/> Appellate authority signature authenticated and locked upon decision enforcement.</span>
+                                    <field name="review_date" string="Decision Date" readonly="1" invisible="not review_date"/>
+                                    <field name="reviewer_signature" widget="signature" string="Digital Signature" readonly="1" invisible="not reviewer_signature"/>
+                                    <div class="text-muted small mt-1" invisible="not reviewer_signature">
+                                        <span><i class="fa fa-lock text-success me-1"/> Appellate authority signature authenticated and locked upon decision enforcement.</span>
                                     </div>
                                 </group>
                             </page>

@@ -43,6 +43,7 @@ class CBISInterviewerEvaluation(models.Model):
     line_ids = fields.One2many("cbis.interviewer.evaluation.line", "evaluation_id", string="Competency Ratings", copy=True)
     
     total_score = fields.Float(string="Total Evaluation Score (%)", compute="_compute_total_score", store=True, tracking=True)
+    remarks = fields.Text(string="Remarks", tracking=True)
     general_comments = fields.Text(string="Overall Interviewer Comments & Recommendation", tracking=True)
     candidate_status = fields.Selection([
 
@@ -233,8 +234,13 @@ class CBISInterviewerEvaluation(models.Model):
             if rec.state == "submitted":
                 continue
 
-            # Validate ratings for this candidate only
-            if not rec.is_absent:
+            # Validate ratings and mandatory remarks for this candidate
+            if not rec.is_absent and rec.candidate_status != "absent":
+                if not (rec.remarks or "").strip():
+                    raise ValidationError(_(
+                        "Candidate '%s': Remarks are mandatory before submitting the interview evaluation.",
+                        rec.candidate_name,
+                    ))
                 for line in rec.line_ids:
                     if line.evaluation_method == "star":
                         if any(s not in ["1", "2", "3", "4", "5"] for s in [line.star_situation, line.star_task, line.star_action, line.star_result]):
@@ -349,8 +355,12 @@ class CBISInterviewerEvaluation(models.Model):
                 skipped_absent += 1
                 submitted_count += 1
             else:
-                # Validate ratings for present candidates
+                # Validate ratings & mandatory remarks for present candidates
                 candidate_errors = []
+                if not (eval_rec.remarks or "").strip():
+                    candidate_errors.append(
+                        _("• '%s': Remarks are mandatory before submission.") % (eval_rec.candidate_name or _("Candidate"))
+                    )
                 for line in eval_rec.line_ids:
                     if line.evaluation_method == "star":
                         if any(s not in ["1", "2", "3", "4", "5"] for s in [line.star_situation, line.star_task, line.star_action, line.star_result]):

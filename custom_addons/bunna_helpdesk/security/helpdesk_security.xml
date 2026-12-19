@@ -197,7 +197,7 @@
                 ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_id.sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
+                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
                 ('escalation_history_ids', 'any', ['|', '|', ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
             ]</field>
             <field name="perm_create" eval="False" />
@@ -213,9 +213,9 @@
                 ('parent_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
                 ('directorate_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
                 ('executive_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('escalated_to_team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('escalated_to_level_3_team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
+                ('team_id', 'in', user._get_helpdesk_access_team_ids()),
+                ('escalated_to_team_id', 'in', user._get_helpdesk_access_team_ids()),
+                ('escalated_to_level_3_team_id', 'in', user._get_helpdesk_access_team_ids()),
                 ('user_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('create_uid', 'in', user._get_helpdesk_access_user_ids()),
                 ('contact_center_agent_id', 'in', user._get_helpdesk_access_emp_ids()),
@@ -225,7 +225,7 @@
                 ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_id.sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
+                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
                 ('escalation_history_ids', 'any', ['|', '|', '|', ('current_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()), ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
             ]</field>
             <field name="perm_create" eval="False" />
@@ -241,9 +241,9 @@
                 ('parent_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
                 ('directorate_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
                 ('executive_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('escalated_to_team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('escalated_to_level_3_team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
+                ('team_id', 'in', user._get_helpdesk_access_team_ids()),
+                ('escalated_to_team_id', 'in', user._get_helpdesk_access_team_ids()),
+                ('escalated_to_level_3_team_id', 'in', user._get_helpdesk_access_team_ids()),
                 ('user_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('create_uid', 'in', user._get_helpdesk_access_user_ids()),
                 ('contact_center_agent_id', 'in', user._get_helpdesk_access_emp_ids()),
@@ -253,7 +253,7 @@
                 ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_id.sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
+                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
                 ('escalation_history_ids', 'any', ['|', '|', '|', ('current_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()), ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
             ]</field>
             <field name="groups" eval="[(4, ref('group_helpdesk_user'))]" />
@@ -268,9 +268,9 @@
                 ('parent_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
                 ('directorate_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
                 ('executive_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('escalated_to_team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('escalated_to_level_3_team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
+                ('team_id', 'in', user._get_helpdesk_access_team_ids()),
+                ('escalated_to_team_id', 'in', user._get_helpdesk_access_team_ids()),
+                ('escalated_to_level_3_team_id', 'in', user._get_helpdesk_access_team_ids()),
                 ('user_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('create_uid', 'in', user._get_helpdesk_access_user_ids()),
                 ('contact_center_agent_id', 'in', user._get_helpdesk_access_emp_ids()),
@@ -280,7 +280,7 @@
                 ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_id.sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
+                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
                 ('escalation_history_ids', 'any', ['|', '|', '|', ('current_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()), ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
             ]</field>
             <field name="groups" eval="[(4, ref('group_helpdesk_director'))]" />
@@ -307,9 +307,9 @@
                 ('parent_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
                 ('directorate_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
                 ('executive_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('escalated_to_team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('escalated_to_level_3_team_id.operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
+                ('team_id', 'in', user._get_helpdesk_access_team_ids()),
+                ('escalated_to_team_id', 'in', user._get_helpdesk_access_team_ids()),
+                ('escalated_to_level_3_team_id', 'in', user._get_helpdesk_access_team_ids()),
                 ('user_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('create_uid', 'in', user._get_helpdesk_access_user_ids()),
                 ('contact_center_agent_id', 'in', user._get_helpdesk_access_emp_ids()),
@@ -319,7 +319,7 @@
                 ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
                 ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_id.sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
+                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
                 ('escalation_history_ids', 'any', ['|', '|', '|', ('current_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()), ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
             ]</field>
             <field name="groups" eval="[
@@ -423,7 +423,7 @@
         <record id="helpdesk_employee_public_authorized_coach_rule" model="ir.rule">
             <field name="name">Helpdesk: Read Authorized Coach Sub-Service Providers (Public)</field>
             <field name="model_id" ref="hr.model_hr_employee_public" />
-            <field name="domain_force">[('id', 'in', user.env['hr.employee'].sudo()._get_helpdesk_authorized_coach_ids())]</field>
+            <field name="domain_force">[('id', 'in', list(user.env['hr.employee'].sudo()._get_cached_all_authorized_coach_ids()))]</field>
             <field name="perm_read" eval="1" />
             <field name="perm_write" eval="0" />
             <field name="perm_create" eval="0" />

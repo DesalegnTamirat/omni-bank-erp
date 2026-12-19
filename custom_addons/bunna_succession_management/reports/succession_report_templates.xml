@@ -1,0 +1,540 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+
+        <!-- Landscape A4 Paper Format for Succession Reports -->
+        <record id="paperformat_succession_landscape" model="report.paperformat">
+            <field name="name">Succession Report Landscape (A4)</field>
+            <field name="default" eval="False"/>
+            <field name="format">A4</field>
+            <field name="orientation">Landscape</field>
+            <field name="margin_top">10</field>
+            <field name="margin_bottom">12</field>
+            <field name="margin_left">8</field>
+            <field name="margin_right">8</field>
+            <field name="header_line" eval="False"/>
+            <field name="header_spacing">6</field>
+            <field name="dpi">96</field>
+        </record>
+
+        <!-- QWeb PDF Report Action -->
+        <record id="action_report_succession_pdf" model="ir.actions.report">
+            <field name="name">Succession Management PDF Report</field>
+            <field name="model">succession.report.wizard</field>
+            <field name="report_type">qweb-pdf</field>
+            <field name="report_name">bunna_succession_management.report_succession_pdf_document</field>
+            <field name="report_file">bunna_succession_management.report_succession_pdf_document</field>
+            <field name="print_report_name">object._get_pdf_report_filename()</field>
+            <field name="paperformat_id" ref="bunna_succession_management.paperformat_succession_landscape"/>
+        </record>
+
+        <!-- Corporate QWeb PDF Template -->
+        <template id="report_succession_pdf_document">
+            <t t-call="web.html_container">
+                <t t-foreach="docs" t-as="doc">
+                    <t t-call="web.basic_layout">
+                        <t t-set="payload" t-value="doc._get_pdf_report_payload()"/>
+                        <div class="page" style="font-family: Arial, Helvetica, sans-serif; font-size: 9pt; color: #222222;">
+                            <style>
+                                .succ-banner {
+                                    border-bottom: 3px solid #541718;
+                                    padding-bottom: 8px;
+                                    margin-bottom: 12px;
+                                }
+                                .succ-bank-title {
+                                    color: #541718;
+                                    font-size: 13pt;
+                                    font-weight: bold;
+                                    letter-spacing: 0.3px;
+                                }
+                                .succ-report-title {
+                                    color: #1F4E79;
+                                    font-size: 11pt;
+                                    font-weight: bold;
+                                    margin-top: 2px;
+                                }
+                                .succ-meta {
+                                    color: #555555;
+                                    font-size: 8pt;
+                                    font-style: italic;
+                                    margin-top: 3px;
+                                }
+                                .succ-sec-title {
+                                    background-color: #F4ECEC;
+                                    border-left: 4px solid #541718;
+                                    color: #541718;
+                                    font-weight: bold;
+                                    font-size: 10pt;
+                                    padding: 5px 10px;
+                                    margin: 8px 0 6px 0;
+                                }
+                                table.succ-tbl {
+                                    width: 100%;
+                                    border-collapse: collapse;
+                                    font-size: 7.8pt;
+                                    margin-bottom: 10px;
+                                }
+                                table.succ-tbl thead {
+                                    display: table-header-group;
+                                }
+                                table.succ-tbl th {
+                                    background-color: #541718;
+                                    color: #FFFFFF;
+                                    font-weight: bold;
+                                    padding: 5px 4px;
+                                    border: 1px solid #541718;
+                                    text-align: left;
+                                }
+                                table.succ-tbl td {
+                                    padding: 4px;
+                                    border: 1px solid #D9D9D9;
+                                    vertical-align: middle;
+                                }
+                                table.succ-tbl tbody tr:nth-child(even) td {
+                                    background-color: #FAFAFA;
+                                }
+                                table.succ-tbl tr.succ-summary td {
+                                    background-color: #EFE8E8 !important;
+                                    font-weight: bold;
+                                    border-top: 2px solid #541718;
+                                    color: #541718;
+                                }
+                                .tc { text-align: center !important; }
+                                .tr { text-align: right !important; }
+                                .badge-pill {
+                                    display: inline-block;
+                                    padding: 2px 6px;
+                                    border-radius: 3px;
+                                    font-weight: bold;
+                                    font-size: 7.2pt;
+                                }
+                                .b-green { background-color: #E2EFDA; color: #274E13; }
+                                .b-blue { background-color: #D9E1F2; color: #1F4E79; }
+                                .b-amber { background-color: #FFF2CC; color: #7F6000; }
+                                .b-red { background-color: #FCE4D6; color: #9C0006; }
+                                .b-muted { background-color: #EDEDED; color: #555555; }
+                                .succ-footer {
+                                    border-top: 1px solid #CCCCCC;
+                                    margin-top: 10px;
+                                    padding-top: 4px;
+                                    font-size: 7.5pt;
+                                    color: #666666;
+                                }
+                            </style>
+
+                            <t t-foreach="payload['sections']" t-as="sec_pair">
+                                <t t-set="sec_key" t-value="sec_pair[0]"/>
+                                <t t-set="sec" t-value="sec_pair[1]"/>
+                                <div t-att-style="'page-break-before: always;' if not sec_pair_first else ''">
+                                    <!-- Corporate Banner -->
+                                    <div class="succ-banner">
+                                        <table style="width: 100%; border: none;">
+                                            <tr>
+                                                <td style="width: 72px; border: none; vertical-align: middle;">
+                                                    <t t-if="payload['logo_data_uri']">
+                                                        <img t-att-src="payload['logo_data_uri']" style="height: 54px; width: auto;" alt="Bunna Bank Logo"/>
+                                                    </t>
+                                                </td>
+                                                <td style="border: none; text-align: center; vertical-align: middle;">
+                                                    <div class="succ-bank-title">BUNNA BANK S.C. — PEOPLE &amp; PERFORMANCE DEVELOPMENT DIRECTORATE (PPDD)</div>
+                                                    <div class="succ-report-title" t-esc="sec['title']"/>
+                                                    <div class="succ-meta" t-esc="payload['scope_line']"/>
+                                                </td>
+                                                <td style="width: 72px; border: none;"/>
+                                            </tr>
+                                        </table>
+                                    </div>
+
+                                    <!-- Section 1: By Job Position -->
+                                    <t t-if="sec_key == 'job_position'">
+                                        <table class="succ-tbl">
+                                            <thead>
+                                                <tr>
+                                                    <th class="tc" style="width: 3%;">No.</th>
+                                                    <th style="width: 14%;">Job Position</th>
+                                                    <th style="width: 11%;">Department</th>
+                                                    <th style="width: 10%;">Work Unit</th>
+                                                    <th style="width: 11%;">Current Incumbent</th>
+                                                    <th style="width: 10%;">Criticality Reason</th>
+                                                    <th class="tc" style="width: 6%;">Risk</th>
+                                                    <th class="tc" style="width: 8%;">Timeframe</th>
+                                                    <th class="tc" style="width: 4%;">Ready Now</th>
+                                                    <th class="tc" style="width: 4%;">1-2 Yrs</th>
+                                                    <th class="tc" style="width: 4%;">3-5 Yrs</th>
+                                                    <th class="tc" style="width: 4%;">Total Pool</th>
+                                                    <th class="tc" style="width: 6%;">Health</th>
+                                                    <th class="tc" style="width: 5%;">Status</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr t-if="not sec['rows']">
+                                                    <td colspan="14" class="tc" style="padding: 14px; color: #777777;">No critical positions match the selected filters.</td>
+                                                </tr>
+                                                <tr t-foreach="sec['rows']" t-as="r">
+                                                    <td class="tc" t-esc="r['no']"/>
+                                                    <td><strong t-esc="r['job']"/></td>
+                                                    <td t-esc="r['dept']"/>
+                                                    <td t-esc="r['unit']"/>
+                                                    <td t-esc="r['incumbent']"/>
+                                                    <td t-esc="r['criticality']"/>
+                                                    <td class="tc" t-esc="r['risk']"/>
+                                                    <td class="tc" t-esc="r['timeframe']"/>
+                                                    <td class="tc" t-esc="r['ready_now']"/>
+                                                    <td class="tc" t-esc="r['ready_1_2']"/>
+                                                    <td class="tc" t-esc="r['ready_3_5']"/>
+                                                    <td class="tc" t-esc="r['total_pool']"/>
+                                                    <td class="tc">
+                                                        <span t-attf-class="badge-pill {{ 'b-green' if r['health_code'] == 'strong' else ('b-blue' if r['health_code'] == 'adequate' else ('b-amber' if r['health_code'] == 'at_risk' else ('b-red' if r['health_code'] == 'critical' else 'b-muted'))) }}"
+                                                              t-esc="r['health']"/>
+                                                    </td>
+                                                    <td class="tc" t-esc="r['state']"/>
+                                                </tr>
+                                                <tr t-if="sec['rows']" class="succ-summary">
+                                                    <td colspan="8">Total Critical Positions: <t t-esc="sec['count']"/></td>
+                                                    <td class="tc" t-esc="sec['tot_now']"/>
+                                                    <td class="tc" t-esc="sec['tot_12']"/>
+                                                    <td class="tc" t-esc="sec['tot_35']"/>
+                                                    <td class="tc" t-esc="sec['tot_bench']"/>
+                                                    <td colspan="2"/>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </t>
+
+                                    <!-- Section 2: Candidate Assessment -->
+                                    <t t-if="sec_key == 'assessment'">
+                                        <table class="succ-tbl">
+                                            <thead>
+                                                <tr>
+                                                    <th class="tc" style="width: 3%;">No.</th>
+                                                    <th style="width: 14%;">Target Critical Position</th>
+                                                    <th style="width: 13%;">Candidate Name</th>
+                                                    <th style="width: 12%;">Current Position</th>
+                                                    <th style="width: 11%;">Department</th>
+                                                    <th class="tc" style="width: 6%;">Assessment</th>
+                                                    <th class="tr" style="width: 6%;">PMS</th>
+                                                    <th class="tr" style="width: 7%;">Comp. Match</th>
+                                                    <th class="tr" style="width: 7%;">Final Score</th>
+                                                    <th class="tc" style="width: 6%;">Result</th>
+                                                    <th class="tc" style="width: 6%;">Eval Status</th>
+                                                    <th class="tc" style="width: 9%;">Readiness</th>
+                                                    <th class="tc" style="width: 6%;">State</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr t-if="not sec['rows']">
+                                                    <td colspan="13" class="tc" style="padding: 14px; color: #777777;">No assessment candidates match the selected filters.</td>
+                                                </tr>
+                                                <tr t-foreach="sec['rows']" t-as="r">
+                                                    <td class="tc" t-esc="r['no']"/>
+                                                    <td><strong t-esc="r['target_pos']"/></td>
+                                                    <td t-esc="r['candidate']"/>
+                                                    <td t-esc="r['current_pos']"/>
+                                                    <td t-esc="r['dept']"/>
+                                                    <td class="tc" t-esc="r['cycle']"/>
+                                                    <td class="tr" t-esc="'%.2f' % r['pms']"/>
+                                                    <td class="tr"><t t-esc="'%.1f' % r['comp_match']"/>%</td>
+                                                    <td class="tr"><strong t-esc="'%.2f' % r['score']"/></td>
+                                                    <td class="tc">
+                                                        <span t-attf-class="badge-pill {{ 'b-green' if r['res_code'] == 'pass' else ('b-red' if r['res_code'] == 'fail' else ('b-blue' if r['res_code'] == 'waived' else 'b-muted')) }}"
+                                                              t-esc="r['result']"/>
+                                                    </td>
+                                                    <td class="tc" t-esc="r['eval_status']"/>
+                                                    <td class="tc" t-esc="r['readiness']"/>
+                                                    <td class="tc" t-esc="r['state']"/>
+                                                </tr>
+                                                <tr t-if="sec['rows']" class="succ-summary">
+                                                    <td colspan="6">Total Candidates Evaluated: <t t-esc="sec['count']"/></td>
+                                                    <td class="tr" t-esc="'%.2f' % sec['avg_pms']"/>
+                                                    <td class="tr"><t t-esc="'%.1f' % sec['avg_match']"/>%</td>
+                                                    <td class="tr" t-esc="'%.2f' % sec['avg_score']"/>
+                                                    <td class="tc"><t t-esc="sec['pass_count']"/> Pass</td>
+                                                    <td colspan="3"/>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </t>
+
+                                    <!-- Section 3: Candidate Readiness -->
+                                    <t t-if="sec_key == 'readiness'">
+                                        <table class="succ-tbl">
+                                            <thead>
+                                                <tr>
+                                                    <th class="tc" style="width: 3%;">No.</th>
+                                                    <th style="width: 14%;">Target Critical Position</th>
+                                                    <th style="width: 13%;">Candidate Name</th>
+                                                    <th style="width: 12%;">Current Position</th>
+                                                    <th style="width: 11%;">Department</th>
+                                                    <th class="tc" style="width: 6%;">Curr. Grade</th>
+                                                    <th class="tc" style="width: 6%;">Targ. Grade</th>
+                                                    <th class="tc" style="width: 5%;">Gap</th>
+                                                    <th class="tc" style="width: 10%;">Readiness Level</th>
+                                                    <th class="tc" style="width: 7%;">Target Date</th>
+                                                    <th class="tc" style="width: 4%;">IDP</th>
+                                                    <th class="tr" style="width: 5%;">IDP %</th>
+                                                    <th class="tc" style="width: 6%;">State</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr t-if="not sec['rows']">
+                                                    <td colspan="13" class="tc" style="padding: 14px; color: #777777;">No readiness pool candidates match the selected filters.</td>
+                                                </tr>
+                                                <tr t-foreach="sec['rows']" t-as="r">
+                                                    <td class="tc" t-esc="r['no']"/>
+                                                    <td><strong t-esc="r['target_pos']"/></td>
+                                                    <td t-esc="r['candidate']"/>
+                                                    <td t-esc="r['current_pos']"/>
+                                                    <td t-esc="r['dept']"/>
+                                                    <td class="tc" t-esc="r['curr_grade']"/>
+                                                    <td class="tc" t-esc="r['targ_grade']"/>
+                                                    <td class="tc" t-esc="r['grade_gap']"/>
+                                                    <td class="tc">
+                                                        <span t-attf-class="badge-pill b-{{ r['lvl_tone'] }}" t-esc="r['readiness']"/>
+                                                    </td>
+                                                    <td class="tc" t-esc="r['target_date']"/>
+                                                    <td class="tc" t-esc="r['active_idp']"/>
+                                                    <td class="tr"><t t-esc="'%.1f' % r['idp_progress']"/>%</td>
+                                                    <td class="tc" t-esc="r['state']"/>
+                                                </tr>
+                                                <tr t-if="sec['rows']" class="succ-summary">
+                                                    <td colspan="7">Total Pool Successors: <t t-esc="sec['count']"/></td>
+                                                    <td class="tc" t-esc="'%.1f' % sec['avg_gap']"/>
+                                                    <td colspan="3"/>
+                                                    <td class="tr"><t t-esc="'%.1f' % sec['avg_idp']"/>%</td>
+                                                    <td/>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </t>
+
+                                    <!-- Section 4: Selected Approved Pool -->
+                                    <t t-if="sec_key == 'selected_pool'">
+                                        <table class="succ-tbl">
+                                            <thead>
+                                                <tr>
+                                                    <th class="tc" style="width: 3%;">No.</th>
+                                                    <th style="width: 15%;">Target Critical Position</th>
+                                                    <th style="width: 14%;">Approved Candidate</th>
+                                                    <th style="width: 12%;">Current Position</th>
+                                                    <th style="width: 11%;">Department</th>
+                                                    <th class="tr" style="width: 7%;">Score</th>
+                                                    <th class="tc" style="width: 11%;">Readiness Level</th>
+                                                    <th class="tc" style="width: 8%;">Target Date</th>
+                                                    <th class="tr" style="width: 6%;">IDP %</th>
+                                                    <th class="tc" style="width: 7%;">Approved On</th>
+                                                    <th style="width: 9%;">Approved By</th>
+                                                    <th class="tc" style="width: 7%;">Status</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr t-if="not sec['rows']">
+                                                    <td colspan="12" class="tc" style="padding: 14px; color: #777777;">No selected talent pool successors match the selected filters.</td>
+                                                </tr>
+                                                <tr t-foreach="sec['rows']" t-as="r">
+                                                    <td class="tc" t-esc="r['no']"/>
+                                                    <td><strong t-esc="r['target_pos']"/></td>
+                                                    <td t-esc="r['candidate']"/>
+                                                    <td t-esc="r['current_pos']"/>
+                                                    <td t-esc="r['dept']"/>
+                                                    <td class="tr"><strong t-esc="'%.2f' % r['score']"/></td>
+                                                    <td class="tc">
+                                                        <span t-attf-class="badge-pill {{ 'b-green' if r['is_ready_now'] else 'b-muted' }}" t-esc="r['readiness']"/>
+                                                    </td>
+                                                    <td class="tc" t-esc="r['target_date']"/>
+                                                    <td class="tr"><t t-esc="'%.1f' % r['idp_progress']"/>%</td>
+                                                    <td class="tc" t-esc="r['appr_date']"/>
+                                                    <td t-esc="r['approved_by']"/>
+                                                    <td class="tc">
+                                                        <span t-attf-class="badge-pill {{ 'b-blue' if r['state_code'] == 'placed' else ('b-green' if r['state_code'] == 'approved' else 'b-amber') }}" t-esc="r['state']"/>
+                                                    </td>
+                                                </tr>
+                                                <tr t-if="sec['rows']" class="succ-summary">
+                                                    <td colspan="5">Total Selected Successors: <t t-esc="sec['count']"/></td>
+                                                    <td class="tr" t-esc="'%.2f' % sec['avg_score']"/>
+                                                    <td colspan="2"/>
+                                                    <td class="tr"><t t-esc="'%.1f' % sec['avg_idp']"/>%</td>
+                                                    <td colspan="3"/>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </t>
+
+                                    <!-- Section 5: Development Plans -->
+                                    <t t-if="sec_key == 'dev_plan'">
+                                        <table class="succ-tbl">
+                                            <thead>
+                                                <tr>
+                                                    <th class="tc" style="width: 3%;">No.</th>
+                                                    <th style="width: 7%;">Plan Ref</th>
+                                                    <th style="width: 11%;">Employee</th>
+                                                    <th style="width: 12%;">Target Position</th>
+                                                    <th style="width: 9%;">Department</th>
+                                                    <th style="width: 10%;">Mentor / Evaluator</th>
+                                                    <th class="tc" style="width: 6%;">Start</th>
+                                                    <th class="tc" style="width: 6%;">End</th>
+                                                    <th class="tc" style="width: 6%;">Completed</th>
+                                                    <th class="tc" style="width: 6%;">Urgency</th>
+                                                    <th class="tc" style="width: 7%;">Target Readiness</th>
+                                                    <th class="tr" style="width: 5%;">Prog.</th>
+                                                    <th class="tc" style="width: 4%;">Acts</th>
+                                                    <th class="tc" style="width: 3%;">Ahead</th>
+                                                    <th class="tc" style="width: 7%;">Status</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr t-if="not sec['rows']">
+                                                    <td colspan="15" class="tc" style="padding: 14px; color: #777777;">No development plans match the selected filters.</td>
+                                                </tr>
+                                                <tr t-foreach="sec['rows']" t-as="r">
+                                                    <td class="tc" t-esc="r['no']"/>
+                                                    <td><strong t-esc="r['ref']"/></td>
+                                                    <td t-esc="r['employee']"/>
+                                                    <td t-esc="r['target_pos']"/>
+                                                    <td t-esc="r['dept']"/>
+                                                    <td t-esc="r['mentor']"/>
+                                                    <td class="tc" t-esc="r['start_date']"/>
+                                                    <td class="tc" t-esc="r['end_date']"/>
+                                                    <td class="tc" t-esc="r['comp_date']"/>
+                                                    <td class="tc" t-esc="r['urgency']"/>
+                                                    <td class="tc" t-esc="r['target_readiness']"/>
+                                                    <td class="tr"><t t-esc="'%.1f' % r['progress']"/>%</td>
+                                                    <td class="tc" t-esc="r['activities']"/>
+                                                    <td class="tc" t-esc="r['days_ahead']"/>
+                                                    <td class="tc">
+                                                        <span t-attf-class="badge-pill {{ 'b-green' if r['state_code'] in ('completed', 'completed_ahead') else ('b-blue' if r['state_code'] == 'active' else ('b-amber' if r['state_code'] in ('extended', 'extension_pending') else ('b-red' if r['state_code'] == 'cancelled' else 'b-muted'))) }}"
+                                                              t-esc="r['state']"/>
+                                                    </td>
+                                                </tr>
+                                                <tr t-if="sec['rows']" class="succ-summary">
+                                                    <td colspan="11">Total Development Plans: <t t-esc="sec['count']"/></td>
+                                                    <td class="tr"><t t-esc="'%.1f' % sec['avg_progress']"/>%</td>
+                                                    <td class="tc" t-esc="sec['tot_activities']"/>
+                                                    <td class="tc" t-esc="sec['avg_days_ahead']"/>
+                                                    <td/>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </t>
+
+                                    <div class="succ-footer">
+                                        <span>Confidential — Bunna Bank S.C. People &amp; Performance Development Directorate (PPDD)</span>
+                                    </div>
+                                </div>
+                            </t>
+                        </div>
+                    </t>
+                </t>
+            </t>
+        </template>
+
+        <!-- Candidate Individual Assessment & History PDF (Bound to Print menu on Candidate Form) -->
+        <record id="action_report_candidate_assessment_pdf" model="ir.actions.report">
+            <field name="name">Candidate Assessment &amp; History (PDF)</field>
+            <field name="model">succession.candidate</field>
+            <field name="report_type">qweb-pdf</field>
+            <field name="report_name">bunna_succession_management.report_candidate_assessment_pdf_document</field>
+            <field name="report_file">bunna_succession_management.report_candidate_assessment_pdf_document</field>
+            <field name="binding_model_id" ref="bunna_succession_management.model_succession_candidate"/>
+            <field name="binding_type">report</field>
+            <field name="print_report_name">'Assessment_Summary_%s' % (object.employee_id.name or 'Candidate').replace(' ', '_')</field>
+        </record>
+
+        <template id="report_candidate_assessment_pdf_document">
+            <t t-call="web.html_container">
+                <t t-foreach="docs" t-as="cand">
+                    <t t-call="web.basic_layout">
+                        <t t-set="logo_uri" t-value="env['succession.report.wizard']._get_pdf_logo_data_uri()"/>
+                        <div class="page" style="font-family: Arial, Helvetica, sans-serif; font-size: 9pt; color: #222222;">
+                            <div style="border-bottom: 3px solid #541718; padding-bottom: 8px; margin-bottom: 12px;">
+                                <table style="width: 100%; border: none;">
+                                    <tr>
+                                        <td style="width: 72px; border: none; vertical-align: middle;">
+                                            <t t-if="logo_uri">
+                                                <img t-att-src="logo_uri" style="height: 52px; width: auto;" alt="Bunna Bank Logo"/>
+                                            </t>
+                                        </td>
+                                        <td style="border: none; text-align: center; vertical-align: middle;">
+                                            <div style="color: #541718; font-size: 13pt; font-weight: bold;">BUNNA BANK S.C. — PPDD SUCCESSION MANAGEMENT</div>
+                                            <div style="color: #1F4E79; font-size: 11pt; font-weight: bold;">Candidate Succession Assessment &amp; Re-Assessment History</div>
+                                        </td>
+                                        <td style="width: 72px; border: none;"/>
+                                    </tr>
+                                </table>
+                            </div>
+
+                            <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 8.5pt;">
+                                <tr>
+                                    <td style="width: 18%; font-weight: bold; padding: 4px; border: 1px solid #D9D9D9; background-color: #F4ECEC;">Candidate</td>
+                                    <td style="width: 32%; padding: 4px; border: 1px solid #D9D9D9;" t-esc="cand.employee_id.name or ''"/>
+                                    <td style="width: 18%; font-weight: bold; padding: 4px; border: 1px solid #D9D9D9; background-color: #F4ECEC;">Target Position</td>
+                                    <td style="width: 32%; padding: 4px; border: 1px solid #D9D9D9;" t-esc="cand.critical_position_id.display_name or ''"/>
+                                </tr>
+                                <tr>
+                                    <td style="font-weight: bold; padding: 4px; border: 1px solid #D9D9D9; background-color: #F4ECEC;">Department</td>
+                                    <td style="padding: 4px; border: 1px solid #D9D9D9;" t-esc="cand.department_id.name or ''"/>
+                                    <td style="font-weight: bold; padding: 4px; border: 1px solid #D9D9D9; background-color: #F4ECEC;">Current Assessment</td>
+                                    <td style="padding: 4px; border: 1px solid #D9D9D9;" t-esc="cand.assessment_cycle_display or 'Assessment #1'"/>
+                                </tr>
+                                <tr>
+                                    <td style="font-weight: bold; padding: 4px; border: 1px solid #D9D9D9; background-color: #F4ECEC;">Final Score</td>
+                                    <td style="padding: 4px; border: 1px solid #D9D9D9; font-weight: bold; color: #541718;"><t t-esc="'%.2f' % (cand.final_assessment_score or 0.0)"/>%</td>
+                                    <td style="font-weight: bold; padding: 4px; border: 1px solid #D9D9D9; background-color: #F4ECEC;">Readiness Level</td>
+                                    <td style="padding: 4px; border: 1px solid #D9D9D9;" t-esc="cand.readiness_level_id.name or 'Pending'"/>
+                                </tr>
+                            </table>
+
+                            <div style="font-weight: bold; color: #541718; font-size: 10pt; margin: 8px 0 4px 0;">Current Assessment Scorecard</div>
+                            <table style="width: 100%; border-collapse: collapse; font-size: 8pt; margin-bottom: 12px;">
+                                <thead>
+                                    <tr>
+                                        <th style="background-color: #541718; color: #FFF; padding: 5px; border: 1px solid #541718; text-align: left;">Component</th>
+                                        <th style="background-color: #541718; color: #FFF; padding: 5px; border: 1px solid #541718; text-align: right;">Weight (%)</th>
+                                        <th style="background-color: #541718; color: #FFF; padding: 5px; border: 1px solid #541718; text-align: center;">Applicability</th>
+                                        <th style="background-color: #541718; color: #FFF; padding: 5px; border: 1px solid #541718; text-align: right;">Score (0–100)</th>
+                                        <th style="background-color: #541718; color: #FFF; padding: 5px; border: 1px solid #541718; text-align: right;">Contribution</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="cand.assessment_result_ids" t-as="line">
+                                        <td style="padding: 4px; border: 1px solid #D9D9D9;" t-esc="line.component_id.name"/>
+                                        <td style="padding: 4px; border: 1px solid #D9D9D9; text-align: right;" t-esc="'%.2f' % (line.weight or 0.0)"/>
+                                        <td style="padding: 4px; border: 1px solid #D9D9D9; text-align: center;" t-esc="'N/A' if line.waived else 'Applicable'"/>
+                                        <td style="padding: 4px; border: 1px solid #D9D9D9; text-align: right;" t-esc="'%.2f' % (line.display_score or 0.0)"/>
+                                        <td style="padding: 4px; border: 1px solid #D9D9D9; text-align: right;" t-esc="'%.2f' % (line.contribution or 0.0)"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+
+                            <t t-if="cand.assessment_history_ids">
+                                <div style="font-weight: bold; color: #541718; font-size: 10pt; margin: 10px 0 4px 0;">Archived Re-Assessment History</div>
+                                <table style="width: 100%; border-collapse: collapse; font-size: 7.8pt;">
+                                    <thead>
+                                        <tr>
+                                            <th style="background-color: #1F4E79; color: #FFF; padding: 5px; border: 1px solid #1F4E79;">Assessment</th>
+                                            <th style="background-color: #1F4E79; color: #FFF; padding: 5px; border: 1px solid #1F4E79;">Status</th>
+                                            <th style="background-color: #1F4E79; color: #FFF; padding: 5px; border: 1px solid #1F4E79; text-align: right;">Score (%)</th>
+                                            <th style="background-color: #1F4E79; color: #FFF; padding: 5px; border: 1px solid #1F4E79;">Readiness</th>
+                                            <th style="background-color: #1F4E79; color: #FFF; padding: 5px; border: 1px solid #1F4E79;">Archived On</th>
+                                            <th style="background-color: #1F4E79; color: #FFF; padding: 5px; border: 1px solid #1F4E79;">Reason</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-foreach="cand.assessment_history_ids" t-as="h">
+                                            <td style="padding: 4px; border: 1px solid #D9D9D9;" t-esc="h.cycle_display"/>
+                                            <td style="padding: 4px; border: 1px solid #D9D9D9;" t-esc="dict(h._fields['previous_state'].selection).get(h.previous_state, h.previous_state or '')"/>
+                                            <td style="padding: 4px; border: 1px solid #D9D9D9; text-align: right;" t-esc="'%.2f' % (h.final_assessment_score or 0.0)"/>
+                                            <td style="padding: 4px; border: 1px solid #D9D9D9;" t-esc="h.readiness_level_id.name or '-'"/>
+                                            <td style="padding: 4px; border: 1px solid #D9D9D9;" t-esc="h.reopened_date.strftime('%Y-%m-%d %H:%M') if h.reopened_date else ''"/>
+                                            <td style="padding: 4px; border: 1px solid #D9D9D9;" t-esc="h.reason or ''"/>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </t>
+                        </div>
+                    </t>
+                </t>
+            </t>
+        </template>
+
+    </data>
+</odoo>

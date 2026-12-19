@@ -4,7 +4,8 @@
         <field name="name">helpdesk.ticket.escalation.popup.list</field>
         <field name="model">helpdesk.ticket.escalation.popup</field>
         <field name="arch" type="xml">
-            <list string="Escalation Pop-Up Notifications" default_order="escalation_date desc" decoration-muted="is_acknowledged">
+            <list string="Escalation Pop-Up Notifications" default_order="is_acknowledged asc, priority desc, escalation_date desc, id desc" decoration-danger="not is_acknowledged and priority in ('2', '3')" decoration-bf="not is_acknowledged" decoration-muted="is_acknowledged">
+                <field name="priority" widget="priority" string="Priority"/>
                 <field name="ticket_number" string="Ticket #"/>
                 <field name="ticket_name" string="Sub Service"/>
                 <field name="customer_name" string="Customer"/>
@@ -38,6 +39,7 @@
                         <group string="Ticket &amp; Customer">
                             <field name="ticket_id" readonly="1"/>
                             <field name="ticket_number" readonly="1"/>
+                            <field name="priority" widget="priority" readonly="1"/>
                             <field name="customer_name" readonly="1"/>
                             <field name="customer_phone" readonly="1"/>
                             <field name="customer_account" readonly="1"/>
@@ -59,10 +61,33 @@
         </field>
     </record>
 
+    <record id="view_helpdesk_ticket_escalation_popup_search" model="ir.ui.view">
+        <field name="name">helpdesk.ticket.escalation.popup.search</field>
+        <field name="model">helpdesk.ticket.escalation.popup</field>
+        <field name="arch" type="xml">
+            <search string="Search Escalation Notifications">
+                <field name="ticket_number"/>
+                <field name="ticket_name"/>
+                <field name="customer_name"/>
+                <field name="operating_unit_id"/>
+                <filter name="unacknowledged" string="Unread" domain="[('is_acknowledged', '=', False)]"/>
+                <filter name="acknowledged" string="Read" domain="[('is_acknowledged', '=', True)]"/>
+                <separator/>
+                <filter name="high_priority" string="High / Very High Priority" domain="[('priority', 'in', ('2', '3'))]"/>
+                <group>
+                    <filter name="group_by_read" string="Read Status" context="{'group_by': 'is_acknowledged'}"/>
+                    <filter name="group_by_priority" string="Priority" context="{'group_by': 'priority'}"/>
+                    <filter name="group_by_ou" string="Operating Unit" context="{'group_by': 'operating_unit_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
     <record id="action_helpdesk_ticket_escalation_popup" model="ir.actions.act_window">
         <field name="name">Escalation Notifications</field>
         <field name="res_model">helpdesk.ticket.escalation.popup</field>
         <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_helpdesk_ticket_escalation_popup_search"/>
         <field name="domain">[('user_id', '=', uid)]</field>
         <field name="context">{'search_default_unacknowledged': 1}</field>
     </record>

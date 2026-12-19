@@ -48,18 +48,17 @@ class HelpdeskOLA(models.Model):
     )
     eligible_sub_service_provider_coach_ids = fields.Many2many(
         comodel_name="hr.employee.public",
-        string="Eligible Sub-Service Providers (Coaches)",
+        string="Eligible Sub-Service Providers",
         compute="_compute_eligible_sub_service_provider_coach_ids",
         compute_sudo=True,
-        help="Authorized active Coach employees belonging to the selected Service Provider Operating Unit.",
+        help="Coach employees listed in the Divisions tab of the selected Service Provider Operating Unit.",
     )
     sub_service_provider_coach_id = fields.Many2one(
         comodel_name="hr.employee.public",
-        string="Sub-Service Provider (Coach)",
-        domain="[('id', 'in', eligible_sub_service_provider_coach_ids)]",
+        string="Sub-Service Provider",
         context={"show_sub_service_provider_position": True},
         index=True,
-        help="Eligible Coach employee serving as Sub-Service Provider for this OLA.",
+        help="Division Coach employee serving as Sub-Service Provider for this OLA.",
     )
 
     def _get_sub_service_provider_scope_ous(self):

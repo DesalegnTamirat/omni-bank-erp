@@ -63,7 +63,8 @@ class TestBunnaSurvey(TransactionCase):
         self.assertEqual(self.survey.bunna_state, 'closed')
 
     def test_export_rows_hide_identity(self):
-        self.survey.bunna_hide_identity = True
+        self.survey.write({'bunna_survey_type': 'anonymous'})
+        self.assertTrue(self.survey.bunna_hide_identity)
         self.survey.action_bunna_assign()
         wiz = self.env['bunna.survey.export.wizard'].create({'survey_ids': [(6, 0, self.survey.ids)]})
         rows = wiz._build_rows(wiz._get_inputs())
@@ -71,3 +72,21 @@ class TestBunnaSurvey(TransactionCase):
         for row in rows:
             self.assertEqual(row[2], 'Anonymous')
             self.assertEqual(row[3], '')
+
+    def test_hide_identity_is_read_only(self):
+        from odoo.exceptions import ValidationError
+        with self.assertRaises(ValidationError):
+            self.survey.write({'bunna_hide_identity': True})
+        self.survey.write({'bunna_survey_type': 'anonymous'})
+        self.assertTrue(self.survey._bunna_is_anonymous())
+        self.assertIn(
+            self.survey,
+            self.env['survey.survey'].search([('bunna_hide_identity', '=', True)]))
+
+    def test_report_hides_small_anonymous_group(self):
+        self.survey.write({'bunna_survey_type': 'anonymous'})
+        self.survey.action_bunna_assign()
+        data = self.survey._bunna_get_report_data()
+        self.assertTrue(data['suppressed'])
+        self.assertEqual(data['departments'], [])
+        self.assertEqual(data['questions'], [])

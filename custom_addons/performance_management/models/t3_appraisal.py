@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
-from .t2_appraisal import detect_period_type, get_target_for_period
+from .t2_appraisal import (
+    calculate_appraisal_accomplishment,
+    detect_period_type,
+    get_line_max_score,
+    get_target_for_period,
+)
 from .performance_notification_helper import send_performance_notification
 
 
@@ -72,7 +77,6 @@ class T3Appraisal(models.Model):
     operating_unit_id = fields.Many2one(
         'operating.unit',
         string='Operating Unit Name',
-        readonly=True,
     )
     department_id = fields.Many2one(
         'hr.department',
@@ -106,6 +110,14 @@ class T3Appraisal(models.Model):
         'hr.employee',
         string='Manager',
         readonly=False,
+    )
+    manager_job_id = fields.Many2one(
+        'hr.job',
+        string='Manager Job Position',
+        related='manager_id.job_id',
+        compute_sudo=True,
+        store=True,
+        readonly=True,
     )
     employee_score = fields.Float(
         string='Employee Score',
@@ -183,6 +195,7 @@ class T3Appraisal(models.Model):
         string='Is Admin Role',
     )
 
+    @api.depends_context('uid')
     def _compute_current_user_roles(self):
         user = self.env.user
         is_planning = user.has_group('performance_management.group_performance_planning') or user.has_group('base.group_system')
@@ -311,12 +324,12 @@ class T3Appraisal(models.Model):
             if not (rec.is_current_manager or rec.is_hr_role or rec.is_admin_role or self.env.is_admin()):
                 raise UserError('Employees are not permitted to populate appraisal scores.')
             
-            # Validation: uploaded_value must be > 0 for measures marked as appraised = 'yes'
-            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) <= 0.0)
+            # Validation: uploaded_value cannot be 0 or missing for measures marked as appraised = 'yes'
+            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) == 0.0)
             if invalid_lines:
                 measure_names = ", ".join(invalid_lines.mapped(lambda l: l.job_measure_id.name or 'KPI Measure'))
                 raise UserError(
-                    f"Uploaded value must be greater than 0 for all appraised measures before calculating scores.\n"
+                    f"Uploaded value cannot be 0 or missing for appraised measures before calculating scores.\n"
                     f"Please enter valid uploaded values for:\n- {measure_names}"
                 )
             
@@ -363,38 +376,12 @@ class T3Appraisal(models.Model):
                     if not line.planned_weight and line.weight:
                         line.planned_weight = line.weight
                     line.weight = line.planned_weight or line.weight or 0.0
-                    target = line.target or 0.0
-                    uploaded = line.uploaded_value or 0.0
                     weight = line.weight or 0.0
-                    line.maximum_score = weight
-                    app_type = (line.appraisal_type or 'number').lower()
-                    accomplished = 0.0
-
-                    if app_type in ('number', 'percent'):
-                        if target < 0 and uploaded < 0:
-                            accomplished = round(((abs(target) - abs(uploaded)) / abs(target) * 100.0 + 100.0), 2)
-                        elif target < 0:
-                            accomplished = round(((abs(target) + uploaded) / abs(target) * 100.0), 2)
-                        elif target != 0:
-                            accomplished = round(((uploaded / target) * 100.0), 2)
-                        else:
-                            accomplished = 0.0
-                    elif app_type in ('expense', 'hours', 'days'):
-                        if uploaded != 0:
-                            accomplished = round(((target / uploaded) * 100.0), 2)
-                        else:
-                            accomplished = 0.0
-                    else:
-                        if target != 0:
-                            accomplished = round(((uploaded / target) * 100.0), 2)
-                        else:
-                            accomplished = 0.0
-
-                    score = round((accomplished / 100.0) * weight, 2)
-                    if score < 0:
-                        score = 0.0
-                    if line.maximum_score > 0 and score > line.maximum_score:
-                        score = line.maximum_score
+                    max_score = line.measure_max_score if (line.measure_max_score or 0.0) > 0.0 else weight
+                    line.maximum_score = max_score
+                    accomplished, score = calculate_appraisal_accomplishment(
+                        line.target, line.uploaded_value, weight, line.appraisal_type, max_score=max_score
+                    )
 
                     line.accomplishment_percent = accomplished
                     line.appraised_score = score
@@ -457,7 +444,7 @@ class T3Appraisal(models.Model):
             if rec.accept_by < today:
                 raise UserError(f"The 'Accept By' deadline cannot be earlier than the current date ({today}) for appraisal '{rec.name or rec.display_name}'.")
             
-            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) <= 0.0)
+            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) == 0.0)
             if invalid_lines:
                 measure_names = ", ".join(invalid_lines.mapped(lambda l: l.job_measure_id.name or 'KPI Measure'))
                 raise UserError(
@@ -638,7 +625,7 @@ class T3Appraisal(models.Model):
             if not (rec.is_current_manager or rec.is_hr_role or rec.is_admin_role or self.env.is_admin()):
                 raise UserError('Only the Manager or HR administrator can confirm this Tier 3 Appraisal.')
             
-            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) <= 0.0)
+            invalid_lines = rec.line_ids.filtered(lambda l: l.appraised == 'yes' and (l.uploaded_value or 0.0) == 0.0)
             if invalid_lines:
                 measure_names = ", ".join(invalid_lines.mapped(lambda l: l.job_measure_id.name or 'KPI Measure'))
                 raise UserError(
@@ -734,18 +721,30 @@ class T3Appraisal(models.Model):
             rec.message_post(body='Tier 3 Appraisal has been reset to draft.')
 
     def write(self, vals):
+        user = self.env.user
+        is_hr_or_admin = (
+            user.has_group('performance_management.group_performance_hr')
+            or user.has_group('performance_management.group_performance_admin')
+            or self.env.is_admin()
+        )
         for rec in self:
             if rec.state == 'rejected' and vals.get('state') in ('notified', 'draft'):
                 reply = vals.get('manager_rejection_reply') or rec.manager_rejection_reply
                 if not reply or not str(reply).strip():
                     raise UserError("You must provide a reply/response to the employee's rejection reason before re-notifying or resetting to draft.")
-            if rec.is_current_employee and not (rec.is_current_manager or rec.is_hr_role or rec.is_admin_role or self.env.is_admin()):
+            if not self.env.su and ({'manager_id', 'operating_unit_id'} & set(vals.keys())):
+                if not is_hr_or_admin:
+                    raise UserError('Only the HR role or Administrator can change the Manager or Operating Unit on a Tier 3 Appraisal.')
+            if not self.env.su and rec.is_current_employee and not (rec.is_current_manager or is_hr_or_admin):
                 allowed_fields = {'state', 'rejection_reason', 'manager_rejection_reply'}
                 if not set(vals.keys()).issubset(allowed_fields):
                     raise UserError('Employees are not permitted to edit appraisals.')
-            if rec.state in ('accepted', 'auto_accepted'):
-                allowed_fields = {'state', 'rejection_reason', 'manager_rejection_reply'}
-                if rec.is_hr_role or rec.is_admin_role or self.env.is_admin():
+            if not self.env.su and rec.state in ('accepted', 'auto_accepted'):
+                allowed_fields = {
+                    'state', 'rejection_reason', 'manager_rejection_reply',
+                    'work_unit_score', 'average_score', 'performance_rating',
+                }
+                if is_hr_or_admin:
                     allowed_fields |= {'manager_id', 'employee_id', 'job_id', 'operating_unit_id', 'department_id', 'fiscal_year_id', 'appraisal_period_id'}
                 if not set(vals.keys()).issubset(allowed_fields):
                     raise UserError(
@@ -797,7 +796,7 @@ class T3AppraisalLine(models.Model):
         'performance.job.measure',
         string='Measurements',
         readonly=True,
-        ondelete='cascade',
+        ondelete='restrict',
     )
     planned_weight = fields.Float(
         string='Planned Weight (%)',
@@ -865,12 +864,48 @@ class T3AppraisalLine(models.Model):
             else:
                 line.target = line.target or 0.0
 
-    appraisal_type = fields.Selection(
-        related='job_measure_id.target_type',
+    appraisal_type = fields.Selection([
+        ('number', 'Number'),
+        ('percent', 'Percent'),
+        ('expense', 'Expense'),
+        ('hours', 'Hours'),
+        ('days', 'Days'),
+        ('text', 'Text'),
+    ], compute='_compute_measure_snapshot', store=True, readonly=True, string='Appraisal Type')
+    measure_max_score = fields.Float(
+        string='Measure Max Score',
+        compute='_compute_measure_snapshot',
         store=True,
         readonly=True,
-        string='Appraisal Type',
+        digits=(16, 2),
     )
+
+    @api.depends('job_measure_id')
+    def _compute_measure_snapshot(self):
+        open_fy_ids = set(self.env['performance.fiscal.year']._get_open_fiscal_year_ids())
+        for line in self:
+            app = line.appraisal_id
+            is_open_draft = bool(
+                not app
+                or (app.state == 'draft' and (not app.fiscal_year_id or app.fiscal_year_id.id in open_fy_ids))
+            )
+            jm = line.job_measure_id.sudo()
+            if not is_open_draft and line.appraisal_type:
+                line.appraisal_type = line.appraisal_type
+            elif jm:
+                line.appraisal_type = jm.target_type or 'number'
+            else:
+                line.appraisal_type = False
+
+            if not is_open_draft and line.maximum_score:
+                base_w = line.weight or line.planned_weight or 0.0
+                line.measure_max_score = line.maximum_score if round(line.maximum_score, 2) != round(base_w, 2) else 0.0
+            elif jm:
+                parent_m = jm.job_objective_id.parent_measure_id if jm.job_objective_id else False
+                jm_max = jm.max_score or 0.0
+                line.measure_max_score = jm_max if jm_max > 0.0 else (parent_m.max_score if parent_m else 0.0) or 0.0
+            else:
+                line.measure_max_score = 0.0
     appraisal_criteria = fields.Char(string='Appraisal Criteria')
     uploaded_value = fields.Float(string='Uploaded Value')
 
@@ -920,42 +955,24 @@ class T3AppraisalLine(models.Model):
     recommendations = fields.Text(string='Recommendations')
     comments = fields.Text(string='Comments')
 
-    @api.depends('uploaded_value', 'target', 'weight', 'planned_weight', 'appraised', 'appraisal_type')
+    @api.depends(
+        'uploaded_value',
+        'target',
+        'weight',
+        'planned_weight',
+        'appraised',
+        'appraisal_type',
+        'measure_max_score',
+    )
     def _compute_scores(self):
         for line in self:
             if line.appraised == 'yes':
-                target = line.target or 0.0
-                uploaded = line.uploaded_value or 0.0
                 weight = line.weight or line.planned_weight or 0.0
-                line.maximum_score = weight
-                app_type = (line.appraisal_type or 'number').lower()
-                accomplished = 0.0
-
-                if app_type in ('number', 'percent'):
-                    if target < 0 and uploaded < 0:
-                        accomplished = round(((abs(target) - abs(uploaded)) / abs(target) * 100.0 + 100.0), 2)
-                    elif target < 0:
-                        accomplished = round(((abs(target) + uploaded) / abs(target) * 100.0), 2)
-                    elif target != 0:
-                        accomplished = round(((uploaded / target) * 100.0), 2)
-                    else:
-                        accomplished = 0.0
-                elif app_type in ('expense', 'hours', 'days'):
-                    if uploaded != 0:
-                        accomplished = round(((target / uploaded) * 100.0), 2)
-                    else:
-                        accomplished = 0.0
-                else:
-                    if target != 0:
-                        accomplished = round(((uploaded / target) * 100.0), 2)
-                    else:
-                        accomplished = 0.0
-
-                score = round((accomplished / 100.0) * weight, 2)
-                if score < 0:
-                    score = 0.0
-                if line.maximum_score > 0 and score > line.maximum_score:
-                    score = line.maximum_score
+                max_score = line.measure_max_score if (line.measure_max_score or 0.0) > 0.0 else weight
+                line.maximum_score = max_score
+                accomplished, score = calculate_appraisal_accomplishment(
+                    line.target, line.uploaded_value, weight, line.appraisal_type, max_score=max_score
+                )
 
                 line.accomplishment_percent = accomplished
                 line.appraised_score = score
@@ -983,11 +1000,12 @@ class T3AppraisalLine(models.Model):
                 line.appraisal_rating = False
 
     def write(self, vals):
-        for rec in self:
-            app = rec.appraisal_id
-            if app:
-                if app.is_current_employee and not (app.is_current_manager or app.is_hr_role or app.is_admin_role or self.env.is_admin()):
-                    raise UserError('Employees are not permitted to edit appraisal lines.')
-                if 'uploaded_value' in vals and app.state != 'draft':
-                    raise UserError('Uploaded Value can only be edited when the Appraisal is in Draft state.')
+        if not self.env.su:
+            for rec in self:
+                app = rec.appraisal_id
+                if app:
+                    if app.is_current_employee and not (app.is_current_manager or app.is_hr_role or app.is_admin_role or self.env.is_admin()):
+                        raise UserError('Employees are not permitted to edit appraisal lines.')
+                    if 'uploaded_value' in vals and app.state != 'draft':
+                        raise UserError('Uploaded Value can only be edited when the Appraisal is in Draft state.')
         return super().write(vals)

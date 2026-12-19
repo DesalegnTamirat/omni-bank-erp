@@ -9,7 +9,7 @@
                 <field name="sequence" widget="handle" />
                 <field name="name" string="Operation / Case" placeholder="e.g. A2A Transaction/Incoming" />
                 <field name="code" string="Code" placeholder="e.g. A2A_IN" />
-                <field name="team_id" string="Service Provider" options="{'no_create': True}" />
+                <field name="team_id" string="Service Provider" context="{'hierarchical_order': True, 'hierarchical_display': True}" options="{'no_create': True}" />
                 <field name="default_priority" widget="priority" />
                 <field name="case_type_id" string="Default Case Type" />
                 
@@ -40,7 +40,7 @@
                     </div>
                     <group>
                         <group string="Service Provider Routing &amp; Classification">
-                            <field name="team_id" string="Service Provider" options="{'no_create': True}" />
+                            <field name="team_id" string="Service Provider" context="{'hierarchical_order': True, 'hierarchical_display': True}" options="{'no_create': True}" />
                             <field name="code" placeholder="e.g. A2A_IN" />
                             <field name="case_type_id" options="{'no_create': True}" />
                             <field name="default_priority" widget="priority" />
@@ -83,7 +83,7 @@
             <search string="Search Services">
                 <field name="name" string="Operation / Case" />
                 <field name="code" />
-                <field name="team_id" string="Service Provider" options="{'no_create': True}" />
+                <field name="team_id" string="Service Provider" context="{'hierarchical_order': True, 'hierarchical_display': True}" options="{'no_create': True}" />
                 <field name="service_id" string="Service" />
                 <field name="service_sub_category_id" string="Sub Service" />
                 <field name="case_type_id" />

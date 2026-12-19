@@ -4,6 +4,7 @@ from odoo.exceptions import UserError, ValidationError
 from dateutil.relativedelta import relativedelta
 from datetime import date
 import logging
+from .hr_wage_history import round_half_up_wage
 
 _logger = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ class EmployeeDemotion(models.Model):
     current_job_grade_id = fields.Many2one('employee.grade', string="Current Grade (ID)", compute='_compute_current_assignment_info', store=True, readonly=True)
     job_position = fields.Char(string="Current Job Position", compute='_compute_current_assignment_info', store=True, readonly=True)
     current_job_position_id = fields.Many2one('hr.job', string="Current Position (ID)", compute='_compute_current_assignment_info', store=True, readonly=True)
-    current_wage = fields.Float(string="Current Basic Salary", readonly=True)
+    current_wage = fields.Float(string="Current Basic Salary", digits=(16, 0), readonly=True)
 
     demotion_type = fields.Selection([
         ('all', 'Grade, Position & Location'),
@@ -42,7 +43,7 @@ class EmployeeDemotion(models.Model):
         compute='_compute_new_job_grade', store=True, readonly=False, precompute=True, tracking=True
     )
     new_work_unit = fields.Many2one('operating.unit', string='New Work Unit / Location', tracking=True)
-    new_wage = fields.Float(string='New Basic Salary', tracking=True)
+    new_wage = fields.Float(string='New Basic Salary', digits=(16, 0), tracking=True)
 
     change_date = fields.Date(string='Demotion Effective Date', default=fields.Date.context_today, required=True, tracking=True)
     job_history_start_date = fields.Date(string='Job History Start Date')
@@ -100,12 +101,29 @@ class EmployeeDemotion(models.Model):
             seq_num = 1
         return f"{prefix}{seq_num:05d}"
 
+    @api.onchange('new_wage')
+    def _onchange_new_wage_round(self):
+        if self.new_wage not in (None, False):
+            self.new_wage = round_half_up_wage(self.new_wage)
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
             if not vals.get('ref_num') or vals.get('ref_num') in (_('New'), 'New') or str(vals.get('ref_num', '')).startswith('DEM-'):
                 vals['ref_num'] = self._get_next_demotion_reference()
+            if 'current_wage' in vals and vals['current_wage'] not in (None, False):
+                vals['current_wage'] = round_half_up_wage(vals['current_wage'])
+            if 'new_wage' in vals and vals['new_wage'] not in (None, False):
+                vals['new_wage'] = round_half_up_wage(vals['new_wage'])
         return super().create(vals_list)
+
+    def write(self, vals):
+        if any(k in vals for k in ('current_wage', 'new_wage')):
+            vals = dict(vals)
+            for k in ('current_wage', 'new_wage'):
+                if k in vals and vals[k] not in (None, False):
+                    vals[k] = round_half_up_wage(vals[k])
+        return super().write(vals)
 
     def read(self, fields=None, load="_classic_read"):
         res = super().read(fields=fields, load=load)
@@ -232,28 +250,7 @@ class EmployeeDemotion(models.Model):
                 for c in contracts:
                     c.write({'job_grade': rec.new_job_grade.id})
 
-            # 5. Only log to transfer history if same position and same grade in a different location.
-            # Demotions (grade changes) are tracked in Job History.
-            is_same_pos_and_grade = (
-                rec.current_job_position_id == rec.new_job_title
-                and rec.current_job_grade_id == rec.new_job_grade
-            )
-            if loc_changed and is_same_pos_and_grade and 'hr.employee.transfer.history' in self.env:
-                self.env['hr.employee.transfer.history'].create({
-                    'employee_id': emp.id,
-                    'date': eff_date,
-                    'start_date': eff_date,
-                    'from_operating_unit_id': old_ou.id if old_ou else False,
-                    'to_operating_unit_id': rec.new_work_unit.id,
-                    'from_job_id': rec.current_job_position_id.id if rec.current_job_position_id else False,
-                    'to_job_id': rec.new_job_title.id if rec.new_job_title else False,
-                    'from_grade_id': rec.current_job_grade_id.id if rec.current_job_grade_id else False,
-                    'to_grade_id': rec.new_job_grade.id if rec.new_job_grade else False,
-                    'transfer_reason': 'Transfer',
-                    'reason_for_movement': 'transfer',
-                    'is_current': True,
-                })
-
+            # Demotions and location movements are recorded directly in Job History above.
             rec.state = 'approve'
 
     def action_cancel(self):

@@ -177,12 +177,11 @@ class BunnaPayrollJournalWizard(models.TransientModel):
         period_conds = []
         if 'payroll_period_id' in self.env['hr.payroll.adjustment.line']._fields:
             period_conds.append(('payroll_period_id', '=', period.id))
-        elif 'payroll_period_id' in self.env['hr.payroll.adjustment']._fields:
+        if 'payroll_period_id' in self.env['hr.payroll.adjustment']._fields:
             period_conds.append(('adjustment_id.payroll_period_id', '=', period.id))
-
         if 'period_id' in self.env['hr.payroll.adjustment.line']._fields:
             period_conds.append(('period_id', '=', period.id))
-        elif 'period_id' in self.env['hr.payroll.adjustment']._fields:
+        if 'period_id' in self.env['hr.payroll.adjustment']._fields:
             period_conds.append(('adjustment_id.period_id', '=', period.id))
 
         if period_conds:
@@ -484,7 +483,11 @@ class BunnaPayrollJournalWizard(models.TransientModel):
         # GROUP 20: NET SALARY DISBURSEMENT
         # ─────────────────────────────────────────────────────────────────
         for slip in payslips:
-            net_line = slip.line_ids.filtered(lambda l: (l.salary_rule_id.category_id.code or '').strip().upper() == 'NET' or (l.code or '').strip().upper() == 'NET')
+            net_line = slip.line_ids.filtered(lambda l: (l.code or '').strip().upper() == 'NET')
+            if not net_line:
+                net_line = slip.line_ids.filtered(
+                    lambda l: (l.salary_rule_id.category_id.code or '').strip().upper() == 'NET' and l.total > 0
+                )
             if not net_line or net_line[0].total <= 0:
                 continue
 

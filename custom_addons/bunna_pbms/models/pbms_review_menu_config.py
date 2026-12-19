@@ -59,6 +59,7 @@ DEFAULT_MENU_GROUPS = {
         "bunna_pbms.group_pbms_approver",
         "bunna_pbms.group_pbms_manager",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
     ],
     "customer_base": [
         "bunna_pbms.group_pbms_district_reviewer",
@@ -66,6 +67,7 @@ DEFAULT_MENU_GROUPS = {
         "bunna_pbms.group_pbms_approver",
         "bunna_pbms.group_pbms_manager",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
     ],
     "workforce": [
         "bunna_pbms.group_pbms_district_reviewer",
@@ -75,15 +77,18 @@ DEFAULT_MENU_GROUPS = {
         "bunna_pbms.group_pbms_budget_hiring_committee",
         "bunna_pbms.group_pbms_ceo",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
         "bunna_pbms.group_pbms_people_solutions",
         "bunna_pbms.group_pbms_cpco",
         "bunna_pbms.group_pbms_people_operations",
     ],
     "exceptional_workforce": [
         "bunna_pbms.group_pbms_district_reviewer",
+        "bunna_pbms.group_pbms_ho_reviewer",
         "bunna_pbms.group_pbms_approver",
         "bunna_pbms.group_pbms_manager",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
         "bunna_pbms.group_pbms_people_solutions",
         "bunna_pbms.group_pbms_cpco",
         "bunna_pbms.group_pbms_budget_hiring_committee",
@@ -96,6 +101,7 @@ DEFAULT_MENU_GROUPS = {
         "bunna_pbms.group_pbms_approver",
         "bunna_pbms.group_pbms_manager",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
     ],
     "digital": [
         "bunna_pbms.group_pbms_district_reviewer",
@@ -103,15 +109,20 @@ DEFAULT_MENU_GROUPS = {
         "bunna_pbms.group_pbms_approver",
         "bunna_pbms.group_pbms_manager",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
     ],
     "loan_disbursement": [
+        "bunna_pbms.group_pbms_district_reviewer",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
         "bunna_pbms.group_pbms_ho_reviewer",
         "bunna_pbms.group_pbms_approver",
         "bunna_pbms.group_pbms_manager",
     ],
     "loan_outstanding": [
+        "bunna_pbms.group_pbms_district_reviewer",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
         "bunna_pbms.group_pbms_ho_reviewer",
         "bunna_pbms.group_pbms_approver",
         "bunna_pbms.group_pbms_manager",
@@ -122,6 +133,7 @@ DEFAULT_MENU_GROUPS = {
         "bunna_pbms.group_pbms_approver",
         "bunna_pbms.group_pbms_manager",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
     ],
     "fixed_asset": [
         "bunna_pbms.group_pbms_district_reviewer",
@@ -130,15 +142,20 @@ DEFAULT_MENU_GROUPS = {
         "bunna_pbms.group_pbms_manager",
         "bunna_pbms.group_pbms_budget_hiring_committee",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
     ],
     "income_plan": [
+        "bunna_pbms.group_pbms_district_reviewer",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
         "bunna_pbms.group_pbms_ho_reviewer",
         "bunna_pbms.group_pbms_approver",
         "bunna_pbms.group_pbms_manager",
     ],
     "initiative_budget": [
+        "bunna_pbms.group_pbms_district_reviewer",
         "bunna_pbms.group_pbms_respective_chief",
+        "bunna_pbms.group_pbms_deputy_chief",
         "bunna_pbms.group_pbms_budget_hiring_committee",
         "bunna_pbms.group_pbms_ho_reviewer",
         "bunna_pbms.group_pbms_approver",
@@ -158,6 +175,36 @@ class PbmsReviewMenuConfig(models.Model):
             CREATE INDEX IF NOT EXISTS pbms_rev_menu_key_active_idx
                 ON pbms_review_menu_config (menu_key, active);
         """)
+
+    def _register_hook(self):
+        res = super()._register_hook()
+        try:
+            with self.env.cr.savepoint():
+                self._ensure_category_reviewer_menu_privileges()
+        except Exception as err:
+            _logger.debug("Skipping review menu reviewer privilege sync: %s", err)
+        return res
+
+    @api.model
+    def _ensure_category_reviewer_menu_privileges(self):
+        """Ensure configured category review menus remain accessible to all category reviewers."""
+        required_codes = ("priv_district_approve", "priv_ho_approve", "priv_chief_approve", "priv_deputy_chief_approve")
+        privs = self.env["pbms.privilege"].sudo().search([("code", "in", required_codes)])
+        if not privs:
+            return
+        priv_by_code = {p.code: p.id for p in privs}
+        category_keys = {k for k, _ in REVIEW_MENU_ITEMS if k != "consolidation"}
+        configs = self.sudo().search([("menu_key", "in", list(category_keys)), ("active", "=", True)])
+        for cfg in configs:
+            if not cfg.privilege_ids:
+                continue
+            existing_codes = set(cfg.privilege_ids.mapped("code"))
+            missing_ids = [
+                pid for code, pid in priv_by_code.items()
+                if code not in existing_codes
+            ]
+            if missing_ids:
+                cfg.write({"privilege_ids": [(4, pid) for pid in missing_ids]})
     """
     One record per Review & Consolidation sub-menu item.
     Defines which PBMS privileges grant visibility of that menu.
@@ -267,8 +314,8 @@ class ResUsersReviewMenuMixin(models.Model):
                     MenuConfig.search([("active", "=", False)]).mapped("menu_key")
                 )
                 configs = {rec.menu_key: rec for rec in MenuConfig.search([])}
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("Ignoring review menu config lookup error: %s", err)
         visible = set()
 
         for key, _ in REVIEW_MENU_ITEMS:
@@ -279,14 +326,22 @@ class ResUsersReviewMenuMixin(models.Model):
             if rec and rec.privilege_ids:
                 # Dynamic privileges explicitly configured by admin
                 for priv in rec.privilege_ids:
-                    if self._pbms_has_dynamic_privilege(priv):
+                    if (
+                        self._pbms_has_dynamic_privilege(priv)
+                        or (priv.code in ("priv_ho_review", "priv_ho_approve", "priv_ho_endorse", "priv_ho_edit") and self._pbms_is_ho_reviewer())
+                        or (priv.code in ("priv_district_review", "priv_district_approve", "priv_district_endorse", "priv_district_edit") and self._pbms_is_district_reviewer())
+                        or (priv.code in ("priv_chief_review", "priv_chief_approve") and (self._pbms_is_respective_chief() or self.has_group("bunna_pbms.group_pbms_respective_chief")))
+                        or (priv.code == "priv_deputy_chief_approve" and self._pbms_is_deputy_chief())
+                    ):
                         visible.add(key)
                         break
             else:
                 # Fallback to default group access
                 default_groups = DEFAULT_MENU_GROUPS.get(key, [])
                 for grp_xmlid in default_groups:
-                    if self.has_group(grp_xmlid):
+                    if self.has_group(grp_xmlid) or (
+                        grp_xmlid == "bunna_pbms.group_pbms_ho_reviewer" and self._pbms_is_ho_reviewer()
+                    ):
                         visible.add(key)
                         break
 

@@ -19,7 +19,6 @@
         'mail',
         'resl',
         'discipline_management',
-        'employee_development_system',
     ],
     'data': [
         # -- 1. Security groups -------------------------------------------
@@ -39,8 +38,9 @@
         'wizard/hr_resignation_reject_wizard_views.xml',
         'wizard/hr_clearance_reject_wizard_views.xml',
         'wizard/hr_settlement_return_wizard_views.xml',
-        'wizard/hr_settlement_line_edit_wizard_views.xml',
         'wizard/hr_settlement_debt_offset_wizard_views.xml',
+        'wizard/hr_settlement_manual_pay_wizard_views.xml',
+        'wizard/hr_settlement_audit_confirm_wizard_views.xml',
         'wizard/hr_resignation_report_wizard_views.xml',
 
         # -- 5. Report ----------------------------------------------------
@@ -72,6 +72,7 @@
         'web.assets_backend': [
             'hr_resignation/static/src/css/hr_resignation_dashboard.scss',
             'hr_resignation/static/src/css/exit_interview_dashboard.scss',
+            'hr_resignation/static/src/css/hr_settlement_notebook.scss',
             'hr_resignation/static/src/js/hr_resignation_dashboard.js',
             'hr_resignation/static/src/xml/hr_resignation_dashboard.xml',
             'hr_resignation/static/src/js/exit_interview_dashboard.js',

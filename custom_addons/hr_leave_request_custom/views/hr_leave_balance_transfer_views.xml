@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- List View: Leave Balance Transfer -->
+    <record id="view_hr_leave_balance_transfer_list" model="ir.ui.view">
+        <field name="name">hr.leave.balance.transfer.list</field>
+        <field name="model">hr.leave.balance.transfer</field>
+        <field name="arch" type="xml">
+            <list string="Leave Balance Transfers">
+                <field name="name"/>
+                <field name="transfer_date"/>
+                <field name="total_count"/>
+                <field name="done_count"/>
+                <field name="warning_count"/>
+                <field name="error_count"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'draft'"
+                       decoration-warning="state in ('loaded', 'processing')"
+                       decoration-success="state == 'done'"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form View: Leave Balance Transfer -->
+    <record id="view_hr_leave_balance_transfer_form" model="ir.ui.view">
+        <field name="name">hr.leave.balance.transfer.form</field>
+        <field name="model">hr.leave.balance.transfer</field>
+        <field name="arch" type="xml">
+            <form string="Leave Balance Transfer">
+                <header>
+                    <button name="action_load_file"
+                            type="object"
+                            string="Load File"
+                            class="btn-secondary"
+                            invisible="not import_file"/>
+                    <button name="action_transfer_balances"
+                            type="object"
+                            string="Transfer / Update Balances"
+                            class="btn-primary"
+                            invisible="state == 'processing'"/>
+                    <button name="action_refresh_status"
+                            type="object"
+                            string="Refresh Status"
+                            class="btn-warning"
+                            invisible="state != 'processing'"/>
+                    <button name="action_download_template"
+                            type="object"
+                            string="Download Sample Excel"
+                            class="btn-secondary"/>
+                    <button name="action_reverse_transfer"
+                            type="object"
+                            string="Reverse Transfer"
+                            class="btn-danger"
+                            confirm="Are you sure you want to reverse all transferred balances created by this batch? Pre-existing allocations and regular leaves will not be affected."
+                            invisible="state == 'processing' or (done_count == 0 and error_count == 0)"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,loaded,processing,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Transfer Reference"/>
+                        <h1><field name="name" placeholder="e.g. Initial Balance Migration"/></h1>
+                    </div>
+
+                    <group>
+                        <group string="Transfer Settings">
+                            <field name="transfer_date"/>
+                            <field name="allocation_leave_type_id"/>
+                            <field name="scheduled_leave_type_id"/>
+                        </group>
+                        <group string="Import File (Excel / CSV)">
+                            <field name="import_filename" invisible="1"/>
+                            <field name="import_file" filename="import_filename"/>
+                        </group>
+                    </group>
+
+                    <div class="alert alert-info mb-3" role="alert">
+                        <i class="fa fa-info-circle me-2"/>
+                        <strong>How it works:</strong> Upload an Excel (<code>.xlsx</code> / <code>.xls</code>) or CSV file with columns
+                        <code>employe_id</code>, <code>accrued_balance</code>, and <code>scheduled_balance</code> (or add rows below),
+                        then click <strong>Load File</strong> and <strong>Transfer / Update Balances</strong>.
+                        Employees who already have an <em>Opening Balance Load</em> allocation will show a <strong>Warning</strong> and be skipped without overwriting, while all other employees are updated.
+                    </div>
+
+                    <group col="4" string="Summary">
+                        <field name="total_count" string="Total"/>
+                        <field name="done_count" string="Updated"/>
+                        <field name="warning_count" string="Warnings"/>
+                        <field name="error_count" string="Errors"/>
+                    </group>
+
+                    <notebook>
+                        <page string="Employee Balances" name="lines">
+                            <field name="line_ids">
+                                <list editable="bottom"
+                                      decoration-success="status == 'done'"
+                                      decoration-warning="status == 'warning'"
+                                      decoration-danger="status == 'error'">
+                                    <field name="employee_code" string="Employee ID"/>
+                                    <field name="employee_id"/>
+                                    <field name="identification_id" optional="show"/>
+                                    <field name="accrued_balance" sum="Total Accrued"/>
+                                    <field name="scheduled_balance" sum="Total Scheduled"/>
+                                    <field name="status" widget="badge"
+                                           decoration-info="status == 'pending'"
+                                           decoration-success="status == 'done'"
+                                           decoration-warning="status == 'warning'"
+                                           decoration-danger="status == 'error'"/>
+                                    <field name="message"/>
+                                    <field name="allocation_id" optional="hide"/>
+                                    <field name="leave_id" optional="hide"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Window Action -->
+    <record id="action_hr_leave_balance_transfer" model="ir.actions.act_window">
+        <field name="name">Leave Balance Transfer</field>
+        <field name="res_model">hr.leave.balance.transfer</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create a Leave Balance Transfer Batch
+            </p>
+            <p>
+                Import employees' Accrued and Scheduled leave balances from your previous system using Excel or CSV.
+            </p>
+        </field>
+    </record>
+
+    <!-- Menu under Time Off > Configuration > Leave Balance Transfer -->
+    <menuitem id="menu_hr_leave_balance_transfer"
+              name="Leave Balance Transfer"
+              parent="hr_holidays.menu_hr_holidays_configuration"
+              sequence="50"
+              action="action_hr_leave_balance_transfer"
+              groups="hr_holidays.group_hr_holidays_user,hr_holidays.group_hr_holidays_manager"/>
+</odoo>

@@ -111,7 +111,7 @@ class LmsCourse(models.Model):
     )
     thumbnail_image = fields.Binary(
         string='Course Thumbnail / Background Image',
-        attachment=True,
+        attachment=False,
         help='Card background / thumbnail image displayed on the Learning Hub dashboard.',
     )
     description = fields.Html(string='Course Overview & Learning Objectives', default='')
@@ -1142,7 +1142,7 @@ class LmsLesson(models.Model):
         string='Linked Governed SOP / Manual',
         domain="[('state', '=', 'approved')]",
     )
-    interactive_file = fields.Binary(string='Upload HTML5 Guide (.html)')
+    interactive_file = fields.Binary(string='Upload HTML5 Guide (.html)', attachment=False)
     interactive_filename = fields.Char(string='HTML5 File Name')
     content_html = fields.Html(string='Lesson Body / Instructions')
 

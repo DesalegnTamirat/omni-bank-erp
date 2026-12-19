@@ -100,9 +100,27 @@ class IrActionsReport(models.Model):
         if self.env.su:
             return
         report_sudo = self._get_report(report_ref)
-        if not report_sudo or report_sudo.model != 'hr.resignation':
+        if not report_sudo:
             return
         xml_id = report_sudo.get_external_id().get(report_sudo.id, '')
+
+        if report_sudo.model == 'hr.resignation.settlement' and (
+            xml_id == 'hr_resignation.action_report_settlement_statement'
+            or report_sudo.report_name == 'hr_resignation.report_settlement_statement'
+        ):
+            if res_ids:
+                settlements = self.env['hr.resignation.settlement'].sudo().browse(res_ids).exists()
+                state_labels = dict(self.env['hr.resignation.settlement']._fields['state'].selection)
+                for settlement in settlements:
+                    if settlement.state != 'paid':
+                        raise UserError(_(
+                            'Settlement Statement can only be printed after the settlement is Paid '
+                            '(current status: %s).'
+                        ) % state_labels.get(settlement.state, settlement.state))
+            return
+
+        if report_sudo.model != 'hr.resignation':
+            return
         is_cert = (
             xml_id == 'hr_resignation.action_report_certificate_of_release'
             or report_sudo.report_name == 'hr_resignation.report_certificate_of_release'

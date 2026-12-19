@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+import secrets
 import requests
 
 from odoo import api, fields, models, _
@@ -87,9 +88,9 @@ class HelpdeskSocialChannel(models.AbstractModel):
         ticket_vals = {
             "name": f"Telegram: {(text or 'Customer Support Request')[:60]}",
             "description": (
-                f"<p><strong>Sender:</strong> {full_name} (@{username or 'N/A'})</p>"
-                f"<p><strong>Telegram Chat ID:</strong> {chat_id}</p>"
-                f"<p><strong>Message:</strong></p><p>{text or '[Attachment / Image]'}</p>"
+                f"<p><strong>Sender:</strong> {html_escape(full_name)} (@{html_escape(username or 'N/A')})</p>"
+                f"<p><strong>Telegram Chat ID:</strong> {html_escape(chat_id)}</p>"
+                f"<p><strong>Message:</strong></p>{plaintext2html(text or '[Attachment / Image]')}"
             ),
             "channel_type": "telegram",
             "social_chat_id": chat_id,
@@ -105,7 +106,7 @@ class HelpdeskSocialChannel(models.AbstractModel):
         if case_type_id:
             ticket_vals["case_type_id"] = int(case_type_id)
 
-        ticket = self.env["helpdesk.ticket"].create(ticket_vals)
+        ticket = self.env["helpdesk.ticket"].with_context(bunna_third_party_api=True).create(ticket_vals)
 
         # Apply customer CBS banking profile if partner exists
         if partner:
@@ -142,7 +143,7 @@ class HelpdeskSocialChannel(models.AbstractModel):
             response = requests.post(url, json=payload, timeout=10)
             return response.status_code == 200
         except Exception as e:
-            _logger.warning("Failed to send Telegram message to %s: %s", chat_id, str(e))
+            _logger.warning("Failed to send Telegram message to %s (%s)", chat_id, type(e).__name__)
             return False
 
     @api.model
@@ -172,13 +173,13 @@ class HelpdeskSocialChannel(models.AbstractModel):
                     requests.get(del_url, timeout=10)
                     status_code, data = _do_get()
                 except Exception as inner_e:
-                    _logger.warning("Telegram polling error after deleteWebhook: %s", str(inner_e))
-                    return {"status": "error", "message": _("Telegram webhook conflict: %s") % str(inner_e)}
+                    _logger.warning("Telegram polling error after deleteWebhook (%s)", type(inner_e).__name__)
+                    return {"status": "error", "message": _("Telegram webhook conflict (%s)") % type(inner_e).__name__}
             elif status_code != 200 and not data.get("ok"):
                 return {"status": "error", "message": data.get("description", f"HTTP {status_code}")}
         except Exception as e:
-            _logger.warning("Telegram polling network error: %s", str(e))
-            return {"status": "error", "message": str(e)}
+            _logger.warning("Telegram polling network error (%s)", type(e).__name__)
+            return {"status": "error", "message": _("Telegram polling network error (%s)") % type(e).__name__}
 
         if not data.get("ok"):
             desc = data.get("description", "Unknown error")
@@ -230,9 +231,15 @@ class HelpdeskSocialChannel(models.AbstractModel):
                 ) % base_url,
             }
 
+        icp = self.env["ir.config_parameter"].sudo()
+        webhook_secret = (icp.get_param("bunna_helpdesk.telegram_webhook_secret") or "").strip()
+        if not webhook_secret:
+            webhook_secret = secrets.token_urlsafe(32)
+            icp.set_param("bunna_helpdesk.telegram_webhook_secret", webhook_secret)
+
         webhook_url = f"{base_url.rstrip('/')}/helpdesk/telegram/webhook"
         api_url = f"https://api.telegram.org/bot{bot_token}/setWebhook"
-        payload = {"url": webhook_url}
+        payload = {"url": webhook_url, "secret_token": webhook_secret}
 
         try:
             response = requests.post(api_url, json=payload, timeout=10)
@@ -242,7 +249,7 @@ class HelpdeskSocialChannel(models.AbstractModel):
             else:
                 return {"status": "error", "message": result.get("description", "Failed to set webhook")}
         except Exception as e:
-            return {"status": "error", "message": str(e)}
+            return {"status": "error", "message": _("Failed to register Telegram webhook (%s)") % type(e).__name__}
 
     # ── WhatsApp Business Cloud API Processor ─────────────────────────────────
 
@@ -298,9 +305,9 @@ class HelpdeskSocialChannel(models.AbstractModel):
                     ticket_vals = {
                         "name": f"WhatsApp: {(text or 'WhatsApp Inbound Support')[:60]}",
                         "description": (
-                            f"<p><strong>From:</strong> {sender_name} ({phone})</p>"
-                            f"<p><strong>WhatsApp Message ID:</strong> {msg_id}</p>"
-                            f"<p><strong>Message:</strong></p><p>{text}</p>"
+                            f"<p><strong>From:</strong> {html_escape(sender_name)} ({html_escape(phone)})</p>"
+                            f"<p><strong>WhatsApp Message ID:</strong> {html_escape(msg_id)}</p>"
+                            f"<p><strong>Message:</strong></p>{plaintext2html(text or '')}"
                         ),
                         "channel_type": "whatsapp",
                         "social_chat_id": sender_wa_id,
@@ -316,7 +323,7 @@ class HelpdeskSocialChannel(models.AbstractModel):
                     if case_type_id:
                         ticket_vals["case_type_id"] = int(case_type_id)
 
-                    ticket = self.env["helpdesk.ticket"].create(ticket_vals)
+                    ticket = self.env["helpdesk.ticket"].with_context(bunna_third_party_api=True).create(ticket_vals)
 
                     if partner:
                         ticket._apply_customer_profile(partner)
@@ -421,9 +428,9 @@ class HelpdeskSocialChannel(models.AbstractModel):
                 ticket_vals = {
                     "name": f"Facebook: {(text or 'Facebook Support Inquiry')[:60]}",
                     "description": (
-                        f"<p><strong>From:</strong> {sender_name} (PSID: {sender_psid})</p>"
-                        f"<p><strong>Facebook Message ID:</strong> {msg_id}</p>"
-                        f"<p><strong>Message:</strong></p><p>{text}</p>"
+                        f"<p><strong>From:</strong> {html_escape(sender_name)} (PSID: {html_escape(sender_psid)})</p>"
+                        f"<p><strong>Facebook Message ID:</strong> {html_escape(msg_id)}</p>"
+                        f"<p><strong>Message:</strong></p>{plaintext2html(text or '')}"
                     ),
                     "channel_type": "facebook",
                     "social_chat_id": sender_psid,
@@ -439,7 +446,7 @@ class HelpdeskSocialChannel(models.AbstractModel):
                 if case_type_id:
                     ticket_vals["case_type_id"] = int(case_type_id)
 
-                ticket = self.env["helpdesk.ticket"].create(ticket_vals)
+                ticket = self.env["helpdesk.ticket"].with_context(bunna_third_party_api=True).create(ticket_vals)
 
                 if partner:
                     ticket._apply_customer_profile(partner)
@@ -468,17 +475,22 @@ class HelpdeskSocialChannel(models.AbstractModel):
             _logger.info("Facebook reply skipped: required configuration or recipient missing.")
             return False
 
-        url = f"https://graph.facebook.com/v19.0/me/messages?access_token={page_access_token}"
+        url = "https://graph.facebook.com/v19.0/me/messages"
         payload = {
             "recipient": {"id": recipient_psid},
             "message": {"text": text},
             "messaging_type": "RESPONSE",
         }
         try:
-            response = requests.post(url, json=payload, timeout=10)
+            response = requests.post(
+                url,
+                json=payload,
+                headers={"Authorization": f"Bearer {page_access_token}"},
+                timeout=10,
+            )
             return response.status_code in (200, 201)
         except Exception as e:
-            _logger.warning("Failed to send Facebook message to %s: %s", recipient_psid, str(e))
+            _logger.warning("Failed to send Facebook message to %s (%s)", recipient_psid, type(e).__name__)
             return False
 
     # ── Website Chatbot ───────────────────────────────────────────────────────
@@ -602,7 +614,7 @@ class HelpdeskSocialChannel(models.AbstractModel):
         if case_type_id:
             ticket_vals["case_type_id"] = case_type_id
 
-        ticket = Ticket.create(ticket_vals)
+        ticket = Ticket.with_context(bunna_third_party_api=True).create(ticket_vals)
 
         if partner:
             try:

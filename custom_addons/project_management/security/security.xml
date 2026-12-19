@@ -8,22 +8,27 @@
             <field name="sequence">10</field>
         </record>
 
-        <!-- 1. Initiative Lead (Feedback Line 95: View all projects and non-projects) -->
-        <record id="group_pm_audit" model="res.groups">
-            <field name="name">Initiative Lead</field>
-            <field name="privilege_id" ref="res_groups_privilege_pm"/>
-            <field name="sequence">10</field>
-            <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
-            <field name="comment">Executive oversight: View all projects, non-projects, initiatives, dashboards, and reports.</field>
-        </record>
-
-        <!-- 2. Task Manager (Feedback Line 94: Manage assigned tasks on given projects, view involved projects, reporting, non-project tasks) -->
+        <!-- 1. Task Manager (Default for all internal users: own tasks & non-project tasks) -->
         <record id="group_pm_user" model="res.groups">
             <field name="name">Task Manager</field>
             <field name="privilege_id" ref="res_groups_privilege_pm"/>
             <field name="sequence">20</field>
             <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
-            <field name="comment">Manage assigned tasks on given projects, view involved projects, reporting, and manage non-project tasks.</field>
+            <field name="comment">Default internal user role: manage own tasks and non-project tasks (create, edit, archive own non-project tasks; update assigned project tasks).</field>
+        </record>
+
+        <!-- Automatically grant Task Manager to every default internal user -->
+        <record id="base.group_user" model="res.groups">
+            <field name="implied_ids" eval="[(4, ref('project_management.group_pm_user'))]"/>
+        </record>
+
+        <!-- 2. Initiative Lead (Feedback Line 95: View all projects and non-projects + create own non-project tasks) -->
+        <record id="group_pm_audit" model="res.groups">
+            <field name="name">Initiative Lead</field>
+            <field name="privilege_id" ref="res_groups_privilege_pm"/>
+            <field name="sequence">10</field>
+            <field name="implied_ids" eval="[(4, ref('project_management.group_pm_user'))]"/>
+            <field name="comment">Executive oversight: View all projects, initiatives, dashboards, and reports; create and manage own non-project tasks.</field>
         </record>
 
         <!-- 3. Project Manager (Feedback Line 93: Manage everything except configuration on self-projects) -->

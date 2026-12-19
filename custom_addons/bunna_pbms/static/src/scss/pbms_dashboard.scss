@@ -71,7 +71,6 @@ $bunna-light: #F4F6F7;
 
         // Custom Styled Select Trigger Button on Maroon Header
         .pbms-custom-select {
-            background-color: rgba(255, 255, 255, 0.16) !important;
             background: rgba(255, 255, 255, 0.16) !important;
             border: 1.5px solid rgba(255, 255, 255, 0.4) !important;
             border-radius: 6px !important;
@@ -134,7 +133,6 @@ $bunna-light: #F4F6F7;
                 // On Hover: BUNNA Primary Maroon (#541718) with Crisp White Text
                 &:hover,
                 &:focus {
-                    background-color: $bunna-primary-maroon !important;
                     background: $bunna-primary-maroon !important;
                     color: #FFFFFF !important;
 
@@ -177,7 +175,7 @@ $bunna-light: #F4F6F7;
             border-radius: 6px !important;
             color: #FFFFFF !important;
             background-color: $bunna-primary-maroon !important;
-            background: linear-gradient(135deg, #541718 0%, #742526 100%) !important;
+            background-image: linear-gradient(135deg, #541718 0%, #742526 100%) !important;
             font-weight: 600 !important;
             cursor: pointer;
             transition: all 0.2s ease;

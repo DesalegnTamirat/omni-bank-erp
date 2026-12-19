@@ -101,6 +101,9 @@ dependency, so they were intentionally left in place.
         # -- Dashboard --
         'views/recruitment_dashboard_action.xml',
         'views/manpower_dashboard_action.xml',
+        'views/efficiency_dashboard_action.xml',
+        'views/operating_unit_job_position_views.xml',
+        'views/movement_tracking_report_views.xml',
 
         # -- Recruitment Criteria / Internal Job Position --
         'views/internal_job_position_views.xml',
@@ -169,6 +172,7 @@ dependency, so they were intentionally left in place.
         'wizards/committee_minute_sign_wizard_views.xml',
         'wizards/hr_employee_signature_wizard_views.xml',
         'wizards/employee_transfer_reject_wizard_views.xml',
+        'wizards/pomd_report_export_wizard_views.xml',
 
         # -- Menus (must load AFTER wizards so action refs resolve) --
         'views/menu_recruitment.xml',
@@ -185,6 +189,8 @@ dependency, so they were intentionally left in place.
             'custom_recruitment/static/src/manpower_dashboard/manpower_dashboard.scss',
             'custom_recruitment/static/src/manpower_dashboard/manpower_dashboard.xml',
             'custom_recruitment/static/src/manpower_dashboard/manpower_dashboard.js',
+            'custom_recruitment/static/src/efficiency_dashboard/efficiency_dashboard.xml',
+            'custom_recruitment/static/src/efficiency_dashboard/efficiency_dashboard.js',
             'custom_recruitment/static/src/views/transfer_list_controller_patch.js',
         ],
     },

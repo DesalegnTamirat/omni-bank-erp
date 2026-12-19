@@ -18,7 +18,7 @@
                 <field name="group_code"/>
                 <field name="bulk_code" string="Bulk Code"/>
 
-                <filter string="Active Open Period" name="filter_open_period" domain="[('period_state', '=', 'open')]"/>
+                <filter string="Active Open Period" name="filter_open_period" domain="[('period_id.state', '=', 'open')]"/>
                 <separator/>
                 <filter string="Has Bulk Code" name="filter_has_bulk" domain="[('bulk_code', '!=', False)]"/>
                 <filter string="Unassigned (No Bulk Code)" name="filter_no_bulk" domain="[('bulk_code', '=', False)]"/>
@@ -84,19 +84,22 @@
                             type="action"
                             display="always"
                             class="btn-primary"
-                            icon="fa-refresh"/>
+                            icon="fa-refresh"
+                            groups="bunna_hr_payroll.group_hr_payroll_maker,bunna_hr_payroll.group_hr_payroll_manager"/>
                     <button name="action_validate_all_accounts"
                             string="All Account Validation"
                             type="object"
                             display="always"
                             class="btn-secondary"
-                            icon="fa-check-circle"/>
+                            icon="fa-check-circle"
+                            groups="bunna_hr_payroll.group_hr_payroll_maker,bunna_hr_payroll.group_hr_payroll_manager"/>
                     <button name="action_transfer_data_to_cbs"
                             string="Transfer Data to CBS"
                             type="object"
                             display="always"
                             class="btn-success"
-                            icon="fa-cloud-upload"/>
+                            icon="fa-cloud-upload"
+                            groups="bunna_hr_payroll.group_hr_payroll_maker,bunna_hr_payroll.group_hr_payroll_manager"/>
                 </header>
                 <field name="is_group_unbalanced" column_invisible="1"/>
                 <field name="is_ifb" column_invisible="1"/>

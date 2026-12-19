@@ -175,3 +175,13 @@ access_pbms_review_menu_config_user,pbms.review.menu.config user,model_pbms_revi
 access_pbms_review_menu_config_mgr,pbms.review.menu.config manager,model_pbms_review_menu_config,group_pbms_manager,1,1,1,1
 access_pbms_dashboard_user,pbms.dashboard user,model_pbms_dashboard,base.group_user,1,0,0,0
 access_pbms_dashboard_mgr,pbms.dashboard manager,model_pbms_dashboard,group_pbms_manager,1,1,1,1
+access_pbms_planning_category_deputy_chief,pbms.planning.category deputy chief,model_pbms_planning_category,group_pbms_deputy_chief,1,1,1,0
+access_pbms_plan_category_line_deputy_chief,pbms.plan.category.line deputy chief,model_pbms_plan_category_line,group_pbms_deputy_chief,1,1,1,1
+access_pbms_exceptional_workforce_deputy_chief,pbms.exceptional.workforce.request deputy chief,model_pbms_exceptional_workforce_request,group_pbms_deputy_chief,1,0,0,0
+access_pbms_existing_manpower_summary_deputy_chief,pbms.existing.manpower.summary deputy chief,model_pbms_existing_manpower_summary,group_pbms_deputy_chief,1,1,1,1
+access_pbms_existing_employee_line_deputy_chief,pbms.existing.employee.line deputy chief,model_pbms_existing_employee_line,group_pbms_deputy_chief,1,1,1,1
+access_pbms_planning_workspace_deputy_chief,pbms.planning.workspace deputy chief,model_pbms_planning_workspace,group_pbms_deputy_chief,1,1,1,0
+access_pbms_review_comment_deputy_chief,pbms.review.comment deputy chief,model_pbms_review_comment,group_pbms_deputy_chief,1,1,1,0
+access_pbms_planning_config_deputy_chief,pbms.planning.config deputy chief,model_pbms_planning_config,group_pbms_deputy_chief,1,0,0,0
+access_pbms_consolidation_line_deputy_chief,pbms.consolidation.line deputy chief,model_pbms_consolidation_line,group_pbms_deputy_chief,1,1,1,0
+access_pbms_review_action_wizard_deputy_chief,pbms.review.action.wizard deputy chief,model_pbms_review_action_wizard,group_pbms_deputy_chief,1,1,1,1

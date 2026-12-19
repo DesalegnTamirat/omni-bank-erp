@@ -276,39 +276,5 @@
             </field>
         </record>
 
-        <!-- CAREER DISCUSSION OUTCOME VIEWS -->
-        <record id="view_succession_career_discussion_outcome_list" model="ir.ui.view">
-            <field name="name">succession.career.discussion.outcome.list</field>
-            <field name="model">succession.career.discussion.outcome</field>
-            <field name="arch" type="xml">
-                <list string="Career Discussion Outcomes" editable="bottom">
-                    <field name="sequence" widget="handle"/>
-                    <field name="name" string="Outcome Name" class="fw-bold" required="1"/>
-                    <field name="description" string="Description"/>
-                    <field name="active" widget="boolean_toggle"/>
-                </list>
-            </field>
-        </record>
-
-        <record id="view_succession_career_discussion_outcome_form" model="ir.ui.view">
-            <field name="name">succession.career.discussion.outcome.form</field>
-            <field name="model">succession.career.discussion.outcome</field>
-            <field name="arch" type="xml">
-                <form string="Career Discussion Outcome">
-                    <sheet>
-                        <div class="oe_title">
-                            <label for="name" string="Outcome Name"/>
-                            <h1><field name="name" placeholder="e.g. Ready for Promotion / Succession"/></h1>
-                        </div>
-                        <group>
-                            <field name="sequence"/>
-                            <field name="description" placeholder="Description of this career discussion outcome..."/>
-                            <field name="active" widget="boolean_toggle"/>
-                        </group>
-                    </sheet>
-                </form>
-            </field>
-        </record>
-
     </data>
 </odoo>

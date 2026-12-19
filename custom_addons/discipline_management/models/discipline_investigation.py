@@ -11,7 +11,15 @@ class DisciplineInvestigationLiableEmployee(models.Model):
     _description = 'Liable Employee in Investigation'
 
     investigation_id = fields.Many2one('discipline.investigation', string='Investigation', required=True, ondelete='cascade')
-    employee_id = fields.Many2one('hr.employee', string='Liable Employee', required=True)
+    employee_id = fields.Many2one('hr.employee', string='Liable Employee', required=False)
+    public_employee_id = fields.Many2one(
+        'hr.employee.public',
+        string='Liable Employee (Public)',
+        compute='_compute_public_employee_id',
+        inverse='_inverse_public_employee_id',
+        store=True,
+        required=True,
+    )
     employee_name = fields.Char(string='Employee Name', compute='_compute_employee_name', store=True, readonly=True)
     role_in_incident = fields.Char(string='Role / Involvement in Incident', default='Primary Subject of Incident')
     degree_of_liability = fields.Selection([
@@ -23,20 +31,76 @@ class DisciplineInvestigationLiableEmployee(models.Model):
     recommended_action = fields.Char(string='Recommended Action', default='Disciplinary Action per Policy')
 
     @api.depends('employee_id')
+    def _compute_public_employee_id(self):
+        for rec in self:
+            emp = rec.sudo().employee_id
+            rec.public_employee_id = emp.id if emp else False
+
+    def _inverse_public_employee_id(self):
+        for rec in self:
+            rec.sudo().employee_id = rec.public_employee_id.id if rec.public_employee_id else False
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.su:
+            user = self.env.user
+            if not (user.has_group('discipline_management.group_discipline_auditor') or user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')):
+                raise UserError(_('Access Restriction: Only Internal Audit or HR Administration can add liable employees to an investigation.'))
+        for vals in vals_list:
+            if vals.get('public_employee_id') and not vals.get('employee_id'):
+                vals['employee_id'] = vals['public_employee_id']
+            elif vals.get('employee_id') and not vals.get('public_employee_id'):
+                vals['public_employee_id'] = vals['employee_id']
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('force_write'):
+            user = self.env.user
+            is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+            is_auditor = user.has_group('discipline_management.group_discipline_auditor')
+            if not (is_admin or is_auditor):
+                raise UserError(_('Access Restriction: Only Internal Audit or HR Administration can modify liable employee records.'))
+            if not is_admin:
+                for rec in self:
+                    if rec.investigation_id and rec.investigation_id.state not in ('draft', 'assigned'):
+                        raise UserError(_('Immutable Record: Liable employee records cannot be modified after investigation submission.'))
+        return super().write(vals)
+
+    def unlink(self):
+        if not self.env.su:
+            user = self.env.user
+            is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+            is_auditor = user.has_group('discipline_management.group_discipline_auditor')
+            if not (is_admin or is_auditor):
+                raise UserError(_('Access Restriction: Only Internal Audit or HR Administration can remove liable employee records.'))
+            if not is_admin:
+                for rec in self:
+                    if rec.investigation_id and rec.investigation_id.state not in ('draft', 'assigned'):
+                        raise UserError(_('Immutable Record: Liable employee records cannot be deleted after investigation submission.'))
+        return super().unlink()
+
+    @api.depends('employee_id', 'public_employee_id')
     def _compute_employee_name(self):
         for rec in self:
-            rec.employee_name = rec.sudo().employee_id.name or ''
+            rec.employee_name = rec.sudo().employee_id.name or (rec.public_employee_id.name if rec.public_employee_id else '') or ''
 
 
 class DisciplineInvestigation(models.Model):
     _name = 'discipline.investigation'
     _description = 'Disciplinary Investigation & Findings'
-    _inherit = ['mail.thread']
+    _inherit = ['discipline.mail.sudo.mixin', 'mail.thread']
     _order = 'investigation_date desc, id desc'
 
     name = fields.Char(string='Investigation Ref', required=True, default=lambda self: _('New'), copy=False)
     case_id = fields.Many2one('discipline.case', string='Disciplinary Case', required=True, ondelete='cascade', tracking=True)
     employee_id = fields.Many2one('hr.employee', string='Employee', related='case_id.employee_id', store=True, readonly=True)
+    employee_display_name = fields.Char(string='Employee Name', compute='_compute_employee_display_name', compute_sudo=True)
+
+    @api.depends('employee_id', 'case_id', 'case_id.employee_id')
+    def _compute_employee_display_name(self):
+        for rec in self:
+            emp = rec.sudo().employee_id or (rec.case_id.sudo().employee_id if rec.case_id else False)
+            rec.employee_display_name = emp.name if emp else ''
     offense_id = fields.Many2one('discipline.offense', string='Offense Type / Misconduct', related='case_id.offense_id', store=True, readonly=True)
     offense_category_id = fields.Many2one('discipline.offense.category', string='Offense Category', related='case_id.offense_category_id', store=True, readonly=True)
     
@@ -44,6 +108,7 @@ class DisciplineInvestigation(models.Model):
     case_description = fields.Text(related='case_id.description', string='Initiator Allegation & Incident Description', readonly=True)
     chief_review_notes = fields.Text(related='case_id.chief_review_notes', string='Executive Remark (Chief)', readonly=True)
     ceo_assignment_notes = fields.Text(related='case_id.ceo_assignment_notes', string='CEO Directive & Mandate', readonly=True)
+    ceo_committee_notes = fields.Text(related='case_id.ceo_committee_notes', string='CEO Note to Committee', readonly=False)
 
     # Audit Team Hierarchy & Assignment
     @api.model
@@ -291,12 +356,32 @@ class DisciplineInvestigation(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
+        if not self.env.su and not self.env.context.get('force_write'):
+            user = self.env.user
+            is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+            is_auditor = user.has_group('discipline_management.group_discipline_auditor')
+            ceo_user = self.env['hr.employee'].sudo().get_ceo_user()
+            is_ceo = bool((ceo_user and user.id == ceo_user.id) or user.has_group('discipline_management.group_discipline_ceo'))
+            chatter_only = {'message_follower_ids', 'message_ids', 'activity_ids'}
+            non_chatter = set(vals.keys()) - chatter_only
+            if non_chatter and not is_admin:
+                if is_ceo and not non_chatter - {'ceo_committee_notes'}:
+                    for rec in self:
+                        if rec.state not in ('submitted_ceo', 'approved'):
+                            raise UserError(_('Stage Restriction: CEO Note to Committee can only be updated when the investigation is Submitted to CEO or Approved.'))
+                elif not is_auditor:
+                    raise UserError(_('Access Restriction: Only Internal Audit or HR Administration can modify audit investigation records.'))
+                else:
+                    for rec in self:
+                        if rec.state not in ('draft', 'assigned'):
+                            raise UserError(_('Immutable Record: Investigation %s has already been submitted and cannot be edited.') % rec.name)
         res = super().write(vals)
         for rec in self:
-            if rec.finding_outcome in ('substantiated', 'liable') and not rec.liable_employee_ids and rec.case_id and rec.case_id.employee_id:
+            case_emp = rec.case_id.sudo().employee_id if rec.case_id else False
+            if rec.finding_outcome in ('substantiated', 'liable') and not rec.liable_employee_ids and case_emp:
                 self.env['discipline.investigation.liable'].sudo().create({
                     'investigation_id': rec.id,
-                    'employee_id': rec.case_id.employee_id.id,
+                    'employee_id': case_emp.id,
                     'role_in_incident': _('Primary Subject of Incident'),
                     'degree_of_liability': 'principal',
                     'recommended_action': _('Disciplinary Action per Policy'),
@@ -320,22 +405,31 @@ class DisciplineInvestigation(models.Model):
 
     def action_start_investigation(self):
         """Audit Directorate formally commences the investigation and notifies the CEO (strictly confidential from employee & line managers)."""
+        user = self.env.user
+        if not self.env.su and not (user.has_group('discipline_management.group_discipline_auditor') or user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')):
+            raise UserError(_('Authority Restriction: Only Internal Audit or HR Administration can start an investigation.'))
         for rec in self:
-            rec.write({'state': 'assigned'})
+            if rec.state != 'draft':
+                raise UserError(_('Investigation %s can only be started from Draft stage.') % rec.name)
+            rec.with_context(force_write=True).write({'state': 'assigned'})
 
-            if rec.finding_outcome in ('substantiated', 'liable') and not rec.liable_employee_ids and rec.case_id and rec.case_id.employee_id:
+            case_emp = rec.case_id.sudo().employee_id if rec.case_id else False
+            if rec.finding_outcome in ('substantiated', 'liable') and not rec.liable_employee_ids and case_emp:
                 self.env['discipline.investigation.liable'].sudo().create({
                     'investigation_id': rec.id,
-                    'employee_id': rec.case_id.employee_id.id,
+                    'employee_id': case_emp.id,
                     'role_in_incident': _('Primary Subject of Incident'),
                     'degree_of_liability': 'principal',
                     'recommended_action': _('Disciplinary Action per Policy'),
                 })
             
             # Post chatter update on investigation record only (not visible to employee/managers)
-            rec.message_post(body=Markup(_(
-                'Formal internal audit investigation <strong>%s</strong> has commenced under Internal Audit Director <strong>%s</strong> (Target Completion: %s).'
-            ) % (rec.name, self.env.user.name, rec.target_completion_date or _('Not Set'))))
+            rec.sudo().message_post(
+                body=Markup(_(
+                    'Formal internal audit investigation <strong>%s</strong> has commenced under Internal Audit Director <strong>%s</strong> (Target Completion: %s).'
+                ) % (rec.name, self.env.user.name, rec.target_completion_date or _('Not Set'))),
+                author_id=self.env.user.partner_id.id,
+            )
 
             rec._send_investigation_started_discuss_notifications()
 
@@ -359,12 +453,36 @@ class DisciplineInvestigation(models.Model):
                     channel = self.env['discuss.channel'].sudo().browse(channel_info['id'])
 
             if channel:
+                member = self.env['discuss.channel.member'].sudo().search([
+                    ('channel_id', '=', channel.id),
+                    ('partner_id', '=', target_user.partner_id.id),
+                ], limit=1)
+                if member:
+                    m_vals = {'is_pinned': True, 'unpin_dt': False}
+                    if 'fold_state' in member._fields and member.fold_state in ('closed', False):
+                        m_vals['fold_state'] = 'folded'
+                    member.write(m_vals)
+                post_body = Markup(msg_body) if not isinstance(msg_body, Markup) else msg_body
+                if len(self) == 1 and self.id and 'href=' not in str(post_body):
+                    rec_name = getattr(self, 'name', False) or _('Investigation')
+                    action_url = f"/web#id={self.id}&model={self._name}&view_type=form"
+                    post_body = post_body + Markup(
+                        f"<p style='margin-top:8px;margin-bottom:2px;'>"
+                        f"<a href='{action_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+                        f"👉 Open {rec_name} &amp; Take Action</a></p>"
+                    )
                 channel.message_post(
-                    body=Markup(msg_body),
+                    body=post_body,
                     message_type='comment',
                     subtype_xmlid='mail.mt_comment',
                     author_id=sender_partner.id,
                 )
+            self.env['bus.bus'].sudo()._sendone(target_user.partner_id, 'simple_notification', {
+                'title': _('Audit Investigation Alert (%s)') % (self.name or _('Investigation')),
+                'message': _('New audit investigation update from %s.') % self.env.user.name,
+                'type': 'warning',
+                'sticky': False,
+            })
         except Exception as e:
             _logger.warning("Failed to post Discuss DM to user %s: %s", target_user.name, e)
 
@@ -456,7 +574,12 @@ class DisciplineInvestigation(models.Model):
 
     def action_director_approve_and_announce(self):
         """Audit Directorate completes investigation and formally submits findings exclusively to the CEO (not directly to CPCO)."""
+        user = self.env.user
+        if not self.env.su and not (user.has_group('discipline_management.group_discipline_auditor') or user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')):
+            raise UserError(_('Authority Restriction: Only Internal Audit or HR Administration can submit investigation findings.'))
         for rec in self:
+            if rec.state not in ('draft', 'assigned'):
+                raise UserError(_('Investigation %s has already been submitted.') % rec.name)
             if not rec.report_file:
                 raise UserError(_('Mandatory Document Missing: Please upload the Official Signed Investigation Report (PDF) before finishing.'))
 
@@ -523,9 +646,10 @@ class DisciplineInvestigation(models.Model):
                 today.strftime('%B %d, %Y') if today else _('Today'),
             ))
 
-            rec.message_post(
+            rec.sudo().message_post(
                 body=announcement_body,
                 partner_ids=[ceo_user.partner_id.id] if (ceo_user and ceo_user.partner_id) else False,
+                author_id=self.env.user.partner_id.id,
             )
 
             # Update Parent Case & Route exclusively to CEO (ceo_review) without leaking findings to employee or CPCO
@@ -558,14 +682,22 @@ class DisciplineInvestigation(models.Model):
 
     def action_director_return(self):
         """Audit Director returns investigation to Lead Auditor & Manager."""
+        user = self.env.user
+        if not self.env.su and not (user.has_group('discipline_management.group_discipline_auditor') or user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')):
+            raise UserError(_('Authority Restriction: Only Internal Audit or HR Administration can return an investigation.'))
         for rec in self:
+            if rec.state not in ('assigned', 'submitted_ceo'):
+                raise UserError(_('Investigation %s cannot be returned in its current stage.') % rec.name)
             if not rec.director_review_notes:
                 raise UserError(_('Please provide Director Approval Remarks explaining why the investigation is returned.'))
-            rec.write({'state': 'assigned'})
-            rec.message_post(body=_(
-                'Investigation returned by Audit Director %s.<br/>'
-                '<strong>Director Remarks:</strong> %s'
-            ) % (self.env.user.name, rec.director_review_notes))
+            rec.with_context(force_write=True).write({'state': 'assigned'})
+            rec.sudo().message_post(
+                body=_(
+                    'Investigation returned by Audit Director %s.<br/>'
+                    '<strong>Director Remarks:</strong> %s'
+                ) % (self.env.user.name, rec.director_review_notes),
+                author_id=self.env.user.partner_id.id,
+            )
 
     # Aliases for backward compatibility
     def action_announce_findings(self):
@@ -580,6 +712,8 @@ class DisciplineInvestigation(models.Model):
     def action_ceo_forward_case_to_committee_chair(self):
         """CEO forwards the parent disciplinary case and investigation to Disciplinary Committee Chairman (CPCO)."""
         for rec in self:
+            if rec.state != 'submitted_ceo':
+                raise UserError(_('Investigation %s must be in Submitted to CEO stage before forwarding to CPCO.') % rec.name)
             if not rec.case_id:
                 raise UserError(_('No disciplinary case linked to this investigation.'))
             rec.case_id.action_ceo_forward_to_committee_chair()
@@ -590,7 +724,7 @@ class DisciplineInvestigation(models.Model):
             cpco_name = cpco_user.name if cpco_user else _('Disciplinary Committee Chairman (CPCO)')
             outcome_label = _('Substantiated') if rec.finding_outcome in ('substantiated', 'liable') else _('Non Substantiated')
 
-            rec.message_post(
+            rec.sudo().message_post(
                 body=Markup(_(
                     '<strong>Executive Forwarding to Disciplinary Committee Chairman:</strong><br/>'
                     '• Authority: %s (Chief Executive Officer)<br/>'
@@ -600,6 +734,7 @@ class DisciplineInvestigation(models.Model):
                     '• Status: <strong>Forwarded to CPCO (forwarded_cpco)</strong>'
                 ) % (self.env.user.name, cpco_name, rec.case_id.name, outcome_label)),
                 partner_ids=[cpco_user.partner_id.id] if (cpco_user and cpco_user.partner_id) else False,
+                author_id=self.env.user.partner_id.id,
             )
         return {
             'type': 'ir.actions.client',
@@ -616,6 +751,8 @@ class DisciplineInvestigation(models.Model):
     def action_cpco_forward_case_to_secretary(self):
         """CPCO forwards the parent disciplinary case and investigation to Committee Secretary (POMD) for committee meeting scheduling."""
         for rec in self:
+            if rec.state != 'forwarded_cpco':
+                raise UserError(_('Investigation %s must be in Forwarded to CPCO stage before releasing to Secretary.') % rec.name)
             if not rec.case_id:
                 raise UserError(_('No disciplinary case linked to this investigation.'))
             rec.case_id.action_chair_forward_to_secretary()
@@ -625,7 +762,7 @@ class DisciplineInvestigation(models.Model):
             sec_user = EmpModel.get_secretary_user()
             sec_name = sec_user.name if sec_user else _('Committee Secretary (POMD)')
 
-            rec.message_post(
+            rec.sudo().message_post(
                 body=Markup(_(
                     '<strong>Investigation Released to Committee Secretary (POMD):</strong><br/>'
                     '• Action by: %s (CPCO)<br/>'
@@ -635,6 +772,7 @@ class DisciplineInvestigation(models.Model):
                     '• Status: <strong>Released to Committee / POMD (approved)</strong>'
                 ) % (self.env.user.name, sec_name, rec.case_id.name)),
                 partner_ids=[sec_user.partner_id.id] if (sec_user and sec_user.partner_id) else False,
+                author_id=self.env.user.partner_id.id,
             )
         return {
             'type': 'ir.actions.client',

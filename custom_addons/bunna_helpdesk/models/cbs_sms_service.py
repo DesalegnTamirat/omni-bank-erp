@@ -179,29 +179,35 @@ class CbsIntegrationConfig(models.AbstractModel):
                     ", ".join(sorted(required - columns)),
                 )
                 return None
-            query = (
-                "SELECT username, cbs_decode(password), endpoint, environment "
-                "FROM cbs_integration WHERE UPPER(TRIM(environment)) = UPPER(%s)"
-            )
-            params = [environment]
             if "status" in columns:
                 # status is stored as text ('true'/'false') or NULL (default active) in this project
-                query += " AND (status IS NULL OR LOWER(TRIM(status::text)) IN %s)"
-                params.append(_ACTIVE_VALUES)
-            query += " LIMIT 1"
+                query = (
+                    "SELECT username, cbs_decode(password), endpoint, environment "
+                    "FROM cbs_integration WHERE UPPER(TRIM(environment)) = UPPER(%s) "
+                    "AND (status IS NULL OR LOWER(TRIM(status::text)) IN %s) LIMIT 1"
+                )
+                fallback_query = (
+                    "SELECT username, password, endpoint, environment "
+                    "FROM cbs_integration WHERE UPPER(TRIM(environment)) = UPPER(%s) "
+                    "AND (status IS NULL OR LOWER(TRIM(status::text)) IN %s) LIMIT 1"
+                )
+                params = [environment, _ACTIVE_VALUES]
+            else:
+                query = (
+                    "SELECT username, cbs_decode(password), endpoint, environment "
+                    "FROM cbs_integration WHERE UPPER(TRIM(environment)) = UPPER(%s) LIMIT 1"
+                )
+                fallback_query = (
+                    "SELECT username, password, endpoint, environment "
+                    "FROM cbs_integration WHERE UPPER(TRIM(environment)) = UPPER(%s) LIMIT 1"
+                )
+                params = [environment]
             try:
                 with cr.savepoint():
                     cr.execute(query, params)
                     row = cr.fetchone()
             except Exception:
                 # Fallback query if cbs_decode is missing
-                fallback_query = (
-                    "SELECT username, password, endpoint, environment "
-                    "FROM cbs_integration WHERE UPPER(TRIM(environment)) = UPPER(%s)"
-                )
-                if "status" in columns:
-                    fallback_query += " AND (status IS NULL OR LOWER(TRIM(status::text)) IN %s)"
-                fallback_query += " LIMIT 1"
                 with cr.savepoint():
                     cr.execute(fallback_query, params)
                     row = cr.fetchone()

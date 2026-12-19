@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from markupsafe import Markup, escape
 from odoo import api, fields, models, _, Command
 from odoo.exceptions import ValidationError, UserError
 
@@ -12,7 +13,7 @@ class HrCareerAspiration(models.Model):
     """
     _name = 'hr.career.aspiration'
     _description = 'Employee Career Aspiration & Gap Analysis'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'hr.career.notification.mixin']
     _order = 'id desc'
     _rec_name = 'name'
 
@@ -610,6 +611,56 @@ class HrCareerAspiration(models.Model):
     # WORKFLOW ACTIONS
     # =========================================================================
 
+    def _get_aspiration_approver_users(self, exclude_actor=True):
+        """Return Reviewing Manager users, falling back to PPDD officers if no manager is linked."""
+        self.ensure_one()
+        mgr_users = self._get_career_manager_users()
+        if not mgr_users:
+            emp_user = self._get_career_employee_user()
+            exclude = emp_user | self.env.user if exclude_actor else emp_user
+            mgr_users = self._get_career_ppdd_users(exclude_users=exclude)
+        elif exclude_actor and self.env.user in mgr_users:
+            other = mgr_users.filtered(lambda u: u != self.env.user)
+            if other:
+                mgr_users = other
+        return mgr_users
+
+    def _notify_aspiration_event(
+        self,
+        title,
+        notify_users,
+        greeting_name=None,
+        intro='',
+        highlight_label=None,
+        highlight_text=None,
+        highlight_tone='warning',
+        toast_title=None,
+        toast_message=None,
+        toast_type='info',
+        subject=None,
+    ):
+        """Send short, general Career Aspiration notification."""
+        self.ensure_one()
+        html_body = self._build_career_notification_html(
+            title=title,
+            greeting_name=greeting_name,
+            intro=intro,
+            details=None,
+            highlight_label=highlight_label,
+            highlight_text=highlight_text,
+            highlight_tone=highlight_tone,
+            next_step=None,
+        )
+        self._send_career_notification(
+            html_body,
+            notify_users=notify_users,
+            button_label=_('Open Career Aspiration'),
+            toast_title=toast_title or title,
+            toast_message=toast_message,
+            toast_type=toast_type,
+            subject=subject or title,
+        )
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -620,7 +671,25 @@ class HrCareerAspiration(models.Model):
             if not rec.name or rec.name == '/':
                 year = fields.Date.today().year
                 rec.name = f"BB-CASP-{year}-{rec.id:04d}"
-            rec.message_post(body=_("Career Aspiration '%s' created in Draft.") % rec.name)
+            # Do not send notifications while the record is in Draft.
+            if rec.state == 'draft':
+                continue
+            rec_sudo = rec.sudo()
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_aspiration_approver_users(exclude_actor=True)
+            state_label = dict(rec_sudo._fields['state'].selection).get(rec_sudo.state, rec_sudo.state)
+            recipients = (emp_user | mgr_users).filtered(lambda u: u != self.env.user)
+            rec._notify_aspiration_event(
+                title=_('Career Aspiration (%s)') % state_label,
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Career Aspiration (<b>%s</b>) has been created (%s). Please open the record below to review.')
+                ) % (escape(rec.name or ''), escape(state_label)),
+                toast_title=_('Career Aspiration (%s)') % state_label,
+                toast_message=_('Career Aspiration (%s) has been created.') % rec.name,
+                toast_type='info',
+            )
         records.filtered('target_job_id')._sync_required_competencies()
         return records
 
@@ -657,19 +726,25 @@ class HrCareerAspiration(models.Model):
                 'state': 'submitted',
                 'submission_date': fields.Date.today(),
             })
-            rec.message_post(body=_('Career Aspiration %s submitted for manager review.') % rec.name)
-            # Notify the manager via sudo(): employees cannot read their manager's hr.employee record due to record rules
-            emp = rec_sudo.employee_id
-            manager = emp.parent_id if emp else False
-            if manager and manager.user_id:
-                rec_sudo.activity_schedule(
-                    'mail.mail_activity_data_todo',
-                    summary=_('Career Aspiration Review: %s') % (emp.name or ''),
-                    note=_('%s has submitted a career aspiration for the role of %s. '
-                           'Please review and provide feedback.') % (
-                        emp.name or '', rec_sudo.target_job_id.name or ''),
-                    user_id=manager.user_id.id,
-                )
+            rec._complete_career_activities(all_users=True)
+            mgr_users = rec._get_aspiration_approver_users(exclude_actor=True)
+            rec._notify_aspiration_event(
+                title=_('Career Aspiration Submitted for Approval'),
+                notify_users=mgr_users,
+                greeting_name=None,
+                intro=Markup(
+                    _('Career Aspiration (<b>%s</b>) has been submitted for review and approval. '
+                      'Please open the record below to review and take action.')
+                ) % escape(rec.name or ''),
+                toast_title=_('Career Aspiration Submitted'),
+                toast_message=_('Career Aspiration (%s) has been submitted for approval.') % rec.name,
+                toast_type='info',
+            )
+            rec._schedule_career_activity(
+                mgr_users,
+                summary=_('Career Aspiration Approval: %s') % rec.name,
+                note=_('Career Aspiration (%s) has been submitted for review and approval.') % rec.name,
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -686,7 +761,19 @@ class HrCareerAspiration(models.Model):
     def action_manager_review(self):
         self.with_context(force_write=True).write({'state': 'manager_review'})
         for rec in self:
-            rec.message_post(body=_('Career Aspiration %s moved to Manager Review.') % rec.name)
+            emp_user = rec._get_career_employee_user()
+            rec._notify_aspiration_event(
+                title=_('Career Aspiration Under Review'),
+                notify_users=emp_user,
+                greeting_name=None,
+                intro=Markup(
+                    _('Career Aspiration (<b>%s</b>) is currently under review. '
+                      'You will be notified once a decision is recorded.')
+                ) % escape(rec.name or ''),
+                toast_title=_('Career Aspiration Under Review'),
+                toast_message=_('Career Aspiration (%s) is currently under review.') % rec.name,
+                toast_type='info',
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -701,7 +788,7 @@ class HrCareerAspiration(models.Model):
             }
 
     def action_approve(self):
-        """Manager/HR approves the career aspiration and auto-generates IDP."""
+        """Manager/HR approves the career aspiration and notifies the requester."""
         is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
         current_emp = self.env.user.employee_id
         for rec in self:
@@ -715,17 +802,29 @@ class HrCareerAspiration(models.Model):
             if is_self and not is_admin:
                 raise ValidationError(_("Maker-Checker Violation: You cannot approve your own Career Aspiration. It must be reviewed and approved by your Direct Supervisor / Line Manager or HR."))
             rec.with_context(force_write=True).write({'state': 'approved'})
-            rec.message_post(body=_('Career Aspiration %s approved.') % rec.name)
+            rec._complete_career_activities(all_users=True)
 
-            # Notify the employee via sudo() so PPDD officers/managers aren't blocked by hr.employee record rules
-            if emp and emp.user_id:
-                rec_sudo.activity_schedule(
-                    'mail.mail_activity_data_todo',
-                    summary=_('Career Aspiration Approved!'),
-                    note=_('Your career aspiration for the role of %s has been approved.') % (
-                        rec_sudo.target_job_id.name or ''),
-                    user_id=emp.user_id.id,
-                )
+            emp_user = rec._get_career_employee_user()
+            recipients = emp_user
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients |= mgr_users
+            rec._notify_aspiration_event(
+                title=_('Career Aspiration Approved'),
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Your Career Aspiration (<b>%s</b>) has been approved and is now active. '
+                      'Please open the record below for details.')
+                ) % escape(rec.name or ''),
+                toast_title=_('Career Aspiration Approved'),
+                toast_message=_('Career Aspiration (%s) has been approved and is now active.') % rec.name,
+                toast_type='success',
+            )
+            rec._schedule_career_activity(
+                emp_user,
+                summary=_('Career Aspiration Approved: %s') % rec.name,
+                note=_('Career Aspiration (%s) has been approved and is now active.') % rec.name,
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -757,7 +856,27 @@ class HrCareerAspiration(models.Model):
         """Resume aspiration from On Hold back to Submitted for review."""
         for rec in self:
             rec.with_context(force_write=True).write({'state': 'submitted'})
-            rec.message_post(body=_('Career Aspiration %s resumed from On Hold back to Submitted for Review.') % rec.name)
+            rec._complete_career_activities(all_users=True)
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_aspiration_approver_users(exclude_actor=True)
+            recipients = mgr_users if (emp_user and self.env.user == emp_user) else (emp_user | mgr_users)
+            rec._notify_aspiration_event(
+                title=_('Career Aspiration Submitted for Review'),
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Career Aspiration (<b>%s</b>) has been resumed for review. Please open the record below to continue.')
+                ) % escape(rec.name or ''),
+                toast_title=_('Career Aspiration Resumed'),
+                toast_message=_('Career Aspiration (%s) has been resumed for review.') % rec.name,
+                toast_type='info',
+            )
+            if emp_user and self.env.user == emp_user:
+                rec._schedule_career_activity(
+                    mgr_users,
+                    summary=_('Career Aspiration Review: %s') % rec.name,
+                    note=_('Career Aspiration (%s) has been resumed for review.') % rec.name,
+                )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -772,9 +891,30 @@ class HrCareerAspiration(models.Model):
             }
 
     def action_withdraw(self):
+        prev_states = {rec.id: rec.state for rec in self}
         self.with_context(force_write=True).write({'state': 'withdrawn'})
         for rec in self:
-            rec.message_post(body=_('Career Aspiration %s withdrawn.') % rec.name)
+            rec._complete_career_activities(all_users=True)
+            prev_state = prev_states.get(rec.id)
+            # Do not send notifications when withdrawing a Draft aspiration.
+            if prev_state == 'draft':
+                continue
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_aspiration_approver_users(exclude_actor=True)
+            recipients = mgr_users
+            if emp_user and emp_user != self.env.user:
+                recipients |= emp_user
+            rec._notify_aspiration_event(
+                title=_('Career Aspiration Withdrawn'),
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Career Aspiration (<b>%s</b>) has been withdrawn.')
+                ) % escape(rec.name or ''),
+                toast_title=_('Career Aspiration Withdrawn'),
+                toast_message=_('Career Aspiration (%s) has been withdrawn.') % rec.name,
+                toast_type='warning',
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -806,7 +946,7 @@ class HrCareerAspiration(models.Model):
             if (rec_sudo.employee_id and rec_sudo.employee_id.user_id == self.env.user) or (rec_sudo.employee_id and current_emp and rec_sudo.employee_id.id == current_emp.id):
                 raise UserError(_("Employees cannot mark their own career aspiration as achieved."))
             rec.with_context(force_write=True).write({'state': 'achieved'})
-            rec.message_post(body=_('Career Aspiration %s marked as achieved!') % rec.name)
+            rec._complete_career_activities(all_users=True)
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -842,10 +982,10 @@ class HrCareerAspiration(models.Model):
         return super(HrCareerAspiration, self.sudo()).unlink()
 
     @api.model
-    def action_export_excel(self, domain=None):
+    def action_export_excel(self, domain=None, include_summary=None):
         """Export filtered aspirations to a styled Bunna Bank Excel report."""
         from .hr_career_excel_export import export_aspiration_excel_file
-        return export_aspiration_excel_file(self.env, domain=domain)
+        return export_aspiration_excel_file(self.env, domain=domain, include_summary=include_summary)
 
 # class HrCareerAspirationCompetencyGap(models.Model):
 #     """

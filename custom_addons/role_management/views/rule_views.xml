@@ -1,0 +1,310 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Rule List View -->
+    <record id="view_auto_role_rule_list" model="ir.ui.view">
+        <field name="name">hr.auto.role.rule.list</field>
+        <field name="model">hr.auto.role.rule</field>
+        <field name="arch" type="xml">
+            <list delete="0" class="o_role_coffee_list">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'active'"
+                       decoration-warning="state == 'draft'"/>
+                <field name="rule_type" widget="badge"
+                       decoration-info="rule_type == 'default'"
+                       decoration-warning="rule_type == 'exception'"/>
+                <field name="bundle_ids" widget="many2many_tags" optional="show"/>
+                <field name="group_ids" widget="many2many_tags"/>
+                <field name="condition_summary" string="Criteria"/>
+                <field name="schedule_mode" string="Schedule"/>
+                <field name="last_sync_date" string="Last Sync"/>
+                <field name="granted_count" string="Users"/>
+                <field name="log_count" string="Logs"/>
+                <field name="dry_run"/>
+                <field name="active" widget="boolean_toggle" groups="role_management.group_role_admin"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Rule Form View -->
+    <record id="view_auto_role_rule_form" model="ir.ui.view">
+        <field name="name">hr.auto.role.rule.form</field>
+        <field name="model">hr.auto.role.rule</field>
+        <field name="arch" type="xml">
+            <form delete="0" class="o_role_coffee_form">
+                <header>
+                    <button name="action_create_rule" type="object"
+                            string="Activate Rule" class="btn-primary" icon="fa-check"
+                            groups="role_management.group_role_admin"
+                            invisible="state != 'draft' or not active"/>
+                    <button name="action_preview_simulation" type="object"
+                            string="Simulate &amp; Preview" class="btn-secondary"
+                            groups="role_management.group_role_user"
+                            icon="fa-eye"/>
+                    <button name="action_run_now" type="object"
+                            string="Apply Live Now" class="btn-secondary"
+                            groups="role_management.group_role_admin"
+                            invisible="state != 'active'" icon="fa-play"
+                            confirm="This will evaluate this rule now and grant or revoke access for all matching users. Continue?"/>
+                    <button name="action_disable_rule" type="object"
+                            string="Disable / Set Draft" class="btn-outline-danger"
+                            groups="role_management.group_role_admin"
+                            invisible="state != 'active'" icon="fa-pause"
+                            confirm="Deactivating will stop this rule from being evaluated by triggers and scheduler. Continue?"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,active"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger"
+                            invisible="active"/>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="state != 'draft' or not active">
+                        <strong>Draft Status (Paused / Not Yet Activated):</strong> This rule is saved safely and is ignored by the scheduler and real-time triggers. Use <em>Simulate &amp; Preview</em> to inspect impact, then click <em>Activate Rule</em> to enable it.
+                    </div>
+                    <div class="alert alert-success" role="alert"
+                         invisible="state != 'active' or not active">
+                        <strong>Active Status:</strong> This rule is enabled and evaluated automatically by the scheduler, real-time HR/User changes, and <em>Apply Live Now</em>.
+                        <span invisible="not dry_run"> Currently running in <strong>Dry Run (Test Mode)</strong> — audit logs record what <em>would</em> change without altering real user access.</span>
+                    </div>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_grants" type="object"
+                                class="oe_stat_button" icon="fa-users">
+                            <field name="granted_count" widget="statinfo"
+                                   string="Auto-granted"/>
+                        </button>
+                        <button name="action_view_logs" type="object"
+                                class="oe_stat_button" icon="fa-history">
+                            <field name="log_count" widget="statinfo"
+                                   string="Logs"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name" string="Rule Name"/>
+                        <h1>
+                            <field name="name" placeholder="e.g. Finance Dept &amp; Auditors Role"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Configuration">
+                            <field name="rule_type" widget="radio"/>
+                            <field name="bundle_ids" widget="many2many_tags"
+                                   options="{'no_create': True}"
+                                   placeholder="Optional: pick Role Bundles / Job Profiles..."/>
+                            <field name="group_ids" widget="many2many_tags"
+                                   options="{'no_create': True}"
+                                   placeholder="Select multiple roles across modules (e.g. Time Off User, Performance User, Attendance User)..."/>
+                            <field name="active" invisible="1"/>
+                            <field name="dry_run" widget="boolean_toggle"/>
+                            <div class="text-muted small pb-2" colspan="2">
+                                <strong>Dry Run Enabled:</strong> Test mode — logs <em>would grant / would revoke</em> entries in Role Activity Logs without changing real permissions.<br/>
+                                <strong>Dry Run Disabled:</strong> Live mode — grants and revokes real roles on user accounts when Active.<br/>
+                                <strong>Rule Status (Active vs Draft):</strong> <em>Draft</em> = paused/test only; <em>Active</em> = runs on schedule/triggers; <em>Archived</em> = permanently stops rule &amp; revokes its granted roles.
+                            </div>
+                            <field name="sequence"/>
+                        </group>
+                        <group string="Schedule &amp; Evaluation">
+                            <field name="schedule_mode"/>
+                            <label for="custom_interval_number" string="Run Every"
+                                   invisible="schedule_mode != 'custom'"/>
+                            <div class="d-flex" invisible="schedule_mode != 'custom'">
+                                <field name="custom_interval_number" class="oe_inline me-2"/>
+                                <field name="custom_interval_type" class="oe_inline"/>
+                            </div>
+                            <field name="last_sync_date"/>
+                            <field name="condition_mode" widget="radio"
+                                   invisible="rule_type == 'default'"/>
+                            <field name="condition_summary" readonly="1" string="Summary"/>
+                        </group>
+                    </group>
+
+                    <notebook>
+                        <page string="Targets &amp; Criteria" name="criteria">
+                            <div class="alert alert-info mb-3" role="alert"
+                                 invisible="rule_type != 'default'">
+                                <strong>Default Base Roles:</strong> Every employee satisfying the baseline criteria below will automatically receive all selected roles above.
+                            </div>
+                            <div invisible="rule_type != 'default'">
+                                <group string="Default Employee Baseline Criteria">
+                                    <field name="default_filter_contract"/>
+                                    <field name="default_contract_states"
+                                           invisible="not default_filter_contract"/>
+                                    <field name="default_employee_types"/>
+                                </group>
+                                <div class="text-muted small ps-2 mb-3">
+                                    <em>Technical Reference: Evaluated against <code>res_users</code> (active internal user), <code>hr_employee</code> (active employee profile), and <code>hr_version</code> (active contract version &amp; employment type).</em>
+                                </div>
+                            </div>
+                            <div invisible="rule_type == 'default'">
+                                <group string="Target Specific Entities">
+                                    <field name="target_employee_ids" widget="many2many_tags"
+                                           options="{'no_create': True}"
+                                           placeholder="Choose individual employees..."/>
+                                    <field name="target_department_ids" widget="many2many_tags"
+                                           options="{'no_create': True}"
+                                           placeholder="Choose departments..."/>
+                                    <field name="target_operating_unit_ids" widget="many2many_tags"
+                                           options="{'no_create': True}"
+                                           placeholder="Choose Operating Units / Branches..."/>
+                                    <field name="target_job_ids" widget="many2many_tags"
+                                           options="{'no_create': True}"
+                                           placeholder="Choose job positions..."/>
+                                    <field name="target_grade_ids" widget="many2many_tags"
+                                           options="{'no_create': True}"
+                                           placeholder="Choose employee grades (employee_grade table)..."/>
+                                </group>
+                                <group>
+                                    <group string="Coach Criteria">
+                                        <field name="criteria_coach"/>
+                                        <field name="min_coached_employees"
+                                               invisible="not criteria_coach"/>
+                                        <div class="text-muted small" invisible="not criteria_coach">
+                                            <em>Tech: Table <code>hr_employee</code>, field <code>coach_id</code>. Matches employees acting as coach on active subordinate profiles.</em>
+                                        </div>
+                                    </group>
+                                    <group string="Managerial Criteria">
+                                        <field name="criteria_direct_manager"/>
+                                        <field name="min_direct_reports"
+                                               invisible="not criteria_direct_manager"/>
+                                        <div class="text-muted small" invisible="not criteria_direct_manager">
+                                            <em>Tech: Table <code>hr_employee</code>, field <code>parent_id</code>.</em>
+                                        </div>
+                                        <field name="criteria_department_manager"/>
+                                        <div class="text-muted small" invisible="not criteria_department_manager">
+                                            <em>Tech: Table <code>hr_department</code>, field <code>manager_id</code>.</em>
+                                        </div>
+                                        <field name="criteria_operating_unit_manager"/>
+                                        <div class="text-muted small" invisible="not criteria_operating_unit_manager">
+                                            <em>Tech: Table <code>operating_unit</code>, field <code>manager_id</code>.</em>
+                                        </div>
+                                    </group>
+                                </group>
+                            </div>
+                            <group string="Exclusions &amp; Extra Filter">
+                                <field name="excluded_employee_ids" widget="many2many_tags"
+                                       options="{'no_create': True}"
+                                       placeholder="Optional: employees who must never receive roles from this rule..."/>
+                                <field name="employee_domain" widget="domain"
+                                       options="{'model': 'hr.employee'}"/>
+                            </group>
+                        </page>
+
+                        <!-- Full-width tables for Granted Users and Role Activity -->
+                        <page string="Granted Users &amp; Role Activity" name="grants_and_logs">
+                            <separator string="Currently Granted Users &amp; Roles"/>
+                            <field name="grant_ids" nolabel="1" readonly="1" class="w-100">
+                                <list create="0" delete="0">
+                                    <field name="employee_id" string="Employee"/>
+                                    <field name="user_id" string="User Account" widget="many2one_avatar_user"/>
+                                    <field name="group_id" string="Assigned Role" widget="badge"/>
+                                    <field name="date" string="Granted Date &amp; Time"/>
+                                </list>
+                            </field>
+                            <separator string="Role Activity Audit History" class="mt-4"/>
+                            <field name="log_ids" nolabel="1" readonly="1" class="w-100">
+                                <list create="0" delete="0"
+                                      decoration-success="action == 'granted'"
+                                      decoration-danger="action == 'revoked'"
+                                      decoration-muted="action in ('dry_granted','dry_revoked')">
+                                    <field name="change_date" string="Date &amp; Time"/>
+                                    <field name="action" widget="badge"
+                                           decoration-success="action == 'granted'"
+                                           decoration-danger="action == 'revoked'"/>
+                                    <field name="group_name" string="Role"/>
+                                    <field name="employee_name" string="Employee"/>
+                                    <field name="user_login" string="User Login" optional="show"/>
+                                    <field name="actor_name" string="Changed By"/>
+                                    <field name="old_role" string="Previous Role" optional="hide"/>
+                                    <field name="new_role" string="New Role" optional="hide"/>
+                                    <field name="source" string="Trigger Source"/>
+                                    <field name="details" string="Reason / Details" optional="show"/>
+                                </list>
+                            </field>
+                        </page>
+
+                        <page string="Internal Notes" name="notes">
+                            <field name="note" placeholder="Write any notes or rationale about this rule..."/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Rule Search View -->
+    <record id="view_auto_role_rule_search" model="ir.ui.view">
+        <field name="name">hr.auto.role.rule.search</field>
+        <field name="model">hr.auto.role.rule</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="group_ids" string="Role"/>
+                <field name="target_employee_ids" string="Employee"/>
+                <field name="target_department_ids" string="Department"/>
+                <field name="target_operating_unit_ids" string="Operating Unit"/>
+                <field name="target_job_ids" string="Job Position"/>
+                <field name="target_grade_ids" string="Job Grade"/>
+                <filter name="default_rules" string="Default Access" domain="[('rule_type', '=', 'default')]"/>
+                <filter name="exception_rules" string="Targeted / Exceptions" domain="[('rule_type', '=', 'exception')]"/>
+                <separator/>
+                <filter name="state_draft" string="Draft" domain="[('state', '=', 'draft')]"/>
+                <filter name="state_active" string="Created (Active)" domain="[('state', '=', 'active')]"/>
+                <separator/>
+                <filter name="not_archived" string="Not Archived" domain="[('active', '=', True)]"/>
+                <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
+                <filter name="dry_run" string="Dry Run" domain="[('dry_run', '=', True)]"/>
+                <group>
+                    <filter name="group_type" string="Category" context="{'group_by': 'rule_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Grant List View -->
+    <record id="view_auto_role_grant_list" model="ir.ui.view">
+        <field name="name">hr.auto.role.grant.list</field>
+        <field name="model">hr.auto.role.grant</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0">
+                <field name="employee_id" string="Employee"/>
+                <field name="user_id" string="User Login" widget="many2one_avatar_user"/>
+                <field name="group_id" string="Role Granted" widget="badge"/>
+                <field name="rule_id" string="Assigned By Rule"/>
+                <field name="date" string="Granted Date"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_auto_role_grant_search" model="ir.ui.view">
+        <field name="name">hr.auto.role.grant.search</field>
+        <field name="model">hr.auto.role.grant</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="employee_id" string="Employee"/>
+                <field name="user_id" string="User"/>
+                <field name="group_id" string="Role"/>
+                <field name="rule_id" string="Rule"/>
+                <group>
+                    <filter name="g_rule" string="Rule" context="{'group_by': 'rule_id'}"/>
+                    <filter name="g_group" string="Role" context="{'group_by': 'group_id'}"/>
+                    <filter name="g_user" string="User" context="{'group_by': 'user_id'}"/>
+                    <filter name="g_date" string="Date" context="{'group_by': 'date:day'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Actions -->
+    <record id="action_auto_role_rule" model="ir.actions.act_window">
+        <field name="name">Role Rules</field>
+        <field name="res_model">hr.auto.role.rule</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_auto_role_rule_search"/>
+    </record>
+
+    <record id="action_auto_role_grant" model="ir.actions.act_window">
+        <field name="name">Granted Users</field>
+        <field name="res_model">hr.auto.role.grant</field>
+        <field name="view_mode">list</field>
+        <field name="search_view_id" ref="view_auto_role_grant_search"/>
+    </record>
+</odoo>

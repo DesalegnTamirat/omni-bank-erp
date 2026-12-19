@@ -24,3 +24,4 @@ from . import applicant_assessment
 from . import interview_assessment
 from . import interview_rate_sheet
 from . import panel_invitation
+from . import workunit_manager_access_sync

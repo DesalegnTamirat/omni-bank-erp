@@ -66,7 +66,7 @@
             <field name="privilege_id" ref="bunna_succession_management.res_groups_privilege_succession"/>
             <field name="comment">
                 SPMC / Senior Management users review talent pools, conduct candidate assessments,
-                view development plans and career discussions, and approve successors.
+                view development plans, and approve successors.
             </field>
         </record>
 
@@ -211,48 +211,35 @@
             <field name="perm_unlink" eval="False"/>
         </record>
 
-        <!-- Career Discussions: Manager can manage career discussions for their direct reports -->
-        <record id="rule_succession_career_discussion_line_manager" model="ir.rule">
-            <field name="name">Line Manager: Own Direct Reports' Career Discussions</field>
-            <field name="model_id" ref="bunna_succession_management.model_succession_career_discussion"/>
-            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('manager_id.user_id', '=', user.id)]</field>
-            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
-            <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="True"/>
-            <field name="perm_create" eval="True"/>
-            <field name="perm_unlink" eval="False"/>
-        </record>
-
-        <!-- Career Discussions: PPDD / Admin full access -->
-        <record id="rule_succession_career_discussion_ppdd" model="ir.rule">
-            <field name="name">PPDD / Admin / SPMC: All Career Discussions</field>
-            <field name="model_id" ref="bunna_succession_management.model_succession_career_discussion"/>
-            <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager')), (4, ref('bunna_succession_management.group_succession_spmc')), (4, ref('bunna_succession_management.group_succession_admin'))]"/>
-            <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="True"/>
-            <field name="perm_create" eval="True"/>
-            <field name="perm_unlink" eval="True"/>
-        </record>
-
-        <!-- Career Discussions: Employee can read their own career discussions -->
-        <record id="rule_succession_career_discussion_employee" model="ir.rule">
-            <field name="name">Employee: Own Career Discussions</field>
-            <field name="model_id" ref="bunna_succession_management.model_succession_career_discussion"/>
-            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
-            <field name="groups" eval="[(4, ref('base.group_user'))]"/>
-            <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="False"/>
-            <field name="perm_create" eval="False"/>
-            <field name="perm_unlink" eval="False"/>
-        </record>
-
         <!-- Assessment Results: PPDD, SPMC, and Admins can read/write all results (mirrors candidate rule) -->
         <record id="rule_candidate_assessment_result_ppdd" model="ir.rule">
             <field name="name">PPDD / SPMC / Admin: All Candidate Assessment Results</field>
             <field name="model_id" ref="bunna_succession_management.model_succession_candidate_assessment_result"/>
             <field name="domain_force">[]</field>
             <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager')), (4, ref('bunna_succession_management.group_succession_spmc')), (4, ref('bunna_succession_management.group_succession_admin'))]"/>
+        </record>
+
+        <!-- Candidate Assessment Cycle History (Read-only for PPDD, PPDD Manager, SPMC, Admin) -->
+        <record id="rule_candidate_assessment_history_ppdd" model="ir.rule">
+            <field name="name">PPDD / SPMC / Admin: Read Candidate Assessment History</field>
+            <field name="model_id" ref="bunna_succession_management.model_succession_candidate_assessment_history"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager')), (4, ref('bunna_succession_management.group_succession_spmc')), (4, ref('bunna_succession_management.group_succession_admin'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_candidate_assessment_history_line_ppdd" model="ir.rule">
+            <field name="name">PPDD / SPMC / Admin: Read Candidate Assessment History Lines</field>
+            <field name="model_id" ref="bunna_succession_management.model_succession_candidate_assessment_history_line"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager')), (4, ref('bunna_succession_management.group_succession_spmc')), (4, ref('bunna_succession_management.group_succession_admin'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
         </record>
 
         <!-- Assessment Results: Line Manager can read results for their direct reports and assigned candidates -->
@@ -295,7 +282,7 @@
             <field name="name">Succession Candidate Invitation: PPDD / Admin Full</field>
             <field name="model_id" ref="bunna_succession_management.model_succession_candidate_invitation"/>
             <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager')), (4, ref('bunna_succession_management.group_succession_admin'))]"/>
+            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager')), (4, ref('bunna_succession_management.group_succession_spmc')), (4, ref('bunna_succession_management.group_succession_admin'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="True"/>
             <field name="perm_create" eval="True"/>
@@ -390,7 +377,7 @@
             <field name="name">PPDD: All Critical Position Assessment Lines</field>
             <field name="model_id" ref="bunna_succession_management.model_succession_critical_position_assessment_line"/>
             <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager'))]"/>
+            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager')), (4, ref('bunna_succession_management.group_succession_spmc'))]"/>
         </record>
 
         <!-- Critical Position Assessment Lines: Employee/User read access -->
@@ -433,7 +420,7 @@
         <record id="rule_succession_ppdd_hr_career_idp" model="ir.rule">
             <field name="name">Succession PPDD: All IDPs</field>
             <field name="model_id" ref="hr_employee_custom.model_hr_career_idp"/>
-            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager'))]"/>
+            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager')), (4, ref('bunna_succession_management.group_succession_spmc'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="True"/>

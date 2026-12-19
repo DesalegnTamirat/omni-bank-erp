@@ -78,6 +78,7 @@ class LmsCertificateTemplate(models.Model):
         compute='_compute_signatory_1_details',
         store=True,
         readonly=False,
+        attachment=False,
     )
 
     signatory_2_employee_id = fields.Many2one(
@@ -107,13 +108,15 @@ class LmsCertificateTemplate(models.Model):
         compute='_compute_signatory_2_details',
         store=True,
         readonly=False,
+        attachment=False,
     )
 
-    header_logo = fields.Binary(string='Institutional Seal / Logo')
+    header_logo = fields.Binary(string='Institutional Seal / Logo', attachment=False)
     company_stamp_preview = fields.Binary(
         string='Central Official Stamp',
         compute='_compute_company_stamp_preview',
         inverse='_inverse_company_stamp_preview',
+        attachment=False,
         help='Upload or update the central institutional stamp used across all certificates and synced with System Policy Settings.',
     )
 

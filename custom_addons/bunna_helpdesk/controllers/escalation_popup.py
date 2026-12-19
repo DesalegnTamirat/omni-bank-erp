@@ -12,7 +12,7 @@ class HelpdeskEscalationPopupController(http.Controller):
         popups = request.env["helpdesk.ticket.escalation.popup"].sudo().search([
             ("user_id", "=", user.id),
             ("is_acknowledged", "=", False),
-        ], order="escalation_date desc, id desc")
+        ], order="priority desc, escalation_date desc, id desc")
 
         data = []
         seen_ticket_ids = set()
@@ -30,11 +30,16 @@ class HelpdeskEscalationPopupController(http.Controller):
                 continue
 
             seen_ticket_ids.add(ticket.id)
+            priority_val = ticket.priority or "1"
+            priority_sel = dict(ticket._fields["priority"].selection or [])
             data.append({
                 "id": p.id,
                 "ticket_id": ticket.id,
                 "ticket_number": p.ticket_number or ticket.name,
                 "ticket_name": p.ticket_name or "",
+                "priority": priority_val,
+                "priority_label": priority_sel.get(priority_val, "Medium"),
+                "is_unread": not bool(p.is_acknowledged),
                 "customer_name": p.customer_name or "N/A",
                 "customer_phone": p.customer_phone or "N/A",
                 "customer_account": p.customer_account or "",
@@ -60,8 +65,8 @@ class HelpdeskEscalationPopupController(http.Controller):
 
         popups_to_ack = Popup
         if popup_id:
-            p = Popup.browse(popup_id)
-            if p.exists():
+            p = Popup.browse(int(popup_id))
+            if p.exists() and p.user_id.id == user.id:
                 if not ticket_id and p.ticket_id:
                     ticket_id = p.ticket_id.id
                 popups_to_ack |= p

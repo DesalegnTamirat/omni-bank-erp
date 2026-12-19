@@ -13,6 +13,7 @@ from . import task
 from . import subtask
 from . import progress_log
 from . import progress_update
+from . import initiative_progress_update
 from . import project_document
 from . import stage
 from . import tag

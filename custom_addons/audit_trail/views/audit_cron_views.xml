@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ── Audit Cron Execution History Views ─────────────────────────── -->
+    <record id="view_audit_cron_history_list" model="ir.ui.view">
+        <field name="name">audit.cron.history.list</field>
+        <field name="model">audit.cron.history</field>
+        <field name="arch" type="xml">
+            <list string="Audit Cron Execution History" create="false" edit="false" delete="false"
+                  decoration-success="status == 'success'"
+                  decoration-danger="status == 'failed'"
+                  decoration-info="status == 'running'">
+                <field name="start_time" widget="datetime"/>
+                <field name="name"/>
+                <field name="trigger_type" widget="badge"
+                       decoration-warning="trigger_type == 'manual'"
+                       decoration-info="trigger_type == 'scheduled'"/>
+                <field name="user_id"/>
+                <field name="end_time" widget="datetime" optional="show"/>
+                <field name="duration_seconds" string="Duration (s)"/>
+                <field name="records_processed"/>
+                <field name="status" widget="badge"
+                       decoration-success="status == 'success'"
+                       decoration-danger="status == 'failed'"
+                       decoration-info="status == 'running'"/>
+                <field name="summary"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_audit_cron_history_form" model="ir.ui.view">
+        <field name="name">audit.cron.history.form</field>
+        <field name="model">audit.cron.history</field>
+        <field name="arch" type="xml">
+            <form string="Cron Execution Entry" create="false" edit="false" delete="false">
+                <sheet>
+                    <widget name="web_ribbon" title="Success" bg_color="text-bg-success" invisible="status != 'success'"/>
+                    <widget name="web_ribbon" title="Failed" bg_color="text-bg-danger" invisible="status != 'failed'"/>
+                    <widget name="web_ribbon" title="Running" bg_color="text-bg-info" invisible="status != 'running'"/>
+                    <group>
+                        <group string="Job Metadata">
+                            <field name="name"/>
+                            <field name="cron_id"/>
+                            <field name="trigger_type" widget="badge"/>
+                            <field name="user_id"/>
+                        </group>
+                        <group string="Timing &amp; Metrics">
+                            <field name="start_time"/>
+                            <field name="end_time"/>
+                            <field name="duration_seconds"/>
+                            <field name="records_processed"/>
+                            <field name="status" widget="badge"/>
+                        </group>
+                    </group>
+                    <group string="Summary">
+                        <field name="summary" nolabel="1"/>
+                    </group>
+                    <group string="Error Traceback" invisible="not traceback">
+                        <field name="traceback" nolabel="1" widget="text"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_audit_cron_history_search" model="ir.ui.view">
+        <field name="name">audit.cron.history.search</field>
+        <field name="model">audit.cron.history</field>
+        <field name="arch" type="xml">
+            <search string="Search Cron Execution History">
+                <field name="name"/>
+                <field name="user_id"/>
+                <field name="summary"/>
+                <filter name="filter_success" string="Success" domain="[('status', '=', 'success')]"/>
+                <filter name="filter_failed" string="Failed" domain="[('status', '=', 'failed')]"/>
+                <filter name="filter_manual" string="Manual Triggers" domain="[('trigger_type', '=', 'manual')]"/>
+                <filter name="filter_scheduled" string="Scheduled Triggers" domain="[('trigger_type', '=', 'scheduled')]"/>
+                <separator/>
+                <filter name="group_by_job" string="Cron Job" context="{'group_by': 'name'}"/>
+                <filter name="group_by_status" string="Status" context="{'group_by': 'status'}"/>
+                <filter name="group_by_trigger" string="Trigger Type" context="{'group_by': 'trigger_type'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_audit_cron_history" model="ir.actions.act_window">
+        <field name="name">Cron Execution History</field>
+        <field name="res_model">audit.cron.history</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_audit_cron_history_search"/>
+    </record>
+
+    <!-- ── Overall Scheduled Cron Jobs (ir.cron) Views & Action ────────── -->
+    <record id="view_audit_ir_cron_list" model="ir.ui.view">
+        <field name="name">audit.ir.cron.list</field>
+        <field name="model">ir.cron</field>
+        <field name="arch" type="xml">
+            <list string="Overall Scheduled Cron Jobs" create="false" delete="false"
+                  decoration-muted="not active"
+                  decoration-danger="audit_last_status == 'failed'">
+                <field name="name" string="Scheduled Job"/>
+                <field name="model_id" string="Model" optional="show"/>
+                <field name="active" string="Enabled" widget="boolean_toggle"/>
+                <field name="interval_number" string="Every"/>
+                <field name="interval_type" string="Unit"/>
+                <field name="nextcall" string="Next Run Date" widget="datetime"/>
+                <field name="lastcall" string="Last Run Date" widget="datetime" optional="show"/>
+                <field name="audit_last_status" string="Last Status" widget="badge"
+                       decoration-success="audit_last_status == 'success'"
+                       decoration-danger="audit_last_status == 'failed'"
+                       decoration-info="audit_last_status == 'running'"/>
+                <field name="audit_last_trigger" string="Last Trigger" widget="badge" optional="show"/>
+                <field name="audit_history_count" string="Total Runs"/>
+                <button name="action_run_audit_cron_manually"
+                        string="Run Now"
+                        type="object"
+                        icon="fa-play"
+                        class="btn-primary"/>
+                <button name="action_view_cron_history"
+                        string="History"
+                        type="object"
+                        icon="fa-history"
+                        class="btn-secondary"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_audit_ir_cron_search" model="ir.ui.view">
+        <field name="name">audit.ir.cron.search</field>
+        <field name="model">ir.cron</field>
+        <field name="arch" type="xml">
+            <search string="Search Scheduled Cron Jobs">
+                <field name="name" string="Job Name"/>
+                <field name="model_id" string="Model"/>
+                <filter name="filter_active" string="Enabled" domain="[('active', '=', True)]"/>
+                <filter name="filter_inactive" string="Disabled" domain="[('active', '=', False)]"/>
+                <filter name="filter_audit_only" string="Audit Jobs Only" domain="[('model_id.model', 'like', 'audit.%')]"/>
+                <separator/>
+                <filter name="group_by_model" string="Model" context="{'group_by': 'model_id'}"/>
+                <filter name="group_by_active" string="Enabled Status" context="{'group_by': 'active'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_audit_ir_cron_form" model="ir.ui.view">
+        <field name="name">audit.ir.cron.form</field>
+        <field name="model">ir.cron</field>
+        <field name="arch" type="xml">
+            <form string="Audit Scheduled Job" create="false" delete="false">
+                <header>
+                    <button name="action_run_audit_cron_manually"
+                            string="Run Now"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-play"/>
+                    <button name="action_toggle_cron_active"
+                            string="Disable Permanently"
+                            type="object"
+                            class="btn-warning"
+                            icon="fa-pause"
+                            invisible="not active"/>
+                    <button name="action_toggle_cron_active"
+                            string="Enable Permanently"
+                            type="object"
+                            class="btn-success"
+                            icon="fa-check"
+                            invisible="active"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_cron_history"
+                                type="object"
+                                icon="fa-history"
+                                class="oe_stat_button">
+                            <field name="audit_history_count" widget="statinfo" string="Runs"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Disabled" bg_color="text-bg-danger" invisible="active"/>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Schedule &amp; Status">
+                            <field name="active" widget="boolean_toggle" string="Enabled"/>
+                            <field name="interval_number"/>
+                            <field name="interval_type"/>
+                            <field name="nextcall" string="Next Run Date"/>
+                            <field name="lastcall" string="Last Run Date" readonly="1"/>
+                        </group>
+                        <group string="Latest Execution">
+                            <field name="audit_last_status" widget="badge"/>
+                            <field name="audit_last_trigger" widget="badge"/>
+                            <field name="model_id" readonly="1"/>
+                            <field name="user_id" readonly="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Execution History" name="execution_history">
+                            <field name="audit_history_ids" readonly="1">
+                                <list create="false" edit="false" delete="false"
+                                      decoration-success="status == 'success'"
+                                      decoration-danger="status == 'failed'"
+                                      decoration-info="status == 'running'">
+                                    <field name="start_time" widget="datetime"/>
+                                    <field name="trigger_type" widget="badge"/>
+                                    <field name="user_id"/>
+                                    <field name="duration_seconds"/>
+                                    <field name="records_processed"/>
+                                    <field name="status" widget="badge"/>
+                                    <field name="summary"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_audit_cron_jobs" model="ir.actions.act_window">
+        <field name="name">Scheduled Cron Jobs (Overall)</field>
+        <field name="res_model">ir.cron</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_audit_ir_cron_search"/>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_audit_ir_cron_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_audit_ir_cron_form')})]"/>
+        <field name="domain">[]</field>
+        <field name="context">{'active_test': False}</field>
+    </record>
+
+</odoo>

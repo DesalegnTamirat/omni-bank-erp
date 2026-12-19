@@ -1,0 +1,11 @@
+/* Keep Odoo Discuss chat bubbles, chat popups, and toast notifications visible above
+ * the full-screen Apps Menu overlay (z-index: 2000 in web_responsive), while
+ * staying below dropdown/popover overlays (z-index: 2200). */
+.o-mail-ChatHub,
+.o-mail-ChatHub-bubbles,
+.o-mail-ChatBubble,
+.o-mail-ChatWindow,
+.o-mail-ChatWindow.o-mobile,
+.o_notification_manager {
+    z-index: 2150 !important;
+}

@@ -34,13 +34,15 @@
                 </group>
 
                 <group string="Your Decision / ውሳኔዎ">
-                    <field name="response_action" widget="radio"/>
-                    <field name="rejection_reason" placeholder="Please enter your specific reason for declining this offer..." invisible="response_action != 'decline'" required="response_action == 'decline'"/>
+                    <field name="response_action" widget="radio" invisible="not is_lateral_transfer" required="is_lateral_transfer"/>
+                    <field name="promotion_response_action" widget="radio" invisible="is_lateral_transfer" required="not is_lateral_transfer"/>
+                    <field name="rejection_reason" placeholder="Please enter your specific reason for declining this offer..." invisible="(is_lateral_transfer and response_action != 'decline') or (not is_lateral_transfer and promotion_response_action != 'decline')" required="(is_lateral_transfer and response_action == 'decline') or (not is_lateral_transfer and promotion_response_action == 'decline')"/>
                 </group>
 
                 <footer>
-                    <button string="Accept Transfer / ዝውውሩን ተቀበል" name="action_confirm_response" type="object" class="btn-success" invisible="response_action != 'accept'"/>
-                    <button string="Confirm Decline / ውድቅ አድርግ" name="action_confirm_response" type="object" class="btn-danger" invisible="response_action != 'decline'"/>
+                    <button string="Accept Transfer / ዝውውሩን ተቀበል" name="action_confirm_response" type="object" class="btn-success" invisible="not is_lateral_transfer or response_action != 'accept'"/>
+                    <button string="Accept Promotion / እድገቱን ተቀበል" name="action_confirm_response" type="object" class="btn-success" invisible="is_lateral_transfer or promotion_response_action != 'accept'"/>
+                    <button string="Confirm Decline / ውድቅ አድርግ" name="action_confirm_response" type="object" class="btn-danger" invisible="(is_lateral_transfer and response_action != 'decline') or (not is_lateral_transfer and promotion_response_action != 'decline')"/>
                     <button string="Cancel / ሰርዝ" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>
@@ -49,6 +51,13 @@
 
     <record id="action_internal_selection_decline_wizard" model="ir.actions.act_window">
         <field name="name">Respond to Transfer Offer</field>
+        <field name="res_model">internal.selection.decline.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <record id="action_internal_promotion_offer_wizard" model="ir.actions.act_window">
+        <field name="name">Respond to Promotion Offer</field>
         <field name="res_model">internal.selection.decline.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>

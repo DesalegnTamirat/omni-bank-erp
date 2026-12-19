@@ -39,32 +39,32 @@
                         <button name="action_activate" string="Approve &amp; Activate Plan"
                                 type="object" class="oe_highlight btn-success"
                                 invisible="state != 'submitted'"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                         <button name="action_return_to_draft" string="Return for Revision"
                                 type="object" class="btn-secondary"
                                 invisible="state != 'submitted'"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
                         <button name="action_complete" string="Mark Completed"
                                 type="object" class="oe_highlight btn-success"
                                 invisible="state not in ('active', 'extended')"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                         <button name="action_open_early_completion_wizard" string="Complete Ahead of Schedule"
                                 type="object" class="btn-primary"
                                 invisible="state not in ('active', 'extended')"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                         <button name="action_open_extension_wizard" string="Extend Plan Duration"
                                 type="object" class="btn-warning"
                                 invisible="state not in ('active', 'extended')"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                         <button name="action_approve_extension" string="Approve Extension"
                                 type="object" class="btn-success"
                                 invisible="state != 'extension_pending'"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc"/>
                         <button name="action_reject_extension" string="Reject Extension"
                                 type="object" class="btn-danger"
                                 invisible="state != 'extension_pending'"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc"/>
                         <field name="state" widget="statusbar"
                                 statusbar_visible="draft,submitted,active,extended,completed"/>
                     </header>
@@ -128,6 +128,7 @@
                         </group>
 
                         <group string="Manager Completion Evaluation"
+                               groups="bunna_succession_management.group_succession_ppdd_manager"
                                invisible="state in ('draft', 'submitted')">
                             <field name="completion_notes"
                                    nolabel="1"

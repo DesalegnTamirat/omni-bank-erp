@@ -241,12 +241,12 @@ class HrEmployee(models.Model):
         """Return ordered list of supervisor hr.employee records from direct coach/manager up to CEO."""
         self.ensure_one()
         chain = []
-        current = (self.coach_id or self.parent_id).sudo()
+        current = (self.parent_id or self.coach_id).sudo()
         visited = set()
         while current and current.id not in visited:
             visited.add(current.id)
             chain.append(current)
-            current = (current.coach_id or current.parent_id).sudo()
+            current = (current.parent_id or current.coach_id).sudo()
         return chain
 
     def is_supervisor_of(self, target_employee):

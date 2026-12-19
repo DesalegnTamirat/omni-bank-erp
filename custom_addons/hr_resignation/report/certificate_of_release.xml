@@ -14,6 +14,7 @@
         <field name="header_line" eval="False"/>
         <field name="header_spacing">0</field>
         <field name="dpi">96</field>
+        <field name="disable_shrinking" eval="False"/>
     </record>
 
     <!-- Report Action -->
@@ -42,7 +43,7 @@
                             size: A4 portrait;
                             margin: 0;
                         }
-                        html, body, body.container, body.o_body_pdf, .container, .container-fluid, .article {
+                        html, body, body.container, body.o_body_html, body.o_body_pdf, .o_body_html, .o_body_pdf, #wrapwrap, main, .container, .container-fluid, .article {
                             margin: 0 !important;
                             padding: 0 !important;
                             width: 100% !important;
@@ -83,6 +84,21 @@
                             margin: 0;
                             padding: 0;
                             border: none !important;
+                        }
+                        @media print {
+                            @page {
+                                size: A4 portrait;
+                                margin: 0 !important;
+                            }
+                            html, body, body.container, body.o_body_html, body.o_body_pdf, .o_body_html, .o_body_pdf, #wrapwrap, main, .container, .container-fluid, .article, .page {
+                                margin: 0 !important;
+                                padding: 0 !important;
+                                width: 100% !important;
+                                max-width: 100% !important;
+                                min-width: 100% !important;
+                                -webkit-print-color-adjust: exact !important;
+                                print-color-adjust: exact !important;
+                            }
                         }
                         <t t-out="cert.get('barlow_font_faces', '')"/>
                     </style>

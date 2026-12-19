@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_operating_unit_job_position_exceptional_list" model="ir.ui.view">
+        <field name="name">operating.unit.job.position.exceptional.list</field>
+        <field name="model">operating.unit.job.position</field>
+        <field name="priority" eval="99"/>
+        <field name="arch" type="xml">
+            <list string="Approved Exceptional Workforce Positions"
+                  decoration-danger="exceptional_vacant_count &gt; 0"
+                  decoration-success="exceptional_vacant_count == 0"
+                  decoration-muted="not active">
+                <field name="operating_unit_id" string="Work Unit"/>
+                <field name="job_position_id" string="Job Position"/>
+                <field name="job_grade_id" string="Job Grade" optional="show"/>
+                <field name="exceptional_approved_count"
+                       string="Exceptional Approved"
+                       sum="Total Exceptional Approved"
+                       optional="show"/>
+                <field name="exceptional_vacant_count"
+                       string="Vacant Positions"
+                       sum="Total Vacant Positions"
+                       class="fw-bold text-danger"/>
+                <button name="action_create_vacancy"
+                        string="Create Vacancy"
+                        type="object"
+                        icon="fa-plus-circle"
+                        class="btn-primary btn-sm"/>
+                <field name="active" widget="boolean_toggle" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_operating_unit_job_position_list_exceptional" model="ir.ui.view">
+        <field name="name">operating.unit.job.position.list.exceptional</field>
+        <field name="model">operating.unit.job.position</field>
+        <field name="inherit_id" ref="hr_employee_custom.view_operating_unit_job_position_list"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='approved_plan_count']" position="after">
+                <field name="exceptional_approved_count"
+                       string="Exceptional Approved"
+                       optional="hide"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_operating_unit_job_position_form_exceptional" model="ir.ui.view">
+        <field name="name">operating.unit.job.position.form.exceptional</field>
+        <field name="model">operating.unit.job.position</field>
+        <field name="inherit_id" ref="hr_employee_custom.view_operating_unit_job_position_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='approved_plan_count']" position="after">
+                <field name="exceptional_approved_count" readonly="1"/>
+                <field name="exceptional_vacant_count" string="Exceptional Vacant Positions" readonly="1" class="fw-bold text-danger"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

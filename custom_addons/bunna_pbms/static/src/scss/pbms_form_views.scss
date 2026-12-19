@@ -193,13 +193,9 @@ body.o_pbms_app,
                     }
                 }
             }
-        }
 
-        // ---------------------------------------------------------------------
-        // Custom Save Button Dynamic Visibility:
-        // Disappears when saved/clean, appears when editing or creating
-        // ---------------------------------------------------------------------
-        .o_statusbar_buttons {
+            // Custom Save Button Dynamic Visibility:
+            // Disappears when saved/clean, appears when editing or creating
             .o_pbms_save_btn,
             button[name="action_save_plan"],
             button[name="action_save_request"] {
@@ -700,86 +696,10 @@ body.o_pbms_app,
             box-shadow: 0 0 0 0.2rem rgba(66, 87, 39, 0.25) !important;
         }
     }
-}
-
-
-
-// Standard Checkbox & Radio Buttons
-body.o_pbms_app,
-.o_pbms_view,
-.o_pbms_form {
-    .form-check-input {
-        &:checked[type="checkbox"]:not(.form-switch .form-check-input) {
-            background-color: #425727 !important;
-            border-color: #2F3E1C !important;
-        }
-
-        &:checked[type="radio"] {
-            background-color: #1D2B32 !important;
-            border-color: #1D2B32 !important;
-        }
-    }
 
     // -------------------------------------------------------------------------
-    // 2. Approved Plan & Brand Text Colors (High Contrast & Official Palette)
+    // 3. Planning Configuration & Master Data Tags (Many2Many Badges)
     // -------------------------------------------------------------------------
-    .text-success,
-    span.text-success,
-    div.text-success,
-    td.text-success,
-    p.text-success,
-    strong.text-success,
-    .o_field_monetary.text-success,
-    .o_field_integer.text-success {
-        color: #425727 !important;
-        font-weight: 700;
-    }
-
-    .text-primary,
-    span.text-primary,
-    div.text-primary,
-    td.text-primary,
-    p.text-primary,
-    strong.text-primary,
-    .o_field_monetary.text-primary,
-    .o_field_integer.text-primary {
-        color: #541718 !important;
-        font-weight: 700;
-    }
-
-    .text-warning,
-    .text-warning-emphasis,
-    span.text-warning,
-    div.text-warning,
-    td.text-warning {
-        color: #C17540 !important;
-        font-weight: 700;
-    }
-
-    .text-danger,
-    span.text-danger,
-    div.text-danger,
-    td.text-danger {
-        color: #541718 !important;
-        font-weight: 700;
-    }
-
-    .text-info,
-    span.text-info,
-    div.text-info,
-    td.text-info {
-        color: #726732 !important;
-        font-weight: 700;
-    }
-}
-
-// -------------------------------------------------------------------------
-// 3. Planning Configuration & Master Data Tags (Many2Many Badges)
-// -------------------------------------------------------------------------
-body.o_pbms_app,
-.o_pbms_view,
-.o_pbms_form,
-.o_pbms_list {
     .o_field_many2many_tags {
         .badge,
         .o_tag {
@@ -860,26 +780,75 @@ body.o_pbms_app,
 
 
 
-// -------------------------------------------------------------------------
-// 6. PBMS Text Selection & Focus Styling (Bunna Primary Maroon #541718)
-// -------------------------------------------------------------------------
-.o_pbms_view,
-.o_pbms_form,
-.o_pbms_dashboard {
-    *::selection {
-        background-color: #541718 !important;
-        color: #FFFFFF !important;
-    }
-    *::-moz-selection {
-        background-color: #541718 !important;
-        color: #FFFFFF !important;
-    }
-}
-
-// Inputs, textareas & editable fields text selection
+// Standard Checkbox & Radio Buttons
 body.o_pbms_app,
 .o_pbms_view,
 .o_pbms_form {
+    .form-check-input {
+        &:checked[type="checkbox"]:not(.form-switch .form-check-input) {
+            background-color: #425727 !important;
+            border-color: #2F3E1C !important;
+        }
+
+        &:checked[type="radio"] {
+            background-color: #1D2B32 !important;
+            border-color: #1D2B32 !important;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Approved Plan & Brand Text Colors (High Contrast & Official Palette)
+    // -------------------------------------------------------------------------
+    .text-success,
+    span.text-success,
+    div.text-success,
+    td.text-success,
+    p.text-success,
+    strong.text-success,
+    .o_field_monetary.text-success,
+    .o_field_integer.text-success {
+        color: #425727 !important;
+        font-weight: 700;
+    }
+
+    .text-primary,
+    span.text-primary,
+    div.text-primary,
+    td.text-primary,
+    p.text-primary,
+    strong.text-primary,
+    .o_field_monetary.text-primary,
+    .o_field_integer.text-primary {
+        color: #541718 !important;
+        font-weight: 700;
+    }
+
+    .text-warning,
+    .text-warning-emphasis,
+    span.text-warning,
+    div.text-warning,
+    td.text-warning {
+        color: #C17540 !important;
+        font-weight: 700;
+    }
+
+    .text-danger,
+    span.text-danger,
+    div.text-danger,
+    td.text-danger {
+        color: #541718 !important;
+        font-weight: 700;
+    }
+
+    .text-info,
+    span.text-info,
+    div.text-info,
+    td.text-info {
+        color: #726732 !important;
+        font-weight: 700;
+    }
+
+    // Inputs, textareas & editable fields text selection
     input::selection,
     textarea::selection,
     select::selection,
@@ -888,12 +857,8 @@ body.o_pbms_app,
         background-color: #541718 !important;
         color: #FFFFFF !important;
     }
-}
 
-// Input focus rings - Bunna Primary Maroon (#541718)
-body.o_pbms_app,
-.o_pbms_view,
-.o_pbms_form {
+    // Input focus rings - Bunna Primary Maroon (#541718)
     .form-control:focus,
     .o_input:focus,
     .form-select:focus,
@@ -928,6 +893,67 @@ body.o_pbms_app,
             background-color: #FAF1EB !important;
             color: #541718 !important;
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Alert Boxes & Callouts (Bunna Bank Palette)
+    // -------------------------------------------------------------------------
+    .alert-info {
+        background-color: #EDF3E8 !important;
+        border-color: #C8DCB8 !important;
+        color: #1D2B32 !important;
+
+        i, .fa {
+            color: #425727 !important;
+        }
+    }
+
+    .alert-warning {
+        background-color: #FAF1EB !important;
+        border-color: #EAD0BC !important;
+        color: #C17540 !important;
+
+        i, .fa {
+            color: #C17540 !important;
+        }
+    }
+
+    .alert-danger {
+        background-color: #F6EBEB !important;
+        border-color: #DDB8B8 !important;
+        color: #541718 !important;
+
+        i, .fa {
+            color: #541718 !important;
+        }
+    }
+
+    .alert-success {
+        background-color: #EDF3E8 !important;
+        border-color: #C8DCB8 !important;
+        color: #425727 !important;
+
+        i, .fa {
+            color: #425727 !important;
+        }
+    }
+}
+
+
+
+// -------------------------------------------------------------------------
+// 6. PBMS Text Selection & Focus Styling (Bunna Primary Maroon #541718)
+// -------------------------------------------------------------------------
+.o_pbms_view,
+.o_pbms_form,
+.o_pbms_dashboard {
+    *::selection {
+        background-color: #541718 !important;
+        color: #FFFFFF !important;
+    }
+    *::-moz-selection {
+        background-color: #541718 !important;
+        color: #FFFFFF !important;
     }
 }
 
@@ -976,55 +1002,6 @@ body.o_pbms_app footer,
         &:hover {
             background: linear-gradient(135deg, #2F3E1C 0%, #425727 100%) !important;
             box-shadow: 0 4px 12px rgba(66, 87, 39, 0.35);
-        }
-    }
-}
-
-
-
-// -------------------------------------------------------------------------
-// 8. Alert Boxes & Callouts (Bunna Bank Palette)
-// -------------------------------------------------------------------------
-body.o_pbms_app,
-.o_pbms_view,
-.o_pbms_form {
-    .alert-info {
-        background-color: #EDF3E8 !important;
-        border-color: #C8DCB8 !important;
-        color: #1D2B32 !important;
-
-        i, .fa {
-            color: #425727 !important;
-        }
-    }
-
-    .alert-warning {
-        background-color: #FAF1EB !important;
-        border-color: #EAD0BC !important;
-        color: #C17540 !important;
-
-        i, .fa {
-            color: #C17540 !important;
-        }
-    }
-
-    .alert-danger {
-        background-color: #F6EBEB !important;
-        border-color: #DDB8B8 !important;
-        color: #541718 !important;
-
-        i, .fa {
-            color: #541718 !important;
-        }
-    }
-
-    .alert-success {
-        background-color: #EDF3E8 !important;
-        border-color: #C8DCB8 !important;
-        color: #425727 !important;
-
-        i, .fa {
-            color: #425727 !important;
         }
     }
 }
@@ -1139,7 +1116,6 @@ body.o_pbms_app,
             &:focus,
             &:active,
             &:checked {
-                background-color: #541718 !important;
                 background: #541718 !important;
                 color: #FFFFFF !important;
             }
@@ -1328,7 +1304,6 @@ body.o_pbms_app .o-dropdown--menu,
         &.ui-state-active,
         &.ui-state-focus,
         &.o-autocomplete--dropdown-item.active {
-            background-color: #FAF1EB !important;
             background: #FAF1EB !important;
             color: #541718 !important;
             font-weight: 700 !important;
@@ -1531,7 +1506,6 @@ body.o_pbms_app,
             &:active,
             &:checked,
             &[selected] {
-                background-color: #541718 !important;
                 background: #541718 !important;
                 color: #FFFFFF !important;
                 -webkit-text-fill-color: #FFFFFF !important;
@@ -1553,7 +1527,6 @@ body.o_pbms_app,
         &:hover,
         &:focus,
         &:active {
-            background-color: #FAF1EB !important;
             background: #FAF1EB !important;
             color: #541718 !important;
             font-weight: 600 !important;
@@ -1709,70 +1682,8 @@ body.o_pbms_app,
                 }
             }
         }
-    }
 
-    // ---------------------------------------------------------------------
-    // Bunna Bank Brand Progressbars (Strictly replaces all blue/teal with Bunna brand)
-    // ---------------------------------------------------------------------
-    .o_kanban_counter {
-        .o_column_progress,
-        > .o_column_progress {
-            background-color: #E2E8F0 !important;
-            border-radius: 4px !important;
-            overflow: hidden !important;
-            height: 8px !important;
-
-            .progress-bar {
-                border-radius: 3px;
-                transition: width 0.3s ease;
-
-                // People Solutions / Primary -> Bunna Maroon (#541718)
-                &.bg-maroon,
-                &.bg-primary,
-                &.text-bg-primary,
-                &.bg-info,
-                &.text-bg-info {
-                    background-color: #541718 !important;
-                }
-
-                // CPCO Review -> Bunna Bronze Olive (#726732)
-                &.bg-bronze {
-                    background-color: #726732 !important;
-                }
-
-                // CEO Review -> Bunna Terracotta Amber (#C17540)
-                &.bg-warning,
-                &.text-bg-warning,
-                &.bg-terracotta {
-                    background-color: #C17540 !important;
-                }
-
-                // Approved -> Bunna Forest Green (#425727)
-                &.bg-success,
-                &.text-bg-success,
-                &.bg-forest {
-                    background-color: #425727 !important;
-                }
-
-                // Rejected -> Bunna Wine Red (#742526)
-                &.bg-danger,
-                &.text-bg-danger {
-                    background-color: #742526 !important;
-                }
-
-                // Returned -> Bunna Slate (#1D2B32)
-                &.bg-muted,
-                &.bg-secondary,
-                &.bg-dark,
-                &.bg-slate {
-                    background-color: #1D2B32 !important;
-                }
-            }
-        }
-    }
-
-    // Kanban Group Filter Reordering & Highlights (When a bar is clicked)
-    .o_kanban_group {
+        // Kanban Group Filter Reordering & Highlights (When a bar is clicked)
         &.o_kanban_group_show_maroon,
         &.o_kanban_group_show_primary,
         &.o_kanban_group_show_info {
@@ -1840,6 +1751,66 @@ body.o_pbms_app,
             .oe_kanban_card_muted,
             .oe_kanban_card_slate {
                 order: 1;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Bunna Bank Brand Progressbars (Strictly replaces all blue/teal with Bunna brand)
+    // ---------------------------------------------------------------------
+    .o_kanban_counter {
+        .o_column_progress,
+        > .o_column_progress {
+            background-color: #E2E8F0 !important;
+            border-radius: 4px !important;
+            overflow: hidden !important;
+            height: 8px !important;
+
+            .progress-bar {
+                border-radius: 3px;
+                transition: width 0.3s ease;
+
+                // People Solutions / Primary -> Bunna Maroon (#541718)
+                &.bg-maroon,
+                &.bg-primary,
+                &.text-bg-primary,
+                &.bg-info,
+                &.text-bg-info {
+                    background-color: #541718 !important;
+                }
+
+                // CPCO Review -> Bunna Bronze Olive (#726732)
+                &.bg-bronze {
+                    background-color: #726732 !important;
+                }
+
+                // CEO Review -> Bunna Terracotta Amber (#C17540)
+                &.bg-warning,
+                &.text-bg-warning,
+                &.bg-terracotta {
+                    background-color: #C17540 !important;
+                }
+
+                // Approved -> Bunna Forest Green (#425727)
+                &.bg-success,
+                &.text-bg-success,
+                &.bg-forest {
+                    background-color: #425727 !important;
+                }
+
+                // Rejected -> Bunna Wine Red (#742526)
+                &.bg-danger,
+                &.text-bg-danger {
+                    background-color: #742526 !important;
+                }
+
+                // Returned -> Bunna Slate (#1D2B32)
+                &.bg-muted,
+                &.bg-secondary,
+                &.bg-dark,
+                &.bg-slate {
+                    background-color: #1D2B32 !important;
+                }
             }
         }
     }
@@ -2159,7 +2130,6 @@ body.o_pbms_app .o_control_panel,
 
             &:hover,
             &:focus {
-                background-color: #FAF1EB !important;
                 background: #FAF1EB !important;
                 border-color: #541718 !important;
                 color: #541718 !important;
@@ -2296,7 +2266,6 @@ body.o_pbms_app .o_action_manager {
     button.btn-secondary,
     .btn.btn-secondary,
     [name="action_close"] {
-        background-color: #FFFFFF !important;
         background: #FFFFFF !important;
         border: 1px solid #CBD5E1 !important;
         color: #1D2B32 !important;
@@ -2308,7 +2277,6 @@ body.o_pbms_app .o_action_manager {
 
         &:hover,
         &:focus:not(:disabled) {
-            background-color: #FAF1EB !important;
             background: #FAF1EB !important;
             border-color: #541718 !important;
             color: #541718 !important;

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Survey question form: dropdown display, description position, decimal limits, matrix hint -->
+    <record id="survey_question_form_bunna" model="ir.ui.view">
+        <field name="name">survey.question.form.bunna</field>
+        <field name="model">survey.question</field>
+        <field name="inherit_id" ref="survey.survey_question_form"/>
+        <field name="arch" type="xml">
+            <!-- 6. Single-Select Dropdown as an answer display option -->
+            <xpath expr="//field[@name='question_type']" position="after">
+                <field name="bunna_display_type" string="Answer Display"
+                       invisible="question_type != 'simple_choice'"/>
+                <button name="action_bunna_apply_preset" type="object" class="btn-link"
+                        string="Fill preset choices (Yes/No or Likert)"
+                        invisible="question_type != 'simple_choice' or bunna_display_type not in ('yes_no', 'likert')"/>
+            </xpath>
+
+            <!-- 8. Description is shown above the question by default -->
+            <xpath expr="//page[@name='survey_description']/field[@name='description']" position="before">
+                <field name="bunna_description_above" invisible="is_page"/>
+            </xpath>
+
+            <!-- 11. Decimal numbers: show up to 4 decimals instead of silently rounding to 2 -->
+            <xpath expr="//field[@name='validation_min_float_value']" position="attributes">
+                <attribute name="options">{'digits': [16, 4]}</attribute>
+                <attribute name="class">o_survey_question_validation_inline o_bunna_decimal_input</attribute>
+            </xpath>
+            <xpath expr="//field[@name='validation_max_float_value']" position="attributes">
+                <attribute name="options">{'digits': [16, 4]}</attribute>
+                <attribute name="class">o_survey_question_validation_inline o_bunna_decimal_input</attribute>
+            </xpath>
+            <xpath expr="//field[@name='answer_numerical_box']" position="attributes">
+                <attribute name="options">{'digits': [16, 4]}</attribute>
+            </xpath>
+
+            <!-- 5. Live sessions are hidden by forcing survey.session_available to False
+                 (see models/survey_survey.py); the stock group is already invisible
+                 when session_available is False, so no view override is needed.
+                 NOTE: Odoo 19 forbids @string as an xpath selector. -->
+
+            <!-- 9. A matrix needs rows AND columns -->
+            <xpath expr="//field[@name='matrix_row_ids']" position="before">
+                <div class="alert alert-info" role="alert" invisible="question_type != 'matrix'">
+                    A matrix needs <strong>rows</strong> (the statements to rate, below) and
+                    <strong>columns</strong> (the rating labels, in the list above). Both are required.
+                </div>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -415,22 +415,6 @@ class PbmsPlanningCycle(models.Model):
                         )
                     }
                 }
-                return {
-                    "warning": {
-                        "title": _("Planning Cycle Date Overlap"),
-                        "message": _(
-                            "The selected date range (%(start)s to %(end)s) overlaps with an existing planning cycle '%(name)s' "
-                            "(%(exist_start)s to %(exist_end)s).\n"
-                            "A planning cycle cannot be created between or overlapping an existing cycle's dates. "
-                            "Please adjust the Start Date and End Date.",
-                            start=self.date_start,
-                            end=self.date_end,
-                            name=overlapping.name,
-                            exist_start=overlapping.date_start,
-                            exist_end=overlapping.date_end,
-                        )
-                    }
-                }
 
     @api.onchange("date_start", "date_end", "branch_deadline", "district_deadline", "head_office_deadline", "board_deadline")
     def _onchange_submission_deadlines(self):
@@ -477,6 +461,7 @@ class PbmsPlanningCycle(models.Model):
             "bunna_pbms.group_pbms_budget_hiring_committee",
             "bunna_pbms.group_pbms_ceo",
             "bunna_pbms.group_pbms_respective_chief",
+            "bunna_pbms.group_pbms_deputy_chief",
             "bunna_pbms.group_pbms_people_solutions",
             "bunna_pbms.group_pbms_cpco",
             "bunna_pbms.group_pbms_people_operations",
@@ -597,8 +582,8 @@ class PbmsPlanningCycle(models.Model):
                 return fields.Datetime.to_string(val)
             if field and field.type == "date":
                 return fields.Date.to_string(val)
-        except Exception:
-            pass
+        except Exception as err:
+            _logger.debug("Could not format cycle parameter value %s: %s", fname, err)
         return str(val)
 
     def _notify_cycle_schedule_update(self, changed_items):
@@ -882,6 +867,7 @@ class PbmsPlanningCycle(models.Model):
                 "bunna_pbms.group_pbms_budget_hiring_committee",
                 "bunna_pbms.group_pbms_ceo",
                 "bunna_pbms.group_pbms_respective_chief",
+            "bunna_pbms.group_pbms_deputy_chief",
                 "bunna_pbms.group_pbms_people_solutions",
                 "bunna_pbms.group_pbms_cpco",
                 "bunna_pbms.group_pbms_people_operations",

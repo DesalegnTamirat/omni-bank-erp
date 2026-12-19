@@ -40,26 +40,21 @@ class DepartmentDetails(models.Model):
 
     def transfer_history(self):
         res_user = self.env['res.users'].search([('id', '=', self._uid)])
-        if res_user.has_group('hr.group_hr_manager'):
+        if res_user.has_group('hr.group_hr_manager') or self.id == self.env.user.employee_id.id:
             return {
-                'name': _("Transfer History"),
-                'view_mode': 'tree',
-                'res_model': 'hr.employee.transfer.history',
+                'name': _("Job History (Transfers)"),
+                'view_mode': 'list,form',
+                'res_model': 'hr.job.history',
                 'type': 'ir.actions.act_window',
                 'target': 'current',
-                'domain': [('employee_id', '=', self.id)]
+                'domain': [
+                    ('employee_id', '=', self.id),
+                    '|',
+                    ('reason_for_movement', 'in', ['transfer', 'lateral_transfer']),
+                    ('reason_for_change', 'in', ['transfer', 'lateral_transfer']),
+                ],
             }
-        if self.id == self.env.user.employee_id.id:
-            return {
-                'name': _("Transfer History"),
-                'view_mode': 'tree',
-                'res_model': 'hr.employee.transfer.history',
-                'type': 'ir.actions.act_window',
-                'target': 'current',
-                'domain': [('employee_id', '=', self.id)]
-            }
-        else:
-            raise UserError('You cannot access this field!!!!')
+        raise UserError('You cannot access this field!!!!')
 
     def training_history(self):
         res_user = self.env['res.users'].search([('id', '=', self._uid)])

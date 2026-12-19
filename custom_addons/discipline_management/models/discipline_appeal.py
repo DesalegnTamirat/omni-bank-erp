@@ -11,7 +11,7 @@ _logger = logging.getLogger(__name__)
 class DisciplineAppeal(models.Model):
     _name = 'discipline.appeal'
     _description = 'Disciplinary Appeal Record'
-    _inherit = ['mail.thread', 'discipline.email.mixin']
+    _inherit = ['discipline.mail.sudo.mixin', 'mail.thread', 'discipline.email.mixin']
     _order = 'submission_date desc, id desc'
 
     name = fields.Char(
@@ -168,6 +168,13 @@ class DisciplineAppeal(models.Model):
         store=True,
         readonly=True
     )
+    employee_display_name = fields.Char(string='Appellant Employee Name', compute='_compute_employee_display_name', compute_sudo=True)
+
+    @api.depends('employee_id', 'case_id', 'case_id.employee_id')
+    def _compute_employee_display_name(self):
+        for rec in self:
+            emp = rec.sudo().employee_id or (rec.case_id.sudo().employee_id if rec.case_id else False)
+            rec.employee_display_name = emp.name if emp else ''
     original_offense_id = fields.Many2one(
         'discipline.offense',
         string='Original Offense',
@@ -499,7 +506,12 @@ class DisciplineAppeal(models.Model):
             is_exon = bool(
                 dec.decision_outcome == 'overturned' or
                 dec.revised_punishment_type == 'exonerate' or
-                (dec.decision_outcome == 'penalty_reduced' and dec.revised_penalty_percentage == 0.0 and dec.revised_fine_days == 0.0)
+                (
+                    dec.decision_outcome == 'penalty_reduced' and
+                    dec.revised_penalty_percentage == 0.0 and
+                    dec.revised_fine_days == 0.0 and
+                    dec.revised_punishment_type in ('exonerate', False)
+                )
             )
             if is_exon:
                 case_name = case_sudo.name
@@ -625,7 +637,7 @@ class DisciplineAppeal(models.Model):
             else:
                 initiator_emp = case.reported_by_id.sudo() if case.reported_by_id else False
                 if not initiator_emp and case.employee_id:
-                    initiator_emp = case.employee_id.sudo().coach_id or case.employee_id.sudo().parent_id
+                    initiator_emp = case.employee_id.sudo().parent_id or case.employee_id.sudo().coach_id
                 
                 level = getattr(initiator_emp, 'executive_level', False) if initiator_emp else False
                 if not level and initiator_emp:
@@ -655,18 +667,8 @@ class DisciplineAppeal(models.Model):
     document_filename = fields.Char(string='Document Filename')
 
     def _get_superior_coach_chain(self, start_emp):
-        """Returns ordered list of superior hr.employee records going up the coach/manager chain."""
-        chain = []
-        curr = start_emp.sudo() if start_emp else False
-        visited = {curr.id} if curr else set()
-        while curr:
-            sup = curr.coach_id or curr.parent_id or (curr.department_id and curr.department_id.manager_id)
-            if not sup or sup.id in visited:
-                break
-            visited.add(sup.id)
-            chain.append(sup)
-            curr = sup
-        return chain
+        """Return ordered list of superior hr.employee records going up the coach/manager chain to CEO."""
+        return self.env['discipline.case']._get_coach_hierarchy_chain(start_emp)
 
     @api.depends('parent_appeal_id', 'parent_appeal_id.reviewer_id', 'parent_appeal_id.designated_reviewer_id', 'appeal_level', 'case_id', 'case_id.reported_by_id', 'case_id.approver_id', 'case_id.employee_id', 'case_id.case_action_track', 'case_id.chief_id', 'case_id.director_id', 'auto_escalated_authority')
     def _compute_designated_reviewer_id(self):
@@ -689,25 +691,24 @@ class DisciplineAppeal(models.Model):
                 rec.designated_reviewer_id = ceo_user
                 continue
 
-            # 1. Committee Escalation Track
+            # 1. Committee Escalation / Formal Track: CPCO or CEO authority
             if case.case_action_track == 'committee_escalation' or case.initiator_type == 'audit':
-                # Committee cases are approved and enforced by the CEO. Appeals route directly to the CEO.
-                rec.designated_reviewer_id = ceo_user
+                rec.designated_reviewer_id = ceo_user or cpco_user
                 continue
 
-            # 2. Hierarchical Manager/Coach Chain Traversal
+            # 2. Hierarchical Manager/Coach Chain Traversal (prioritize parent_id over coach_id)
             next_reviewer_emp = False
             if rec.parent_appeal_id:
                 prior_user = rec.parent_appeal_id.reviewer_id or rec.parent_appeal_id.designated_reviewer_id
                 prior_emp = prior_user.sudo().employee_id if prior_user else False
                 if prior_emp:
-                    next_reviewer_emp = prior_emp.coach_id or prior_emp.parent_id or (prior_emp.department_id and prior_emp.department_id.manager_id)
+                    next_reviewer_emp = prior_emp.parent_id or prior_emp.coach_id or (prior_emp.department_id and prior_emp.department_id.manager_id)
             else:
                 enforcer = case.reported_by_id.sudo() or (case.approver_id and case.approver_id.sudo().employee_id) or (case.create_uid and case.create_uid.sudo().employee_id)
                 if not enforcer and case.employee_id:
-                    enforcer = case.employee_id.sudo().coach_id or case.employee_id.sudo().parent_id
+                    enforcer = case.employee_id.sudo().parent_id or case.employee_id.sudo().coach_id
                 if enforcer:
-                    next_reviewer_emp = enforcer.coach_id or enforcer.parent_id or (enforcer.department_id and enforcer.department_id.manager_id)
+                    next_reviewer_emp = enforcer.parent_id or enforcer.coach_id or (enforcer.department_id and enforcer.department_id.manager_id)
 
             if next_reviewer_emp and next_reviewer_emp.user_id:
                 rec.designated_reviewer_id = next_reviewer_emp.user_id
@@ -715,7 +716,7 @@ class DisciplineAppeal(models.Model):
                 # Fallback to ordered chain from enforcer
                 enforcer = case.reported_by_id.sudo() or (case.approver_id and case.approver_id.sudo().employee_id) or (case.create_uid and case.create_uid.sudo().employee_id)
                 if not enforcer and case.employee_id:
-                    enforcer = case.employee_id.sudo().coach_id or case.employee_id.sudo().parent_id
+                    enforcer = case.employee_id.sudo().parent_id or case.employee_id.sudo().coach_id
 
                 chain = rec._get_superior_coach_chain(enforcer)
                 reviewer_emp = False
@@ -779,14 +780,73 @@ class DisciplineAppeal(models.Model):
                 else:
                     rec.appeal_target_authority = 'ceo'
 
-    @api.depends('decision_date', 'state')
+    @api.depends('decision_date', 'state', 'employee_id')
     def _compute_appeal_window_deadline(self):
+        CaseModel = self.env['discipline.case']
         for rec in self:
             base = rec.decision_date or rec.review_date
             if base and rec.state in ('decided', 'closed'):
-                rec.appeal_window_deadline = base + timedelta(days=10)
+                base_deadline = base + timedelta(days=10)
+                if rec.employee_id and hasattr(CaseModel, '_extend_deadline_for_leave'):
+                    base_deadline = CaseModel._extend_deadline_for_leave(rec.employee_id, base, base_deadline)
+                rec.appeal_window_deadline = base_deadline
             else:
                 rec.appeal_window_deadline = False
+
+    prior_appeal_history_html = fields.Html(
+        string='Prior Appeal Review History',
+        compute='_compute_prior_appeal_history_html',
+        sanitize=False,
+    )
+
+    @api.depends('case_id', 'case_id.appeal_ids', 'case_id.appeal_ids.state', 'case_id.appeal_ids.appeal_decision_notes')
+    def _compute_prior_appeal_history_html(self):
+        level_labels = dict(self._fields['appeal_level'].selection) if 'appeal_level' in self._fields else {}
+        auth_labels = dict(self._fields['appeal_target_authority'].selection) if 'appeal_target_authority' in self._fields else {}
+        outcome_labels = dict(self._fields['decision_outcome'].selection) if 'decision_outcome' in self._fields else {}
+        punish_labels = dict(self._fields['revised_punishment_type'].selection) if 'revised_punishment_type' in self._fields else {}
+        for rec in self:
+            if not rec.case_id:
+                rec.prior_appeal_history_html = False
+                continue
+            rec_id = rec._origin.id if rec._origin else (rec.id if isinstance(rec.id, int) else 0)
+            prior_appeals = self.sudo().search([
+                ('case_id', '=', rec.case_id.id),
+                ('id', '!=', rec_id),
+                ('state', 'in', ('decided', 'closed')),
+            ], order='id asc')
+            if not prior_appeals:
+                rec.prior_appeal_history_html = False
+                continue
+
+            rows_html = []
+            for p in prior_appeals:
+                lvl = level_labels.get(p.appeal_level, p.appeal_level or '')
+                auth = auth_labels.get(p.appeal_target_authority, p.appeal_target_authority or '')
+                reviewer = (p.reviewer_id.name if p.reviewer_id else (p.designated_reviewer_id.name if p.designated_reviewer_id else '-'))
+                rev_date = p.review_date.strftime('%b %d, %Y') if p.review_date else '-'
+                outcome = outcome_labels.get(p.decision_outcome, p.decision_outcome or '-')
+                rev_p = punish_labels.get(p.revised_punishment_type, p.revised_punishment_type) if p.revised_punishment_type else ''
+                if rev_p:
+                    outcome = f"{outcome} ({rev_p})"
+                notes = (p.appeal_decision_notes or _('No comments recorded.')).replace('\n', '<br/>')
+                rows_html.append(
+                    f"<div style='border: 1px solid #dee2e6; border-left: 4px solid #6c757d; border-radius: 4px; padding: 10px 12px; margin-bottom: 8px; background: #f8f9fa;'>"
+                    f"  <div style='display: flex; justify-content: space-between; font-size: 12px; color: #495057; margin-bottom: 4px;'>"
+                    f"    <strong>{p.name} — {lvl} ({auth})</strong>"
+                    f"    <span>Reviewed by <strong>{reviewer}</strong> on {rev_date}</span>"
+                    f"  </div>"
+                    f"  <div style='font-size: 12px; margin-bottom: 6px;'><strong>Verdict:</strong> <span style='color: #0d6efd; font-weight: 600;'>{outcome}</span></div>"
+                    f"  <div style='font-size: 13px; color: #212529; background: #ffffff; padding: 8px; border-radius: 3px; border: 1px solid #e9ecef;'>{notes}</div>"
+                    f"</div>"
+                )
+            rec.prior_appeal_history_html = Markup(
+                "<div class='mb-3'>"
+                "<div style='font-weight: 700; font-size: 13px; color: #541718; margin-bottom: 8px; text-transform: uppercase;'>"
+                "Prior Appellate Review Comments &amp; History</div>"
+                + "".join(rows_html)
+                + "</div>"
+            )
 
     @api.depends('submission_date', 'create_date', 'state', 'auto_escalated_date')
     def _compute_sla_review_deadline(self):
@@ -1118,19 +1178,22 @@ class DisciplineAppeal(models.Model):
             case_sudo = rec.case_id.sudo() if rec.case_id else False
             if target == 'ceo':
                 rec.can_user_review_current_stage = is_ceo
+            elif case_sudo and (case_sudo.case_action_track == 'committee_escalation' or case_sudo.initiator_type == 'audit'):
+                # Formal / Committee Escalation appeals require CPCO or CEO access
+                rec.can_user_review_current_stage = bool(is_chief_corp or is_ceo)
             elif target == 'secretary':
                 rec.can_user_review_current_stage = is_pomd
             elif rec.designated_reviewer_id and rec.designated_reviewer_id.id == user.id:
                 # User is the designated reviewer in the coach hierarchy
                 rec.can_user_review_current_stage = True
+            elif emp and rec.designated_reviewer_id and rec.designated_reviewer_id.sudo().employee_id:
+                # Superior coach above designated reviewer up to CEO can also review / decide
+                sup_chain = rec._get_superior_coach_chain(rec.designated_reviewer_id.sudo().employee_id)
+                rec.can_user_review_current_stage = bool(any(s.id == emp.id for s in sup_chain))
             elif target == 'directorate' and case_sudo and case_sudo.director_id and case_sudo.director_id.id == user.id:
                 rec.can_user_review_current_stage = True
             elif target == 'chief' and ((case_sudo and case_sudo.chief_id and case_sudo.chief_id.id == user.id) or is_chief_corp):
                 rec.can_user_review_current_stage = True
-            elif emp and rec.designated_reviewer_id and rec.designated_reviewer_id.sudo().employee_id:
-                # Superior coach above designated reviewer can also review / oversee
-                sup_chain = rec._get_superior_coach_chain(rec.designated_reviewer_id.sudo().employee_id)
-                rec.can_user_review_current_stage = bool(any(s.id == emp.id for s in sup_chain))
             else:
                 rec.can_user_review_current_stage = False
 
@@ -1607,7 +1670,7 @@ class DisciplineAppeal(models.Model):
         appeals = super().create(vals_list)
         for app in appeals:
             if app.parent_appeal_id:
-                app.parent_appeal_id.write({'acceptance_state': 'appealed_further'})
+                app.parent_appeal_id.with_context(force_write=True).write({'acceptance_state': 'appealed_further'})
             if app.case_id and not self.env.su:
                 current_user = self.env.user
                 emp = app.sudo().employee_id
@@ -1641,6 +1704,8 @@ class DisciplineAppeal(models.Model):
     def action_submit_appeal(self):
         """Explicitly submit draft appeal and transition parent case to appealed state."""
         for rec in self:
+            if rec.state != 'draft':
+                raise UserError(_('Appeal %s has already been submitted or finalized.') % rec.name)
             if not rec.appeal_grounds:
                 raise UserError(_('Please provide the grounds and justification for your appeal before submitting.'))
             if rec.case_id and rec.case_id.state not in ('enforced', 'closed', 'appealed'):
@@ -1691,19 +1756,11 @@ class DisciplineAppeal(models.Model):
 
             if rec.appeal_level == 'first' and rec.case_id:
                 rec._check_appeal_window()
-            rec.write({'state': 'submitted'})
+            rec.with_context(force_write=True).write({'state': 'submitted'})
             if rec.case_id:
                 rec.case_id.sudo().with_context(force_write=True).write({'state': 'appealed'})
-                # Place pending payroll deductions on appeal hold
-                pending_pens = self.env['discipline.payroll.penalty'].sudo().search([
-                    ('case_id', '=', rec.case_id.id),
-                    ('state', '=', 'pending'),
-                    ('transaction_type', '=', 'deduction'),
-                ])
-                if pending_pens:
-                    pending_pens.write({'is_appeal_held': True})
                 rec.case_id.sudo().message_post(body=_(
-                    'Appeal %s (%s) submitted against Case decision. Pending payroll penalty deductions placed on appeal hold.'
+                    'Appeal %s (%s) submitted against Case decision. Penalty deduction remains active unless reduced or overturned on appeal.'
                 ) % (rec.name, rec.appeal_level))
             rec._send_appeal_submission_notifications()
         return {'type': 'ir.actions.act_window_close'}
@@ -1788,8 +1845,8 @@ class DisciplineAppeal(models.Model):
                 except Exception:
                     pass
 
-            # 3. Resolve and Notify Designated Appeal Reviewer (e.g. Yeshanew for Chief level)
-            reviewer_user = rec.reviewer_id
+            # 3. Resolve and Notify Designated Appeal Reviewer (always honor designated_reviewer_id first)
+            reviewer_user = rec.reviewer_id or rec.designated_reviewer_id
             if not reviewer_user:
                 rep_emp = case.reported_by_id.sudo() if case and case.reported_by_id else False
                 subj_emp = case.employee_id.sudo() if case and case.employee_id else False
@@ -1819,36 +1876,99 @@ class DisciplineAppeal(models.Model):
                 rec.sudo().message_subscribe(partner_ids=[reviewer_user.partner_id.id])
                 if case:
                     case.sudo().message_subscribe(partner_ids=[reviewer_user.partner_id.id])
-                
+
+                msg_body = Markup(_(
+                    '<p><strong>Action Required: Disciplinary Appeal Submitted (%s Level)</strong></p>'
+                    '<p>Dear %s,</p>'
+                    '<p>A formal %s level disciplinary appeal (Ref: <strong>%s</strong>) has been submitted by <strong>%s</strong> regarding case <strong>%s</strong> and is awaiting your review as <strong>%s</strong>.</p>'
+                    '<p><strong>Grounds for Appeal:</strong> <em>%s</em></p>'
+                    '<p>Please review the appeal in Bunna Bank ERP under <strong>Discipline Operations &gt; Appeals</strong> to render your formal decision.</p>'
+                ) % (
+                    appeal_lvl_label,
+                    reviewer_user.name,
+                    appeal_lvl_label,
+                    rec.name,
+                    appellant_name,
+                    case_name,
+                    target_label,
+                    rec.appeal_grounds or _('Not specified'),
+                ))
+
+                sender_user = rec.env.user if (rec.env.user and rec.env.user.active) else self.env.ref('base.user_root')
+                # 1) Normal Record Inbox Notification (pins to top of Discuss Notifications tab)
+                if sender_user.partner_id and reviewer_user.partner_id.id != sender_user.partner_id.id:
+                    try:
+                        rec.sudo().message_post(
+                            body=msg_body,
+                            partner_ids=[reviewer_user.partner_id.id],
+                            message_type='comment',
+                            subtype_xmlid='mail.mt_comment',
+                            author_id=sender_user.partner_id.id,
+                        )
+                    except Exception as e:
+                        _logger.warning("Failed to dispatch appeal inbox notification to %s for %s: %s", reviewer_user.name, rec.name, e)
+
+                # 2) 1-on-1 Discuss DM
                 try:
-                    channel = self.env['discuss.channel'].with_user(rec.env.user)._get_or_create_chat(
+                    channel = self.env['discuss.channel'].sudo().with_user(sender_user)._get_or_create_chat(
                         partners_to=[reviewer_user.partner_id.id]
                     )
                     if channel:
-                        msg_body = Markup(_(
-                            '<p><strong>Action Required: Disciplinary Appeal Submitted (%s Level)</strong></p>'
-                            '<p>Dear %s,</p>'
-                            '<p>A formal %s level disciplinary appeal (Ref: <strong>%s</strong>) has been submitted by <strong>%s</strong> regarding case <strong>%s</strong> and is awaiting your review as <strong>%s</strong>.</p>'
-                            '<p><strong>Grounds for Appeal:</strong> <em>%s</em></p>'
-                            '<p>Please review the appeal in Bunna Bank ERP under <strong>Discipline Operations &gt; Appeals</strong> to render your formal decision.</p>'
-                        ) % (
-                            appeal_lvl_label,
-                            reviewer_user.name,
-                            appeal_lvl_label,
-                            rec.name,
-                            appellant_name,
-                            case_name,
-                            target_label,
-                            rec.appeal_grounds or _('Not specified'),
-                        ))
-                        channel.message_post(
-                            body=msg_body,
+                        member = self.env['discuss.channel.member'].sudo().search([
+                            ('channel_id', '=', channel.id),
+                            ('partner_id', '=', reviewer_user.partner_id.id),
+                        ], limit=1)
+                        if member:
+                            m_vals = {'is_pinned': True, 'unpin_dt': False}
+                            if 'fold_state' in member._fields and member.fold_state in ('closed', False):
+                                m_vals['fold_state'] = 'folded'
+                            member.write(m_vals)
+                        action_url = f"/web#id={rec.id}&model=discipline.appeal&view_type=form"
+                        dm_body = msg_body + Markup(
+                            f"<p style='margin-top:8px;margin-bottom:2px;'>"
+                            f"<a href='{action_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+                            f"👉 Open {rec.name} &amp; Take Action</a></p>"
+                        )
+                        channel.sudo().message_post(
+                            body=dm_body,
                             message_type='comment',
                             subtype_xmlid='mail.mt_comment',
-                            author_id=rec.env.user.partner_id.id,
+                            author_id=sender_user.partner_id.id,
                         )
-                except Exception:
-                    pass
+                except Exception as e:
+                    _logger.warning("Failed to dispatch Discuss DM to appeal reviewer %s for %s: %s", reviewer_user.name, rec.name, e)
+
+                if sender_user.partner_id and reviewer_user.partner_id.id != sender_user.partner_id.id:
+                    try:
+                        self.env['bus.bus'].sudo()._sendone(reviewer_user.partner_id, 'simple_notification', {
+                            'title': _('Disciplinary Appeal Alert (%s)') % rec.name,
+                            'message': _('Appeal %s (%s Level) for %s is awaiting your review.') % (rec.name, appeal_lvl_label, appellant_name),
+                            'type': 'warning',
+                            'sticky': False,
+                        })
+                    except Exception as b_err:
+                        _logger.warning("Failed to dispatch appeal bus notification for %s: %s", rec.name, b_err)
+
+                # Always schedule an Odoo To-Do activity so it appears in the reviewer's activity bell
+                try:
+                    todo_type = self.env.ref('mail.mail_activity_data_todo', raise_if_not_found=False)
+                    if todo_type:
+                        existing_act = self.env['mail.activity'].sudo().search([
+                            ('res_model', '=', 'discipline.appeal'),
+                            ('res_id', '=', rec.id),
+                            ('user_id', '=', reviewer_user.id),
+                            ('activity_type_id', '=', todo_type.id),
+                        ], limit=1)
+                        if not existing_act:
+                            rec.sudo().activity_schedule(
+                                'mail.mail_activity_data_todo',
+                                date_deadline=rec.sla_deadline or fields.Date.context_today(self),
+                                summary=_('Appeal Review Required: %s (%s)') % (rec.name, appeal_lvl_label),
+                                note=msg_body,
+                                user_id=reviewer_user.id,
+                            )
+                except Exception as e:
+                    _logger.warning("Failed to schedule appeal review activity for %s on %s: %s", reviewer_user.name, rec.name, e)
 
             # 4. Dispatch Bunna Bank Corporate Official Appeal Submission Emails
             try:
@@ -1857,21 +1977,44 @@ class DisciplineAppeal(models.Model):
                 _logger.error("Failed to trigger appeal submission official emails for %s: %s", rec.name, e)
 
     def write(self, vals):
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        force_write = self.env.context.get('force_write')
+
+        if not self.env.su and not force_write and not is_admin:
+            protected_routing = {
+                'state', 'reviewer_id', 'auto_escalated_authority', 'is_auto_escalated',
+                'auto_escalated_date', 'acceptance_state', 'held_refund_amount',
+                'case_id', 'appeal_level', 'parent_appeal_id',
+            }
+            if protected_routing.intersection(vals.keys()):
+                raise UserError(_('Workflow Protection: Appeal state, reviewer routing, acceptance, and refund fields can only be updated through authorized workflow actions.'))
+
+            if 'appeal_grounds' in vals or 'submission_date' in vals:
+                for rec in self:
+                    if rec.state != 'draft':
+                        raise UserError(_('Appeal grounds and submission date cannot be modified after the appeal has been submitted.'))
+
         # Decision outcome and revised action fields can only be modified by designated stage authority or admin
         outcome_fields = {
             'decision_outcome', 'revised_punishment_type', 'revised_penalty_percentage',
-            'revised_fine_days', 'appeal_decision_notes', 'review_date', 'reviewer_signature'
+            'revised_fine_days', 'appeal_decision_notes', 'review_date', 'reviewer_signature',
+            'committee_appeal_recommendation',
         }
-        if not self.env.su and any(f in vals for f in outcome_fields):
+        if not self.env.su and not force_write and not is_admin and any(f in vals for f in outcome_fields):
             for rec in self:
+                if rec.state not in ('under_review', 'committee_review'):
+                    raise UserError(_('Stage Restriction: Decision outcome fields can only be modified while the appeal is Under Review or in Committee Review.'))
                 if not rec.can_user_review_current_stage:
                     target_label = dict(self._fields['appeal_target_authority'].selection).get(rec.appeal_target_authority, rec.appeal_target_authority)
                     raise UserError(_('Permission Denied: Decision outcome and revised action fields can only be modified by the designated appeal authority (%s) or HR Administrator.') % target_label)
 
         # Supporting document can only be uploaded / modified by the employee or POMD/Admin on behalf
         doc_fields = {'supporting_document', 'document_filename'}
-        if not self.env.su and any(f in vals for f in doc_fields):
+        if not self.env.su and not force_write and not is_admin and any(f in vals for f in doc_fields):
             for rec in self:
+                if rec.state != 'draft':
+                    raise UserError(_('Stage Restriction: Supporting documents can only be modified while the appeal is in Draft stage.'))
                 current_user = self.env.user
                 emp = rec.sudo().employee_id
                 is_emp = bool(
@@ -1913,6 +2056,8 @@ class DisciplineAppeal(models.Model):
 
     def action_start_review(self):
         for rec in self:
+            if rec.state != 'submitted':
+                raise UserError(_('Review can only be started on appeals in Submitted stage.'))
             if not rec.can_user_review_current_stage:
                 target_label = dict(self._fields['appeal_target_authority'].selection).get(rec.appeal_target_authority, rec.appeal_target_authority)
                 raise UserError(_('Authority Restriction: You do not have the required authority role (%s) to start review for this appeal stage.') % target_label)
@@ -1920,12 +2065,7 @@ class DisciplineAppeal(models.Model):
                 'reviewer_id': self.env.user.id,
                 'state': 'under_review'
             }
-            # Automatically load the authorized reviewer's saved signature if not already set
-            if not rec.reviewer_signature:
-                sig = self.env.user.get_effective_digital_signature()
-                if sig:
-                    vals['reviewer_signature'] = sig
-            rec.write(vals)
+            rec.with_context(force_write=True).write(vals)
             if rec.case_id:
                 rec.case_id.sudo().message_post(
                     body=_('Appeal %s review initiated by %s (%s).') % (rec.name, self.env.user.name, rec.appeal_target_authority or 'Review Authority')
@@ -1934,6 +2074,8 @@ class DisciplineAppeal(models.Model):
     def action_load_saved_signature(self):
         """Loads saved signature from user profile for authorized appeal reviewer."""
         self.ensure_one()
+        if self.state not in ('under_review', 'committee_review'):
+            raise UserError(_("Stage Restriction: Signature can only be loaded while the appeal is Under Review or in Committee Review."))
         if not self.can_user_review_current_stage:
             raise UserError(_("Access Restriction: You are not authorized to provide the digital signature for this appeal review."))
         sig = self.env.user.get_effective_digital_signature()
@@ -1975,7 +2117,7 @@ class DisciplineAppeal(models.Model):
             if rec.state != 'under_review':
                 raise UserError(_("The appeal must be Under Review to refer it to the Disciplinary Committee."))
 
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'committee_review',
             })
 
@@ -2020,7 +2162,7 @@ class DisciplineAppeal(models.Model):
             if not rec.committee_appeal_recommendation:
                 raise UserError(_("Please provide Committee Deliberation & Recommendation notes before submitting to the CEO."))
 
-            rec.write({
+            rec.with_context(force_write=True).write({
                 'state': 'under_review',
             })
 
@@ -2056,8 +2198,8 @@ class DisciplineAppeal(models.Model):
                     subtype_xmlid='mail.mt_comment',
                     author_id=self.env.user.partner_id.id,
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            _logger.warning("Failed to dispatch Discuss DM for appeal %s: %s", self.id, e)
 
     def _apply_payroll_appeal_adjustment(self, case, new_pct, new_days, is_exonerated=False):
         """Synchronize payroll penalty records when an appeal decision modifies or overturns a penalty.
@@ -2073,8 +2215,8 @@ class DisciplineAppeal(models.Model):
         PenaltyModel = self.env['discipline.payroll.penalty'].sudo()
         all_penalties = PenaltyModel.search([('case_id', '=', case_sudo.id)])
         deduction_recs = all_penalties.filtered(lambda p: p.transaction_type == 'deduction' and p.state != 'cancelled')
-        pending_deductions = deduction_recs.filtered(lambda p: p.state == 'pending')
-        processed_deductions = deduction_recs.filtered(lambda p: p.state in ('transferred', 'deducted'))
+        pending_deductions = deduction_recs.filtered(lambda p: p.state in ('pending', 'transferred'))
+        processed_deductions = deduction_recs.filtered(lambda p: p.state == 'deducted')
 
         is_zero_penalty = is_exonerated or ((new_pct or 0.0) <= 0.0 and (new_days or 0.0) <= 0.0)
 
@@ -2122,7 +2264,7 @@ class DisciplineAppeal(models.Model):
                     self.appeal_level == 'fourth'
                 )
                 if is_exonerated or is_last_authority:
-                    self.write({
+                    self.with_context(force_write=True).write({
                         'held_refund_amount': refund_delta,
                         'acceptance_state': 'not_applicable',
                     })
@@ -2133,9 +2275,9 @@ class DisciplineAppeal(models.Model):
                             'As this decision is final / exonerated, the reimbursement is released immediately.'
                         ) % refund_delta
                     )
-                    return 'refund_processed'
+                    return 'refund_scheduled'
                 else:
-                    self.write({
+                    self.with_context(force_write=True).write({
                         'held_refund_amount': refund_delta,
                         'acceptance_state': 'pending',
                     })
@@ -2149,20 +2291,20 @@ class DisciplineAppeal(models.Model):
 
             return 'deducted' if any(p.state == 'deducted' for p in processed_deductions) else 'scheduled'
 
-        # Case 2: Original deduction is still 'pending' (not yet transmitted/deducted) -> Option 2: Cancel original line + create new superseding line
+        # Case 2: Original deduction is 'pending' or 'transferred' (not yet confirmed in a payslip)
         if pending_deductions:
-            self.write({'held_refund_amount': 0.0})
+            self.with_context(force_write=True).write({'held_refund_amount': 0.0})
             primary_pending = pending_deductions[0]
-            
-            # Cancel all existing pending deductions while preserving their original amounts and percentages
-            for pen in pending_deductions:
-                pen.write({
-                    'state': 'cancelled',
-                    'is_appeal_held': False,
-                    'notes': _('Cancelled on Appeal: Superseded by Appeal [%s] decision. Preserved for audit trail.') % self.name,
-                })
-            
+            transferred_pens = pending_deductions.filtered(lambda p: p.state == 'transferred')
+            untransmitted_pens = pending_deductions.filtered(lambda p: p.state == 'pending')
+
             if is_zero_penalty:
+                for pen in pending_deductions:
+                    pen.write({
+                        'state': 'cancelled',
+                        'is_appeal_held': False,
+                        'notes': _('Cancelled on Appeal: Superseded by Appeal [%s] decision. Preserved for audit trail.') % self.name,
+                    })
                 case_sudo.message_post(body=_(
                     'Payroll penalty line [%(old)s] (%(pct)s%%) cancelled following Appeal [%(appeal)s] decision. Zero deduction will occur.'
                 ) % {
@@ -2171,7 +2313,39 @@ class DisciplineAppeal(models.Model):
                     'appeal': self.name,
                 })
                 return 'cancelled'
-            else:
+
+            # If already transferred to Payroll Adjustment (not yet confirmed in payslip), update in place so Payroll immediately deducts reduced amount
+            if transferred_pens:
+                primary_t = transferred_pens[0]
+                if len(transferred_pens) > 1:
+                    transferred_pens[1:].write({'state': 'cancelled', 'is_appeal_held': False})
+                if untransmitted_pens:
+                    untransmitted_pens.write({'state': 'cancelled', 'is_appeal_held': False})
+                upd_vals = {'is_appeal_held': False, 'appeal_id': self.id}
+                if (new_pct or 0.0) > 0.0:
+                    upd_vals.update({'penalty_type': 'percentage', 'penalty_percentage': float(new_pct), 'suspension_days': 0, 'managerial_days': 0})
+                elif (new_days or 0.0) > 0.0:
+                    p_type = 'suspension_without_pay' if primary_t.penalty_type == 'suspension_without_pay' else 'managerial'
+                    upd_vals.update({
+                        'penalty_type': p_type,
+                        'penalty_percentage': 0.0,
+                        'suspension_days': int(new_days) if p_type == 'suspension_without_pay' else 0,
+                        'managerial_days': int(new_days) if p_type == 'managerial' else 0,
+                    })
+                primary_t.write(upd_vals)
+                case_sudo.message_post(body=_(
+                    'Transferred payroll penalty [%(old)s] updated immediately to reduced amount following Appeal [%(appeal)s] decision.'
+                ) % {'old': primary_t.name, 'appeal': self.name})
+                return 'scheduled'
+
+            # Otherwise (only 'pending' un-transmitted): cancel original and create superseding pending line
+            for pen in untransmitted_pens:
+                pen.write({
+                    'state': 'cancelled',
+                    'is_appeal_held': False,
+                    'notes': _('Cancelled on Appeal: Superseded by Appeal [%s] decision. Preserved for audit trail.') % self.name,
+                })
+            if True:
                 today = fields.Date.context_today(self)
                 eff_date = case_sudo.final_decision_date or today
                 target_month = case_sudo.payroll_month or str(today.month)
@@ -2258,7 +2432,7 @@ class DisciplineAppeal(models.Model):
         PenaltyModel = self.env['discipline.payroll.penalty'].sudo()
         all_penalties = PenaltyModel.search([('case_id', '=', case_sudo.id)])
         deduction_recs = all_penalties.filtered(lambda p: p.transaction_type == 'deduction' and p.state != 'cancelled')
-        processed_deductions = deduction_recs.filtered(lambda p: p.state in ('transferred', 'deducted'))
+        processed_deductions = deduction_recs.filtered(lambda p: p.state == 'deducted')
         if not processed_deductions:
             return False
 
@@ -2361,7 +2535,7 @@ class DisciplineAppeal(models.Model):
             except Exception:
                 pass
 
-        case.is_demotion_decided = False
+        case.sudo().with_context(force_write=True).write({'is_demotion_decided': False})
 
         target_restore_job = case.previous_job_id
         if not target_restore_job and case.employee_id:
@@ -2393,21 +2567,52 @@ class DisciplineAppeal(models.Model):
             ))
 
     def action_render_decision(self):
-        """Apply appeal decision and update original case outcome."""
+        """Validate prerequisites and open the digital sign-off and determination wizard."""
+        self.ensure_one()
+        rec = self
+        EmpModel = self.env['hr.employee'].sudo()
+        ceo_user = EmpModel.get_ceo_user()
+        is_ceo = bool((ceo_user and self.env.user.id == ceo_user.id) or self.env.user.has_group('discipline_management.group_discipline_ceo'))
+        if rec.state not in ('under_review', 'committee_review'):
+            raise UserError(_('Stage Restriction: Appeal decisions can only be rendered when the appeal is Under Review or in Committee Review.'))
+        if not rec.can_user_review_current_stage and not (rec.appeal_target_authority == 'ceo' and is_ceo):
+            target_label = dict(self._fields['appeal_target_authority'].selection).get(rec.appeal_target_authority, rec.appeal_target_authority)
+            raise UserError(_('Authority Restriction: You do not have the required authority role (%s) to render decisions for this appeal stage.') % target_label)
+        if not rec.decision_outcome:
+            raise UserError(_('Select an Appeal Decision Outcome before finalizing.'))
+        if not rec.appeal_decision_notes or not rec.appeal_decision_notes.strip():
+            raise UserError(_('Mandatory Justification Required:\n\nPlease enter the "Decision Justification & Rationale" explaining the legal and procedural basis for this appeal decision before finalizing.'))
+
+        rec._check_decision_outcome_validity()
+
+        return {
+            'name': _('Official Appeal Digital Sign-Off & Determination'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'discipline.signoff.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_appeal_id': rec.id,
+                'default_action_type': 'appeal_determine',
+            }
+        }
+
+    def action_confirm_decision(self):
+        """Apply appeal decision, update original case outcome, and dispatch notifications."""
+        EmpModel = self.env['hr.employee'].sudo()
+        ceo_user = EmpModel.get_ceo_user()
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        is_ceo_user = bool((ceo_user and user.id == ceo_user.id) or user.has_group('discipline_management.group_discipline_ceo'))
         for rec in self:
-            EmpModel = self.env['hr.employee'].sudo()
-            ceo_user = EmpModel.get_ceo_user()
-            is_ceo = bool((ceo_user and self.env.user.id == ceo_user.id) or self.env.user.has_group('discipline_management.group_discipline_ceo'))
-            if not rec.can_user_review_current_stage and not (rec.appeal_target_authority == 'ceo' and is_ceo):
-                target_label = dict(self._fields['appeal_target_authority'].selection).get(rec.appeal_target_authority, rec.appeal_target_authority)
-                raise UserError(_('Authority Restriction: You do not have the required authority role (%s) to render decisions for this appeal stage.') % target_label)
-            if not rec.decision_outcome:
-                raise UserError(_('Select an Appeal Decision Outcome before finalizing.'))
-            if not rec.appeal_decision_notes or not rec.appeal_decision_notes.strip():
-                raise UserError(_('Mandatory Justification Required:\n\nPlease enter the "Decision Justification & Rationale" explaining the legal and procedural basis for this appeal decision before finalizing.'))
-
-            rec._check_decision_outcome_validity()
-
+            if rec.state not in ('under_review', 'committee_review'):
+                raise UserError(_('Stage Restriction: Appeal %s cannot be finalized from stage "%s".') % (rec.name, rec.state))
+            if not self.env.su and not is_admin:
+                if not rec.can_user_review_current_stage and not (rec.appeal_target_authority == 'ceo' and is_ceo_user):
+                    target_label = dict(self._fields['appeal_target_authority'].selection).get(rec.appeal_target_authority, rec.appeal_target_authority)
+                    raise UserError(_('Authority Restriction: You do not have the required authority role (%s) to finalize this appeal decision.') % target_label)
+                if not rec.reviewer_signature:
+                    raise UserError(_('Mandatory Digital Signature Required: Please sign the appeal decision before confirming.'))
             actual_reviewer = rec.reviewer_id or rec.designated_reviewer_id
             is_last_authority = bool(
                 (ceo_user and self.env.user.id == ceo_user.id) or
@@ -2424,48 +2629,13 @@ class DisciplineAppeal(models.Model):
             )
             acceptance_val = 'not_applicable' if (is_exonerated or is_last_authority) else 'pending'
 
-            # Ensure appellate reviewer signature is captured and remembered
-            rev_sig = rec.reviewer_signature or self.env.user.get_effective_digital_signature()
-            if not rev_sig:
-                # Look up recent signature used by this user on previous cases
-                prev_case = self.env['discipline.case'].sudo().search([
-                    ('signatory_signature', '!=', False),
-                    '|', ('initiator_id', '=', self.env.user.id), ('create_uid', '=', self.env.user.id)
-                ], order='id desc', limit=1)
-                if prev_case and prev_case.signatory_signature:
-                    rev_sig = prev_case.signatory_signature
-
-            # Enforcing / rendering an appeal decision without a digital signature is strictly prohibited
-            if not is_exonerated and (not rev_sig or len(rev_sig) < 50):
-                return {
-                    'name': _('Official Appeal Digital Sign-Off & Determination'),
-                    'type': 'ir.actions.act_window',
-                    'res_model': 'discipline.signoff.wizard',
-                    'view_mode': 'form',
-                    'target': 'new',
-                    'context': {
-                        'default_appeal_id': rec.id,
-                        'default_action_type': 'appeal_determine',
-                        'default_signer_notes': rec.appeal_decision_notes or '',
-                    }
-                }
-            if rev_sig and not rec.reviewer_signature:
-                rec.reviewer_signature = rev_sig
-
             write_vals = {
                 'review_date': fields.Date.context_today(self),
                 'reviewer_id': rec.reviewer_id.id or self.env.user.id,
                 'state': 'decided',
                 'acceptance_state': acceptance_val,
             }
-            if rev_sig:
-                write_vals['reviewer_signature'] = rev_sig
-                try:
-                    self.env.user.save_effective_digital_signature(rev_sig)
-                except Exception:
-                    pass
-
-            rec.write(write_vals)
+            rec.with_context(force_write=True).write(write_vals)
 
             case = rec.case_id.sudo()
             if not case:
@@ -2494,7 +2664,7 @@ class DisciplineAppeal(models.Model):
                 if pending_pens:
                     pending_pens.write({'is_appeal_held': False})
                 case.action_process_appeal_window_deductions()
-                case.message_post(body=_('Appeal %s decided: Original decision UPHELD. Appeal hold released on pending deductions.') % rec.name)
+                case.message_post(body=_('Appeal %s decided: Original decision UPHELD. Enforced sanction remains active.') % rec.name)
 
             elif rec.decision_outcome == 'overturned':
                 # Revert employee disciplinary marks & restore mobility via sudo
@@ -2651,7 +2821,22 @@ class DisciplineAppeal(models.Model):
                         rec.name, rec.revised_penalty_percentage, rec.revised_fine_days
                     ))
 
-            rec._send_appeal_decision_notifications()
+            try:
+                rec._send_appeal_decision_notifications()
+            except Exception as notif_err:
+                _logger.warning("Appeal decision notification error for %s (%s)", rec.name, type(notif_err).__name__)
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Appeal Decision Enforced'),
+                'message': _('Appeal verdict successfully authenticated with digital signature and official decision dispatched.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.act_window_close'},
+            }
+        }
 
     def _send_appeal_decision_notifications(self):
         """Send official decision notifications to the appellant employee, case initiator, and prior reviewers upon decision rendering."""
@@ -2731,8 +2916,8 @@ class DisciplineAppeal(models.Model):
                             subtype_xmlid='mail.mt_comment',
                             author_id=reviewer_user.partner_id.id,
                         )
-                except Exception:
-                    pass
+                except Exception as e:
+                    _logger.warning("Failed to dispatch Discuss DM for appeal %s: %s", rec.name, e)
 
             # 2. Notify Case Initiator / Reporting Manager (Eyob)
             initiator_user = (case and case.reported_by_id and case.reported_by_id.user_id) or (case.create_uid if case else False)
@@ -2774,8 +2959,8 @@ class DisciplineAppeal(models.Model):
                             subtype_xmlid='mail.mt_comment',
                             author_id=reviewer_user.partner_id.id,
                         )
-                except Exception:
-                    pass
+                except Exception as e:
+                    _logger.warning("Failed to dispatch Discuss DM for appeal %s: %s", rec.name, e)
 
             # 3. Notify Previous Reviewer (e.g. Derese) if escalated
             if rec.parent_appeal_id and rec.parent_appeal_id.reviewer_id and rec.parent_appeal_id.reviewer_id.partner_id:
@@ -2815,8 +3000,8 @@ class DisciplineAppeal(models.Model):
                                 subtype_xmlid='mail.mt_comment',
                                 author_id=reviewer_user.partner_id.id,
                             )
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        _logger.warning("Failed to dispatch Discuss DM to previous reviewer for appeal %s: %s", rec.name, e)
         return {'type': 'ir.actions.act_window_close'}
 
     def action_create_next_appeal(self):
@@ -2883,7 +3068,7 @@ class DisciplineAppeal(models.Model):
         if existing_child:
             raise UserError(_('An escalated appeal (%s) has already been lodged for this record.') % existing_child.name)
 
-        self.write({'acceptance_state': 'appealed_further'})
+        self.with_context(force_write=True).write({'acceptance_state': 'appealed_further'})
         self.message_post(body=_('Appellant initiated further appeal escalation. Any held payroll reimbursement remains deferred pending outcome of the higher appeal level.'))
 
         return {
@@ -2922,11 +3107,11 @@ class DisciplineAppeal(models.Model):
             if not (is_appellant or is_submitter or is_admin):
                 raise UserError(_('Only the appellant employee or HR Administrator can formally accept this decision.'))
 
-            rec.write({'acceptance_state': 'accepted'})
+            rec.with_context(force_write=True).write({'acceptance_state': 'accepted'})
             rec.message_post(body=_('Appeal decision formally ACCEPTED by %s. Case resolution finalized.') % current_user.name)
             if rec.case_id:
                 case_rec = rec.case_id.sudo()
-                case_rec.write({'state': 'closed'})
+                case_rec.with_context(force_write=True).write({'state': 'closed'})
                 case_rec.message_post(body=_('Appeal %s decision accepted by employee. Case resolution finalized and closed.') % rec.name)
                 if case_rec.punishment_type != 'dismissal' and case_rec.employee_id:
                     emp_sudo = case_rec.employee_id.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False)
@@ -2960,10 +3145,10 @@ class DisciplineAppeal(models.Model):
             ('appeal_window_deadline', '<', today),
         ])
         for app in pending_appeals:
-            app.write({'acceptance_state': 'window_closed'})
+            app.with_context(force_write=True).write({'acceptance_state': 'window_closed'})
             app.message_post(body=_('Appeal acceptance window (10 calendar days) has expired without further escalation. Decision is deemed final.'))
             if app.case_id and app.case_id.state in ('enforced', 'appealed'):
-                app.case_id.sudo().write({'state': 'closed'})
+                app.case_id.sudo().with_context(force_write=True).write({'state': 'closed'})
                 if app.case_id.punishment_type != 'dismissal' and app.case_id.employee_id:
                     emp_sudo = app.case_id.employee_id.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False)
                     if not emp_sudo.active:
@@ -3013,6 +3198,7 @@ class DisciplineAppeal(models.Model):
             if next_target:
                 new_auth_label = dict(app._fields['appeal_target_authority'].selection).get(next_target, next_target)
                 vals = {
+                    'appeal_target_authority': next_target,
                     'auto_escalated_authority': next_target,
                     'auto_escalated_date': today,
                     'is_auto_escalated': True,
@@ -3049,8 +3235,8 @@ class DisciplineAppeal(models.Model):
                             ) % (app.name, old_auth),
                             subject=_('Urgent: Escalated Disciplinary Appeal %s') % app.name,
                         )
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        _logger.warning("Failed to notify escalated reviewer for appeal %s: %s", app.name, e)
 
     def action_create_second_appeal(self):
         """Backward compatibility alias for action_create_next_appeal."""

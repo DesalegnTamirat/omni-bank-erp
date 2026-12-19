@@ -156,10 +156,10 @@
                             <span style="color: #541718; font-weight: 700;">Leave Request</span>
                         </h1>
                         <div invisible="not custom_saved">
-                            <!-- Draft / Fetch status badge -->
+                            <!-- Draft status badge -->
                             <span class="badge text-bg-secondary fs-6 px-3 py-2 rounded-pill shadow-sm"
-                                  title="Draft / Fetch"
-                                  invisible="leave_request_status not in ('draft', 'fetch')">
+                                  title="Draft"
+                                  invisible="leave_request_status != 'draft'">
                                 <i class="fa fa-file-text-o me-1"/> <field name="leave_reference" readonly="1" force_save="1" class="d-inline"/>
                             </span>
                             <!-- Notify / Pending Approval badge (Amber Orange) -->
@@ -454,12 +454,12 @@
         <field name="arch" type="xml">
             <field name="employee_id" position="before">
                 <field name="leave_reference" string="Reference No." optional="show" widget="badge"
-                       decoration-muted="leave_request_status in ('draft', 'fetch', 'cancel')"
+                       decoration-muted="leave_request_status in ('draft', 'cancel')"
                        decoration-warning="leave_request_status == 'notify'"
                        decoration-success="leave_request_status == 'approved'"
                        decoration-danger="leave_request_status == 'refused'"/>
                 <field name="leave_request_status" string="Status" optional="show" widget="badge"
-                       decoration-muted="leave_request_status in ('draft', 'fetch', 'cancel')"
+                       decoration-muted="leave_request_status in ('draft', 'cancel')"
                        decoration-warning="leave_request_status == 'notify'"
                        decoration-success="leave_request_status == 'approved'"
                        decoration-danger="leave_request_status == 'refused'"/>

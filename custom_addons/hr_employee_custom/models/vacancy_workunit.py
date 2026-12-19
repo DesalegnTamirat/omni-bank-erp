@@ -13,12 +13,23 @@ class VacancyWorkunit(models.Model):
     workunit_name=fields.Char(string="Workunit Name")
     _rec_name = 'workunit_name'
     
-    #@api.model_cr
     def init(self):
-            tools.drop_view_if_exists(self.env.cr, 'vacancy_workunit')
-            self.env.cr.execute("""
-                CREATE OR REPLACE VIEW vacancy_workunit AS (
-                select 	row_number() OVER () AS id,id workunit_id, name workunit_name from 
-                operating_unit
-                )
-                """)
+        self._ensure_vacancy_workunit_view()
+
+    def _register_hook(self):
+        res = super()._register_hook()
+        self._ensure_vacancy_workunit_view()
+        return res
+
+    def _ensure_vacancy_workunit_view(self):
+        cr = self.env.cr
+        cr.execute("SELECT to_regclass('operating_unit') IS NOT NULL")
+        if not cr.fetchone()[0]:
+            return
+        tools.drop_view_if_exists(cr, 'vacancy_workunit')
+        cr.execute("""
+            CREATE OR REPLACE VIEW vacancy_workunit AS (
+                SELECT row_number() OVER () AS id, id AS workunit_id, name AS workunit_name
+                FROM operating_unit
+            )
+        """)

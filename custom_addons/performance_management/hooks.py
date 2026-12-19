@@ -41,7 +41,26 @@ def post_init_hook(env):
             ON CONFLICT DO NOTHING;
         """, (perf_admin_group.id, tuple(admin_group_ids), perf_admin_group.id))
 
-    # 2. Backfill for All Internal Users (Employees) without any Performance Role
+    # 2. Backfill Manager access for existing active Operating Unit managers without elevated roles
+    perf_mgr_group = env.ref('performance_management.group_performance_manager', raise_if_not_found=False)
+    if perf_mgr_group:
+        elevated_group_ids = tuple(
+            g.id for g in perf_groups[1:] if g
+        )
+        env.cr.execute("""
+            INSERT INTO res_groups_users_rel (gid, uid)
+            SELECT %s, u.id
+            FROM operating_unit ou
+            JOIN hr_employee emp ON emp.id = ou.manager_id
+            JOIN res_users u ON u.id = emp.user_id
+            WHERE ou.active = true
+              AND u.share = false
+              AND u.id IN (SELECT uid FROM res_groups_users_rel WHERE gid = %s)
+              AND u.id NOT IN (SELECT uid FROM res_groups_users_rel WHERE gid IN %s)
+            ON CONFLICT DO NOTHING;
+        """, (perf_mgr_group.id, internal_group.id, elevated_group_ids))
+
+    # 3. Backfill for All Internal Users (Employees) without any Performance Role
     env.cr.execute("""
         INSERT INTO res_groups_users_rel (gid, uid)
         SELECT %s, u.id

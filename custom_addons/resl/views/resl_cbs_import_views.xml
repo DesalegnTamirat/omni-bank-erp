@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_resl_cbs_import_wizard_form" model="ir.ui.view">
+        <field name="name">resl.cbs.import.wizard.form</field>
+        <field name="model">resl.cbs.import.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Import Core Banking Loans">
+                <field name="done" invisible="1"/>
+                <div class="alert alert-info" role="alert" invisible="done">
+                    The first row of the file must contain the columns
+                    <b>EMPLOYEE_ID</b>, <b>FORACID</b> and <b>SANCT_LIM</b>.
+                    Each row becomes a disbursed loan (reference CBS_0001, CBS_0002, ...).
+                    Importing the same employee and account again updates the loan.
+                </div>
+                <group invisible="done">
+                    <field name="file" filename="filename"/>
+                    <field name="filename" invisible="1"/>
+                </group>
+                <field name="result" invisible="not done" readonly="1"/>
+                <footer>
+                    <button name="action_import" type="object" string="Import"
+                        class="btn-primary" invisible="done"/>
+                    <button string="Close" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_resl_cbs_import_wizard" model="ir.actions.act_window">
+        <field name="name">Import Core Banking Loans</field>
+        <field name="res_model">resl.cbs.import.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_resl_cbs_import" name="Import Core Banking Loans"
+        parent="resl.menu_resl_config_root"
+        action="action_resl_cbs_import_wizard"
+        groups="resl.group_resl_admin,base.group_system"
+        sequence="30"/>
+
+    <record id="view_resl_guarantor_import_wizard_form" model="ir.ui.view">
+        <field name="name">resl.guarantor.import.wizard.form</field>
+        <field name="model">resl.guarantor.import.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Import Guarantors">
+                <field name="done" invisible="1"/>
+                <div class="alert alert-info" role="alert" invisible="done">
+                    The first row of the file must contain the columns
+                    <b>status</b>, <b>requester</b>, <b>guarantor</b> and <b>state</b>
+                    (requester and guarantor are employee identification numbers;
+                    state is accepted, rejected, pending...).
+                    Only rows with status <b>approved</b> are imported, and a row with an
+                    empty value in any of the four columns is not imported.
+                    Every guarantor is saved on the requester's request with its own state,
+                    so one requester can have several rows. The result below lists every row.
+                </div>
+                <group invisible="done">
+                    <field name="file" filename="filename"/>
+                    <field name="filename" invisible="1"/>
+                </group>
+                <field name="result" invisible="not done" readonly="1"/>
+                <footer>
+                    <button name="action_import" type="object" string="Import"
+                        class="btn-primary" invisible="done"/>
+                    <button string="Close" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_resl_guarantor_import_wizard" model="ir.actions.act_window">
+        <field name="name">Import Guarantors</field>
+        <field name="res_model">resl.guarantor.import.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_resl_guarantor_import" name="Import Guarantors"
+        parent="resl.menu_resl_config_root"
+        action="action_resl_guarantor_import_wizard"
+        groups="resl.group_resl_admin,base.group_system"
+        sequence="31"/>
+</odoo>

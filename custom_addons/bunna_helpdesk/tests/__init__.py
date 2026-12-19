@@ -5,3 +5,4 @@ from . import test_operating_unit_hierarchical_escalation
 from . import test_chatbot_ticket
 from . import test_manager_based_escalation
 from . import test_sub_service_provider_coach
+from . import test_enhancements_hierarchy_reports_kb

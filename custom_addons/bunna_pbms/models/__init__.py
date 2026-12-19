@@ -14,6 +14,7 @@ from . import pbms_dynamic_engine
 from . import pbms_planning_config
 from . import pbms_planning_cycle
 from . import planing_categories
+from . import pbms_upgrade_repair
 from . import pbms_consolidation
 from . import pbms_dashboard
 from . import pbms_exceptional_workforce

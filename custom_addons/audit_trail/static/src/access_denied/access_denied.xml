@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="audit_trail.AccessDenied">
+        <div class="o_access_denied">
+            <div class="o_access_denied_card">
+                <div class="o_access_denied_icon">
+                    <i class="fa fa-lock"/>
+                </div>
+                <h1 class="o_access_denied_title" t-esc="params.title or 'Access Denied'"/>
+                <p class="o_access_denied_msg" t-esc="params.message"/>
+                <div class="o_access_denied_actions">
+                    <button class="btn btn-primary" t-on-click="goHome">
+                        <i class="fa fa-home me-1"/> Go to Home
+                    </button>
+                    <button class="btn btn-secondary" t-on-click="goBack">
+                        <i class="fa fa-arrow-left me-1"/> Go Back
+                    </button>
+                </div>
+            </div>
+        </div>
+    </t>
+</templates>

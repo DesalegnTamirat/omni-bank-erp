@@ -297,9 +297,9 @@ class TransferCommitteeMinutes(models.Model):
 
     def _send_candidate_acceptance_offer(self, transfer_req):
         """Dispatches lateral transfer offer to selected candidate's work email, creates systray activity, sends Discuss DM, and posts chatter note."""
-        emp = transfer_req.employee_id
+        emp = transfer_req.employee_id.sudo() if transfer_req.employee_id else False
         active_email = getattr(transfer_req, 'active_email_address', '') or ''
-        email = (emp.work_email or active_email or (emp.user_id and emp.user_id.email) or "").strip()
+        email = (emp.work_email or active_email or (emp.user_id and emp.user_id.email) or "").strip() if emp else active_email.strip()
         ou_name = self.target_operating_unit_id.name or (transfer_req.target_operating_unit_id and transfer_req.target_operating_unit_id.name) or "Target Branch"
         job_name = self.target_job_position_id.name or (transfer_req.target_job_position_id and transfer_req.target_job_position_id.name) or "Target Position"
         emp_name = emp.name or transfer_req.employee_name or "Employee"
@@ -1495,11 +1495,13 @@ class TransferCommitteeMinutes(models.Model):
 
             for sig in rec.signature_line_ids:
 
-                if sig.user_id and sig.state == 'pending':
+                sig_user = sig.user_id.sudo() if sig.user_id else False
 
-                    if sig.user_id.partner_id:
+                if sig_user and sig.state == 'pending':
 
-                        notified_partners.append(sig.user_id.partner_id.id)
+                    if sig_user.partner_id:
+
+                        notified_partners.append(sig_user.partner_id.id)
 
 
 
@@ -1511,7 +1513,7 @@ class TransferCommitteeMinutes(models.Model):
 
                         ('res_id', '=', rec.id),
 
-                        ('user_id', '=', sig.user_id.id)
+                        ('user_id', '=', sig_user.id)
 
                     ], limit=1)
 
@@ -1525,7 +1527,7 @@ class TransferCommitteeMinutes(models.Model):
 
                             'summary': _("Digitally Sign Transfer Minutes %s") % rec.name,
 
-                            'user_id': sig.user_id.id,
+                            'user_id': sig_user.id,
 
                             'res_model_id': model_id.id,
 
@@ -1589,7 +1591,7 @@ class TransferCommitteeMinutes(models.Model):
 
                 f'<a href="#" data-oe-model="res.partner" data-oe-id="{p.id}">@{p.name}</a>'
 
-                for p in rec.signature_line_ids.mapped('user_id.partner_id')
+                for p in rec.signature_line_ids.sudo().mapped('user_id.partner_id')
 
             ])
 
@@ -2487,7 +2489,7 @@ class TransferCommitteeMinutes(models.Model):
 
                 pending_details = ", ".join(
 
-                    "%s (%s)" % (l.role_label, l.user_id.name or _("Unassigned")) for l in unsigned_mandatory
+                    "%s (%s)" % (l.role_label, (l.user_id.sudo().name if l.user_id else False) or _("Unassigned")) for l in unsigned_mandatory
 
                 ) if unsigned_mandatory else _("No signature lines initialized")
 
@@ -2854,7 +2856,7 @@ class TransferCommitteeSignature(models.Model):
 
     def _generate_digital_signature_badge(self):
 
-        name = self.user_id.name or "Committee Member"
+        name = (self.user_id.sudo().name if self.user_id else False) or "Committee Member"
 
         role = self.role_label or self.role_type or "Committee Member"
 
@@ -2892,13 +2894,15 @@ class TransferCommitteeSignature(models.Model):
 
                 if line.user_id and line.user_id != self.env.user:
 
+                    line_user_name = line.user_id.sudo().name
+
                     raise UserError(_(
 
                         "Unauthorized Signature Error: The signature line for '%s' is strictly assigned to '%s'. "
 
                         "You are logged in as '%s'. Only '%s' can digitally sign this line."
 
-                    ) % (line.role_label, line.user_id.name, self.env.user.name, line.user_id.name))
+                    ) % (line.role_label, line_user_name, self.env.user.name, line_user_name))
 
 
 
@@ -2946,7 +2950,7 @@ class TransferCommitteeSignature(models.Model):
 
                     line.minutes_id.sudo().message_post(
 
-                        body=_("Digital signature recorded for %s (%s).") % (line.role_label, line.user_id.name),
+                        body=_("Digital signature recorded for %s (%s).") % (line.role_label, line.user_id.sudo().name if line.user_id else ''),
 
                         message_type='comment',
 
@@ -3004,13 +3008,15 @@ class TransferCommitteeSignature(models.Model):
 
         if self.user_id != self.env.user and not self.env.su:
 
+            user_name = self.user_id.sudo().name if self.user_id else ''
+
             raise UserError(_(
 
                 "Unauthorized Signature Access: The signature line for '%s' is strictly designated for '%s'. "
 
                 "You are currently logged in as '%s'. Only '%s' can digitally sign this line."
 
-            ) % (self.role_label, self.user_id.name, self.env.user.name, self.user_id.name))
+            ) % (self.role_label, user_name, self.env.user.name, user_name))
 
         return {
             'name': _('Committee Digital Signature - %s') % (self.role_label or 'Sign'),

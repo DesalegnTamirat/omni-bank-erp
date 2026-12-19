@@ -1442,6 +1442,55 @@
     border-color: #15803d !important;
 }
 
+/* Official Bunna Corporate Palette for Adjustment Action Buttons */
+.bunna-payroll-adjustment-list .o_control_panel_main_buttons .bunna-btn-green,
+.o_action_manager:has(.bunna-payroll-adjustment-list) .o_control_panel_main_buttons .bunna-btn-green {
+    background: #425727 !important;
+    border-color: #425727 !important;
+    color: #ffffff !important;
+}
+.bunna-payroll-adjustment-list .o_control_panel_main_buttons .bunna-btn-green:hover,
+.o_action_manager:has(.bunna-payroll-adjustment-list) .o_control_panel_main_buttons .bunna-btn-green:hover {
+    background: #33451d !important;
+    border-color: #33451d !important;
+}
+
+.bunna-payroll-adjustment-list .o_control_panel_main_buttons .bunna-btn-copper,
+.o_action_manager:has(.bunna-payroll-adjustment-list) .o_control_panel_main_buttons .bunna-btn-copper {
+    background: #c17540 !important;
+    border-color: #c17540 !important;
+    color: #ffffff !important;
+}
+.bunna-payroll-adjustment-list .o_control_panel_main_buttons .bunna-btn-copper:hover,
+.o_action_manager:has(.bunna-payroll-adjustment-list) .o_control_panel_main_buttons .bunna-btn-copper:hover {
+    background: #a56131 !important;
+    border-color: #a56131 !important;
+}
+
+.bunna-payroll-adjustment-list .o_control_panel_main_buttons .bunna-btn-olive,
+.o_action_manager:has(.bunna-payroll-adjustment-list) .o_control_panel_main_buttons .bunna-btn-olive {
+    background: #726732 !important;
+    border-color: #726732 !important;
+    color: #ffffff !important;
+}
+.bunna-payroll-adjustment-list .o_control_panel_main_buttons .bunna-btn-olive:hover,
+.o_action_manager:has(.bunna-payroll-adjustment-list) .o_control_panel_main_buttons .bunna-btn-olive:hover {
+    background: #5b5226 !important;
+    border-color: #5b5226 !important;
+}
+
+.bunna-payroll-adjustment-list .o_control_panel_main_buttons .bunna-btn-slate,
+.o_action_manager:has(.bunna-payroll-adjustment-list) .o_control_panel_main_buttons .bunna-btn-slate {
+    background: #1d2b32 !important;
+    border-color: #1d2b32 !important;
+    color: #ffffff !important;
+}
+.bunna-payroll-adjustment-list .o_control_panel_main_buttons .bunna-btn-slate:hover,
+.o_action_manager:has(.bunna-payroll-adjustment-list) .o_control_panel_main_buttons .bunna-btn-slate:hover {
+    background: #131e23 !important;
+    border-color: #131e23 !important;
+}
+
 /* =============================================================
    Branch Transfers & Intersol Balancing Hub Styles
    ============================================================= */

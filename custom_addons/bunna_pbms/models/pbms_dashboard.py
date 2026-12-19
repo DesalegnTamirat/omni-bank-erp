@@ -22,7 +22,6 @@ class PbmsDashboard(models.AbstractModel):
         return copy.deepcopy(data)
 
     @api.model
-    @tools.ormcache("self.env.uid", "cycle_id")
     def _get_dashboard_data_cached(self, cycle_id=0):
         actual_cycle_id = cycle_id if cycle_id else None
         cycles = self.env["pbms.planning.cycle"].search_read(
@@ -39,8 +38,8 @@ class PbmsDashboard(models.AbstractModel):
                 CatDef = self.env["pbms.planning.category.definition"].sudo()
                 cat_defs = CatDef.search([("active", "=", True)], order="sequence, id")
                 dynamic_labels = {c.code: c.name for c in cat_defs}
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("Ignoring dynamic category definition lookup error: %s", err)
         category_labels = dict(self.env["pbms.planning.category"]._fields["category"].selection)
         category_labels.update(dynamic_labels)
 
@@ -66,6 +65,7 @@ class PbmsDashboard(models.AbstractModel):
                     ("active", "=", True),
                     ("category", "in", allowed_cats),
                     ("is_consolidated_ho_plan", "=", False),
+                    ("line_ids", "!=", False),
                 ]
                 user = self.env.user
                 is_ho_only = (

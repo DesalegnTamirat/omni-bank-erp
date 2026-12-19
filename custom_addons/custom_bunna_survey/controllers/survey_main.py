@@ -1,7 +1,11 @@
+import logging
+
 from werkzeug.exceptions import Forbidden
 
 from odoo import fields, http
 from odoo.http import request
+
+_logger = logging.getLogger(__name__)
 
 from odoo.addons.survey.controllers.main import Survey
 
@@ -78,13 +82,33 @@ class SurveyBunna(Survey):
         if (
             not answer_token
             and survey_sudo
+            and survey_sudo._bunna_is_anonymous()
+            and survey_sudo.access_mode == 'token'
+            and not request.env.user._is_public()
+        ):
+            part = request.env['bunna.survey.participation'].sudo().search([
+                ('survey_id', '=', survey_sudo.id),
+                '|', ('user_id', '=', request.env.user.id),
+                ('employee_id.user_id', '=', request.env.user.id),
+            ], limit=1)
+            if part and not (survey_sudo.bunna_response_limit == 'one' and part.state == 'completed'):
+                anon_ui = request.env['survey.user_input'].sudo().create({
+                    'survey_id': survey_sudo.id,
+                    'test_entry': False,
+                })
+                answer_token = anon_ui.access_token
+
+        if (
+            not answer_token
+            and survey_sudo
             and not survey_sudo._bunna_is_anonymous()
             and not request.env.user._is_public()
             and request.env.user.partner_id
         ):
             existing = request.env['survey.user_input'].sudo().search([
                 ('survey_id', '=', survey_sudo.id),
-                ('partner_id', '=', request.env.user.partner_id.id),
+                '|', ('partner_id', '=', request.env.user.partner_id.id),
+                ('bunna_employee_id.user_id', '=', request.env.user.id),
                 ('state', 'in', ('new', 'in_progress')),
                 ('test_entry', '=', False),
             ], order='write_date desc, id desc', limit=1)
@@ -98,11 +122,49 @@ class SurveyBunna(Survey):
             if existing:
                 answer_token = existing.access_token
 
+        if survey_sudo:
+            survey_sudo._bunna_ensure_default_section()
         res = super().survey_start(survey_token, answer_token=answer_token, email=email, **post)
         if survey_sudo and survey_sudo._bunna_is_anonymous() and not request.env.user._is_public():
             request.env['bunna.survey.participation'].sudo().mark_employee_state(
                 survey_sudo, request.env.user, 'in_progress')
         return res
+
+    @http.route()
+    def survey_submit(self, *args, **kwargs):
+        answer_token = kwargs.get('answer_token')
+        if answer_token is None and len(args) >= 2:
+            answer_token = args[1]
+        answer_before = None
+        if answer_token:
+            answer_before = self.env['survey.user_input'].sudo().search(
+                [('access_token', '=', answer_token)], limit=1)
+        was_done = bool(answer_before and answer_before.state == 'done')
+        res = super().survey_submit(*args, **kwargs)
+        try:
+            answer_after = None
+            if answer_token:
+                answer_after = self.env['survey.user_input'].sudo().search(
+                    [('access_token', '=', answer_token)], limit=1)
+            survey_sudo = answer_after.survey_id if answer_after else None
+            if (survey_sudo and survey_sudo._bunna_is_anonymous()
+                    and not request.env.user._is_public()):
+                if (answer_after and answer_after.state == 'done' and not was_done
+                        and not answer_after.test_entry):
+                    self.env['bunna.survey.participation'].sudo().mark_employee_state(
+                        survey_sudo, request.env.user, 'completed')
+        except Exception as exc:
+            _logger.warning("Failed to update participation on submit: %s", exc)
+        return res
+
+    @http.route()
+    def survey_test(self, survey_token, **kwargs):
+        survey_sudo = request.env['survey.survey'].sudo().search(
+            [('access_token', '=', survey_token)], limit=1)
+        if survey_sudo:
+            # 'One page per section' with no section would show "survey is empty" on TEST.
+            survey_sudo._bunna_ensure_default_section()
+        return super().survey_test(survey_token, **kwargs)
 
     @http.route()
     def survey_report(self, survey, answer_token=None, **post):

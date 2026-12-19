@@ -111,28 +111,37 @@ class ResUsers(models.Model):
                 if hasattr(user, "employee_id") and user.employee_id and user.employee_id.job_id:
                     u_domain = ["|", ("job_id", "=", user.employee_id.job_id.id)] + u_domain
 
-                # Check for bank-wide 'all' level allow assignment
+                # Dynamic assignments for bank-wide/downstream review roles (e.g. Committee, HO Reviewer,
+                # CEO, People Solutions, CPCO, SPPMD) must NOT turn every operating unit into the user's
+                # own home operating units in `_pbms_operating_unit_ids()`.
+                own_unit_assign_domain = [
+                    "|", ("role_id.code", "in", ("role_branch_planner", "role_pbms_manager")),
+                    "|", ("privilege_id.action_type", "in", ("view", "create", "edit", "submit")),
+                         ("privilege_ids.action_type", "in", ("view", "create", "edit", "submit")),
+                ]
+
+                # Check for bank-wide 'all' level allow assignment (own-unit / admin scope only)
                 all_level_count = Assignment.search_count([
                     ("active", "=", True),
                     ("grant_type", "=", "allow"),
                     ("org_level", "=", "all"),
-                ] + u_domain)
+                ] + own_unit_assign_domain + u_domain)
                 if all_level_count:
                     denied_units = Assignment.search([
                         ("active", "=", True),
                         ("grant_type", "=", "deny"),
                         ("org_unit_id", "!=", False),
-                    ] + u_domain).mapped("org_unit_id")
+                    ] + own_unit_assign_domain + u_domain).mapped("org_unit_id")
                     all_ous = self.env["operating.unit"].sudo().search([])
                     if denied_units:
                         all_ous -= denied_units
                     return all_ous.ids
 
-                # Specific assignments (HO, District, Branch, or Specific Unit)
+                # Specific assignments (HO, District, Branch, or Specific Unit) for own-unit planning
                 dyn_assigns = Assignment.search([
                     ("active", "=", True),
                     ("grant_type", "=", "allow"),
-                ] + u_domain)
+                ] + own_unit_assign_domain + u_domain)
                 dyn_unit_ids = set()
                 for da in dyn_assigns:
                     if da.org_unit_id:
@@ -247,7 +256,8 @@ class ResUsers(models.Model):
         has_subordinates = bool(emp and self.env["hr.employee"].sudo().search([("parent_id", "=", emp.id)], limit=1))
 
         is_pure_chief = (
-            user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief()
+            user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief() or user._pbms_is_deputy_chief()
+            or user._pbms_is_deputy_chief()
         ) and not user.has_group("bunna_pbms.group_pbms_district_reviewer")
 
         if is_pure_chief:
@@ -328,7 +338,8 @@ class ResUsers(models.Model):
             child_units -= set(own_managed_units.ids)
 
             # For pure Respective Chief (not District Reviewer), return manager-scoped units strictly
-            if (user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief()) and not user.has_group("bunna_pbms.group_pbms_district_reviewer"):
+            if (user.has_group("bunna_pbms.group_pbms_respective_chief") or user._pbms_is_respective_chief() or user._pbms_is_deputy_chief()
+                    or user._pbms_is_deputy_chief()) and not user.has_group("bunna_pbms.group_pbms_district_reviewer"):
                 return list(child_units)
         else:
             child_units = set()
@@ -387,7 +398,7 @@ class ResUsers(models.Model):
                 chief_assigns = Assignment.sudo().search([
                     ("active", "=", True),
                     ("grant_type", "=", "allow"),
-                    "|", ("role_id.code", "=", "role_respective_chief"),
+                    "|", ("role_id.code", "in", ("role_respective_chief", "role_pbms_deputy_chief")),
                          ("privilege_id.action_type", "=", "chief_approve"),
                 ] + u_domain)
                 for ca in chief_assigns:
@@ -395,8 +406,8 @@ class ResUsers(models.Model):
                         return self.env["operating.unit"].sudo().search([]).ids
                     elif ca.org_unit_id:
                         accessible.add(ca.org_unit_id.id)
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
 
         emp = self.employee_id or (self.employee_ids and self.employee_ids[0])
         if not emp:
@@ -480,6 +491,23 @@ class ResUsers(models.Model):
         """Drop cached access data (called when users / groups / config change)."""
         self.env.registry.clear_cache()
 
+    @api.model
+    def _pbms_refresh_active_plan_routing(self):
+        """Recompute stored plan_manager_id / respective_chief_id on non-finalized plans after HR/group changes."""
+        if self.env.context.get("skip_routing_refresh") or not _safe_table_exists(self.env, "pbms.planning.category"):
+            return
+        try:
+            Plan = self.env["pbms.planning.category"].sudo().with_context(skip_routing_refresh=True)
+            if hasattr(Plan, "_compute_plan_routing_users"):
+                active_plans = Plan.search([
+                    ("active", "=", True),
+                    ("state", "not in", ("approved", "rejected", "closed")),
+                ])
+                if active_plans:
+                    active_plans._compute_plan_routing_users()
+        except Exception as err:
+            _logger.debug("Skipping PBMS routing refresh: %s", err)
+
     def write(self, vals):
         res = super().write(vals)
         watched = {
@@ -488,6 +516,8 @@ class ResUsers(models.Model):
         }
         if watched & set(vals):
             self._pbms_clear_access_caches()
+        if {"group_ids", "groups_id", "all_group_ids", "active", "employee_id", "employee_ids"} & set(vals):
+            self._pbms_refresh_active_plan_routing()
         return res
 
     @tools.ormcache("self.id", "role_code")
@@ -511,8 +541,8 @@ class ResUsers(models.Model):
                     user_domain = ["|", ("job_id", "=", user_job_id)] + user_domain
                 if Assignment.sudo().search_count(domain + user_domain):
                     return True
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
 
         if _safe_table_exists(self.env, "pbms.role.definition"):
             try:
@@ -523,8 +553,8 @@ class ResUsers(models.Model):
                     ("group_ids", "in", user_group_ids),
                 ]):
                     return True
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
         return False
 
     def _pbms_has_dynamic_privilege(self, action_or_privilege, category=False):
@@ -596,8 +626,8 @@ class ResUsers(models.Model):
                     if aa.category_ids and category and not any(c.code == category for c in aa.category_ids):
                         continue
                     return True
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
 
         # Role-based privilege check (roles linked to user's security groups)
         if user_group_ids and _safe_table_exists(self.env, "pbms.role.definition"):
@@ -617,8 +647,8 @@ class ResUsers(models.Model):
                     if r.category_ids and category and not any(c.code == category for c in r.category_ids):
                         continue
                     return True
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
 
         return False
 
@@ -642,8 +672,8 @@ class ResUsers(models.Model):
                 ] + u_domain
                 if self.env["pbms.privilege.assignment"].sudo().search_count(deny_domain):
                     return False
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
 
         pbms_group_xmlids = (
             "bunna_pbms.group_pbms_branch_user",
@@ -652,6 +682,7 @@ class ResUsers(models.Model):
             "bunna_pbms.group_pbms_approver",
             "bunna_pbms.group_pbms_budget_hiring_committee",
             "bunna_pbms.group_pbms_respective_chief",
+            "bunna_pbms.group_pbms_deputy_chief",
             "bunna_pbms.group_pbms_ceo",
             "bunna_pbms.group_pbms_people_solutions",
             "bunna_pbms.group_pbms_cpco",
@@ -670,8 +701,8 @@ class ResUsers(models.Model):
                     ("grant_type", "=", "allow"),
                 ] + u_domain):
                     return True
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
         return False
 
     @tools.ormcache("self.id")
@@ -746,8 +777,8 @@ class ResUsers(models.Model):
             mgr_grp_id = self.env["ir.model.data"]._xmlid_to_res_id("hr_employee_custom.group_manager_operating_unit", raise_if_not_found=False)
             if mgr_grp_id and mgr_grp_id in super(ResUsersPbms, user)._get_group_ids():
                 return True
-        except Exception:
-            pass
+        except Exception as err:
+            _logger.debug("PBMS access helper fallback: %s", err)
         emp_ids = []
         if user.employee_id:
             emp_ids.append(user.employee_id.id)
@@ -766,15 +797,47 @@ class ResUsers(models.Model):
     def _pbms_branch_user_group_id(self):
         return self.env["ir.model.data"]._xmlid_to_res_id("bunna_pbms.group_pbms_branch_user", raise_if_not_found=False)
 
+    @tools.ormcache()
+    def _pbms_deputy_chief_group_id(self):
+        return self.env["ir.model.data"]._xmlid_to_res_id("bunna_pbms.group_pbms_deputy_chief", raise_if_not_found=False)
+
+    @tools.ormcache("self.id", "base_group_ids")
+    def _pbms_has_deputy_group_via_assignment_cached(self, base_group_ids):
+        if not _safe_table_exists(self.env, "pbms.privilege.assignment"):
+            return False
+        user_sudo = self.sudo()
+        job_id = user_sudo.employee_id.sudo().job_id.id if user_sudo.employee_id and user_sudo.employee_id.job_id else False
+        target_domain = ["|", ("user_id", "=", self.id), ("group_id", "in", list(base_group_ids))]
+        if job_id:
+            target_domain = ["|", ("job_id", "=", job_id)] + target_domain
+        deputy_role_or_privilege = [
+            "|",
+            ("role_id.code", "=", "role_pbms_deputy_chief"),
+            "|",
+            ("privilege_id.action_type", "=", "deputy_chief_approve"),
+            ("privilege_ids.action_type", "=", "deputy_chief_approve"),
+        ]
+        return bool(self.env["pbms.privilege.assignment"].sudo().search_count([
+            ("active", "=", True),
+            ("grant_type", "=", "allow"),
+        ] + deputy_role_or_privilege + target_domain))
+
     def _get_group_ids(self):
-        group_ids = super()._get_group_ids()
+        group_ids = tuple(super()._get_group_ids())
         try:
+            virtual_group_ids = []
             if self._pbms_is_operating_unit_manager():
                 branch_grp_id = self._pbms_branch_user_group_id()
                 if branch_grp_id and branch_grp_id not in group_ids:
-                    return tuple(group_ids) + (branch_grp_id,)
-        except Exception:
-            pass
+                    virtual_group_ids.append(branch_grp_id)
+            deputy_group_id = self._pbms_deputy_chief_group_id()
+            if deputy_group_id and deputy_group_id not in group_ids:
+                if self._pbms_has_deputy_group_via_assignment_cached(group_ids):
+                    virtual_group_ids.append(deputy_group_id)
+            if virtual_group_ids:
+                return group_ids + tuple(virtual_group_ids)
+        except Exception as err:
+            _logger.debug("PBMS access helper fallback: %s", err)
         return group_ids
 
     def has_group(self, group_ext_id: str) -> bool:
@@ -782,6 +845,8 @@ class ResUsers(models.Model):
             return True
         if group_ext_id in ("bunna_pbms.group_pbms_branch_user", "bunna_pbms.group_pbms_user"):
             return self._pbms_is_operating_unit_manager()
+        if group_ext_id == "bunna_pbms.group_pbms_deputy_chief":
+            return self._pbms_is_deputy_chief()
         return False
 
     @tools.ormcache("self.id")
@@ -804,10 +869,15 @@ class ResUsers(models.Model):
     def _compute_all_group_ids(self):
         super()._compute_all_group_ids()
         branch_group = self.env.ref("bunna_pbms.group_pbms_branch_user", raise_if_not_found=False)
-        if branch_group:
-            for user in self:
-                if user._pbms_is_operating_unit_manager() and branch_group not in user.all_group_ids:
-                    user.all_group_ids = user.all_group_ids | branch_group
+        deputy_group = self.env.ref("bunna_pbms.group_pbms_deputy_chief", raise_if_not_found=False)
+        for user in self:
+            extra_groups = self.env["res.groups"]
+            if branch_group and user._pbms_is_operating_unit_manager():
+                extra_groups |= branch_group
+            if deputy_group and user._pbms_is_deputy_chief():
+                extra_groups |= deputy_group
+            if extra_groups and not extra_groups <= user.all_group_ids:
+                user.all_group_ids = user.all_group_ids | extra_groups
 
     @api.model
     def _sync_all_ou_managers_branch_group(self):
@@ -842,7 +912,8 @@ class ResUsers(models.Model):
     def init(self):
         super().init()
         try:
-            self._sync_all_ou_managers_branch_group()
+            with self.env.cr.savepoint():
+                self._sync_all_ou_managers_branch_group()
         except Exception as e:
             _logger.warning("Error running _sync_all_ou_managers_branch_group during init: %s", e)
 
@@ -873,6 +944,19 @@ class ResUsers(models.Model):
         return self._pbms_is_config_ceo()
 
     @tools.ormcache("self.id")
+    def _pbms_is_deputy_chief(self):
+        if not self:
+            return False
+        # Avoid calling has_group() here: its Deputy fallback calls this helper.
+        deputy_group_id = self.env["ir.model.data"]._xmlid_to_res_id(
+            "bunna_pbms.group_pbms_deputy_chief", raise_if_not_found=False
+        )
+        # _get_group_ids adds the group for active user/group/job role assignments
+        # without calling this helper, so both menu checks and role checks share one resolution.
+        effective_group_ids = self._get_group_ids()
+        return bool(deputy_group_id and deputy_group_id in effective_group_ids)
+
+    @tools.ormcache("self.id")
     def _pbms_is_respective_chief(self):
         if not self:
             return False
@@ -883,6 +967,29 @@ class ResUsers(models.Model):
             or self.has_group("base.group_system")
             or self._pbms_has_dynamic_role("role_respective_chief")
             or self._pbms_has_dynamic_privilege("chief_approve")
+        )
+
+    @tools.ormcache("self.id")
+    def _pbms_is_actual_chief(self):
+        """Return True only when user truly holds Respective Chief / CEO privilege (not mere system/admin fallback)."""
+        if not self:
+            return False
+        return (
+            self.has_group("bunna_pbms.group_pbms_respective_chief")
+            or self.has_group("bunna_pbms.group_pbms_ceo")
+            or self._pbms_has_dynamic_role("role_respective_chief")
+        )
+
+    @tools.ormcache("self.id")
+    def _pbms_is_non_ceo_chief(self):
+        """Return True when user holds PBMS Respective Chief role directly and is not CEO."""
+        if not self:
+            return False
+        if self.has_group("bunna_pbms.group_pbms_ceo") or self._pbms_has_dynamic_role("role_ceo"):
+            return False
+        return (
+            self.has_group("bunna_pbms.group_pbms_respective_chief")
+            or self._pbms_has_dynamic_role("role_respective_chief")
         )
 
     @tools.ormcache("self.id")
@@ -972,8 +1079,7 @@ class ResUsers(models.Model):
                 "loan_outstanding": "loan_reviewer_user_ids",
                 "initiative_budget": "initiative_reviewer_user_ids",
             }
-            cfg = Config.sudo().search([], limit=1)
-            if cfg:
+            for cfg in Config.sudo().search([]):
                 for cat, fname in field_map.items():
                     if hasattr(cfg, fname) and cfg[fname]:
                         if self.id in cfg[fname].ids:
@@ -1004,7 +1110,8 @@ class ResUsers(models.Model):
         ho_group = self.env.ref("bunna_pbms.group_pbms_ho_reviewer", raise_if_not_found=False)
         if ho_group:
             all_ho_users = self.env["res.users"].sudo().search([
-                ("group_ids" if hasattr(self, "group_ids") else "groups_id", "in", [ho_group.id])
+                ("active", "=", True),
+                ("group_ids" if hasattr(self, "group_ids") else "groups_id", "in", [ho_group.id]),
             ])
             for cat in all_cats:
                 if cat in ho_cats:
@@ -1065,8 +1172,8 @@ class ResUsers(models.Model):
                 active_defs = CatDef.sudo().search([("active", "=", True)])
                 if active_defs:
                     all_cats = list(dict.fromkeys(active_defs.mapped("code") + all_cats))
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
         # Administrator, SPPMD Approver, System Admin, or CEO: Bank-wide access to all categories
         if (
             self._pbms_is_sppmd_admin()
@@ -1082,7 +1189,7 @@ class ResUsers(models.Model):
         is_cpco = self.has_group("bunna_pbms.group_pbms_cpco")
         is_operations = self.has_group("bunna_pbms.group_pbms_people_operations")
         is_bhc = self._pbms_is_budget_hiring_committee() or self.has_group("bunna_pbms.group_pbms_budget_hiring_committee")
-        is_chief = self._pbms_is_respective_chief() or self.has_group("bunna_pbms.group_pbms_respective_chief")
+        is_chief = self._pbms_is_respective_chief() or self.has_group("bunna_pbms.group_pbms_respective_chief") or self._pbms_is_deputy_chief()
         is_ho = self._pbms_is_ho_reviewer() or self.has_group("bunna_pbms.group_pbms_ho_reviewer")
         is_district = self._pbms_is_district_reviewer() or self.has_group("bunna_pbms.group_pbms_district_reviewer")
 
@@ -1090,9 +1197,9 @@ class ResUsers(models.Model):
         if (is_solutions or is_cpco or is_operations) and not (is_chief or is_ho or is_bhc or is_district):
             return ["manpower", "general_expense", "fixed_asset", "credit_portfolio", "initiative_budget"]
 
-        # Budget Hiring Committee (Manpower, Fixed Asset, Initiative Budget)
+        # Budget Hiring Committee (Manpower, Fixed Asset, General Expense, Initiative Budget)
         if is_bhc and not (is_chief or is_ho or is_district):
-            return ["manpower", "fixed_asset", "initiative_budget"]
+            return ["manpower", "fixed_asset", "general_expense", "initiative_budget"]
 
         # Respective Chiefs (who are not HO reviewers or admins): head office categories + workforce
         if is_chief and not (is_ho or is_district):
@@ -1109,8 +1216,8 @@ class ResUsers(models.Model):
                         for (cat,) in self.env.cr.fetchall():
                             if cat:
                                 chief_cats.add(cat)
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS access helper fallback: %s", err)
             return [c for c in all_cats if c in chief_cats]
 
         # Head Office Functional Reviewer
@@ -1129,8 +1236,8 @@ class ResUsers(models.Model):
                         for (cat,) in self.env.cr.fetchall():
                             if cat:
                                 ho_cats.add(cat)
-                except Exception:
-                    pass
+                except Exception as err:
+                    _logger.debug("PBMS access helper fallback: %s", err)
 
             if ho_cats:
                 return [c for c in all_cats if c in ho_cats]
@@ -1197,6 +1304,13 @@ class ResUsers(models.Model):
             return [(1, "=", 1)]
 
         user_ou_ids = set(self._pbms_operating_unit_ids()) | set(self._pbms_child_operating_unit_ids())
+        if category == "initiative_budget" and (
+            self._pbms_is_respective_chief()
+            or self.has_group("bunna_pbms.group_pbms_respective_chief")
+            or self._pbms_is_deputy_chief()
+            or self.has_group("bunna_pbms.group_pbms_deputy_chief")
+        ):
+            user_ou_ids |= set(self._pbms_chief_scope_unit_ids())
         enabled_ou_ids = [
             ou_id for ou_id in user_ou_ids
             if Config.is_category_enabled(category, ou_id)
@@ -1310,6 +1424,8 @@ class HrEmployeePbmsCache(models.Model):
         if {"parent_id", "user_id", "department_id", "operating_unit_id",
             "default_operating_unit_id", "operating_unit_ids", "active"} & set(vals):
             self.env.registry.clear_cache()
+        if {"parent_id", "user_id", "active"} & set(vals):
+            self.env["res.users"]._pbms_refresh_active_plan_routing()
         return res
 
     def _ensure_ou_manager_branch_group(self):
@@ -1387,6 +1503,7 @@ class IrUiMenu(models.Model):
                 or user.has_group("bunna_pbms.group_pbms_ho_reviewer")
                 or user.has_group("bunna_pbms.group_pbms_ceo")
                 or user.has_group("bunna_pbms.group_pbms_respective_chief")
+                or user.has_group("bunna_pbms.group_pbms_deputy_chief")
                 or user.has_group("bunna_pbms.group_pbms_people_solutions")
                 or user.has_group("bunna_pbms.group_pbms_cpco")
                 or user.has_group("bunna_pbms.group_pbms_people_operations")
@@ -1405,11 +1522,14 @@ class IrUiMenu(models.Model):
             or user.has_group("bunna_pbms.group_pbms_people_operations")
             or user.has_group("bunna_pbms.group_pbms_ceo")
         )
-        is_chief = bool(user._pbms_is_respective_chief() or user.has_group("bunna_pbms.group_pbms_respective_chief"))
+        is_chief = bool(
+            user._pbms_is_respective_chief()
+            or user.has_group("bunna_pbms.group_pbms_respective_chief")
+            or user._pbms_is_deputy_chief()
+        )
         has_bhc_role = bool(user.has_group("bunna_pbms.group_pbms_budget_hiring_committee"))
 
-        allowed_cats = set(user._pbms_allowed_categories()) if hasattr(user, "_pbms_allowed_categories") else set()
-        is_ho = bool(user.has_group("bunna_pbms.group_pbms_ho_reviewer"))
+        is_ho = bool(user.has_group("bunna_pbms.group_pbms_ho_reviewer") or user._pbms_is_ho_reviewer())
 
         menu_xmlid_to_key = {
             "bunna_pbms.menu_pbms_review_retail": "deposit",
@@ -1434,13 +1554,14 @@ class IrUiMenu(models.Model):
                 MenuConfig = self.env["pbms.review.menu.config"]
                 for cfg in MenuConfig.sudo().search([]):
                     dynamic_configs[cfg.menu_key] = cfg
-            except Exception:
-                pass
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
 
         menu_category_map = {
             "bunna_pbms.menu_pbms_review_retail": {"deposit"},
             "bunna_pbms.menu_pbms_review_retail_customer": {"customer_base"},
             "bunna_pbms.menu_pbms_review_workforce": {"manpower"},
+            "bunna_pbms.menu_pbms_review_exceptional_workforce": {"manpower"},
             "bunna_pbms.menu_pbms_review_fx": {"fx"},
             "bunna_pbms.menu_pbms_review_digital": {"digital_banking"},
             "bunna_pbms.menu_pbms_review_expense": {"general_expense"},
@@ -1478,17 +1599,16 @@ class IrUiMenu(models.Model):
                 continue
 
             allowed = False
-            # HO Reviewer: must be authorized for that category
-            if is_ho and cats and (cats & allowed_cats):
+            # HO Reviewer: allow all planning category review menus (matches DEFAULT_MENU_GROUPS)
+            if is_ho and cats:
                 allowed = True
             elif is_district:
                 allowed = True
-            elif is_chief and xmlid in (
-                "bunna_pbms.menu_pbms_review_workforce",
-            ):
+            elif is_chief and cats:
                 allowed = True
             elif has_bhc_role and xmlid in (
                 "bunna_pbms.menu_pbms_review_workforce",
+                "bunna_pbms.menu_pbms_review_expense",
                 "bunna_pbms.menu_pbms_review_fixed_asset",
                 "bunna_pbms.menu_pbms_review_initiative_budget",
             ):
@@ -1526,16 +1646,16 @@ class IrActionsActWindow(models.Model):
                 eval_ctx = tools.safe_eval.safe_eval(ctx)
                 if isinstance(eval_ctx, dict):
                     eval_ctx["search_default_group_by_line_type"] = 1
-                    eval_ctx["search_default_group_district"] = 2
-                    eval_ctx["search_default_group_by_branch"] = 3
+                    eval_ctx["search_default_group_by_branch"] = 2
+                    eval_ctx.pop("search_default_group_district", None)
                     result["context"] = repr(eval_ctx)
             except Exception as e:
                 _logger.warning("Failed adjusting action context for pbms line view: %s", e)
         elif isinstance(ctx, dict) and ("group_by_branch" in ctx or "group_by_line_type" in ctx or "group_district" in ctx):
             new_ctx = dict(ctx)
             new_ctx["search_default_group_by_line_type"] = 1
-            new_ctx["search_default_group_district"] = 2
-            new_ctx["search_default_group_by_branch"] = 3
+            new_ctx["search_default_group_by_branch"] = 2
+            new_ctx.pop("search_default_group_district", None)
             result["context"] = new_ctx
 
         return result

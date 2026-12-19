@@ -1,6 +1,7 @@
 import { registry } from "@web/core/registry";
 import { _t } from "@web/core/l10n/translation";
 import { rpc } from "@web/core/network/rpc";
+import { user } from "@web/core/user";
 
 export const escalationPopupService = {
     dependencies: ["notification", "action", "bus_service"],
@@ -13,8 +14,12 @@ export const escalationPopupService = {
             if (typeof Notification === "undefined" || Notification.permission !== "granted") {
                 return;
             }
-            const title = `${item.escalated_by_name || _t("Bunna Helpdesk")} — ${item.ticket_number || ""}`;
+            const prio = String(item.priority || "1");
+            const isHighPriority = prio === "2" || prio === "3";
+            const prioPrefix = prio === "3" ? `[${_t("VERY HIGH PRIORITY")}] ` : (prio === "2" ? `[${_t("HIGH PRIORITY")}] ` : "");
+            const title = `${prioPrefix}${item.escalated_by_name || _t("Bunna Helpdesk")} — ${item.ticket_number || ""}`;
             const body = [
+                `${_t("Priority")}: ${item.priority_label || prio}`,
                 `${_t("Escalated to you")}: ${item.escalation_level_name || ""}`,
                 item.ticket_name ? `${_t("Ticket")}: ${item.ticket_name}` : "",
                 item.customer_name ? `${_t("Customer")}: ${item.customer_name}` : "",
@@ -30,6 +35,7 @@ export const escalationPopupService = {
                         icon,
                         tag,
                         renotify: true,
+                        requireInteraction: isHighPriority,
                         data: { model: "helpdesk.ticket", res_id: item.ticket_id },
                     });
                     return;
@@ -37,7 +43,12 @@ export const escalationPopupService = {
             } catch (_) {}
 
             try {
-                const osNotif = new Notification(title, { body, icon, tag });
+                const osNotif = new Notification(title, {
+                    body,
+                    icon,
+                    tag,
+                    requireInteraction: isHighPriority,
+                });
                 osNotif.onclick = () => {
                     window.focus();
                     osNotif.close();
@@ -79,14 +90,31 @@ export const escalationPopupService = {
             try {
                 const popups = await rpc("/bunna_helpdesk/get_pending_escalations", {});
                 if (popups && popups.length > 0) {
-                    for (const item of popups) {
+                    // Sort unread first, then highest priority first, then newest escalation first.
+                    const sortedPopups = [...popups].sort((a, b) => {
+                        const unreadDiff = (b.is_unread === false ? 0 : 1) - (a.is_unread === false ? 0 : 1);
+                        if (unreadDiff !== 0) return unreadDiff;
+                        const prioDiff = Number(b.priority || 1) - Number(a.priority || 1);
+                        if (prioDiff !== 0) return prioDiff;
+                        return String(b.escalation_date || "").localeCompare(String(a.escalation_date || ""));
+                    });
+                    // top_notifications.scss uses flex-direction: column-reverse, so adding in reverse
+                    // ensures the highest-priority unread notification renders first (at the top).
+                    for (const item of [...sortedPopups].reverse()) {
                         // Prevent duplicate notifications for same popup or active toast
                         if (shownPopupIds.has(item.id) || activeNotificationCloses.has(item.ticket_id)) {
                             continue;
                         }
                         shownPopupIds.add(item.id);
 
+                        const prio = String(item.priority || "1");
+                        const isHighPriority = prio === "2" || prio === "3";
+                        const prioBadge = prio === "3"
+                            ? `🔴 ${_t("VERY HIGH PRIORITY")}`
+                            : (prio === "2" ? `🟠 ${_t("HIGH PRIORITY")}` : `${item.priority_label || _t("Normal")}`);
+
                         const messageContent = [
+                            `⚡ Priority: ${prioBadge}`,
                             `📌 Ticket #: ${item.ticket_number}`,
                             `👤 Customer: ${item.customer_name} (${item.customer_phone})`,
                             `🏢 Unit: ${item.operating_unit_name || "Assigned Unit"}`,
@@ -98,9 +126,12 @@ export const escalationPopupService = {
 
                         let closeNotification = null;
                         closeNotification = notification.add(messageContent, {
-                            title: _t("🚨 Action Required: New Ticket Escalated to You!"),
-                            type: "warning",
+                            title: isHighPriority
+                                ? _t("🔴 High Priority Escalation Alert (Unread)")
+                                : _t("🚨 Action Required: New Ticket Escalated to You!"),
+                            type: isHighPriority ? "danger" : "warning",
                             sticky: true,
+                            className: "o_bunna_escalation_toast",
                             buttons: [
                                 {
                                     name: _t("Open Ticket"),
@@ -144,30 +175,41 @@ export const escalationPopupService = {
             }
         }
 
-        // Real-time bus notification trigger (guarded so WebSocket issues behind proxies never stall polling)
-        if (bus_service) {
+        // Only users with Helpdesk access need escalation alerts (avoids RPC load for everyone else)
+        async function init() {
+            let allowed = false;
             try {
-                bus_service.subscribe("bunna_helpdesk.ticket_escalated", () => {
-                    checkPendingEscalations();
+                allowed = await user.hasGroup("bunna_helpdesk.group_helpdesk_user_own");
+            } catch (_) {
+                allowed = false;
+            }
+            if (!allowed) {
+                return;
+            }
+
+            // Real-time bus notification trigger (replaces the old 15-second polling)
+            if (bus_service) {
+                try {
+                    bus_service.subscribe("bunna_helpdesk.ticket_escalated", () => {
+                        checkPendingEscalations();
+                    });
+                    bus_service.start();
+                } catch (_) {}
+            }
+
+            // Refresh when the browser tab regains focus (catches anything missed while hidden)
+            if (typeof document !== "undefined") {
+                document.addEventListener("visibilitychange", () => {
+                    if (document.visibilityState === "visible") {
+                        checkPendingEscalations();
+                    }
                 });
-                bus_service.start();
-            } catch (_) {}
+            }
+
+            // Initial check on page load
+            setTimeout(checkPendingEscalations, 1500);
         }
-
-        // Refresh immediately when the browser tab regains focus
-        if (typeof document !== "undefined") {
-            document.addEventListener("visibilitychange", () => {
-                if (document.visibilityState === "visible") {
-                    checkPendingEscalations();
-                }
-            });
-        }
-
-        // 1. Initial check when user opens desktop / PC web client
-        setTimeout(checkPendingEscalations, 1500);
-
-        // 2. Periodic background check every 15 seconds for live incoming escalations
-        setInterval(checkPendingEscalations, 15000);
+        init();
     },
 };
 

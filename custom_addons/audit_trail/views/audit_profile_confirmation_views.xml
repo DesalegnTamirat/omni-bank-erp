@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_audit_profile_confirmation_list" model="ir.ui.view">
+        <field name="name">audit.profile.confirmation.list</field>
+        <field name="model">audit.profile.confirmation</field>
+        <field name="arch" type="xml">
+            <list string="Employee Profile Confirmation Status" create="false" delete="false"
+                  decoration-success="status == 'confirmed'"
+                  decoration-warning="status == 'pending'"
+                  decoration-danger="status == 'discrepancy'">
+                <header>
+                    <button name="action_sync_employee_statuses"
+                            string="Sync Active Employees"
+                            type="object"
+                            class="btn-primary"
+                            groups="audit_trail.group_audit_manager"
+                            display="always"/>
+                    <button name="action_send_chat_reminder"
+                            string="Send Chat Reminder"
+                            type="object"
+                            class="btn-secondary"
+                            groups="audit_trail.group_audit_manager"/>
+                    <button name="action_resolve_and_notify_employee"
+                            string="Resolve &amp; Notify Employee"
+                            type="object"
+                            class="btn-success"
+                            groups="audit_trail.group_audit_manager"/>
+                </header>
+                <field name="cycle_number" string="Cycle"/>
+                <field name="employee_id"/>
+                <field name="department_id" optional="show"/>
+                <field name="operating_unit_snapshot" string="Operating Unit" optional="show"/>
+                <field name="job_title_snapshot" string="Job Position" optional="show"/>
+                <field name="salary_snapshot" string="Salary / Wage" optional="hide"/>
+                <field name="manager_snapshot" string="Manager" optional="show"/>
+                <field name="status" widget="badge"
+                       decoration-success="status == 'confirmed'"
+                       decoration-warning="status == 'pending'"
+                       decoration-danger="status == 'discrepancy'"/>
+                <field name="is_post_update" string="Post-Update" widget="boolean" optional="show"/>
+                <field name="confirmed_date" widget="datetime"/>
+                <field name="discrepancy_field_ids" widget="many2many_tags" optional="show"/>
+                <field name="discrepancy_notes" optional="show"/>
+                <field name="discrepancy_resolved" widget="boolean_toggle" optional="show" groups="audit_trail.group_audit_manager"/>
+                <field name="discrepancy_resolved" widget="boolean" optional="show" readonly="1" groups="!audit_trail.group_audit_manager"/>
+                <field name="resolved_date" widget="datetime" optional="hide"/>
+                <field name="last_notified_date" widget="datetime" optional="show"/>
+                <field name="notification_count" string="Reminders" optional="show"/>
+                <button name="action_send_chat_reminder"
+                        string="Send Chat Reminder"
+                        type="object"
+                        icon="fa-comments"
+                        class="btn-link"
+                        groups="audit_trail.group_audit_manager"
+                        invisible="status == 'confirmed'"/>
+                <button name="action_resolve_and_notify_employee"
+                        string="Resolve &amp; Notify Employee"
+                        type="object"
+                        icon="fa-check-circle"
+                        class="btn-success"
+                        groups="audit_trail.group_audit_manager"
+                        invisible="status != 'discrepancy'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_audit_profile_confirmation_form" model="ir.ui.view">
+        <field name="name">audit.profile.confirmation.form</field>
+        <field name="model">audit.profile.confirmation</field>
+        <field name="arch" type="xml">
+            <form string="Employee Profile Confirmation" create="false" delete="false">
+                <header>
+                    <button name="action_send_chat_reminder"
+                            string="Send Chat Reminder"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-comments"
+                            groups="audit_trail.group_audit_manager"
+                            invisible="status == 'confirmed'"/>
+                    <button name="action_resolve_and_notify_employee"
+                            string="Resolve &amp; Notify Employee"
+                            type="object"
+                            class="btn-success"
+                            icon="fa-check-circle"
+                            groups="audit_trail.group_audit_manager"
+                            invisible="status != 'discrepancy'"/>
+                    <field name="status" widget="statusbar" statusbar_visible="pending,confirmed,discrepancy"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Already Confirmed" bg_color="text-bg-success" invisible="status != 'confirmed'"/>
+                    <widget name="web_ribbon" title="Discrepancy Reported" bg_color="text-bg-danger" invisible="status != 'discrepancy'"/>
+                    <div class="alert alert-success d-flex align-items-center mb-3"
+                         role="status"
+                         invisible="status != 'confirmed'">
+                        <i class="fa fa-check-circle me-2 fa-lg"/>
+                        <div>
+                            <strong>Already Confirmed:</strong> Confirmed on
+                            <field name="confirmed_date" readonly="1" class="oe_inline fw-bold ms-1"/>
+                            for Validation Cycle #<field name="cycle_number" readonly="1" class="oe_inline fw-bold"/>.
+                        </div>
+                    </div>
+                    <group>
+                        <group string="Employee &amp; Validation Cycle">
+                            <field name="employee_id" readonly="1"/>
+                            <field name="user_id" readonly="1"/>
+                            <field name="cycle_number" readonly="1"/>
+                            <field name="confirmed_date" readonly="1"/>
+                            <field name="is_post_update" readonly="1"/>
+                        </group>
+                        <group string="Notification &amp; Resolution Tracking">
+                            <field name="last_notified_date" readonly="1"/>
+                            <field name="notification_count" readonly="1"/>
+                            <field name="discrepancy_resolved" readonly="status == 'confirmed'" groups="audit_trail.group_audit_manager"/>
+                            <field name="discrepancy_resolved" readonly="1" groups="!audit_trail.group_audit_manager"/>
+                            <field name="resolved_by" readonly="1" invisible="not resolved_by"/>
+                            <field name="resolved_date" readonly="1" invisible="not resolved_date"/>
+                        </group>
+                    </group>
+                    <group string="Validated Profile Snapshot">
+                        <group>
+                            <field name="job_title_snapshot" readonly="1"/>
+                            <field name="operating_unit_snapshot" readonly="1"/>
+                            <field name="department_snapshot" readonly="1"/>
+                            <field name="grade_level_snapshot" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="salary_snapshot" readonly="1"/>
+                            <field name="manager_snapshot" readonly="1"/>
+                            <field name="work_email_snapshot" readonly="1"/>
+                            <field name="work_phone_snapshot" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Discrepancy Details" invisible="not discrepancy_notes and not discrepancy_field_ids and not discrepancy_field_labels and status != 'discrepancy'">
+                        <field name="discrepancy_field_ids" widget="many2many_tags" readonly="1" invisible="not discrepancy_field_ids"/>
+                        <field name="discrepancy_field_labels" readonly="1" invisible="not discrepancy_field_labels"/>
+                        <field name="discrepancy_notes" readonly="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_audit_profile_confirmation_search" model="ir.ui.view">
+        <field name="name">audit.profile.confirmation.search</field>
+        <field name="model">audit.profile.confirmation</field>
+        <field name="arch" type="xml">
+            <search string="Search Profile Confirmations">
+                <field name="employee_id"/>
+                <field name="department_id"/>
+                <field name="operating_unit_snapshot"/>
+                <field name="discrepancy_notes"/>
+                <filter name="filter_pending" string="Pending / Not Confirmed" domain="[('status', '=', 'pending')]"/>
+                <filter name="filter_confirmed" string="Confirmed" domain="[('status', '=', 'confirmed')]"/>
+                <filter name="filter_discrepancy" string="Discrepancy Reported" domain="[('status', '=', 'discrepancy')]"/>
+                <filter name="filter_unresolved" string="Unresolved Discrepancies" domain="[('status', '=', 'discrepancy'), ('discrepancy_resolved', '=', False)]"/>
+                <separator/>
+                <filter name="group_by_status" string="Status" context="{'group_by': 'status'}"/>
+                <filter name="group_by_cycle" string="Validation Cycle" context="{'group_by': 'cycle_number'}"/>
+                <filter name="group_by_dept" string="Department" context="{'group_by': 'department_id'}"/>
+                <filter name="group_by_ou" string="Operating Unit" context="{'group_by': 'operating_unit_snapshot'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_audit_profile_confirmation_pivot" model="ir.ui.view">
+        <field name="name">audit.profile.confirmation.pivot</field>
+        <field name="model">audit.profile.confirmation</field>
+        <field name="arch" type="xml">
+            <pivot string="Profile Validation Summary">
+                <field name="department_id" type="row"/>
+                <field name="status" type="col"/>
+                <field name="id" type="measure" string="Employees"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="action_audit_profile_confirmation" model="ir.actions.act_window">
+        <field name="name">Employee Confirmation Status</field>
+        <field name="res_model">audit.profile.confirmation</field>
+        <field name="view_mode">list,pivot,form</field>
+        <field name="search_view_id" ref="view_audit_profile_confirmation_search"/>
+    </record>
+
+    <record id="action_my_profile_confirmation" model="ir.actions.server">
+        <field name="name">My Profile Confirmation</field>
+        <field name="model_id" ref="model_audit_profile_confirmation"/>
+        <field name="state">code</field>
+        <field name="code">
+            action = model.action_open_my_profile_confirmation()
+        </field>
+    </record>
+
+</odoo>

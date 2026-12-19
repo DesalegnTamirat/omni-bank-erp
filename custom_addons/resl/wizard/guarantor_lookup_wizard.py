@@ -4,15 +4,18 @@ import logging
 
 _logger = logging.getLogger(__name__)
 
+_LOOKUP = 'resl.guarantor.lookup'
+_LOOKUP_LINE = 'resl.guarantor.lookup.line'
+
 
 class ReslGuarantorLookup(models.TransientModel):
-    _name = 'resl.guarantor.lookup'
+    _name = _LOOKUP
     _description = 'Guarantor Employee Lookup Wizard'
 
     loan_id = fields.Many2one('resl.loan', string='Loan')
     query = fields.Char(string='Search Query')
     line_ids = fields.One2many(
-        'resl.guarantor.lookup.line', 'wizard_id', string='Results'
+        _LOOKUP_LINE, 'wizard_id', string='Results'
     )
 
     def action_search(self):
@@ -35,10 +38,10 @@ class ReslGuarantorLookup(models.TransientModel):
                 'name': emp.name,
                 'job_title': emp.job_title or '',
             })
-        self.env['resl.guarantor.lookup.line'].create(lines)
+        self.env[_LOOKUP_LINE].create(lines)
         return {
             'type': 'ir.actions.act_window',
-            'res_model': 'resl.guarantor.lookup',
+            'res_model': _LOOKUP,
             'res_id': self.id,
             'view_mode': 'form',
             'target': 'new',
@@ -50,7 +53,7 @@ class ReslGuarantorLookup(models.TransientModel):
         self.query = False
         return {
             'type': 'ir.actions.act_window',
-            'res_model': 'resl.guarantor.lookup',
+            'res_model': _LOOKUP,
             'res_id': self.id,
             'view_mode': 'form',
             'target': 'new',
@@ -58,10 +61,10 @@ class ReslGuarantorLookup(models.TransientModel):
 
 
 class ReslGuarantorLookupLine(models.TransientModel):
-    _name = 'resl.guarantor.lookup.line'
+    _name = _LOOKUP_LINE
     _description = 'Guarantor Lookup Result Line'
 
-    wizard_id = fields.Many2one('resl.guarantor.lookup', string='Wizard', ondelete='cascade')
+    wizard_id = fields.Many2one(_LOOKUP, string='Wizard', ondelete='cascade')
     employee_id = fields.Many2one('hr.employee', string='Employee', readonly=True)
     name = fields.Char(string='Employee Name', readonly=True)
     job_title = fields.Char(string='Job Title', readonly=True)

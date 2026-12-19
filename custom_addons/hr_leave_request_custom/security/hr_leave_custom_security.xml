@@ -188,4 +188,7 @@
         ])]"/>
     </record>
 
+    <!-- Automatically grant Time Off Manager role to all existing HR Managers and Coaches -->
+    <function model="hr.employee" name="sync_all_coach_manager_approval_groups"/>
+
 </odoo>

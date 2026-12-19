@@ -19,11 +19,14 @@ _ALL_ACCESS_GROUPS = (
 )
 
 
+_RES_USERS = 'res.users'
+
+
 class ResUsers(models.Model):
-    _inherit = 'res.users'
+    _inherit = _RES_USERS
 
     resl_effective_user_ids = fields.Many2many(
-        'res.users', compute='_compute_resl_delegation_flags',
+        _RES_USERS, compute='_compute_resl_delegation_flags',
         string="RESL Effective Users (self + delegators)",
         help="The user themself plus every user who currently delegates "
              "their RESL role to this user (hr_employee_delegation, today "
@@ -114,18 +117,18 @@ class ResUsers(models.Model):
         """Users whose role has been delegated to `self` TODAY (start_date <=
         today <= end_date; a blank end_date means open-ended)."""
         self.ensure_one()
-        none = self.env['res.users']
+        none = self.env[_RES_USERS]
         if not self.id:
             return none
         cols = self._resl_delegation_columns()
         if not cols:
             return none
         today = fields.Date.context_today(self)
-        Employee = self.env['hr.employee'].sudo().with_context(active_test=False)
+        employee_model = self.env['hr.employee'].sudo().with_context(active_test=False)
         if cols['delegate_is_user']:
             delegate_key = self.id
         else:
-            emps = Employee.search([('user_id', '=', self.id)])
+            emps = employee_model.search([('user_id', '=', self.id)])
             if not emps:
                 return none
             delegate_key = tuple(emps.ids)
@@ -147,24 +150,24 @@ class ResUsers(models.Model):
             return none
         if cols['delegator_is_user']:
             return self.sudo().browse(ids).exists() - self
-        return Employee.browse(ids).mapped('user_id').sudo() - self
+        return employee_model.browse(ids).mapped('user_id').sudo() - self
 
     def _resl_delegate_users(self):
         """Users `self` has delegated their role to TODAY (the reverse of
         _resl_delegator_users). Used to also notify the delegates."""
         self.ensure_one()
-        none = self.env['res.users']
+        none = self.env[_RES_USERS]
         if not self.id:
             return none
         cols = self._resl_delegation_columns()
         if not cols:
             return none
         today = fields.Date.context_today(self)
-        Employee = self.env['hr.employee'].sudo().with_context(active_test=False)
+        employee_model = self.env['hr.employee'].sudo().with_context(active_test=False)
         if cols['delegator_is_user']:
             keys = [self.id]
         else:
-            keys = Employee.search([('user_id', '=', self.id)]).ids
+            keys = employee_model.search([('user_id', '=', self.id)]).ids
             if not keys:
                 return none
         where = ['"%s" = ANY(%%s)' % cols['delegator'], '"%s" <= %%s' % cols['start']]
@@ -183,7 +186,7 @@ class ResUsers(models.Model):
             return none
         if cols['delegate_is_user']:
             return self.sudo().browse(ids).exists() - self
-        return Employee.browse(ids).mapped('user_id').sudo() - self
+        return employee_model.browse(ids).mapped('user_id').sudo() - self
 
     def _resl_notify_users(self):
         """`self` plus everyone `self` currently delegates to: all of them

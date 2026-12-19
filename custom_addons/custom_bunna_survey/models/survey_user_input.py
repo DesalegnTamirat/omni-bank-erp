@@ -13,6 +13,8 @@ class SurveyUserInput(models.Model):
     _inherit = 'survey.user_input'
 
     bunna_assigned = fields.Boolean(string="Assigned", index=True, copy=False)
+    bunna_employee_id = fields.Many2one(
+        'hr.employee', string="Assigned Employee", copy=False, index=True, ondelete='set null')
     bunna_deadline = fields.Date(string="Assignment Deadline")
     bunna_assigned_by = fields.Many2one('res.users', string="Assigned By", copy=False)
     bunna_assigned_date = fields.Datetime(string="Assigned On", copy=False)
@@ -45,7 +47,7 @@ class SurveyUserInput(models.Model):
             else:
                 rec.bunna_status = 'assigned'
 
-    @api.depends('partner_id', 'email', 'survey_id.bunna_hide_identity', 'survey_id.bunna_survey_type')
+    @api.depends('partner_id', 'email', 'survey_id.bunna_survey_type')
     def _compute_bunna_respondent(self):
         for rec in self:
             anon = rec.survey_id._bunna_is_anonymous()
@@ -55,12 +57,14 @@ class SurveyUserInput(models.Model):
             else:
                 rec.bunna_respondent = rec.partner_id.name or rec.email or _("Guest")
 
-    @api.depends('partner_id', 'survey_id.bunna_hide_identity', 'survey_id.bunna_survey_type')
+    @api.depends('partner_id', 'bunna_employee_id', 'survey_id.bunna_survey_type')
     def _compute_bunna_department(self):
         for rec in self:
             department = self.env['hr.department']
-            if not rec.survey_id._bunna_is_anonymous() and rec.partner_id:
-                employee = rec.partner_id.sudo().user_ids.employee_id[:1]
+            if not rec.survey_id._bunna_is_anonymous():
+                employee = rec.bunna_employee_id.sudo()
+                if not employee and rec.partner_id:
+                    employee = rec.partner_id.sudo().user_ids.employee_id[:1]
                 department = employee.department_id
             rec.bunna_department_id = department
 
@@ -145,7 +149,7 @@ class SurveyUserInput(models.Model):
                 template.sudo().send_mail(rec.id, force_send=False)
             except Exception:
                 pass
-            if rec.partner_id:
+            if rec.partner_id and rec.partner_id.user_ids:
                 notif_title, notif_msg, notif_level = rec._bunna_notification_payload(kind)
                 rec.survey_id.sudo().with_context(mail_notify_force_send=False).message_notify(
                     partner_ids=rec.partner_id.ids,
@@ -164,7 +168,7 @@ class SurveyUserInput(models.Model):
                     url=rec.get_start_url() if kind != 'closure' else False,
                 )
             if kind == 'assignment':
-                user = rec.partner_id.user_ids[:1]
+                user = rec.partner_id.user_ids[:1] if rec.partner_id else self.env['res.users']
                 if user:
                     rec.survey_id.sudo().activity_schedule(
                         'mail.mail_activity_data_todo',
@@ -227,11 +231,52 @@ class SurveyUserInput(models.Model):
         for rec in self:
             if rec.survey_id._bunna_is_anonymous():
                 # Ensure no identity remains on anonymous survey responses
-                rec.sudo().write({'partner_id': False, 'email': False})
-                if not self.env.user._is_public():
-                    Participation.mark_employee_state(rec.survey_id, self.env.user, 'completed')
+                rec.sudo().write({'partner_id': False, 'email': False, 'nickname': False})
+                if not rec.test_entry:
+                    # Attribute completion to the right person. A survey creator is often
+                    # also an employee who takes the survey when assigned, so prefer the
+                    # participation marker that belongs to the logged-in respondent when one
+                    # exists, even when several markers are in progress for this survey.
+                    # Fall back to a single in-progress/not-started marker, or to the
+                    # controller-level user, only when no respondent-specific marker exists.
+                    # Never attribute to the superuser/public user.
+                    respondent = self.env.user
+                    attributed = False
+                    if respondent and not respondent._is_public():
+                        own_marker = Participation.search([
+                            ('survey_id', '=', rec.survey_id.id),
+                            '|', ('user_id', '=', respondent.id),
+                            ('employee_id.user_id', '=', respondent.id),
+                        ], limit=1)
+                        if own_marker:
+                            own_marker.write({
+                                'state': 'completed',
+                                'responded_date': fields.Datetime.now(),
+                            })
+                            attributed = True
+                    if not attributed:
+                        markers = Participation.search([
+                            ('survey_id', '=', rec.survey_id.id),
+                            ('state', 'in', ('not_started', 'in_progress')),
+                        ])
+                        in_prog = markers.filtered(lambda m: m.state == 'in_progress')
+                        candidates = in_prog if in_prog else markers
+                        if len(candidates) == 1:
+                            candidates.write({
+                                'state': 'completed',
+                                'responded_date': fields.Datetime.now(),
+                            })
+                            attributed = True
+                        elif (not self.env.su and respondent and not respondent._is_public()):
+                            Participation.mark_employee_state(rec.survey_id, respondent, 'completed')
+                            attributed = True
             elif rec.bunna_assigned:
-                user = rec.partner_id.user_ids[:1]
+                user = rec.partner_id.user_ids[:1] if rec.partner_id else self.env['res.users']
+                if not user and rec.bunna_employee_id.user_id:
+                    user = rec.bunna_employee_id.user_id
+                employee = rec.bunna_employee_id or user.employee_id[:1]
+                if employee:
+                    Participation.mark_employee_record(rec.survey_id, employee, 'completed')
                 if user:
                     Participation.mark_employee_state(rec.survey_id, user, 'completed')
                     rec.survey_id.sudo().activity_feedback(
@@ -251,7 +296,51 @@ class SurveyUserInput(models.Model):
         for rec in self:
             if rec.state != 'new':
                 raise UserError(_("An assignment that was already started cannot be removed."))
+        Participation = self.env['bunna.survey.participation'].sudo()
+        for rec in self:
+            if rec.bunna_employee_id:
+                Participation.search([
+                    ('survey_id', '=', rec.survey_id.id),
+                    ('employee_id', '=', rec.bunna_employee_id.id),
+                ]).unlink()
         self.unlink()
+
+    def unlink(self):
+        Participation = self.env['bunna.survey.participation'].sudo()
+        for rec in self:
+            if rec.bunna_assigned and rec.bunna_employee_id:
+                survey = rec.survey_id
+                emp = rec.bunna_employee_id
+                remaining = self.env['survey.user_input'].sudo().search([
+                    ('survey_id', '=', survey.id),
+                    ('bunna_employee_id', '=', emp.id),
+                    ('id', 'not in', self.ids),
+                ])
+                marker = Participation.search([
+                    ('survey_id', '=', survey.id),
+                    ('employee_id', '=', emp.id),
+                ], limit=1)
+                if marker:
+                    if any(r.state == 'done' for r in remaining):
+                        marker.write({'state': 'completed'})
+                    elif any(r.state == 'in_progress' for r in remaining):
+                        marker.write({'state': 'in_progress'})
+                    else:
+                        marker.write({'state': 'not_started'})
+        # Anonymous surveys: best-effort keep participation markers in step with
+        # deleted responses (a single completed marker is reverted when a done
+        # response is removed).
+        for rec in self:
+            if rec.survey_id._bunna_is_anonymous():
+                Participation = self.env['bunna.survey.participation'].sudo()
+                if rec.state == 'done':
+                    markers = Participation.search([
+                        ('survey_id', '=', rec.survey_id.id),
+                        ('state', '=', 'completed'),
+                    ])
+                    if len(markers) == 1:
+                        markers.write({'state': 'not_started', 'responded_date': False})
+        return super().unlink()
 
     def action_bunna_open(self):
         self.ensure_one()

@@ -56,5 +56,16 @@
             <field name="interval_type">days</field>
             <field name="active" eval="True"/>
         </record>
+
+        <!-- Daily Cron Job: Alert PPDD when candidate readiness review is overdue -->
+        <record id="ir_cron_readiness_review_overdue" model="ir.cron">
+            <field name="name">Succession: Alert Overdue Readiness Reviews</field>
+            <field name="model_id" ref="model_succession_candidate"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_check_readiness_review_overdue()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="active" eval="True"/>
+        </record>
     </data>
 </odoo>

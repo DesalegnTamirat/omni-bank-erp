@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 
+from urllib.parse import urlencode
+from werkzeug.exceptions import Forbidden
+
 from odoo import http, fields, _
 from odoo.http import request
 
@@ -44,6 +47,7 @@ class ResultPortalController(http.Controller):
         return {
             "id": line.id,
             "publication_id": pub.id,
+            "share_peer_results": bool(pub.share_peer_results),
             "publication_title": pub.name,
             "publication_date": pub.publication_date,
             "vacancy_id": vac.id if vac else False,
@@ -155,19 +159,45 @@ class ResultPortalController(http.Controller):
                 results.append(self._serialize_line(line, expose_private=True))
 
         elif is_logged_in:
-            # Authenticated Employee / Candidate: automatically show ONLY their own results & history
+            # Authenticated Employee / Candidate: show own results, plus same-vacancy peers ONLY where HR enabled sharing
             searched = True
-            domain = self._build_own_candidate_domain(user, active_publications)
+            own_domain = self._build_own_candidate_domain(user, active_publications)
+            own_lines = Line.search(own_domain, order="publication_id desc, rank asc, id desc")
+            shared_pubs = own_lines.mapped("publication_id").filtered(lambda p: p.share_peer_results)
+            if shared_pubs:
+                shared_vacs = own_lines.filtered(lambda l: l.vacancy_id and l.publication_id in shared_pubs).mapped("vacancy_id")
+                if shared_vacs:
+                    vis_domain = [
+                        ("publication_id", "in", active_publications.ids),
+                        "|",
+                        ("id", "in", own_lines.ids),
+                        "&",
+                        ("publication_id.share_peer_results", "=", True),
+                        "|",
+                        ("publication_id", "in", shared_pubs.ids),
+                        ("vacancy_id", "in", shared_vacs.ids),
+                    ]
+                else:
+                    vis_domain = [
+                        ("publication_id", "in", active_publications.ids),
+                        "|",
+                        ("id", "in", own_lines.ids),
+                        ("publication_id", "in", shared_pubs.ids),
+                    ]
+            else:
+                vis_domain = [("id", "in", own_lines.ids)]
+
             if selected_vacancy_id:
-                domain.append(("vacancy_id", "=", selected_vacancy_id))
+                vis_domain.append(("vacancy_id", "=", selected_vacancy_id))
             if status_filter:
-                domain.append(("status", "=", status_filter))
-            matching_lines = Line.search(domain, order="publication_id desc, rank asc, id desc")
+                vis_domain.append(("status", "=", status_filter))
+            matching_lines = Line.search(vis_domain, order="vacancy_id desc, rank asc, total_score desc, id asc")
             for line in matching_lines:
                 results.append(self._serialize_line(line, expose_private=True))
-            if matching_lines:
+            own_viewed = matching_lines & own_lines
+            if own_viewed:
                 request.env["assessment.publication.view.log"].sudo().log_candidate_views(
-                    matching_lines,
+                    own_viewed,
                     ip_address=self._get_client_ip(),
                     user=user,
                     view_source="portal_web",
@@ -217,6 +247,8 @@ class ResultPortalController(http.Controller):
             if gkey not in groups_map:
                 grp = {
                     "key": gkey,
+                    "publication_id": res["publication_id"],
+                    "share_peer_results": res["share_peer_results"],
                     "vacancy_reference": res["vacancy_reference"],
                     "job_title": res["job_title"],
                     "publication_title": res["publication_title"],
@@ -227,7 +259,13 @@ class ResultPortalController(http.Controller):
                 }
                 groups_map[gkey] = grp
                 vacancy_groups.append(grp)
+            elif res["share_peer_results"]:
+                groups_map[gkey]["share_peer_results"] = True
             groups_map[gkey]["candidates"].append(res)
+
+        scoped_pubs = active_publications.filtered(lambda p: p.vacancy_id.id == selected_vacancy_id) if selected_vacancy_id else active_publications
+        all_shared_enabled = bool(scoped_pubs) and all(p.share_peer_results for p in scoped_pubs)
+        any_shared_enabled = any(p.share_peer_results for p in scoped_pubs)
 
         kpi = {
             "batches": len(active_publications),
@@ -248,6 +286,44 @@ class ResultPortalController(http.Controller):
             "vacancy_options": vacancy_options,
             "results": results,
             "vacancy_groups": vacancy_groups,
+            "all_shared_enabled": all_shared_enabled,
+            "any_shared_enabled": any_shared_enabled,
             "kpi": kpi,
             "publications": active_publications,
         })
+
+    @http.route("/portal/assessment/results/toggle_peer_visibility", type="http", auth="user", methods=["POST"], website=True, sitemap=False)
+    def toggle_peer_visibility(self, publication_id=None, target_state=None, vacancy_id=None, status=None, q=None, **kwargs):
+        user = request.env.user
+        if not self._is_hr_portal_user(user):
+            raise Forbidden()
+
+        Pub = request.env["assessment.result.publication"].sudo()
+        if publication_id and str(publication_id).isdigit():
+            pubs = Pub.browse(int(publication_id)).exists()
+        else:
+            dom = [("state", "=", "published")]
+            if vacancy_id and str(vacancy_id).isdigit():
+                dom.append(("vacancy_id", "=", int(vacancy_id)))
+            pubs = Pub.search(dom)
+
+        if pubs:
+            if target_state in ("1", "true", "True"):
+                pubs.write({"share_peer_results": True})
+            elif target_state in ("0", "false", "False"):
+                pubs.write({"share_peer_results": False})
+            else:
+                for p in pubs:
+                    p.write({"share_peer_results": not p.share_peer_results})
+
+        params = {}
+        if vacancy_id and str(vacancy_id).isdigit():
+            params["vacancy_id"] = vacancy_id
+        if status:
+            params["status"] = status
+        if q:
+            params["q"] = q
+        redirect_url = "/portal/assessment/results"
+        if params:
+            redirect_url = f"{redirect_url}?{urlencode(params)}"
+        return request.redirect(redirect_url)

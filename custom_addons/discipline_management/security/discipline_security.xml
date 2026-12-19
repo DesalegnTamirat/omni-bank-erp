@@ -392,6 +392,10 @@
             <field name="model_id" ref="discipline_management.model_discipline_investigation"/>
             <field name="domain_force">[('state', 'in', ['submitted_ceo', 'forwarded_cpco', 'approved'])]</field>
             <field name="groups" eval="[(4, ref('discipline_management.group_discipline_ceo'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="True"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
         </record>
 
         <!-- 3. CPCO: Access ONLY after CEO forwards to CPCO (forwarded_cpco, approved) -->
@@ -400,6 +404,10 @@
             <field name="model_id" ref="discipline_management.model_discipline_investigation"/>
             <field name="domain_force">[('state', 'in', ['forwarded_cpco', 'approved'])]</field>
             <field name="groups" eval="[(4, ref('discipline_management.group_discipline_cpco'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
         </record>
 
         <!-- 4. POMD & Legal: Access ONLY after CPCO forwards to POMD (approved) -->
@@ -412,6 +420,10 @@
                 ref('discipline_management.group_discipline_pomd_director'),
                 ref('discipline_management.group_discipline_legal'),
             ])]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
         </record>
 
         <!-- 5. User / Employee / Manager: Strictly hidden from Subject Employee & Line Managers; only designated Committee Panel Members can read when approved -->
@@ -424,6 +436,71 @@
                 '|',
                 ('case_id.committee_meeting_ids.member_ids', 'in', [user.id]),
                 ('case_id.committee_meeting_ids.respective_director_id', '=', user.id)
+            ]</field>
+            <field name="groups" eval="[(4, ref('discipline_management.group_discipline_user'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <!-- Investigation Liable Employees: Mirror parent Investigation confidentiality -->
+        <record id="rule_discipline_investigation_liable_auditor_admin" model="ir.rule">
+            <field name="name">Investigation Liable: Auditor &amp; Admin Full Access</field>
+            <field name="model_id" ref="discipline_management.model_discipline_investigation_liable"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(6, 0, [
+                ref('discipline_management.group_discipline_auditor'),
+                ref('discipline_management.group_discipline_admin'),
+            ])]"/>
+        </record>
+
+        <record id="rule_discipline_investigation_liable_ceo" model="ir.rule">
+            <field name="name">Investigation Liable: CEO Read After Audit Submission</field>
+            <field name="model_id" ref="discipline_management.model_discipline_investigation_liable"/>
+            <field name="domain_force">[('investigation_id.state', 'in', ['submitted_ceo', 'forwarded_cpco', 'approved'])]</field>
+            <field name="groups" eval="[(4, ref('discipline_management.group_discipline_ceo'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_discipline_investigation_liable_cpco" model="ir.rule">
+            <field name="name">Investigation Liable: CPCO Read After CEO Forwards</field>
+            <field name="model_id" ref="discipline_management.model_discipline_investigation_liable"/>
+            <field name="domain_force">[('investigation_id.state', 'in', ['forwarded_cpco', 'approved'])]</field>
+            <field name="groups" eval="[(4, ref('discipline_management.group_discipline_cpco'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_discipline_investigation_liable_pomd_legal" model="ir.rule">
+            <field name="name">Investigation Liable: POMD &amp; Legal Read After CPCO Release</field>
+            <field name="model_id" ref="discipline_management.model_discipline_investigation_liable"/>
+            <field name="domain_force">[('investigation_id.state', '=', 'approved')]</field>
+            <field name="groups" eval="[(6, 0, [
+                ref('discipline_management.group_discipline_pomd'),
+                ref('discipline_management.group_discipline_pomd_director'),
+                ref('discipline_management.group_discipline_legal'),
+            ])]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_discipline_investigation_liable_user_panel" model="ir.rule">
+            <field name="name">Investigation Liable: Committee Panel Read Only</field>
+            <field name="model_id" ref="discipline_management.model_discipline_investigation_liable"/>
+            <field name="domain_force">['&amp;', '&amp;',
+                ('investigation_id.state', '=', 'approved'),
+                ('investigation_id.employee_id.user_id', '!=', user.id),
+                '|',
+                ('investigation_id.case_id.committee_meeting_ids.member_ids', 'in', [user.id]),
+                ('investigation_id.case_id.committee_meeting_ids.respective_director_id', '=', user.id)
             ]</field>
             <field name="groups" eval="[(4, ref('discipline_management.group_discipline_user'))]"/>
             <field name="perm_read" eval="True"/>
@@ -468,7 +545,7 @@
             ]</field>
             <field name="groups" eval="[(4, ref('discipline_management.group_discipline_user'))]"/>
             <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="True"/>
+            <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
         </record>
@@ -515,8 +592,39 @@
             ])]"/>
         </record>
 
+        <!-- 2b. Committee Panel Members (including Labor Union Rep): Read-only access to linked Disciplinary Case -->
+        <record id="rule_discipline_case_committee_panel_read" model="ir.rule">
+            <field name="name">Disciplinary Case: Committee Panel Member Read Access</field>
+            <field name="model_id" ref="discipline_management.model_discipline_case"/>
+            <field name="domain_force">['&amp;',
+                ('employee_id.user_id', '!=', user.id),
+                '|', '|', '|', '|', '|',
+                ('committee_meeting_ids.member_ids', 'in', [user.id]),
+                ('committee_meeting_ids.committee_chair_id', '=', user.id),
+                ('committee_meeting_ids.pomd_secretary_id', '=', user.id),
+                ('committee_meeting_ids.legal_director_id', '=', user.id),
+                ('committee_meeting_ids.respective_director_id', '=', user.id),
+                ('committee_meeting_ids.labour_union_rep_id', '=', user.id)
+            ]</field>
+            <field name="groups" eval="[(4, ref('discipline_management.group_discipline_user'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
         <!-- ========================================================================= -->
         <!-- EXECUTIVE SECRETARY & FOLLOW-UP RECORD RULES (Read-Only Case Tracking)     -->
         <!-- ========================================================================= -->
+        <record id="rule_discipline_case_secretary_followup_read" model="ir.rule">
+            <field name="name">Disciplinary Case: Secretary Follow-up (Coach Next Direct Involvement Only)</field>
+            <field name="model_id" ref="model_discipline_case"/>
+            <field name="domain_force">[('state', 'not in', ['enforced', 'closed', 'revoked']), ('employee_id', '!=', user.employee_id.id), ('current_stage_authority_user_id', 'in', [user.employee_id.coach_id.user_id.id, user.employee_id.parent_id.user_id.id])]</field>
+            <field name="groups" eval="[(4, ref('group_discipline_secretary'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
     </data>
 </odoo>

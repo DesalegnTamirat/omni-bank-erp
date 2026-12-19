@@ -70,12 +70,6 @@ class HrSeparationType(models.Model):
         default=False,
         help='If checked, displays a red warning before POMD approval if the employee has any active disciplinary cases.'
     )
-    check_commitments = fields.Boolean(
-        string='Validate Contractual Commitments',
-        default=True,
-        help='If checked, displays a red warning before POMD approval if the employee has active training/educational commitments or sponsorships.'
-    )
-
     pays_provident_fund = fields.Boolean(
         string='Pays Provident Fund (PF)', default=True,
         help='If disabled, employees separated under this type are never eligible for Provident Fund.'

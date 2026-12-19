@@ -45,10 +45,8 @@ export class ReslFindGuarantorButton extends Component {
         if (!["draft", "guarantor_pending"].includes(data.status)) {
             return false;
         }
-        if (data.status === "draft" && !data.is_eligible) {
-            return false;
-        }
-        return true;
+        // a draft request must be eligible; a guarantor_pending one always shows it
+        return data.status !== "draft" || Boolean(data.is_eligible);
     }
 
     async onClick() {

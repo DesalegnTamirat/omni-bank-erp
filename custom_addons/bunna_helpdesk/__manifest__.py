@@ -8,7 +8,7 @@
 ##############################################################################
 {
     "name": "Bunna Bank Contact Center & Helpdesk Management",
-    "version": "19.0.3.1.0",
+    "version": "19.0.3.5.0",
     "category": "Sales Service",
     "summary": """Bunna Bank Contact Center (CC) Hub: Finacle CBS lookup, 3-tier Service Catalogue,
     NBE Regulatory Complaint & Ethics tracking, OLA engine with SDT, multi-tier escalation,
@@ -48,7 +48,6 @@ Empowering Bunna Bank's omnichannel contact center with banking intelligence:
         "views/helpdesk_ticket_case_type_views.xml",
         "views/helpdesk_ticket_customer_type_views.xml",
         "views/res_partner_views.xml",
-        "views/res_users_views.xml",
         "views/res_config_settings_views.xml",
         "views/helpdesk_service_catalogue_views.xml",
         "views/helpdesk_ola_views.xml",
@@ -80,6 +79,7 @@ Empowering Bunna Bank's omnichannel contact center with banking intelligence:
         "views/helpdesk_ticket_policy_views.xml",
         "views/helpdesk_ticket_escalation_popup_views.xml",
         "views/helpdesk_ticket_menu.xml",
+        "views/helpdesk_enhancement_views.xml",
     ],
     "demo": ["demo/helpdesk_demo.xml"],
     "assets": {

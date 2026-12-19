@@ -89,6 +89,17 @@ class HrAttendance(models.Model):
             self.env['ir.config_parameter'].sudo().set_param('ir_attachment.location', 'db')
         except Exception:
             pass
+        # 9. Permanently deactivate redundant/work-hour crons on upgrade & fresh install
+        try:
+            for cron_xid in (
+                'custom_hr_attendance.ir_cron_notify_missing_attendance',
+                'custom_hr_attendance.ir_cron_sync_attendance_manager_groups',
+            ):
+                cron = self.env.ref(cron_xid, raise_if_not_found=False)
+                if cron and cron.active:
+                    cron.sudo().write({'active': False})
+        except Exception:
+            pass
         return res
 
     @api.depends('late_time_hour')

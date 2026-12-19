@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from markupsafe import Markup, escape
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError, UserError
 
@@ -9,7 +10,7 @@ class HrCareerIdp(models.Model):
     """
     _name = 'hr.career.idp'
     _description = 'Individual Career Development Plan'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'hr.career.notification.mixin']
     _order = 'id desc'
 
     active = fields.Boolean(string='Active', default=True, tracking=True)
@@ -613,6 +614,56 @@ class HrCareerIdp(models.Model):
             if emp_job and rec.target_job_id != emp_job:
                 rec.with_context(force_write=True).write({'target_job_id': emp_job.id})
 
+    def _get_idp_approver_users(self, exclude_actor=True):
+        """Return Approving Manager users, falling back to PPDD officers if no manager is linked."""
+        self.ensure_one()
+        mgr_users = self._get_career_manager_users()
+        if not mgr_users:
+            emp_user = self._get_career_employee_user()
+            exclude = emp_user | self.env.user if exclude_actor else emp_user
+            mgr_users = self._get_career_ppdd_users(exclude_users=exclude)
+        elif exclude_actor and self.env.user in mgr_users:
+            other = mgr_users.filtered(lambda u: u != self.env.user)
+            if other:
+                mgr_users = other
+        return mgr_users
+
+    def _notify_idp_event(
+        self,
+        title,
+        notify_users,
+        greeting_name=None,
+        intro='',
+        highlight_label=None,
+        highlight_text=None,
+        highlight_tone='info',
+        toast_title=None,
+        toast_message=None,
+        toast_type='info',
+        subject=None,
+    ):
+        """Send short, general IDP notification via Discuss DM, toast, and chatter."""
+        self.ensure_one()
+        html_body = self._build_career_notification_html(
+            title=title,
+            greeting_name=greeting_name,
+            intro=intro,
+            details=None,
+            highlight_label=highlight_label,
+            highlight_text=highlight_text,
+            highlight_tone=highlight_tone,
+            next_step=None,
+        )
+        self._send_career_notification(
+            html_body,
+            notify_users=notify_users,
+            button_label=_('Open Development Plan'),
+            toast_title=toast_title or title,
+            toast_message=toast_message,
+            toast_type=toast_type,
+            subject=subject or title,
+        )
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -629,7 +680,25 @@ class HrCareerIdp(models.Model):
                     vals['target_job_id'] = emp.job_id.id
         records = super().create(vals_list)
         for rec in records:
-            rec.message_post(body=_("Individual Development Plan '%s' created in Draft.") % rec.name)
+            # Do not send notifications while the record is in Draft.
+            if rec.state == 'draft':
+                continue
+            rec_sudo = rec.sudo()
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_idp_approver_users(exclude_actor=True)
+            state_label = dict(rec_sudo._fields['state'].selection).get(rec.state, rec.state)
+            recipients = (emp_user | mgr_users).filtered(lambda u: u != self.env.user)
+            rec._notify_idp_event(
+                title=_('Individual Development Plan (%s)') % state_label,
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Individual Development Plan (<b>%s</b>) has been created (%s). Please open the record below to review.')
+                ) % (escape(rec.name or ''), escape(state_label)),
+                toast_title=_('Development Plan (%s)') % state_label,
+                toast_message=_('Individual Development Plan (%s) has been created.') % rec.name,
+                toast_type='info',
+            )
         return records
 
     # =========================================================================
@@ -891,21 +960,25 @@ class HrCareerIdp(models.Model):
                 rec.employee_commitment_date = fields.Date.today()
         self.write({'state': 'submitted'})
         for rec in self:
-            rec.message_post(body=_("IDP submitted to Immediate Manager for review and endorsement."))
-            rec_sudo = rec.sudo()
-            emp = rec_sudo.employee_id
-            mgr = rec_sudo.manager_id or (emp and emp.parent_id)
-            if mgr and mgr.user_id:
-                try:
-                    rec_sudo.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        summary=_('IDP Review Required: %s') % (emp.name if emp else ''),
-                        note=_('%s has submitted their Individual Development Plan %s for your review and endorsement.') % (
-                            emp.name if emp else '', rec.name),
-                        user_id=mgr.user_id.id,
-                    )
-                except Exception:
-                    pass
+            rec._complete_career_activities(all_users=True)
+            mgr_users = rec._get_idp_approver_users(exclude_actor=True)
+            rec._notify_idp_event(
+                title=_('IDP Submitted for Approval'),
+                notify_users=mgr_users,
+                greeting_name=None,
+                intro=Markup(
+                    _('Individual Development Plan (<b>%s</b>) has been submitted for review and approval. '
+                      'Please open it below to review and take action.')
+                ) % escape(rec.name or ''),
+                toast_title=_('IDP Submitted'),
+                toast_message=_('Individual Development Plan (%s) has been submitted for approval.') % rec.name,
+                toast_type='info',
+            )
+            rec._schedule_career_activity(
+                mgr_users,
+                summary=_('IDP Approval: %s') % rec.name,
+                note=_('Individual Development Plan (%s) has been submitted for review and approval.') % rec.name,
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -950,31 +1023,30 @@ class HrCareerIdp(models.Model):
             except Exception:
                 pass
 
-            rec.message_post(
-                body=_("<b>IDP Approved &amp; Activated by Manager %s:</b><br/>"
-                       "• <b>Supervisor Feedback:</b> %s<br/>"
-                       "All underlying development activities are now In Progress.") % (
-                    self.env.user.name, rec.supervisor_feedback)
+            rec._complete_career_activities(all_users=True)
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = emp_user | mgr_users
+            rec._notify_idp_event(
+                title=_('IDP Approved & Active'),
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Individual Development Plan (<b>%s</b>) has been approved and is now active. '
+                      'Please open it below to track your activities.')
+                ) % escape(rec.name or ''),
+                highlight_label=_('Feedback:') if rec.supervisor_feedback else None,
+                highlight_text=rec.supervisor_feedback if rec.supervisor_feedback else None,
+                highlight_tone='success',
+                toast_title=_('IDP Approved & Active'),
+                toast_message=_('Individual Development Plan (%s) has been approved and is now active.') % rec.name,
+                toast_type='success',
             )
-
-            try:
-                rec.activity_feedback(['mail.mail_activity_data_todo'])
-            except Exception:
-                pass
-
-            rec_sudo = rec.sudo()
-            emp = rec_sudo.employee_id
-            if emp and emp.user_id:
-                try:
-                    rec_sudo.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        summary=_('IDP Approved & Active!'),
-                        note=_('Your Individual Development Plan %s has been approved by Manager %s and is now active.') % (
-                            rec.name, self.env.user.name),
-                        user_id=emp.user_id.id,
-                    )
-                except Exception:
-                    pass
+            rec._schedule_career_activity(
+                emp_user,
+                summary=_('IDP Active: %s') % rec.name,
+                note=_('Individual Development Plan (%s) has been approved and is now active.') % rec.name,
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -991,20 +1063,35 @@ class HrCareerIdp(models.Model):
     def action_manager_return_to_draft(self):
         """Manager returns plan to draft for employee revision."""
         for rec in self:
+            prev_state = rec.state
             rec.write({'state': 'draft'})
-            rec.message_post(body=_("IDP returned to Draft for revision by Manager %s.") % self.env.user.name)
-            rec_sudo = rec.sudo()
-            emp = rec_sudo.employee_id
-            if emp and emp.user_id:
-                try:
-                    rec_sudo.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        summary=_('IDP Returned for Revision: %s') % rec.name,
-                        note=_('Your manager %s has returned your Development Plan to draft for revisions.') % self.env.user.name,
-                        user_id=emp.user_id.id,
-                    )
-                except Exception:
-                    pass
+            rec._complete_career_activities(all_users=True)
+            # Do not send notifications if the IDP was already in Draft.
+            if prev_state == 'draft':
+                continue
+            emp_user = rec._get_career_employee_user()
+            rec._notify_idp_event(
+                title=_('IDP Returned for Revision'),
+                notify_users=emp_user,
+                greeting_name=None,
+                intro=Markup(
+                    _('Submitted Individual Development Plan (<b>%s</b>) has been returned for updates. '
+                      'Please revise and resubmit when ready.')
+                ) % escape(rec.name or ''),
+                highlight_label=_('Feedback:') if rec.supervisor_feedback else None,
+                highlight_text=rec.supervisor_feedback if rec.supervisor_feedback else None,
+                highlight_tone='warning',
+                toast_title=_('IDP Returned for Revision'),
+                toast_message=_('Individual Development Plan (%s) has been returned for updates.') % rec.name,
+                toast_type='warning',
+            )
+            rec._schedule_career_activity(
+                emp_user,
+                summary=_('IDP Revision Needed: %s') % rec.name,
+                note=_('Individual Development Plan (%s) was returned for revision.%s') % (
+                    rec.name,
+                    f"\nFeedback: {rec.supervisor_feedback}" if rec.supervisor_feedback else ""),
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -1060,30 +1147,29 @@ class HrCareerIdp(models.Model):
             except Exception:
                 pass  # Non-blocking: snapshot failure must not block approval
 
-            rec.message_post(
-                body=_(
-                    "<b>IDP Fully Approved &amp; Activated by PPDD (%s):</b>%s<br/>"
-                    "All underlying development activities are now In Progress."
-                ) % (self.env.user.name, f"<br/>• <b>PPDD Comments:</b> {rec.ppdd_comments}" if rec.ppdd_comments else "")
+            rec._complete_career_activities(all_users=True)
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = emp_user | mgr_users
+            rec._notify_idp_event(
+                title=_('IDP Approved & Active'),
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Individual Development Plan (<b>%s</b>) has received final approval and is now active.')
+                ) % escape(rec.name or ''),
+                highlight_label=_('Comments:') if rec.ppdd_comments else None,
+                highlight_text=rec.ppdd_comments if rec.ppdd_comments else None,
+                highlight_tone='success',
+                toast_title=_('IDP Approved'),
+                toast_message=_('Individual Development Plan (%s) has received final approval and is now active.') % rec.name,
+                toast_type='success',
             )
-
-            try:
-                rec.activity_feedback(['mail.mail_activity_data_todo'])
-            except Exception:
-                pass
-
-            rec_sudo = rec.sudo()
-            emp = rec_sudo.employee_id
-            if emp and emp.user_id:
-                try:
-                    rec_sudo.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        summary=_('IDP Approved & Active!'),
-                        note=_('Your Individual Development Plan %s has been officially approved by PPDD and is now active.') % rec.name,
-                        user_id=emp.user_id.id,
-                    )
-                except Exception:
-                    pass
+            rec._schedule_career_activity(
+                emp_user,
+                summary=_('IDP Active: %s') % rec.name,
+                note=_('Individual Development Plan (%s) has been approved and is now active.') % rec.name,
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -1117,22 +1203,31 @@ class HrCareerIdp(models.Model):
                 raise ValidationError(_("Maker-Checker Violation: You cannot return your own Development Plan."))
 
             rec.write({'state': 'submitted'})
-            comments_note = f"<br/>• <b>PPDD Comments:</b> {rec.ppdd_comments}" if rec.ppdd_comments else ""
-            rec.message_post(body=_("IDP returned for revision by PPDD Officer %s.%s") % (self.env.user.name, comments_note))
-            rec_sudo = rec.sudo()
-            emp = rec_sudo.employee_id
-            mgr = rec_sudo.manager_id or (emp and emp.parent_id)
-            if mgr and mgr.user_id:
-                try:
-                    rec_sudo.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        summary=_('IDP Returned by PPDD: %s') % (emp.name if emp else ''),
-                        note=_('PPDD has returned Development Plan %s for revisions.%s') % (
-                            rec.name, f"\nComments: {rec.ppdd_comments}" if rec.ppdd_comments else ""),
-                        user_id=mgr.user_id.id,
-                    )
-                except Exception:
-                    pass
+            rec._complete_career_activities(all_users=True)
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_idp_approver_users(exclude_actor=True)
+            recipients = mgr_users | emp_user
+            rec._notify_idp_event(
+                title=_('IDP Returned for Review'),
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Individual Development Plan (<b>%s</b>) has been returned by PPDD for manager review and updates.')
+                ) % escape(rec.name or ''),
+                highlight_label=_('Comments:') if rec.ppdd_comments else None,
+                highlight_text=rec.ppdd_comments if rec.ppdd_comments else None,
+                highlight_tone='warning',
+                toast_title=_('IDP Returned for Review'),
+                toast_message=_('Individual Development Plan (%s) has been returned for manager review.') % rec.name,
+                toast_type='warning',
+            )
+            rec._schedule_career_activity(
+                mgr_users,
+                summary=_('IDP Returned for Review: %s') % rec.name,
+                note=_('Individual Development Plan (%s) was returned for manager review.%s') % (
+                    rec.name,
+                    f"\nComments: {rec.ppdd_comments}" if rec.ppdd_comments else ""),
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -1165,6 +1260,17 @@ class HrCareerIdp(models.Model):
             )
             if is_self and not is_admin:
                 raise ValidationError(_("Maker-Checker Violation: You cannot mark your own Individual Development Plan as Completed. Only your Direct Supervisor / Line Manager or HR can verify and complete your IDP."))
+            if not rec.target_completion_date:
+                raise ValidationError(_("Target Completion Date is required before marking this Individual Development Plan as Completed."))
+            today = fields.Date.context_today(rec)
+            if today < rec.target_completion_date:
+                raise ValidationError(_(
+                    "Individual Development Plan '%(name)s' cannot be marked as Completed before its Target Completion Date (%(end_date)s). Today is %(today)s."
+                ) % {
+                    'name': rec.name,
+                    'end_date': rec.target_completion_date,
+                    'today': today,
+                })
             if not rec.supervisor_feedback or not rec.supervisor_feedback.strip():
                 raise ValidationError(_("Supervisor Review & Feedback is mandatory. Please provide supervisor feedback before completing this development plan."))
             rec.line_ids.filtered(lambda l: l.status != 'completed').write({
@@ -1178,7 +1284,30 @@ class HrCareerIdp(models.Model):
                     rec.action_snapshot_gaps()
                 except Exception:
                     pass
-            rec.message_post(body=_("IDP successfully completed. All underlying activities have been marked as Completed."))
+
+            rec._complete_career_activities(all_users=True)
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = emp_user | mgr_users
+            rec._notify_idp_event(
+                title=_('IDP Completed'),
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Individual Development Plan (<b>%s</b>) has been verified and marked as completed.')
+                ) % escape(rec.name or ''),
+                highlight_label=_('Feedback:') if rec.supervisor_feedback else None,
+                highlight_text=rec.supervisor_feedback if rec.supervisor_feedback else None,
+                highlight_tone='success',
+                toast_title=_('IDP Completed'),
+                toast_message=_('Individual Development Plan (%s) has been marked as completed.') % rec.name,
+                toast_type='success',
+            )
+            rec._schedule_career_activity(
+                emp_user,
+                summary=_('IDP Completed: %s') % rec.name,
+                note=_('Individual Development Plan (%s) has been marked as completed.') % rec.name,
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -1229,6 +1358,7 @@ class HrCareerIdp(models.Model):
             new_date = rec.proposed_completion_date
             days_added = (new_date - (old_date or fields.Date.today())).days
             new_count = rec.extension_count + 1
+            ext_reason = rec.extension_reason or ''
 
             rec_sudo = rec.sudo()
             emp = rec_sudo.employee_id
@@ -1238,7 +1368,7 @@ class HrCareerIdp(models.Model):
                 'previous_date': old_date,
                 'new_date': new_date,
                 'days_added': days_added,
-                'reason': rec.extension_reason or '',
+                'reason': ext_reason,
                 'requested_by_id': emp.user_id.id if emp and emp.user_id else self.env.user.id,
                 'manager_approved_by_id': self.env.user.id,
                 'manager_approval_date': fields.Datetime.now(),
@@ -1257,33 +1387,30 @@ class HrCareerIdp(models.Model):
                 'state': 'active',
             })
 
-            remarks = f"<br/>â€¢ <b>Manager Remarks:</b> {rec.extension_manager_feedback}" if rec.extension_manager_feedback else ""
-            rec.message_post(
-                body=_(
-                    "<b>Completion Date Extension Approved by Manager %s:</b><br/>"
-                    "â€¢ Revised Target Completion Date: %s (+%d days)<br/>"
-                    "â€¢ Extension Cycle: #%d<br/>"
-                    "â€¢ Justification: %s%s<br/>"
-                    "The plan continues as Active / In Progress."
-                ) % (self.env.user.name, new_date, days_added, new_count, rec.extension_reason or '', remarks)
+            rec._complete_career_activities(all_users=True)
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = emp_user | mgr_users
+            rec._notify_idp_event(
+                title=_('IDP Extension Approved'),
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Your completion date extension request on Individual Development Plan (<b>%s</b>) has been approved (new date: <b>%s</b>).')
+                ) % (escape(rec.name or ''), escape(str(new_date))),
+                highlight_label=_('Remarks:') if rec.extension_manager_feedback else None,
+                highlight_text=rec.extension_manager_feedback if rec.extension_manager_feedback else None,
+                highlight_tone='success',
+                toast_title=_('IDP Extension Approved'),
+                toast_message=_('Completion date extension on IDP (%s) has been approved.') % rec.name,
+                toast_type='success',
             )
-
-            try:
-                rec.activity_feedback(['mail.mail_activity_data_todo'])
-            except Exception:
-                pass
-
-            if emp and emp.user_id:
-                try:
-                    rec_sudo.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        summary=_('IDP Date Extension Approved!'),
-                        note=_('Your completion date extension request has been approved by Manager %s. '
-                               'Your new Target Completion Date is %s.') % (self.env.user.name, new_date),
-                        user_id=emp.user_id.id,
-                    )
-                except Exception:
-                    pass
+            rec._schedule_career_activity(
+                emp_user,
+                summary=_('IDP Extension Approved: %s') % rec.name,
+                note=_('Completion date extension on IDP (%s) approved. New Target Date: %s.') % (
+                    rec.name, new_date),
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -1333,6 +1460,7 @@ class HrCareerIdp(models.Model):
             new_date = rec.proposed_completion_date
             days_added = (new_date - (old_date or fields.Date.today())).days
             new_count = rec.extension_count + 1
+            ext_reason = rec.extension_reason or ''
 
             rec_sudo = rec.sudo()
             emp = rec_sudo.employee_id
@@ -1342,7 +1470,7 @@ class HrCareerIdp(models.Model):
                 'previous_date': old_date,
                 'new_date': new_date,
                 'days_added': days_added,
-                'reason': rec.extension_reason or '',
+                'reason': ext_reason,
                 'requested_by_id': emp.user_id.id if emp and emp.user_id else self.env.user.id,
                 'manager_approved_by_id': rec.extension_manager_approved_by_id.id or self.env.user.id,
                 'manager_approval_date': rec.extension_manager_approval_date or fields.Datetime.now(),
@@ -1364,36 +1492,30 @@ class HrCareerIdp(models.Model):
                 'state': 'active',
             })
 
-            ppdd_note = f"<br/>â€¢ <b>PPDD Comments:</b> {rec.extension_ppdd_comments}" if rec.extension_ppdd_comments else ""
-            rec.message_post(
-                body=_(
-                    "<b>IDP Date Extension Fully Approved by PPDD (%s):</b><br/>"
-                    "â€¢ Revised Target Completion Date: %s (+%d days)<br/>"
-                    "â€¢ Extension Cycle: #%d<br/>"
-                    "â€¢ Manager Endorsement: %s%s<br/>"
-                    "The plan continues as Active / In Progress."
-                ) % (
-                    self.env.user.name, new_date, days_added, new_count,
-                    rec.extension_manager_approved_by_id.name if rec.extension_manager_approved_by_id else 'Manager',
-                    ppdd_note)
+            rec._complete_career_activities(all_users=True)
+            emp_user = rec._get_career_employee_user()
+            mgr_users = rec._get_career_manager_users().filtered(lambda u: u != self.env.user)
+            recipients = emp_user | mgr_users
+            rec._notify_idp_event(
+                title=_('IDP Extension Approved'),
+                notify_users=recipients,
+                greeting_name=None,
+                intro=Markup(
+                    _('Your completion date extension request on Individual Development Plan (<b>%s</b>) has received final approval (new date: <b>%s</b>).')
+                ) % (escape(rec.name or ''), escape(str(new_date))),
+                highlight_label=_('Comments:') if rec.extension_ppdd_comments else None,
+                highlight_text=rec.extension_ppdd_comments if rec.extension_ppdd_comments else None,
+                highlight_tone='success',
+                toast_title=_('IDP Extension Approved'),
+                toast_message=_('Completion date extension on IDP (%s) has been approved.') % rec.name,
+                toast_type='success',
             )
-
-            try:
-                rec.activity_feedback(['mail.mail_activity_data_todo'])
-            except Exception:
-                pass
-
-            if emp and emp.user_id:
-                try:
-                    rec_sudo.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        summary=_('IDP Date Extension Approved by PPDD!'),
-                        note=_('Your completion date extension request has received final approval from PPDD. '
-                               'Your new Target Completion Date is %s.') % new_date,
-                        user_id=emp.user_id.id,
-                    )
-                except Exception:
-                    pass
+            rec._schedule_career_activity(
+                emp_user,
+                summary=_('IDP Extension Approved: %s') % rec.name,
+                note=_('Completion date extension on IDP (%s) approved. New Target Date: %s.') % (
+                    rec.name, new_date),
+            )
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client',
@@ -1451,10 +1573,15 @@ class HrCareerIdp(models.Model):
         return super(HrCareerIdp, self.sudo()).unlink()
 
     @api.model
-    def action_export_excel(self, domain=None, visible_fields=None):
+    def action_export_excel(self, domain=None, visible_fields=None, include_summary=None):
         """Export filtered IDP records to a styled Bunna Bank Excel report."""
         from .hr_career_excel_export import export_idp_excel_file
-        return export_idp_excel_file(self.env, domain=domain, visible_fields=visible_fields)
+        return export_idp_excel_file(
+            self.env,
+            domain=domain,
+            visible_fields=visible_fields,
+            include_summary=include_summary,
+        )
 
     @api.model
     def action_open_employees_without_idp(self):

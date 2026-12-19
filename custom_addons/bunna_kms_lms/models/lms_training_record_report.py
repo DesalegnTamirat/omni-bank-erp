@@ -114,15 +114,8 @@ class LmsTrainingRecordReportWizard(models.TransientModel):
         ('overdue', 'Overdue'),
         ('disqualified', 'Disqualified'),
     ], string='Status Filter', default='all', required=True)
-
-    def _build_period_string(self):
-        if self.date_from and self.date_to:
-            return f"Period: {self.date_from} to {self.date_to}"
-        if self.date_from:
-            return f"Period: From {self.date_from}"
-        if self.date_to:
-            return f"Period: Up to {self.date_to}"
-        return "Period: All Dates"
+    export_file = fields.Binary(string='Exported Excel File', attachment=False, readonly=True)
+    export_filename = fields.Char(string='Exported Filename', readonly=True)
 
     def _apply_header_banner(self, ws, company_title, report_title, max_col=23, period_str='', meta_parts=None):
         """Render standardized rows 1-9 corporate header banner (self-contained)."""
@@ -466,18 +459,14 @@ class LmsTrainingRecordReportWizard(models.TransientModel):
         self.ensure_one()
         raw_bytes = self._build_workbook_bytes()
         filename = f"Training_Report_and_Record_{fields.Date.today().strftime('%Y%m%d')}.xlsx"
-        attachment = self.env['ir.attachment'].create({
-            'name': filename,
-            'type': 'binary',
-            'datas': base64.b64encode(raw_bytes),
-            'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'res_model': self._name,
-            'res_id': self.id,
+        self.write({
+            'export_file': base64.b64encode(raw_bytes),
+            'export_filename': filename,
         })
         return {
             'type': 'ir.actions.client',
             'tag': 'kms_download_and_close_wizard',
             'params': {
-                'url': f'/web/content/{attachment.id}?download=true',
+                'url': f'/web/content/{self._name}/{self.id}/export_file/{filename}?download=true',
             },
         }

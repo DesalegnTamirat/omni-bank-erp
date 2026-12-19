@@ -44,12 +44,16 @@ Custom module to measure employee and work unit performance.
         'views/performance_rejection_reply_wizard_views.xml',
         'views/performance_comprehensive_report_views.xml',
         'views/branch_position_assignment_views.xml',
+        'views/supervisor_feedback_views.xml',
         'views/performance_menus.xml',
         'views/performance_dashboard_views.xml',
         'views/performance_master_data_views.xml',
+        'views/performance_employee_template_views.xml',
         'views/performance_score_allocation_views.xml',
+        'views/performance_eligibility_config_views.xml',
         'data/performance_perspective_data.xml',
         'data/pms_ranking_data.xml',
+        'data/eligibility_config_data.xml',
     ],
     'assets': {
         'web.assets_backend': [

@@ -1686,15 +1686,27 @@ class HrApplicantCustom(models.Model):
 
 
     def _auto_sync_external_recruitment_eligible(self):
+        ExtRecModel = self.env['employee.recruitment.external'].sudo().with_context(active_test=False)
+        EligModel = self.env['external.recruitment.eligible.employees'].sudo().with_context(active_test=False)
         for app in self:
-            if app.app_reference:
-                rec_ext = self.env['employee.recruitment.external'].sudo().search([('vacancy_id', '=', app.app_reference.id)], limit=1)
-                if not rec_ext:
+            vac = app.app_reference
+            if (not vac or not vac.exists()) and app.vacancy_reference:
+                vac = self.env['job.vacancy'].sudo().search([('reference', '=', app.vacancy_reference)], limit=1)
+                if vac:
+                    app.sudo().write({'app_reference': vac.id})
+            if vac and vac.exists():
+                domain_ext = ['|', ('vacancy_id', '=', vac.id), ('vacancy_reference', '=', vac.reference)] if vac.reference else [('vacancy_id', '=', vac.id)]
+                rec_ext = ExtRecModel.search(domain_ext, order='active desc, id desc', limit=1)
+                if rec_ext:
+                    if not rec_ext.active or rec_ext.vacancy_id.id != vac.id:
+                        rec_ext.write({'active': True, 'vacancy_id': vac.id})
+                else:
                     rec_ext = self.env['employee.recruitment.external'].sudo().create({
-                        'vacancy_id': app.app_reference.id,
-                        'job_position': app.app_reference.job_position.id if app.app_reference.job_position else False,
-                        'vacancy_reference': app.app_reference.reference,
-                        'responsible': app.app_reference.responsible.id if app.app_reference.responsible else self.env.user.employee_id.id,
+                        'vacancy_id': vac.id,
+                        'job_position': vac.job_position.id if vac.job_position else False,
+                        'vacancy_reference': vac.reference,
+                        'responsible': vac.responsible.id if vac.responsible else self.env.user.employee_id.id,
+                        'active': True,
                     })
 
                 cand = app.candidate_profile_id
@@ -1733,15 +1745,16 @@ class HrApplicantCustom(models.Model):
                     'educational_qualification': edu_name or (cand.highest_education if cand else False),
                     'field_of_study': field_study,
                     'institution_name': inst_name,
+                    'active': True,
                 }
 
-                existing = self.env['external.recruitment.eligible.employees'].sudo().search([
+                existing = EligModel.search([
                     ('external_recruitment_id', '=', rec_ext.id),
                     ('applicant_name', '=', app.id),
-                ], limit=1)
+                ], order='active desc, id desc', limit=1)
 
                 if existing:
-                    existing.sudo().write(vals_dict)
+                    existing.write(vals_dict)
                     elig_rec = existing
                 else:
                     elig_rec = self.env['external.recruitment.eligible.employees'].sudo().create(vals_dict)

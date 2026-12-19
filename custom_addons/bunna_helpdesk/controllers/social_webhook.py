@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import hashlib
+import hmac
 import json
 import logging
 from odoo import http
@@ -8,6 +10,39 @@ _logger = logging.getLogger(__name__)
 
 
 class HelpdeskSocialWebhookController(http.Controller):
+
+    @staticmethod
+    def _verify_meta_signature(raw_data, app_secret):
+        """Verify Meta X-Hub-Signature-256 HMAC-SHA256 header in constant time."""
+        if not app_secret or not raw_data:
+            return False
+        sig_header = (request.httprequest.headers.get("X-Hub-Signature-256") or "").strip()
+        if not sig_header.startswith("sha256="):
+            return False
+        expected_sig = "sha256=" + hmac.new(
+            app_secret.encode("utf-8"), raw_data, hashlib.sha256
+        ).hexdigest()
+        return hmac.compare_digest(sig_header, expected_sig)
+
+    @staticmethod
+    def _chatbot_cors_headers():
+        """Build CORS headers without wildcard origin unless explicitly allowlisted."""
+        headers = [
+            ("Content-Type", "application/json"),
+            ("Access-Control-Allow-Methods", "POST, OPTIONS"),
+            ("Access-Control-Allow-Headers", "Content-Type, X-Chatbot-Key, Authorization"),
+        ]
+        origin = (request.httprequest.headers.get("Origin") or "").strip()
+        allowed_raw = (
+            request.env["ir.config_parameter"]
+            .sudo()
+            .get_param("bunna_helpdesk.api_allowed_origins", "")
+        )
+        allowed = {o.strip() for o in allowed_raw.split(",") if o.strip()}
+        if origin and origin in allowed:
+            headers.append(("Access-Control-Allow-Origin", origin))
+            headers.append(("Vary", "Origin"))
+        return headers
 
     # ── Telegram Bot Webhook ──────────────────────────────────────────────────
 
@@ -20,6 +55,24 @@ class HelpdeskSocialWebhookController(http.Controller):
     )
     def telegram_webhook(self, **kwargs):
         """Receive incoming message updates from Telegram Bot API."""
+        icp = request.env["ir.config_parameter"].sudo()
+        if icp.get_param("bunna_helpdesk.telegram_bot_active") not in (True, "True", "true", "1", 1):
+            return request.make_response(
+                json.dumps({"error": "Telegram integration is disabled"}),
+                headers=[("Content-Type", "application/json")],
+                status=403,
+            )
+
+        expected_secret = (icp.get_param("bunna_helpdesk.telegram_webhook_secret") or "").strip()
+        received_secret = (request.httprequest.headers.get("X-Telegram-Bot-Api-Secret-Token") or "").strip()
+        if not expected_secret or not hmac.compare_digest(received_secret, expected_secret):
+            _logger.warning("Telegram webhook rejected: invalid or unconfigured secret token.")
+            return request.make_response(
+                json.dumps({"error": "Forbidden"}),
+                headers=[("Content-Type", "application/json")],
+                status=403,
+            )
+
         try:
             raw_data = request.httprequest.data
             if not raw_data:
@@ -30,7 +83,7 @@ class HelpdeskSocialWebhookController(http.Controller):
                 )
             payload = json.loads(raw_data.decode("utf-8"))
         except Exception as e:
-            _logger.error("Failed to parse Telegram JSON payload: %s", str(e))
+            _logger.error("Failed to parse Telegram JSON payload: %s", type(e).__name__)
             return request.make_response(
                 json.dumps({"error": "Invalid JSON"}),
                 headers=[("Content-Type", "application/json")],
@@ -45,9 +98,9 @@ class HelpdeskSocialWebhookController(http.Controller):
                 headers=[("Content-Type", "application/json")],
             )
         except Exception as e:
-            _logger.exception("Error processing Telegram update: %s", str(e))
+            _logger.exception("Error processing Telegram update: %s", type(e).__name__)
             return request.make_response(
-                json.dumps({"ok": False, "error": str(e)}),
+                json.dumps({"ok": False, "error": "Failed to process Telegram update"}),
                 headers=[("Content-Type", "application/json")],
                 status=500,
             )
@@ -75,7 +128,7 @@ class HelpdeskSocialWebhookController(http.Controller):
                 .get_param("bunna_helpdesk.whatsapp_verify_token", "")
             )
 
-            if mode == "subscribe" and token and expected_token and token == expected_token:
+            if mode == "subscribe" and token and expected_token and hmac.compare_digest(str(token), str(expected_token)):
                 _logger.info("WhatsApp webhook verified successfully.")
                 return request.make_response(
                     str(challenge),
@@ -85,12 +138,25 @@ class HelpdeskSocialWebhookController(http.Controller):
                 _logger.warning("WhatsApp webhook verification failed: Token mismatch.")
                 return request.make_response("Forbidden", status=403)
 
+        icp = request.env["ir.config_parameter"].sudo()
+        if icp.get_param("bunna_helpdesk.whatsapp_active") not in (True, "True", "true", "1", 1):
+            return request.make_response(
+                json.dumps({"error": "WhatsApp integration is disabled"}),
+                headers=[("Content-Type", "application/json")],
+                status=403,
+            )
+
+        raw_data = request.httprequest.data
+        app_secret = (icp.get_param("bunna_helpdesk.whatsapp_app_secret") or "").strip()
+        if not self._verify_meta_signature(raw_data, app_secret):
+            _logger.warning("WhatsApp webhook rejected: invalid or unconfigured HMAC signature.")
+            return request.make_response("Forbidden", status=403)
+
         # Incoming Messages Notification (POST)
         try:
-            raw_data = request.httprequest.data
             payload = json.loads(raw_data.decode("utf-8")) if raw_data else {}
         except Exception as e:
-            _logger.error("Invalid WhatsApp JSON payload: %s", str(e))
+            _logger.error("Invalid WhatsApp JSON payload: %s", type(e).__name__)
             return request.make_response(
                 json.dumps({"error": "Invalid JSON"}),
                 headers=[("Content-Type", "application/json")],
@@ -105,9 +171,9 @@ class HelpdeskSocialWebhookController(http.Controller):
                 headers=[("Content-Type", "application/json")],
             )
         except Exception as e:
-            _logger.exception("Error processing WhatsApp update: %s", str(e))
+            _logger.exception("Error processing WhatsApp update: %s", type(e).__name__)
             return request.make_response(
-                json.dumps({"status": "ERROR", "error": str(e)}),
+                json.dumps({"status": "ERROR", "error": "Failed to process WhatsApp update"}),
                 headers=[("Content-Type", "application/json")],
                 status=500,
             )
@@ -135,7 +201,7 @@ class HelpdeskSocialWebhookController(http.Controller):
                 .get_param("bunna_helpdesk.facebook_verify_token", "")
             )
 
-            if mode == "subscribe" and token and expected_token and token == expected_token:
+            if mode == "subscribe" and token and expected_token and hmac.compare_digest(str(token), str(expected_token)):
                 _logger.info("Facebook webhook verified successfully.")
                 return request.make_response(
                     str(challenge),
@@ -145,12 +211,25 @@ class HelpdeskSocialWebhookController(http.Controller):
                 _logger.warning("Facebook webhook verification failed: Token mismatch.")
                 return request.make_response("Forbidden", status=403)
 
+        icp = request.env["ir.config_parameter"].sudo()
+        if icp.get_param("bunna_helpdesk.facebook_active") not in (True, "True", "true", "1", 1):
+            return request.make_response(
+                json.dumps({"error": "Facebook integration is disabled"}),
+                headers=[("Content-Type", "application/json")],
+                status=403,
+            )
+
+        raw_data = request.httprequest.data
+        app_secret = (icp.get_param("bunna_helpdesk.facebook_app_secret") or "").strip()
+        if not self._verify_meta_signature(raw_data, app_secret):
+            _logger.warning("Facebook webhook rejected: invalid or unconfigured HMAC signature.")
+            return request.make_response("Forbidden", status=403)
+
         # Incoming Messages Notification (POST)
         try:
-            raw_data = request.httprequest.data
             payload = json.loads(raw_data.decode("utf-8")) if raw_data else {}
         except Exception as e:
-            _logger.error("Invalid Facebook JSON payload: %s", str(e))
+            _logger.error("Invalid Facebook JSON payload: %s", type(e).__name__)
             return request.make_response(
                 json.dumps({"error": "Invalid JSON"}),
                 headers=[("Content-Type", "application/json")],
@@ -165,9 +244,9 @@ class HelpdeskSocialWebhookController(http.Controller):
                 headers=[("Content-Type", "application/json")],
             )
         except Exception as e:
-            _logger.exception("Error processing Facebook update: %s", str(e))
+            _logger.exception("Error processing Facebook update: %s", type(e).__name__)
             return request.make_response(
-                json.dumps({"status": "ERROR", "error": str(e)}),
+                json.dumps({"status": "ERROR", "error": "Failed to process Facebook update"}),
                 headers=[("Content-Type", "application/json")],
                 status=500,
             )
@@ -175,27 +254,21 @@ class HelpdeskSocialWebhookController(http.Controller):
     # ── Website Chatbot / Tidio Live Chat Webhook ──────────────────────────────
 
     @http.route(
-        ["/helpdesk/chatbot/ticket", "/helpdesk/tidio/webhook"],
+        "/helpdesk/tidio/webhook",
         type="http",
         auth="public",
         methods=["POST", "OPTIONS"],
         csrf=False,
-        cors="*",
     )
     def website_chatbot_webhook(self, **kwargs):
         """Receive ticket creation requests from Bunna Bank public website chatbot (Tidio / Custom bot)."""
-        cors_headers = [
-            ("Content-Type", "application/json"),
-            ("Access-Control-Allow-Origin", "*"),
-            ("Access-Control-Allow-Methods", "POST, OPTIONS"),
-            ("Access-Control-Allow-Headers", "Content-Type, X-Chatbot-Key, Authorization"),
-        ]
+        cors_headers = self._chatbot_cors_headers()
 
         if request.httprequest.method == "OPTIONS":
             return request.make_response(json.dumps({"status": "OK"}), headers=cors_headers, status=200)
 
         icp = request.env["ir.config_parameter"].sudo()
-        active = icp.get_param("bunna_helpdesk.chatbot_ticket_active", "True") == "True"
+        active = icp.get_param("bunna_helpdesk.chatbot_ticket_active", "True") in (True, "True", "true", "1", 1)
         if not active:
             return request.make_response(
                 json.dumps({"error": "Public chatbot ticket creation is currently disabled in Helpdesk Settings."}),
@@ -203,22 +276,26 @@ class HelpdeskSocialWebhookController(http.Controller):
                 status=403,
             )
 
-        # Check API key if configured
         expected_key = (icp.get_param("bunna_helpdesk.chatbot_api_key") or "").strip()
-        if expected_key:
-            auth_header = request.httprequest.headers.get("Authorization", "")
-            sent_key = (
-                request.httprequest.headers.get("X-Chatbot-Key")
-                or (auth_header.split(" ", 1)[1] if auth_header.startswith("Bearer ") else "")
-                or kwargs.get("api_key")
-                or kwargs.get("token")
+        if not expected_key:
+            return request.make_response(
+                json.dumps({"error": "Chatbot API key is not configured."}),
+                headers=cors_headers,
+                status=403,
             )
-            if sent_key != expected_key:
-                return request.make_response(
-                    json.dumps({"error": "Unauthorized: Invalid or missing Chatbot API Key."}),
-                    headers=cors_headers,
-                    status=401,
-                )
+
+        auth_header = request.httprequest.headers.get("Authorization", "")
+        sent_key = (
+            request.httprequest.headers.get("X-Chatbot-Key")
+            or (auth_header.split(" ", 1)[1] if auth_header.startswith("Bearer ") else "")
+            or ""
+        )
+        if not hmac.compare_digest(str(sent_key), str(expected_key)):
+            return request.make_response(
+                json.dumps({"error": "Unauthorized: Invalid or missing Chatbot API Key."}),
+                headers=cors_headers,
+                status=401,
+            )
 
         try:
             raw_data = request.httprequest.data
@@ -251,9 +328,9 @@ class HelpdeskSocialWebhookController(http.Controller):
                     status=400,
                 )
         except Exception as e:
-            _logger.exception("Error processing chatbot webhook: %s", str(e))
+            _logger.exception("Error processing chatbot webhook: %s", type(e).__name__)
             return request.make_response(
-                json.dumps({"error": str(e)}),
+                json.dumps({"error": "Failed to process chatbot webhook"}),
                 headers=cors_headers,
                 status=500,
             )

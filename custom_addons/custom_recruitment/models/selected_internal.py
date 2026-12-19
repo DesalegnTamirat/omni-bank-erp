@@ -732,12 +732,13 @@ class NewInternalRecruitmentSelected(models.Model):
     def _get_partner_for_employee(self, emp):
         if not emp:
             return False
-        if getattr(emp, 'user_id', False) and emp.user_id.partner_id:
-            return emp.user_id.partner_id
-        if getattr(emp, 'work_contact_id', False):
-            return emp.work_contact_id
-        if getattr(emp, 'name', False):
-            partner = self.env["res.partner"].search([("name", "=", emp.name)], limit=1)
+        emp_sudo = emp.sudo()
+        if getattr(emp_sudo, 'user_id', False) and emp_sudo.user_id.partner_id:
+            return emp_sudo.user_id.partner_id
+        if getattr(emp_sudo, 'work_contact_id', False):
+            return emp_sudo.work_contact_id
+        if getattr(emp_sudo, 'name', False):
+            partner = self.env["res.partner"].sudo().search([("name", "=", emp_sudo.name)], limit=1)
             if partner:
                 return partner
         return False
@@ -745,10 +746,11 @@ class NewInternalRecruitmentSelected(models.Model):
     def _get_partner_for_user(self, user):
         if not user:
             return False
-        if getattr(user, 'partner_id', False):
-            return user.partner_id
-        if getattr(user, 'name', False):
-            partner = self.env["res.partner"].search([("name", "=", user.name)], limit=1)
+        user_sudo = user.sudo()
+        if getattr(user_sudo, 'partner_id', False):
+            return user_sudo.partner_id
+        if getattr(user_sudo, 'name', False):
+            partner = self.env["res.partner"].sudo().search([("name", "=", user_sudo.name)], limit=1)
             if partner:
                 return partner
         return False
@@ -1274,10 +1276,11 @@ class NewInternalRecruitmentSelected(models.Model):
 
         supervisor_cands = {}
         for cand in cands:
-            emp = cand.emp_name
-            sup = emp.parent_id or emp.coach_id
-            if sup and sup.user_id and sup.user_id.partner_id:
-                supervisor_cands.setdefault(sup, []).append(cand)
+            emp = cand.emp_name.sudo() if cand.emp_name else False
+            sup = (emp.parent_id or emp.coach_id) if emp else False
+            sup_sudo = sup.sudo() if sup else False
+            if sup_sudo and sup_sudo.user_id and sup_sudo.user_id.partner_id:
+                supervisor_cands.setdefault(sup_sudo, []).append(cand)
 
         if not supervisor_cands:
             raise UserError(_("None of the eligible candidates have a direct supervisor/coach linked to an active user account."))
@@ -1287,8 +1290,8 @@ class NewInternalRecruitmentSelected(models.Model):
         eval_url = f"{base_url.rstrip('/')}/recruitment/supervisor_evaluation/{vac.id if vac else self.id}"
 
         for sup, sup_c_list in supervisor_cands.items():
-            partner_id = sup.user_id.partner_id.id
-            channel = self.env['discuss.channel']._get_or_create_chat(partners_to=[partner_id])
+            partner_id = sup.sudo().user_id.partner_id.id
+            channel = self.env['discuss.channel'].sudo()._get_or_create_chat(partners_to=[partner_id])
             c_names = ", ".join(c.emp_name.name for c in sup_c_list)
 
             if len(sup_c_list) > 1:
@@ -1871,14 +1874,6 @@ class NewInternalRecruitmentSelected(models.Model):
                         started_matching = True
                     elif started_matching:
                         break
-
-            if not loc_date and ou_id and 'hr.employee.transfer.history' in self.env:
-                trans_hist = self.env['hr.employee.transfer.history'].sudo().search([
-                    ('employee_id', '=', emp.id),
-                    ('to_operating_unit_id', '=', ou_id),
-                ], order='start_date desc, date desc, id desc', limit=1)
-                if trans_hist and (trans_hist.start_date or trans_hist.date):
-                    loc_date = trans_hist.start_date or trans_hist.date
 
             if not loc_date:
                 loc_date = pos_date or (hire_date if emp else False)
@@ -4199,16 +4194,21 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                 v_vals['department_id'] = vals['department_id']
 
             if v_vals:
+                w_ctx = {
+                    'wage_history_source': 'promotion' if not is_lat else 'workflow',
+                    'wage_history_effective_date': eff_date,
+                    'wage_history_reason': 'Internal Promotion / Movement',
+                }
                 if hasattr(emp, 'version_id') and emp.version_id:
                     try:
-                        emp.version_id.sudo().write(v_vals)
+                        emp.version_id.with_context(**w_ctx).sudo().write(v_vals)
                     except Exception as e:
                         _logger.warning("Could not update version_id on same unit movement: %s", e)
                 elif 'hr.version' in self.env:
                     ver = self.env['hr.version'].sudo().search([('employee_id', '=', emp.id)], limit=1)
                     if ver:
                         try:
-                            ver.write(v_vals)
+                            ver.with_context(**w_ctx).write(v_vals)
                         except Exception as e:
                             _logger.warning("Could not update hr.version on same unit movement: %s", e)
 
@@ -4316,8 +4316,9 @@ class InternalRecruitmentSelectedCandidates(models.Model):
         """Opens the interactive Offer Response Wizard (Accept or Decline) for the selected candidate."""
         self.ensure_one()
         self._check_current_user_is_candidate()
+        is_lat = bool(self.is_lateral_transfer or (self.new_int_sel_cand and self.new_int_sel_cand.is_lateral_transfer))
         return {
-            'name': _('Respond to Offer (Accept / Decline)'),
+            'name': _('Respond to Transfer Offer') if is_lat else _('Respond to Promotion Offer'),
             'type': 'ir.actions.act_window',
             'res_model': 'internal.selection.decline.wizard',
             'view_mode': 'form',
@@ -4325,6 +4326,7 @@ class InternalRecruitmentSelectedCandidates(models.Model):
             'context': {
                 'default_candidate_id': self.id,
                 'default_response_action': 'accept',
+                'default_promotion_response_action': 'accept',
             }
         }
 
@@ -4377,8 +4379,9 @@ class InternalRecruitmentSelectedCandidates(models.Model):
         """Opens decline wizard to capture reason for declining promotion/transfer offer."""
         self.ensure_one()
         self._check_current_user_is_candidate()
+        is_lat = bool(self.is_lateral_transfer or (self.new_int_sel_cand and self.new_int_sel_cand.is_lateral_transfer))
         return {
-            'name': _('Decline / Reject Promotion or Transfer Offer'),
+            'name': _('Decline Lateral Transfer Offer') if is_lat else _('Decline Promotion Offer'),
             'type': 'ir.actions.act_window',
             'res_model': 'internal.selection.decline.wizard',
             'view_mode': 'form',
@@ -4609,6 +4612,12 @@ class InternalRecruitmentSelectedCandidates(models.Model):
     ], string="Salutation", compute="_compute_salutation", store=True, readonly=False)
     promoted_salary = fields.Float(string="Promoted Monthly Salary (ETB)", default=0.0)
     promotion_date = fields.Date(string="Promotion Date", default=fields.Date.context_today)
+    promotion_letter_issue_date = fields.Date(
+        string="Promotion Letter Issue Date",
+        copy=False,
+        readonly=True,
+        help="Official date the internal promotion letter notification was issued to the selected employee.",
+    )
     signatory_config_id = fields.Many2one('recruitment.signatory.config', string="Signatory Configuration")
 
 
@@ -5544,6 +5553,8 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
                     _logger.warning("Promotion letter email dispatch to employee warning: %s", mail_ex)
 
             # Discuss message on employee & selection record
+            if not rec.promotion_letter_issue_date:
+                rec.promotion_letter_issue_date = fields.Date.context_today(rec)
             body_html = Markup(
                 "<b>%(title)s: %(emp_name)s</b><br/>"
                 "%(details)s<br/>"
@@ -5777,21 +5788,24 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
                             f"Thank you,\n"
                             f"{signoff_text}"
                         )
-                        self.env['mail.message'].sudo().create({
-                            'message_type': 'notification',
-                            'subtype_id': self.env.ref('mail.mt_comment').id,
-                            'body': discuss_body,
-                            'subject': subject,
-                            'author_id': self.env.user.partner_id.id,
-                            'partner_ids': [(4, mgr.user_id.partner_id.id)],
-                            'notification_ids': [(0, 0, {
-                                'res_partner_id': mgr.user_id.partner_id.id,
-                                'notification_type': 'inbox',
-                                'notification_status': 'ready',
-                            })],
-                            'model': self._name,
-                            'res_id': self.id,
-                        })
+                        mgr_sudo = mgr.sudo()
+                        mgr_partner_id = mgr_sudo.user_id.partner_id.id if (mgr_sudo.user_id and mgr_sudo.user_id.partner_id) else False
+                        if mgr_partner_id:
+                            self.env['mail.message'].sudo().create({
+                                'message_type': 'notification',
+                                'subtype_id': self.env.ref('mail.mt_comment').id,
+                                'body': discuss_body,
+                                'subject': subject,
+                                'author_id': self.env.user.partner_id.id,
+                                'partner_ids': [(4, mgr_partner_id)],
+                                'notification_ids': [(0, 0, {
+                                    'res_partner_id': mgr_partner_id,
+                                    'notification_type': 'inbox',
+                                    'notification_status': 'ready',
+                                })],
+                                'model': self._name,
+                                'res_id': self.id,
+                            })
                     except Exception as dm_err:
                         _logger.warning("[_notify_releasing_manager] Discuss inbox failed for %s: %s", mgr_name, dm_err)
 
@@ -6127,14 +6141,6 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
                         elif started_matching:
                             break
 
-                if not loc_date and ou_id and 'hr.employee.transfer.history' in self.env:
-                    trans_hist = self.env['hr.employee.transfer.history'].sudo().search([
-                        ('employee_id', '=', emp.id),
-                        ('to_operating_unit_id', '=', ou_id),
-                    ], order='start_date desc, date desc, id desc', limit=1)
-                    if trans_hist and (trans_hist.start_date or trans_hist.date):
-                        loc_date = trans_hist.start_date or trans_hist.date
-
                 if not loc_date:
                     loc_date = pos_date or (hire_date if emp else False)
                 record.service_in_current_location = round((today - loc_date).days / 365.25, 2) if loc_date else 0.0
@@ -6178,10 +6184,10 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
                 prev_years = round(prev_banking_years + prev_non_banking_years, 2)
 
                 vac = False
+                parent_sel = cand.new_int_sel_cand if hasattr(cand, 'new_int_sel_cand') else False
                 if getattr(cand, 'vacancy_id', False):
                     vac = self.env['job.vacancy'].browse(cand.vacancy_id)
                 if not vac or not vac.exists():
-                    parent_sel = cand.new_int_sel_cand if hasattr(cand, 'new_int_sel_cand') else False
                     if parent_sel and getattr(parent_sel, 'vacancy_id', False):
                         vac = self.env['job.vacancy'].browse(parent_sel.vacancy_id)
                     elif parent_sel and getattr(parent_sel, 'vacancy_reference', False):
@@ -6477,7 +6483,7 @@ class InternalRecruitmentPanel(models.Model):
         sources = [s for s in (vac, sel) if s]
         for src in sources:
             if getattr(src, 'responsible', False) and src.responsible:
-                resp_emp = src.responsible
+                resp_emp = src.responsible.sudo()
                 if getattr(resp_emp, 'default_operating_unit_id', False):
                     resp_ou_ids.add(resp_emp.default_operating_unit_id.id)
                 if getattr(resp_emp, 'user_id', False) and getattr(resp_emp.user_id, 'employee_id', False):
@@ -6485,7 +6491,7 @@ class InternalRecruitmentPanel(models.Model):
                     if getattr(resp_user_emp, 'default_operating_unit_id', False):
                         resp_ou_ids.add(resp_user_emp.default_operating_unit_id.id)
             if getattr(src, 'responsible_employee', False) and src.responsible_employee:
-                resp_emp = src.responsible_employee
+                resp_emp = src.responsible_employee.sudo()
                 if getattr(resp_emp, 'default_operating_unit_id', False):
                     resp_ou_ids.add(resp_emp.default_operating_unit_id.id)
 
@@ -6493,11 +6499,13 @@ class InternalRecruitmentPanel(models.Model):
             if del_teams:
                 for del_line in del_teams:
                     emp_user = getattr(del_line, 'employee_name', False)
+                    emp_user = emp_user.sudo() if emp_user else False
                     if emp_user and getattr(emp_user, 'employee_id', False):
                         emp = emp_user.employee_id
                         if getattr(emp, 'default_operating_unit_id', False):
                             resp_ou_ids.add(emp.default_operating_unit_id.id)
                     alt_user = getattr(del_line, 'alternate_committee_member', False)
+                    alt_user = alt_user.sudo() if alt_user else False
                     if alt_user and getattr(alt_user, 'employee_id', False):
                         alt_emp = alt_user.employee_id
                         if getattr(alt_emp, 'default_operating_unit_id', False):

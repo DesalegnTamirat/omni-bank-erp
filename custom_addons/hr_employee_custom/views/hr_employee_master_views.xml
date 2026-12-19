@@ -95,6 +95,15 @@
                             <!--                            <field name="coach_id"/>-->
                             <!--                            <field name="planning_parent_id"/>-->
                             <field name="hr_officer_id"/>
+                            <label for="wage" string="Current Wage" groups="hr.group_hr_manager"/>
+                            <div class="o_row" name="employee_master_wage_row" groups="hr.group_hr_user,hr.group_hr_manager,hr_employee_custom.group_hr_contract_manager">
+                                <field name="wage" readonly="1" class="oe_inline o_hr_narrow_field" nolabel="1" groups="hr.group_hr_manager"/>
+                                <button name="action_open_wage_change_wizard"
+                                        string="Change Salary"
+                                        type="object"
+                                        class="btn btn-sm btn-secondary ms-2"
+                                        icon="fa-edit"/>
+                            </div>
                             <field name="validation_state" string="Employee Data Validation State" widget="badge"
                                    decoration-warning="validation_state == 'Under_review'"
                                    decoration-success="validation_state == 'approved'"
@@ -167,9 +176,13 @@
                        position="inside">
                     <field name="house_number"/>
                     <field name="city"/>
+                    <field name="city_amharic"/>
                     <field name="sub_city"/>
+                    <field name="sub_city_amharic"/>
                     <field name="region"/>
+                    <field name="region_amharic"/>
                     <field name="woreda"/>
+                    <field name="woreda_amharic"/>
                     <field name="kebele"/>
                 </xpath>
 
@@ -606,7 +619,7 @@
                                     <field name="default_operating_unit_id"/>
                                     <field name="start_date"/>
                                     <field name="department_id"/>
-                                    <field name="job_grade"/>
+                                    <field name="job_grade" readonly="1" force_save="1"/>
                                     <field name="job_id" string="Job Title" domain="[('id', 'in', allowed_job_ids)]" options="{'no_create': True, 'no_open': True}"/>
                                     <field name="payroll_status"/>
                                     <field name="language_ids" widget="many2many_tags"/>
@@ -700,12 +713,16 @@
 
                             <group string="Residential Address Information">
                                 <group>
-                                    <field name="city"/>
-                                    <field name="sub_city"/>
-                                    <field name="region"/>
+                                    <field name="city" string="City (English)"/>
+                                    <field name="city_amharic" placeholder="ከተማ በአማርኛ"/>
+                                    <field name="sub_city" string="Sub City (English)"/>
+                                    <field name="sub_city_amharic" placeholder="ክፍለ ከተማ በአማርኛ"/>
+                                    <field name="region" string="Region (English)"/>
+                                    <field name="region_amharic" placeholder="ክልል በአማርኛ"/>
                                 </group>
                                 <group>
-                                    <field name="woreda"/>
+                                    <field name="woreda" string="Woreda (English)"/>
+                                    <field name="woreda_amharic" placeholder="ወረዳ በአማርኛ"/>
                                     <field name="kebele"/>
                                     <field name="house_number"/>
                                 </group>
@@ -864,13 +881,13 @@
                                                         class="btn-secondary"/>
                                             </div>
                                             <div class="history_menu_item">
-                                                <button name="action_view_contract_history"
-                                                        string="Contract History" type="object"
+                                                <button name="action_view_wage_history" string="Wage History"
+                                                        type="object"
                                                         class="btn-secondary"/>
                                             </div>
                                             <div class="history_menu_item">
-                                                <button name="action_view_transfer_history"
-                                                        string="Transfer History" type="object"
+                                                <button name="action_view_contract_history"
+                                                        string="Contract History" type="object"
                                                         class="btn-secondary"/>
                                             </div>
                                             <div class="history_menu_item">
@@ -914,17 +931,6 @@
                                     </div>
                                 </div>
 
-                                <div id="pane_badges" class="custom_nested_pane d-none">
-                                    <div class="alert alert-info d-flex align-items-center mb-3" role="status">
-                                        <i class="fa fa-trophy fa-2x me-3 text-warning" title="Badges"/>
-                                        <div>
-                                            <strong>Employee Badges &amp; Recognition</strong>
-                                            <div class="small text-muted">Badges and recognition awarded to this employee.</div>
-                                        </div>
-                                    </div>
-                                    <div id="nested_badges_slot"/>
-                                </div>
-
                                 <div id="pane_insurance" class="custom_nested_pane d-none">
                                     <group>
                                         <field name="insurance_ids" nolabel="1">
@@ -959,10 +965,6 @@
                                 <div class="vertical_menu_item" onclick="switchNestedPane(this, 'pane_resume')">
                                     <i class="fa fa-file-text-o" title="Resume" style="width: 20px;"/>
                                     Resume
-                                </div>
-                                <div class="vertical_menu_item" onclick="switchNestedPane(this, 'pane_badges')">
-                                    <i class="fa fa-trophy" title="Received Badges" style="width: 20px;"/>
-                                    Received Badges
                                 </div>
                                 <div class="vertical_menu_item" onclick="switchNestedPane(this, 'pane_insurance')">
                                     <i class="fa fa-shield" title="Insurance Records" style="width: 20px;"/>
@@ -1080,13 +1082,6 @@
                         var target = document.getElementById(paneId);
                         if (target) {
                         target.classList.remove('d-none');
-                        if (paneId === 'pane_badges') {
-                            var orig = document.querySelector('.tab-pane[name="received_badges"]') || document.querySelector('#notebook_page_received_badges');
-                            var slot = document.getElementById('nested_badges_slot');
-                            if (orig &amp;&amp; slot &amp;&amp; slot.children.length === 0) {
-                                slot.appendChild(orig.cloneNode(true));
-                            }
-                        }
                         }
                         }
 

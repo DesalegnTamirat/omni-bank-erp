@@ -216,8 +216,11 @@
                                     <group class="m-0 p-0">
                                         <field name="planning_name" string="Planning Name" readonly="1"/>
                                         <field name="employee_id" options="{'no_create': True, 'no_open': True}" readonly="state not in ('draft', 'rejected') or is_current_employee or (not is_hr_role and not is_admin_role)"/>
+                                        <field name="job_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
+                                        <field name="manager_id" options="{'no_create': True, 'no_open': True}" readonly="not is_hr_role and not is_admin_role"/>
+                                        <field name="manager_job_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="company_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
-                                        <field name="operating_unit_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
+                                        <field name="operating_unit_id" readonly="not is_hr_role and not is_admin_role" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="department_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="accepted_by" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                     </group>
@@ -239,8 +242,6 @@
                                         <field name="start_date" string="Period Start Date" readonly="1"/>
                                         <field name="end_date" string="Period End Date" readonly="1"/>
                                         <field name="accept_by" string="Accept By Deadline" readonly="state != 'draft' or is_current_employee"/>
-                                        <field name="manager_id" options="{'no_create': True, 'no_open': True}" readonly="state != 'draft' or is_current_employee"/>
-                                        <field name="job_id" readonly="1" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="total_weight" readonly="1"/>
                                     </group>
                                 </div>

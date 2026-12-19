@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ── Module Deletion Policy: Editable List View ─────────────────── -->
+    <record id="view_audit_delete_policy_tree" model="ir.ui.view">
+        <field name="name">audit.delete.policy.tree</field>
+        <field name="model">audit.delete.policy</field>
+        <field name="arch" type="xml">
+            <list string="Module Deletion Policies" editable="bottom"
+                  decoration-danger="delete_policy == 'permanent'"
+                  decoration-warning="delete_policy == 'block'"
+                  decoration-info="delete_policy == 'soft_or_permanent'">
+                <header>
+                    <button name="action_sync_modules"
+                            string="Sync Installed Modules"
+                            type="object"
+                            class="btn-primary"
+                            display="always"/>
+                </header>
+                <field name="module_id" readonly="1" optional="hide"/>
+                <field name="name" string="Module" readonly="1"/>
+                <field name="module_name" string="Technical Name" readonly="1"/>
+                <field name="application" string="App" widget="boolean" readonly="1" optional="show"/>
+                <field name="model_count" string="Models" readonly="1" optional="show"/>
+                <field name="delete_policy" string="Deletion Policy"/>
+                <field name="effective_policy" string="Effective Policy" widget="badge"
+                       decoration-danger="effective_policy == 'permanent'"
+                       decoration-warning="effective_policy == 'block'"
+                       decoration-info="effective_policy == 'soft_or_permanent'"
+                       decoration-success="effective_policy == 'soft'"
+                       optional="show"/>
+                <field name="notes" string="Notes" optional="show"/>
+                <field name="active" widget="boolean_toggle" optional="show"/>
+                <button name="action_view_module_rules"
+                        string="Model Rules"
+                        type="object"
+                        icon="fa-sliders"
+                        class="btn-link"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- ── Module Deletion Policy: Form View ──────────────────────────── -->
+    <record id="view_audit_delete_policy_form" model="ir.ui.view">
+        <field name="name">audit.delete.policy.form</field>
+        <field name="model">audit.delete.policy</field>
+        <field name="arch" type="xml">
+            <form string="Module Deletion Policy">
+                <header>
+                    <button name="action_sync_modules"
+                            string="Sync Installed Modules"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-refresh"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_module_rules"
+                                type="object"
+                                icon="fa-sliders"
+                                class="oe_stat_button">
+                            <field name="model_count" widget="statinfo" string="Model Rules"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Inactive" bg_color="text-bg-danger"
+                            invisible="active == True"/>
+                    <group>
+                        <group string="Module Details">
+                            <field name="module_id" options="{'no_create': True}"/>
+                            <field name="name"/>
+                            <field name="module_name"/>
+                            <field name="application"/>
+                            <field name="author"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Deletion Policy">
+                            <field name="delete_policy"/>
+                            <field name="effective_policy" widget="badge"/>
+                            <field name="notes"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info mt-2" role="alert">
+                        <strong>Policy Precedence:</strong>
+                        Model-level overrides in <b>Audit Rules</b> take highest priority, followed by this <b>Module Deletion Policy</b>,
+                        and finally the <b>Default Deletion Policy</b> in <b>Audit &gt; Configuration &gt; Settings</b>.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- ── Module Deletion Policy: Search View ────────────────────────── -->
+    <record id="view_audit_delete_policy_search" model="ir.ui.view">
+        <field name="name">audit.delete.policy.search</field>
+        <field name="model">audit.delete.policy</field>
+        <field name="arch" type="xml">
+            <search string="Search Module Deletion Policies">
+                <field name="name" string="Module Title"/>
+                <field name="module_name" string="Technical Name"/>
+                <field name="notes"/>
+                <filter name="filter_apps" string="Applications Only" domain="[('application', '=', True)]"/>
+                <filter name="filter_configured" string="Explicitly Configured (Not Inherited)" domain="[('delete_policy', '!=', 'inherit')]"/>
+                <separator/>
+                <filter name="filter_permanent" string="Permanent Delete (Exception List)" domain="[('delete_policy', '=', 'permanent')]"/>
+                <filter name="filter_soft" string="Soft Delete (Archive / Change Status)" domain="[('delete_policy', '=', 'soft')]"/>
+                <filter name="filter_soft_or_perm" string="Soft Delete or Permanent Fallback" domain="[('delete_policy', '=', 'soft_or_permanent')]"/>
+                <filter name="filter_block" string="Block All Deletions" domain="[('delete_policy', '=', 'block')]"/>
+                <separator/>
+                <filter name="group_by_policy" string="Group by Deletion Policy" context="{'group_by': 'delete_policy'}"/>
+                <filter name="group_by_app" string="Group by Application" context="{'group_by': 'application'}"/>
+            </search>
+        </field>
+    </record>
+
+    <!-- ── Window & Server Actions ────────────────────────────────────── -->
+    <record id="action_audit_delete_policy" model="ir.actions.act_window">
+        <field name="name">Module Deletion Policies</field>
+        <field name="res_model">audit.delete.policy</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_audit_delete_policy_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No module deletion policies found.
+            </p>
+            <p>
+                Click <b>Sync Installed Modules</b> to list installed modules and choose whether each module allows
+                <b>Permanent Delete</b>, enforces <b>Soft Delete</b>, or blocks deletion.
+            </p>
+        </field>
+    </record>
+
+    <record id="action_open_audit_delete_policies" model="ir.actions.server">
+        <field name="name">Deletion Policies</field>
+        <field name="model_id" ref="model_audit_delete_policy"/>
+        <field name="state">code</field>
+        <field name="code">
+            action = model.action_open_module_policies()
+        </field>
+    </record>
+
+    <!-- Auto-populate config defaults and installed modules on install/upgrade -->
+    <function model="audit.config" name="_ensure_default_delete_policy_config"/>
+    <function model="audit.delete.policy" name="_sync_modules_internal"/>
+    <function model="audit.rule" name="_ensure_config_audit_rules"/>
+
+</odoo>

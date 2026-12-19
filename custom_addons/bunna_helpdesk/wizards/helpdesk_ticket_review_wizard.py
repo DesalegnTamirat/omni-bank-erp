@@ -139,8 +139,20 @@ class HelpdeskTicketReviewWizard(models.TransientModel):
             vals["closed_date"] = fields.Datetime.now()
 
             # Front-line resolver retains resolution ownership and assignee
-            fl_agent = ticket.review_submitted_by_id or ticket.create_uid
-            if fl_agent:
+            fl_agent = (
+                ticket.review_submitted_by_id
+                or (
+                    ticket.contact_center_agent_id.user_id
+                    if ticket.contact_center_agent_id and ticket.contact_center_agent_id.user_id
+                    else False
+                )
+                or (
+                    ticket.create_uid
+                    if ticket.create_uid and not ticket.create_uid.share and ticket.create_uid.id not in (1, 2)
+                    else False
+                )
+            )
+            if fl_agent and fl_agent.id != user.id:
                 vals["resolved_by_id"] = fl_agent.id
                 vals["user_id"] = fl_agent.id
 
@@ -173,7 +185,7 @@ class HelpdeskTicketReviewWizard(models.TransientModel):
                 self.resolution_feedback,
                 comments_block,
             )
-            ticket.sudo().message_post(
+            ticket.with_context(mail_notify_force_send=False).sudo().message_post(
                 body=body,
                 author_id=user.partner_id.id,
                 subtype_xmlid="mail.mt_note",
@@ -182,11 +194,11 @@ class HelpdeskTicketReviewWizard(models.TransientModel):
 
             if self.notify_customer:
                 try:
-                    ticket.with_context(mail_notrack=True, bunna_skip_notifications=True).sudo().write({
-                        "completion_sms_sent": False,
-                        "completion_email_sent": False,
-                    })
-                    ticket._bunna_manual_notify("completion", channels=(self.notification_channel or "sms",))
+                    ticket._bunna_dispatch_after_commit(
+                        "completion",
+                        channels=(self.notification_channel or "sms",),
+                        reset_flags=True,
+                    )
                 except Exception as exc:
                     import logging
                     logging.getLogger(__name__).warning("Could not dispatch resolved customer notification: %s", exc)
@@ -260,7 +272,7 @@ class HelpdeskTicketReviewWizard(models.TransientModel):
                 self.resolution_feedback,
                 comments_block,
             )
-            ticket.sudo().message_post(
+            ticket.with_context(mail_notify_force_send=False).sudo().message_post(
                 body=body,
                 author_id=user.partner_id.id,
                 subtype_xmlid="mail.mt_comment",

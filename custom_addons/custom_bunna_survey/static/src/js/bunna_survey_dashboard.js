@@ -14,8 +14,8 @@ export class BunnaSurveyDashboard extends Component {
 
         this.state = useState({
             loading: true,
-            selectedSurveyId: "",
-            period: "all",
+            selectedSurveyId: window.sessionStorage.getItem("bunna_dashboard_survey_id") || "",
+            period: window.sessionStorage.getItem("bunna_dashboard_period") || "all",
             data: {
                 permissions: {},
                 surveys_list: [],
@@ -53,11 +53,13 @@ export class BunnaSurveyDashboard extends Component {
 
     async onSurveyFilterChange(ev) {
         this.state.selectedSurveyId = ev.target.value;
+        window.sessionStorage.setItem("bunna_dashboard_survey_id", this.state.selectedSurveyId);
         await this.loadData();
     }
 
     async onPeriodChange(ev) {
         this.state.period = ev.target.value;
+        window.sessionStorage.setItem("bunna_dashboard_period", this.state.period);
         await this.loadData();
     }
 
@@ -73,14 +75,17 @@ export class BunnaSurveyDashboard extends Component {
         if (stateFilter) {
             domain.push(["bunna_state", "=", stateFilter]);
         }
+        if (this.state.selectedSurveyId) {
+            domain.push(["id", "=", parseInt(this.state.selectedSurveyId, 10)]);
+        }
         this.action.doAction({
             type: "ir.actions.act_window",
-            name: stateFilter === "closed" ? "Closed Surveys" : "Surveys",
+            name: stateFilter === "closed" ? "Closed Surveys" : (stateFilter === "open" ? "Open Surveys" : "All Surveys"),
             res_model: "survey.survey",
             view_mode: "kanban,list,form",
             views: [[false, "kanban"], [false, "list"], [false, "form"]],
             domain,
-            context: { active_test: stateFilter !== "closed" },
+            context: { active_test: stateFilter === "open" },
         });
     }
 
@@ -114,6 +119,8 @@ export class BunnaSurveyDashboard extends Component {
             domain.push(["state", "=", "done"]);
         } else if (filterKind === "in_progress") {
             domain.push(["state", "=", "in_progress"]);
+        } else if (filterKind === "not_started") {
+            domain.push(["state", "=", "new"]);
         } else if (filterKind === "overdue") {
             domain.push(["state", "!=", "done"], ["bunna_deadline", "<", today]);
         }
@@ -187,8 +194,10 @@ export class BunnaSurveyDashboard extends Component {
 
     openMySurveys(filterKind = "all") {
         const domain = [
-            ["employee_id.user_id", "=", user.userId],
             ["survey_id.bunna_state", "!=", "closed"],
+            "|",
+            ["user_id", "=", user.userId],
+            ["employee_id.user_id", "=", user.userId],
         ];
         const today = new Date().toISOString().slice(0, 10);
         if (filterKind === "done") {

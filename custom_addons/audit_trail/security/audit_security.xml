@@ -22,29 +22,108 @@
             <field name="implied_ids" eval="[(4, ref('group_audit_user'))]"/>
         </record>
     </data>
+
+    <data>
+        <!-- Employees can only view/edit their own profile confirmation record -->
+        <record id="rule_audit_profile_confirmation_own" model="ir.rule">
+            <field name="name">Profile Confirmation: Own Employee Record</field>
+            <field name="model_id" ref="model_audit_profile_confirmation"/>
+            <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+            <field name="domain_force">[('user_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_audit_profile_confirmation_auditor" model="ir.rule">
+            <field name="name">Profile Confirmation: Audit Viewer Read-Only Access</field>
+            <field name="model_id" ref="model_audit_profile_confirmation"/>
+            <field name="groups" eval="[(4, ref('audit_trail.group_audit_user'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <record id="rule_audit_profile_confirmation_manager" model="ir.rule">
+            <field name="name">Profile Confirmation: Audit Manager Full Access</field>
+            <field name="model_id" ref="model_audit_profile_confirmation"/>
+            <field name="groups" eval="[(4, ref('audit_trail.group_audit_manager'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="True"/>
+            <field name="perm_create" eval="True"/>
+            <field name="perm_unlink" eval="True"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Regular users can only view their own privacy acceptance records -->
+        <record id="rule_audit_privacy_acceptance_own" model="ir.rule">
+            <field name="name">Privacy Acceptance: Own Records</field>
+            <field name="model_id" ref="model_audit_privacy_acceptance"/>
+            <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+            <field name="domain_force">[('user_id', '=', user.id)]</field>
+        </record>
+
+        <record id="rule_audit_privacy_acceptance_auditor" model="ir.rule">
+            <field name="name">Privacy Acceptance: Audit Viewer Read-Only Access</field>
+            <field name="model_id" ref="model_audit_privacy_acceptance"/>
+            <field name="groups" eval="[(4, ref('audit_trail.group_audit_user'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <record id="rule_audit_privacy_acceptance_manager" model="ir.rule">
+            <field name="name">Privacy Acceptance: Audit Manager Full Access</field>
+            <field name="model_id" ref="model_audit_privacy_acceptance"/>
+            <field name="groups" eval="[(4, ref('audit_trail.group_audit_manager'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="True"/>
+            <field name="perm_create" eval="True"/>
+            <field name="perm_unlink" eval="True"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Audit viewers/managers need read access to employees for Consolidated Reports & Profile Status -->
+        <record id="rule_audit_hr_employee_read" model="ir.rule">
+            <field name="name">Audit Viewer: Read All Employees</field>
+            <field name="model_id" ref="hr.model_hr_employee"/>
+            <field name="groups" eval="[(4, ref('audit_trail.group_audit_user'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+
+        <!-- 1. Restrict the Contacts action (the one behind /odoo/action-55) -->
+        <record id="base.action_partner_form" model="ir.actions.act_window">
+            <field name="group_ids" eval="[(6, 0, [
+            ref('audit_trail.group_audit_manager'),
+            ref('base.group_erp_manager'),
+        ])]"/>
+        </record>
+
+        <!-- 2. Hide the menu too, so users don't see a link they can't use -->
+        <!--    <record id="contacts.menu_contacts" model="ir.ui.menu">-->
+        <!--        <field name="group_ids" eval="[(6, 0, [-->
+        <!--            ref('audit_trail.group_audit_manager'),-->
+        <!--            ref('base.group_erp_manager'),-->
+        <!--        ])]"/>-->
+        <!--    </record>-->
+
+        <!-- Apps: system admins only -->
+        <record id="base.open_module_tree" model="ir.actions.act_window">
+            <field name="group_ids" eval="[(6, 0, [ref('base.group_system')])]"/>
+        </record>
+
+
+
+    </data>
+
+
+
+
+
 </odoo>
-
-
-
-
-<!--<?xml version="1.0" encoding="utf-8"?>-->
-<!--<odoo>-->
-<!--    <data noupdate="1">-->
-
-<!--        &lt;!&ndash;-->
-<!--            Odoo 19: res.groups only supports 'name' and 'implied_ids'.-->
-<!--            Fields removed in v19: category_id, comment, users.-->
-<!--            Admin users are granted the Manager group via res.users after install.-->
-<!--        &ndash;&gt;-->
-
-<!--        <record id="group_audit_user" model="res.groups">-->
-<!--            <field name="name">Audit / Viewer</field>-->
-<!--        </record>-->
-
-<!--        <record id="group_audit_manager" model="res.groups">-->
-<!--            <field name="name">Audit / Manager</field>-->
-<!--            <field name="implied_ids" eval="[(4, ref('group_audit_user'))]"/>-->
-<!--        </record>-->
-
-<!--    </data>-->
-<!--</odoo>-->

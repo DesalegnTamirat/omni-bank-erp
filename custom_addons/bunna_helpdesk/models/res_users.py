@@ -161,8 +161,29 @@ class ResUsers(models.Model):
                 xmlid = role_to_group.get(user.helpdesk_role)
                 if xmlid:
                     target_group = self.env.ref(xmlid, raise_if_not_found=False)
-                    if target_group and target_group not in user.group_ids:
-                        user.group_ids = [(4, target_group.id)]
+                    if target_group:
+                        # FIX: replace the previous Helpdesk role instead of only adding.
+                        # Previously old (higher) groups stayed, so _compute_helpdesk_role
+                        # snapped the role back and downgrades never saved.
+                        keep = target_group
+                        if "all_implied_ids" in target_group._fields:
+                            keep |= target_group.all_implied_ids
+                        elif "trans_implied_ids" in target_group._fields:
+                            keep |= target_group.trans_implied_ids
+                        priv = self.env.ref("bunna_helpdesk.res_groups_privilege_helpdesk", raise_if_not_found=False)
+                        hd_groups = self.env["res.groups"]
+                        if priv:
+                            hd_groups = self.env["res.groups"].search([("privilege_id", "=", priv.id)])
+                        for xid in set(role_to_group.values()):
+                            g = self.env.ref(xid, raise_if_not_found=False)
+                            if g:
+                                hd_groups |= g
+                        to_remove = (user.group_ids & hd_groups) - keep
+                        cmds = [(3, g.id) for g in to_remove]
+                        if target_group not in user.group_ids:
+                            cmds.append((4, target_group.id))
+                        if cmds:
+                            user.with_context(skip_helpdesk_group_cleanup=True).group_ids = cmds
             else:
                 # Role explicitly cleared: remove all Helpdesk groups
                 user._cleanup_orphaned_helpdesk_groups(force_all=True)
@@ -174,6 +195,10 @@ class ResUsers(models.Model):
         return users
 
     def write(self, vals):
+        # FIX: the form re-computes helpdesk_role on every group change and sends both
+        # fields; running the inverse then re-added the old group. Groups are the source of truth.
+        if "group_ids" in vals and "helpdesk_role" in vals:
+            vals = {k: v for k, v in vals.items() if k != "helpdesk_role"}
         res = super().write(vals)
         if ("group_ids" in vals or "helpdesk_role" in vals) and not self.env.context.get("skip_helpdesk_group_cleanup"):
             self.with_context(skip_helpdesk_group_cleanup=True)._cleanup_orphaned_helpdesk_groups()
@@ -271,8 +296,8 @@ class ResUsers(models.Model):
                     on_leave = True
                     leave_desc = _("On Leave until %s") % emp_leave_to.strftime("%Y-%m-%d")
 
-                # 3. Check hr.leave directly
-                if leave_model and getattr(emp, "id", None) and not on_leave:
+                # 3. Check hr.leave directly (also fills detailed leave_desc when emp.is_absent is True)
+                if leave_model and getattr(emp, "id", None) and (not on_leave or not leave_desc):
                     active_leave = active_leave_by_emp_id.get(emp.id)
                     if active_leave:
                         on_leave = True
@@ -294,13 +319,24 @@ class ResUsers(models.Model):
                 ("date_to", ">=", now),
                 ("state", "in", ("validate", "validate1")),
             ])
-            for l in active_leaves:
-                l_emp = l.sudo().employee_id
-                if l_emp and l_emp.user_id:
-                    user_ids.add(l_emp.user_id.id)
+            if active_leaves:
+                user_ids.update(active_leaves.sudo().mapped("employee_id.user_id").ids)
 
-        users_with_leave = self.sudo().search([("leave_date_to", ">=", today)])
-        user_ids |= set(users_with_leave.ids)
+        Emp = self.env["hr.employee"].sudo()
+        if "leave_date_to" in Emp._fields:
+            if Emp._fields["leave_date_to"].store:
+                emps_with_leave = Emp.search([
+                    ("leave_date_to", ">=", today),
+                    ("user_id", "!=", False),
+                ])
+                user_ids |= set(emps_with_leave.mapped("user_id").ids)
+            elif not leave_model:
+                emps_with_leave = Emp.search([
+                    ("user_id", "!=", False),
+                    ("active", "=", True),
+                ]).filtered(lambda e: e.leave_date_to and e.leave_date_to >= today)
+                user_ids |= set(emps_with_leave.mapped("user_id").ids)
+
         user_ids.discard(False)
 
         is_true = (operator in ("=", "==") and value) or (operator in ("!=", "<>") and not value)
@@ -326,6 +362,10 @@ class ResUsers(models.Model):
         for user in self:
             if user.is_on_leave:
                 desc = user.leave_status_text or _("On Leave")
+                user.display_name = f"{user.display_name} ({desc})"
+            elif user.agent_duty_status in ("offline", "busy", "on_break"):
+                duty_labels = dict(user._fields["agent_duty_status"].selection)
+                desc = user.agent_duty_status_reason or duty_labels.get(user.agent_duty_status) or user.agent_duty_status
                 user.display_name = f"{user.display_name} ({desc})"
 
     @api.depends("agent_manual_duty_status", "is_on_leave")
@@ -558,13 +598,29 @@ class ResUsers(models.Model):
             res.update(u._get_single_user_helpdesk_access_scope()[2])
         return list(res)
 
+    @tools.ormcache("self.id")
+    def _get_single_user_helpdesk_team_ids(self):
+        self.ensure_one()
+        ou_ids = self._get_single_user_helpdesk_access_scope()[1]
+        if not ou_ids:
+            return ()
+        return tuple(
+            self.env["helpdesk.ticket.team"]
+            .sudo()
+            .search([("operating_unit_id", "in", list(ou_ids))])
+            .ids
+        )
+
+    def _get_helpdesk_access_team_ids(self):
+        res = set()
+        for u in self:
+            res.update(u._get_single_user_helpdesk_team_ids())
+        return list(res)
+
     def _get_helpdesk_access_emp_ids(self):
         res = set()
         for u in self:
             res.update(u._get_single_user_helpdesk_access_scope()[3])
         return list(res)
-
-
-
 
 

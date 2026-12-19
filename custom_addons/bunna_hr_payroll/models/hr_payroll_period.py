@@ -194,3 +194,23 @@ class HrPayrollPeriod(models.Model):
         action['domain'] = [('period_id', '=', self.id)]
         action['context'] = {'default_period_id': self.id, 'search_default_period_id': self.id}
         return action
+
+    @api.model
+    def _ensure_payroll_security_updatable(self):
+        """Ensure legacy noupdate=1 payroll security xmlids can be updated on upgrade."""
+        self.env['ir.model.data'].sudo().search([
+            ('module', '=', 'bunna_hr_payroll'),
+            ('name', 'in', [
+                'group_hr_payroll_user',
+                'group_hr_payroll_manager',
+                'hr_payroll_rule_officer',
+                'hr_payslip_rule_manager',
+            ]),
+            ('noupdate', '=', True),
+        ]).write({'noupdate': False})
+        base_grp = self.env.ref('bunna_hr_payroll.group_hr_payroll_user', raise_if_not_found=False)
+        if base_grp:
+            base_grp.sudo().write({
+                'name': 'Payroll Base (Technical)',
+                'privilege_id': False,
+            })

@@ -522,13 +522,15 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
             else False
         )
         if vals:
+            tr_obj = getattr(cand, 'transfer_request_id', False)
             emp.sudo().with_context(
                 job_history_reason=determined_movement,
                 reason_for_movement=determined_movement,
                 reason_for_change=determined_change_reason,
                 movement_effective_date=eff_date,
                 movement_new_wage=promo_wage,
-                from_transfer_request=bool(getattr(cand, 'transfer_request_id', False)),
+                from_transfer_request=bool(tr_obj),
+                transfer_reason=tr_obj.reason_for_transfer if tr_obj else False,
             ).write(vals)
 
         # Increment PBMS Plan fulfilled_quantity and recompute operating.unit.job.position metrics for source & destination
@@ -556,17 +558,22 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
         if vals.get('department_id') and 'department_id' in self.env['hr.version']._fields:
             v_vals['department_id'] = vals['department_id']
 
+        w_ctx = {
+            'wage_history_source': 'promotion',
+            'wage_history_effective_date': eff_date,
+            'wage_history_reason': 'Employee Movement / Release',
+        }
         if v_vals:
             if hasattr(emp, 'version_id') and emp.version_id:
                 try:
-                    emp.version_id.sudo().write(v_vals)
+                    emp.version_id.with_context(**w_ctx).sudo().write(v_vals)
                 except Exception as e:
                     _logger.warning("Could not update version_id on release: %s", e)
             elif 'hr.version' in self.env:
                 ver = self.env['hr.version'].sudo().search([('employee_id', '=', emp.id)], limit=1)
                 if ver:
                     try:
-                        ver.sudo().write(v_vals)
+                        ver.with_context(**w_ctx).sudo().write(v_vals)
                     except Exception as e:
                         _logger.warning("Could not update hr.version on release: %s", e)
 
@@ -578,7 +585,7 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
                 c_vals['job_id'] = job_pos.id
             if c_vals:
                 try:
-                    emp.contract_id.sudo().write(c_vals)
+                    emp.contract_id.with_context(**w_ctx).sudo().write(c_vals)
                 except Exception as e:
                     _logger.warning("Could not update contract on release: %s", e)
 
@@ -648,39 +655,6 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
                     act.action_done()
                 except Exception:
                     pass
-            # Ensure transfer history record exists without duplicating what HrEmployeeJobHistory already logged
-            if not grade_changed and not pos_changed and ou_changed:
-                try:
-                    TransferHist = self.env["hr.employee.transfer.history"].sudo()
-                    existing_th = TransferHist.search([
-                        ("employee_id", "=", emp.id),
-                        ("start_date", "=", today),
-                        ("to_operating_unit_id", "=", dest_ou.id if dest_ou else False),
-                    ], limit=1)
-                    if existing_th:
-                        if tr.reason_for_transfer and existing_th.transfer_reason != tr.reason_for_transfer:
-                            existing_th.with_context(skip_job_history_sync=True).write({
-                                "transfer_reason": tr.reason_for_transfer,
-                            })
-                    else:
-                        TransferHist.with_context(skip_job_history_sync=True).create({
-                            "employee_id": emp.id,
-                            "date": today,
-                            "start_date": today,
-                            "transfer_reason": tr.reason_for_transfer or "Transfer",
-                            "reason_for_movement": "transfer",
-                            "transfer_initiation_type": "self_initiated",
-                            "from_operating_unit_id": tr.current_operating_unit_id.id if tr.current_operating_unit_id else False,
-                            "from_department_id": tr.department_id.id if tr.department_id else False,
-                            "from_job_id": tr.current_job_position_id.id if tr.current_job_position_id else False,
-                            "from_grade_id": tr.current_job_grade_id.id if tr.current_job_grade_id else False,
-                            "to_operating_unit_id": dest_ou.id if dest_ou else False,
-                            "to_department_id": emp.department_id.id if emp.department_id else False,
-                            "to_job_id": job_pos.id if job_pos else False,
-                            "to_grade_id": grade_rec.id if grade_rec else False,
-                        })
-                except Exception as hist_err:
-                    _logger.warning("Could not create transfer history: %s", hist_err)
             try:
                 tr.message_post(
                     body=_(

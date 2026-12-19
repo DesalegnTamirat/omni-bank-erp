@@ -88,14 +88,27 @@ class RecruitmentProcessInternal(models.Model):
         
         for val in self.eligible_emp:
             if val.select_flag and val.emp_name:
-                existing = HrApplicant.search([
-                    ('internal_employee_id', '=', val.emp_name.id),
-                    ('job_id', '=', self.job_position.id),
-                ], limit=1)
+                app_domain = [('internal_employee_id', '=', val.emp_name.id)]
+                if vac and self.vacancy_reference:
+                    app_domain += ['|', ('app_reference', '=', vac.id), ('vacancy_reference', '=', self.vacancy_reference)]
+                elif vac:
+                    app_domain.append(('app_reference', '=', vac.id))
+                elif self.vacancy_reference:
+                    app_domain.append(('vacancy_reference', '=', self.vacancy_reference))
+                else:
+                    app_domain.append(('job_id', '=', self.job_position.id))
+                existing = HrApplicant.with_context(active_test=False).search(app_domain, order='active desc, id desc', limit=1)
                 
                 emp_grade = val.emp_name.job_grade.grade_name if val.emp_name.job_grade else ''
                 
-                if not existing:
+                if existing:
+                    if not existing.active or (vac and existing.app_reference != vac):
+                        existing.write({
+                            'active': True,
+                            'app_reference': vac.id if vac else existing.app_reference.id,
+                            'vacancy_reference': self.vacancy_reference or existing.vacancy_reference,
+                        })
+                else:
                     HrApplicant.create({
                         'partner_name': val.emp_name.name,
                         'email_from': val.emp_name.work_email or '',
@@ -103,6 +116,7 @@ class RecruitmentProcessInternal(models.Model):
                         'job_id': self.job_position.id,
                         'application_type': 'Internal',
                         'app_reference': vac.id if vac else False,
+                        'vacancy_reference': self.vacancy_reference or False,
                         'internal_employee_id': val.emp_name.id,
                         'bunna_app_status': 'shortlisted',
                         'employee_grade': emp_grade,
@@ -127,7 +141,7 @@ class RecruitmentProcessInternal(models.Model):
                         work_units.append(rec.work_unit.name)
             work_units_str = ", ".join(work_units) if work_units else (self.job_location or '')
 
-        Available = self.env['employee.recruitment.available']
+        Available = self.env['employee.recruitment.available'].with_context(active_test=False)
 
         n = 0
         for val in self.eligible_emp:
@@ -148,7 +162,7 @@ class RecruitmentProcessInternal(models.Model):
                         ('employee_id', '=', val.emp_name.id)
                     ]
 
-                existing = Available.search(domain, limit=1)
+                existing = Available.search(domain, order='active desc, id desc', limit=1)
                 avail_vals = {
                     'vacancy_id': vac.id if vac else (self.vacancy_id.id if hasattr(self, 'vacancy_id') and self.vacancy_id else False),
                     'vacancy_reference': self.vacancy_reference,
@@ -165,6 +179,7 @@ class RecruitmentProcessInternal(models.Model):
                     'employee_user_id': emp_user.id if emp_user else False,
                     'employee_applicant': val.emp_name.name,
                     'application_status': 'New',
+                    'active': True,
                 }
                 if existing:
                     existing.write(avail_vals)
@@ -411,9 +426,15 @@ class EligibleEmployees(models.Model):
                 tot_exp = round(comp_years + prev_years, 2)
 
             # 4. Duration in Current Position ("Service in Current Location means duration of the curent positions")
+            # For Transfer/Lateral Transfer vacancies: consider Promotion, Lateral Transfer, Transfer, Assignment, Placement.
+            # For Promotion vacancies: consider ONLY Promotion, Assignment, Placement.
             pos_years = 0.0
             pos_date = False
-            CONSIDERED_MOVEMENTS = ['promotion', 'lateral_transfer', 'transfer', 'assignment', 'placement']
+            CONSIDERED_MOVEMENTS = (
+                ['promotion', 'lateral_transfer', 'transfer', 'assignment', 'placement']
+                if is_transfer
+                else ['promotion', 'assignment', 'placement']
+            )
             job_pos_id = emp.job_position.id if emp.job_position else (emp.job_id.id if getattr(emp, 'job_id', False) else False)
             if job_pos_id and 'hr.job.history' in self.env:
                 j_hist = self.env['hr.job.history'].sudo().search([
@@ -437,14 +458,25 @@ class EligibleEmployees(models.Model):
                 pos_years = round((today - pos_date).days / 365.25, 2)
 
             # 5. Service in Current Location (Branch / Operating Unit)
-            # Continuous service in current location regardless of position changes or promotions
+            # For Transfer/Lateral Transfer: tracks continuous service in current operating unit.
+            # For Promotion: only Promotion, Assignment, Placement reset the 1-year clock.
             loc_date = False
             ou_id = emp.default_operating_unit_id.id if emp and getattr(emp, 'default_operating_unit_id', False) else False
             if ou_id and 'hr.job.history' in self.env:
-                jhs = self.env['hr.job.history'].sudo().search([
+                loc_domain = [
                     ('employee_id', '=', emp.id),
                     ('job_history_start_date', '!=', False),
-                ], order='job_history_start_date desc, id desc')
+                ]
+                if not is_transfer:
+                    loc_domain += [
+                        '|',
+                        ('reason_for_movement', 'in', CONSIDERED_MOVEMENTS),
+                        ('reason_for_change', 'in', CONSIDERED_MOVEMENTS),
+                    ]
+                jhs = self.env['hr.job.history'].sudo().search(
+                    loc_domain,
+                    order='job_history_start_date desc, id desc',
+                )
                 started_matching = False
                 for h in jhs:
                     h_ou = (h.to_operating_unit_id.id if h.to_operating_unit_id else False) or (h.operating_unit_id.id if h.operating_unit_id else False)
@@ -454,13 +486,6 @@ class EligibleEmployees(models.Model):
                     elif started_matching:
                         break
 
-            if not loc_date and ou_id and 'hr.employee.transfer.history' in self.env:
-                trans_hist = self.env['hr.employee.transfer.history'].sudo().search([
-                    ('employee_id', '=', emp.id),
-                    ('to_operating_unit_id', '=', ou_id),
-                ], order='start_date desc, date desc, id desc', limit=1)
-                if trans_hist and (trans_hist.start_date or trans_hist.date):
-                    loc_date = trans_hist.start_date or trans_hist.date
             if not loc_date:
                 loc_date = pos_date or hire_date
             loc_years = round((today - loc_date).days / 365.25, 2) if loc_date else 0.0
@@ -477,11 +502,12 @@ class EligibleEmployees(models.Model):
                     is_demot = True
 
             # 7. Last Movement Reason Check
-            # Only 5 reasons are considered: Promotion, Lateral Transfer, Transfer, Assignment, Placement
+            # For Transfer/Lateral Transfer: Promotion, Lateral Transfer, Transfer, Assignment, Placement
+            # For Promotion: ONLY Promotion, Assignment, Placement
             # Remaining 9 reasons are not considered to promote or request transfer:
             # Acting Assignment, Acting Termination, Job Reclassification, Placement and Adjustment,
             # Re-Assignment, Alteration of Job Title, Appointment, Job Rotation, Temporarily Assignment
-            CONSIDERED_REASONS = {'promotion', 'lateral_transfer', 'transfer', 'assignment', 'placement'}
+            CONSIDERED_REASONS = set(CONSIDERED_MOVEMENTS)
             NON_CONSIDERED_REASONS = {
                 'acting_assignment', 'acting_termination', 'job_reclassification',
                 'placement_and_adjustment', 're_assignment', 'alteration_of_job_title',
@@ -495,13 +521,6 @@ class EligibleEmployees(models.Model):
                 ], order='job_history_start_date desc, id desc', limit=1)
                 if recent_hist and recent_hist.reason_for_movement:
                     last_mov = recent_hist.reason_for_movement
-            if not last_mov and 'hr.employee.transfer.history' in self.env:
-                recent_trans = self.env['hr.employee.transfer.history'].sudo().search([
-                    ('employee_id', '=', emp.id),
-                    ('reason_for_movement', '!=', False),
-                ], order='start_date desc, date desc, id desc', limit=1)
-                if recent_trans and recent_trans.reason_for_movement:
-                    last_mov = recent_trans.reason_for_movement
 
             is_mov_eligible = True
             if pos_years < 1.0 or loc_years < 1.0:

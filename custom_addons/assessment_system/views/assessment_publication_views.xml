@@ -10,6 +10,8 @@
                 <header>
                     <button name="action_publish" string="Publish Live to HR Portal" type="object" invisible="state != 'draft'" class="btn-primary" groups="assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator"/>
                     <button name="action_sync_vacancy_results" string="Sync Latest Results" type="object" invisible="not vacancy_id or state == 'withdrawn'" class="btn-secondary" icon="fa-refresh" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator"/>
+                    <button name="action_toggle_peer_visibility" string="Share Same-Vacancy Results with Employees" type="object" invisible="share_peer_results or state != 'published'" class="btn-success" icon="fa-users" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator,hr.group_hr_user,hr.group_hr_manager,base.group_system"/>
+                    <button name="action_toggle_peer_visibility" string="Restrict Employees to Own Result Only" type="object" invisible="not share_peer_results" class="btn-warning" icon="fa-lock" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator,hr.group_hr_user,hr.group_hr_manager,base.group_system"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,published,expired,withdrawn"/>
                 </header>
                 <sheet>
@@ -33,6 +35,7 @@
                             <field name="last_synced_at" readonly="1"/>
                             <field name="total_candidates"/>
                             <field name="view_count"/>
+                            <field name="share_peer_results" readonly="1" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator,hr.group_hr_user,hr.group_hr_manager,base.group_system"/>
                         </group>
                     </group>
                     <div class="alert alert-info py-2" role="alert">
@@ -216,6 +219,7 @@
                 <field name="publication_date"/>
                 <field name="total_candidates"/>
                 <field name="view_count"/>
+                <field name="share_peer_results" optional="show"/>
                 <field name="state" widget="badge"/>
             </list>
         </field>

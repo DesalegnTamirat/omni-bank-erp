@@ -90,11 +90,13 @@ class CBISInterviewSession(models.Model):
         string="Eligible Competencies"
     )
 
+    active = fields.Boolean(string="Active", default=True, tracking=True)
     state = fields.Selection([
         ("draft", "Draft Schedule"),
         ("confirmed", "Confirmed / Panel Dispatched"),
         ("in_progress", "Interviews in Progress"),
         ("completed", "Completed & Locked"),
+        ("archived", "Archived"),
     ], string="Session Status", default="draft", tracking=True, required=True)
 
     @api.depends("competency_line_ids.weight_percentage")
@@ -163,6 +165,36 @@ class CBISInterviewSession(models.Model):
         return comps
 
 
+    @api.constrains("vacancy_id", "active")
+    def _check_unique_vacancy_session(self):
+        """Prevent multiple active interview sessions for the same job vacancy / vacancy reference."""
+        for rec in self:
+            if not rec.vacancy_id or not rec.active:
+                continue
+            domain = [("id", "!=", rec.id), ("active", "=", True)]
+            vac_ref = rec.vacancy_id.reference
+            if vac_ref and vac_ref != _("New") and vac_ref != "New":
+                domain += ["|", ("vacancy_id", "=", rec.vacancy_id.id), ("vacancy_reference", "=", vac_ref)]
+            else:
+                domain.append(("vacancy_id", "=", rec.vacancy_id.id))
+            existing = self.sudo().search(domain, limit=1)
+            if existing:
+                vac_label = vac_ref or rec.vacancy_id.display_name
+                raise ValidationError(_(
+                    "An interview session ('%s') already exists for vacancy '%s'. "
+                    "You cannot recreate or duplicate an interview session for the same vacancy reference."
+                ) % (existing.name, vac_label))
+
+    def write(self, vals):
+        if vals.get("active") is False and "state" not in vals:
+            vals = {**vals, "state": "archived"}
+        res = super().write(vals)
+        if vals.get("active") is True and "state" not in vals:
+            archived_recs = self.filtered(lambda r: r.state == "archived")
+            if archived_recs:
+                archived_recs.write({"state": "draft"})
+        return res
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -181,6 +213,31 @@ class CBISInterviewSession(models.Model):
         """Auto-populates panel members and qualifying candidates when Vacancy is selected."""
         if not self.vacancy_id:
             return
+
+        vac_ref = self.vacancy_id.reference
+        existing_domain = [("active", "=", True)]
+        if self._origin.id:
+            existing_domain.append(("id", "!=", self._origin.id))
+        if vac_ref and vac_ref not in ("New", _("New")):
+            existing_domain += ["|", ("vacancy_id", "=", self.vacancy_id.id), ("vacancy_reference", "=", vac_ref)]
+        else:
+            existing_domain.append(("vacancy_id", "=", self.vacancy_id.id))
+        existing_session = self.env["cbis.interview.session"].sudo().search(existing_domain, limit=1)
+        if existing_session:
+            vac_label = vac_ref or self.vacancy_id.display_name
+            self.vacancy_id = False
+            self.panel_member_ids = [(5, 0, 0)]
+            self.candidate_line_ids = [(5, 0, 0)]
+            self.competency_line_ids = [(5, 0, 0)]
+            return {
+                "warning": {
+                    "title": _("Duplicate Interview Session"),
+                    "message": _(
+                        "An interview session ('%s') has already been created for vacancy '%s'. "
+                        "You cannot create another interview session for the same vacancy reference."
+                    ) % (existing_session.name, vac_label),
+                }
+            }
 
         # 1. Auto-populate Panel Members
         panel_users = self._fetch_vacancy_panel_users()
@@ -414,10 +471,26 @@ class CBISInterviewSession(models.Model):
 
         # 4. Fallback: Applicants ONLY for THIS Vacancy if no specific selection list exists yet
         if not candidate_dict and not int_sel_records and not ext_sel_records and sourcing_type in ("external", "both"):
-            applicants = self.env["hr.applicant"].sudo().search([
-                ("active", "=", True),
-                ("job_vacancy_id", "=", vac.id)
-            ])
+            applicant_model = self.env["hr.applicant"].sudo()
+            app_fields = applicant_model._fields
+            vac_branches = []
+            for fname in ("app_reference", "job_vacancy_id", "vacancy_id"):
+                if fname in app_fields:
+                    vac_branches.append((fname, "=", vac.id))
+            if vac.reference and vac.reference != "New" and "vacancy_reference" in app_fields:
+                vac_branches.append(("vacancy_reference", "=", vac.reference))
+
+            if vac_branches:
+                app_domain = [("active", "=", True)]
+                if len(vac_branches) > 1:
+                    app_domain.extend(["|"] * (len(vac_branches) - 1))
+                app_domain.extend(vac_branches)
+                applicants = applicant_model.search(app_domain)
+            elif target_job:
+                applicants = applicant_model.search([("active", "=", True), ("job_id", "=", target_job.id)])
+            else:
+                applicants = applicant_model
+
             for app in applicants:
                 if app.id not in disqualified_app_ids:
                     key = ("external", app.id)

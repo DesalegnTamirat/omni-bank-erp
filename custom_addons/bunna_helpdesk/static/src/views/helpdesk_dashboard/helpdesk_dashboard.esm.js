@@ -3,8 +3,8 @@ import {useService} from "@web/core/utils/hooks";
 import {loadBundle} from "@web/core/assets";
 import {session} from "@web/session";
 
-// Auto-refresh interval in milliseconds (60 seconds)
-const AUTO_REFRESH_MS = 60_000;
+// Auto-refresh interval in milliseconds (5 minutes)
+const AUTO_REFRESH_MS = 300_000;
 
 export class HelpdeskDashboard extends Component {
     static template = "bunna_helpdesk.HelpdeskDashboard";
@@ -35,14 +35,15 @@ export class HelpdeskDashboard extends Component {
         this._autoRefreshTimer = null;
 
         this.state = useState({
-            period: "all",
+            period: "today",
             dateFrom: "",
             dateTo: "",
             groupingMode: "teams", // "teams" or "individual"
             teamId: 0,
             userId: 0,
             roleView: "auto",      // "auto", "manager", "back_line", "front_line"
-            loading: false,
+            loading: true,         // true until the first data load finishes
+            initialLoading: true,  // drives the soft "loading" look of the first paint
             collapsed: false,
             trendMetric: "all",    // "all", "created", "closed"
             activeDropdown: null,  // "grouping", "team", "user"
@@ -94,12 +95,23 @@ export class HelpdeskDashboard extends Component {
         document.addEventListener("click", this.onDocumentClick);
 
         onWillStart(async () => {
+            // Only the chart library blocks the first render; the (heavy) data call
+            // runs right after mount so the screen opens immediately.
             await loadBundle("web.chartjs_lib");
-            await this.loadData();
         });
 
         onMounted(() => {
+            this.loadData();
             this._startAutoRefresh();
+            this._onVisibilityChange = () => {
+                // Catch up once when the tab becomes visible again after being hidden.
+                if (!document.hidden && this.state.autoRefreshEnabled && !this.state.loading
+                    && !this.state.collapsed && this._lastLoadTs
+                    && Date.now() - this._lastLoadTs > AUTO_REFRESH_MS) {
+                    this.loadData();
+                }
+            };
+            document.addEventListener("visibilitychange", this._onVisibilityChange);
         });
 
         useEffect(
@@ -121,6 +133,9 @@ export class HelpdeskDashboard extends Component {
             this.destroyCharts();
             this._stopAutoRefresh();
             document.removeEventListener("click", this.onDocumentClick);
+            if (this._onVisibilityChange) {
+                document.removeEventListener("visibilitychange", this._onVisibilityChange);
+            }
         });
     }
 
@@ -128,7 +143,7 @@ export class HelpdeskDashboard extends Component {
     _startAutoRefresh() {
         this._stopAutoRefresh();
         this._autoRefreshTimer = setInterval(async () => {
-            if (!this.state.loading && this.state.autoRefreshEnabled && !this.state.collapsed) {
+            if (!document.hidden && !this.state.loading && this.state.autoRefreshEnabled && !this.state.collapsed) {
                 await this.loadData();
             }
         }, AUTO_REFRESH_MS);
@@ -145,7 +160,7 @@ export class HelpdeskDashboard extends Component {
         this.state.autoRefreshEnabled = !this.state.autoRefreshEnabled;
         if (this.state.autoRefreshEnabled) {
             this._startAutoRefresh();
-            this.notification.add("Auto-refresh enabled (every 60 s)", { type: "info" });
+            this.notification.add("Auto-refresh enabled (every 5 min)", { type: "info" });
         } else {
             this._stopAutoRefresh();
             this.notification.add("Auto-refresh paused", { type: "warning" });
@@ -186,6 +201,8 @@ export class HelpdeskDashboard extends Component {
             console.error("Error loading Bunna Helpdesk dashboard:", err);
         } finally {
             this.state.loading = false;
+            this.state.initialLoading = false;
+            this._lastLoadTs = Date.now();
         }
     }
 
@@ -275,6 +292,14 @@ export class HelpdeskDashboard extends Component {
                         label: "Solved",
                         data: actData.chart_series_solved,
                         backgroundColor: "#425727", // Forest Green
+                        borderRadius: 3,
+                        barPercentage: 0.8,
+                        categoryPercentage: 0.85,
+                    },
+                    {
+                        label: "Reviewed",
+                        data: actData.chart_series_reviewed || [],
+                        backgroundColor: "#155724", // Audited Green
                         borderRadius: 3,
                         barPercentage: 0.8,
                         categoryPercentage: 0.85,
@@ -882,7 +907,7 @@ export class HelpdeskDashboard extends Component {
     async clearCustomDateRange() {
         this.state.dateFrom = "";
         this.state.dateTo = "";
-        this.state.period = "all";
+        this.state.period = "today";
         await this.loadData();
     }
 
@@ -898,6 +923,11 @@ export class HelpdeskDashboard extends Component {
             ];
         } else if (filterType === "resolved") {
             domain = [
+                ["reviewed_by_id", "!=", agentId],
+                "|",
+                ["resolved_by_id", "=", agentId],
+                "|",
+                ["review_submitted_by_id", "=", agentId],
                 ["user_id", "=", agentId],
                 ["stage_id.closed", "=", true],
                 "|",
@@ -927,6 +957,7 @@ export class HelpdeskDashboard extends Component {
                 [false, "form"],
             ],
             domain: domain,
+            limit: 20,
             context: {
                 default_user_id: agentId,
             },
@@ -958,10 +989,16 @@ export class HelpdeskDashboard extends Component {
                     domain.push("|");
                     domain.push("|");
                     domain.push("|");
+                    domain.push("|");
+                    domain.push("|");
+                    domain.push("|");
                     domain.push(["user_id", "=", this.state.userId]);
                     domain.push(["create_uid", "=", this.state.userId]);
                     domain.push(["escalated_to_user_id", "=", this.state.userId]);
                     domain.push(["escalated_to_level_3_user_id", "=", this.state.userId]);
+                    domain.push(["resolved_by_id", "=", this.state.userId]);
+                    domain.push(["review_submitted_by_id", "=", this.state.userId]);
+                    domain.push(["reviewed_by_id", "=", this.state.userId]);
                 } else {
                     const myUid = session.uid;
                     if (myUid) {
@@ -994,6 +1031,39 @@ export class HelpdeskDashboard extends Component {
         let domain = this._getBaseDomain();
         let title = "Helpdesk Tickets";
 
+        // New, In Progress, Escalated, Resolved, Closed and Total: use the exact
+        // domain the backend counted, so the badge number always equals the list.
+        const drillDomains = this.state.data && this.state.data.drill_domains;
+        const countedDomain = drillDomains && drillDomains[filterType];
+        if (countedDomain && countedDomain.length) {
+            const statusTitles = {
+                total: "All Tickets",
+                new: "New Tickets",
+                in_progress: "In Progress Tickets",
+                escalated: "Escalated Cases (2nd Level)",
+                resolved: "Resolved Tickets",
+                closed: "Closed Tickets",
+            };
+            this.action.doAction({
+                type: "ir.actions.act_window",
+                name: statusTitles[filterType] || "Helpdesk Tickets",
+                res_model: "helpdesk.ticket",
+                views: [
+                    [false, "list"],
+                    [false, "kanban"],
+                    [false, "form"],
+                    [false, "pivot"],
+                ],
+                domain: domain.concat(countedDomain),
+                limit: 20,
+                context: {
+                    default_team_id: (this.state.groupingMode === "teams" && this.state.teamId) || false,
+                    default_user_id: (this.state.groupingMode === "individual" && this.state.userId > 0 && this.state.userId) || false,
+                },
+            });
+            return;
+        }
+
         switch (filterType) {
             case "total":
                 title = "All Tickets";
@@ -1013,13 +1083,18 @@ export class HelpdeskDashboard extends Component {
                 title = "Escalated Cases (2nd Level)";
                 break;
             case "in_progress":
-                domain.push(["stage_id.name", "ilike", "Progress"]);
+                // Same buckets as the dashboard badge: open, not escalated and not
+                // New. Review-stage tickets count as In Progress.
                 domain.push(["stage_id.closed", "=", false]);
+                domain.push(["is_escalated", "=", false]);
+                domain.push(["is_rejected", "=", false]);
+                domain.push(["stage_id.name", "not in", ["New", "Done", "Resolved", "Solved", "Resolve"]]);
                 title = "In Progress Tickets";
                 break;
             case "new":
                 domain.push(["stage_id.name", "=", "New"]);
                 domain.push(["stage_id.closed", "=", false]);
+                domain.push(["is_escalated", "=", false]);
                 title = "New Tickets";
                 break;
             case "review":
@@ -1036,12 +1111,18 @@ export class HelpdeskDashboard extends Component {
                 if (this.state.data.is_front_line || this.state.data.active_role === "front_line") {
                     domain.push("|");
                     domain.push(["stage_id.name", "in", ["Done", "Resolved", "Solved", "Resolve"]]);
-                    domain.push(["reviewed_by_id", "!=", false]);
+                    domain.push(["is_audit_approved", "=", true]);
                 } else if (this.state.data.is_back_line || this.state.data.active_role === "back_line") {
                     domain.push(["stage_id.name", "in", ["Done", "Resolved", "Solved", "Resolve"]]);
                     domain.push(["reviewed_by_id", "=", false]);
+                    domain.push("|");
+                    domain.push(["review_submitted_by_id", "=", false]);
+                    domain.push(["is_escalated", "=", true]);
                 } else {
                     domain.push(["stage_id.name", "in", ["Done", "Resolved", "Solved", "Resolve"]]);
+                    if (this.state.groupingMode === "individual" && this.state.userId > 0) {
+                        domain.push(["reviewed_by_id", "!=", this.state.userId]);
+                    }
                 }
                 title = "Resolved Tickets";
                 break;
@@ -1102,7 +1183,16 @@ export class HelpdeskDashboard extends Component {
                 title = "Unassigned Breached Tickets";
                 break;
             case "work_unit":
-                if (param) {
+                if (param && typeof param === "object") {
+                    if (param.coach_id) {
+                        domain.push(["sub_service_provider_coach_id", "=", param.coach_id]);
+                    } else if (param.ou_id) {
+                        domain.push(["operating_unit_id", "=", param.ou_id]);
+                    } else if (param.name) {
+                        domain.push(["operating_unit_id.name", "=", param.name]);
+                    }
+                    title = `Tickets - ${param.name || "Unit"}`;
+                } else if (param) {
                     domain.push(["operating_unit_id.name", "=", param]);
                     title = `Tickets - ${param}`;
                 }
@@ -1120,6 +1210,7 @@ export class HelpdeskDashboard extends Component {
                 [false, "pivot"],
             ],
             domain: domain,
+            limit: 20,
             context: {
                 default_team_id: (this.state.groupingMode === "teams" && this.state.teamId) || false,
                 default_user_id: (this.state.groupingMode === "individual" && this.state.userId > 0 && this.state.userId) || false,
@@ -1160,23 +1251,35 @@ export class HelpdeskDashboard extends Component {
                 [false, "pivot"],
             ],
             domain: domain,
+            limit: 20,
             context: {
                 default_channel_type: channelCode === "chatbot" ? "chatbot" : (channelCode === "webportal" ? "web_portal" : channelCode),
             },
         });
     }
 
-    openTicketsByWorkUnit(unitName) {
+    openTicketsByWorkUnit(unitOrName) {
         let domain = this._getBaseDomain();
         domain.push("|");
         domain.push(["sla_status", "=", "failed"]);
         domain.push(["ola_status", "=", "failed"]);
-        if (unitName) {
-            domain.push(["operating_unit_id.name", "=", unitName]);
+        let label = "All Units";
+        if (unitOrName && typeof unitOrName === "object") {
+            if (unitOrName.coach_id) {
+                domain.push(["sub_service_provider_coach_id", "=", unitOrName.coach_id]);
+            } else if (unitOrName.ou_id) {
+                domain.push(["operating_unit_id", "=", unitOrName.ou_id]);
+            } else if (unitOrName.name) {
+                domain.push(["operating_unit_id.name", "=", unitOrName.name]);
+            }
+            label = unitOrName.name || label;
+        } else if (unitOrName) {
+            domain.push(["operating_unit_id.name", "=", unitOrName]);
+            label = unitOrName;
         }
         this.action.doAction({
             type: "ir.actions.act_window",
-            name: `SLA & OLA Breached Tickets - ${unitName || 'All Units'}`,
+            name: `SLA & OLA Breached Tickets - ${label}`,
             res_model: "helpdesk.ticket",
             views: [
                 [false, "list"],
@@ -1185,6 +1288,7 @@ export class HelpdeskDashboard extends Component {
                 [false, "pivot"],
             ],
             domain: domain,
+            limit: 20,
         });
     }
 
@@ -1207,14 +1311,17 @@ export class HelpdeskDashboard extends Component {
                 [false, "pivot"],
             ],
             domain: domain,
+            limit: 20,
         });
     }
 
     openTicketsByAgent(userId, userName) {
         let domain = [
-            "|", "|",
+            "|", "|", "|", "|",
             ["create_uid", "=", userId],
             ["user_id", "=", userId],
+            ["resolved_by_id", "=", userId],
+            ["review_submitted_by_id", "=", userId],
             ["reviewed_by_id", "=", userId],
         ];
         this.action.doAction({
@@ -1228,6 +1335,7 @@ export class HelpdeskDashboard extends Component {
                 [false, "pivot"],
             ],
             domain: domain,
+            limit: 20,
             context: {
                 default_user_id: userId,
             },

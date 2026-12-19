@@ -88,5 +88,6 @@ class PmTaskSubtask(models.Model):
 
     def unlink(self):
         """Soft delete: archive subtask instead of permanent deletion."""
+        self.check_access('unlink')
         return self.write({'active': False})
 

@@ -25,7 +25,7 @@
                             size: A4 portrait;
                             margin: 0;
                         }
-                        html, body, body.container, body.o_body_pdf, .container, .container-fluid, .article {
+                        html, body, body.container, body.o_body_html, body.o_body_pdf, .o_body_html, .o_body_pdf, #wrapwrap, main, .container, .container-fluid, .article {
                             margin: 0 !important;
                             padding: 0 !important;
                             width: 100% !important;

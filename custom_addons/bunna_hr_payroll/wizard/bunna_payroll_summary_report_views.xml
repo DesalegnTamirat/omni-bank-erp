@@ -51,6 +51,7 @@
                             class="btn-success"
                             icon="fa-check-square-o"
                             display="always"
+                            groups="bunna_hr_payroll.group_hr_payroll_auditor,bunna_hr_payroll.group_hr_payroll_manager"
                             invisible="not context.get('can_mark_audited')"
                             confirm="Mark all journal entries for this payroll period as Audited?"/>
                 </header>
@@ -67,16 +68,19 @@
                 <field name="payment_date" optional="show"/>
                 <field name="state" optional="hide"/>
                 <field name="basic" sum="Total Basic" optional="show"/>
-                <field name="house_rent" sum="Total Housing" optional="hide"/>
-                <field name="fuel" sum="Total Fuel" optional="hide"/>
-                <field name="rep_alw" sum="Total Rep" optional="hide"/>
+                <field name="house_rent" sum="Total Housing" optional="show"/>
+                <field name="special_car" sum="Total Special Car" optional="show"/>
+                <field name="fuel" sum="Total Fuel" optional="show"/>
+                <field name="rep_alw" sum="Total Rep" optional="show"/>
                 <field name="transport" sum="Total Transport" optional="show"/>
                 <field name="hardship" sum="Total Hardship" optional="show"/>
                 <field name="cia" sum="Total CIA" optional="show"/>
-                <field name="mobile" sum="Total Mobile" optional="hide"/>
-                <field name="acting" sum="Total Acting" optional="hide"/>
-                <field name="disturb" sum="Total Disturb" optional="hide"/>
-                <field name="overtime" sum="Total Overtime" optional="hide"/>
+                <field name="mobile" sum="Total Mobile" optional="show"/>
+                <field name="acting" sum="Total Acting" optional="show"/>
+                <field name="disturb" sum="Total Disturb" optional="show"/>
+                <field name="wrapping" sum="Total Wrapping" optional="show"/>
+                <field name="no_accident" sum="Total No Accident" optional="show"/>
+                <field name="overtime" sum="Total Overtime" optional="show"/>
                 <field name="other_alw" sum="Total Other Alw" optional="hide"/>
                 <field name="gross" sum="Total Gross" optional="show"/>
                 <field name="prev_gross" sum="Total Prev Gross" optional="show"/>
@@ -98,6 +102,7 @@
                 <field name="cost_sharing" sum="Total Cost Sharing" optional="show"/>
                 <field name="labour_union" sum="Total Labour Union" optional="hide"/>
                 <field name="penalty" sum="Total Penalty" optional="hide"/>
+                <field name="od" sum="Total OD" optional="show"/>
                 <field name="cod" sum="Total COD" optional="hide"/>
                 <field name="other_ded" sum="Total Other Ded" optional="hide"/>
                 <field name="total_ded" sum="Total Deductions" optional="show"/>

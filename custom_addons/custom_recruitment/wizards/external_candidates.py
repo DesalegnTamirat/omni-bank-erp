@@ -631,16 +631,22 @@ class ExternalRecruitmentShortlistWizard(models.TransientModel):
         if not matched_candidates:
             raise UserError(_("No candidates match the specified criteria. Please review the criteria and try again."))
 
-        # ── Find or create external.recruitment.selected ─────────────────────
-        SelectedRec = self.env['external.recruitment.selected']
+        # ── Find or reactivate/create external.recruitment.selected ───────────
+        SelectedRec = self.env['external.recruitment.selected'].sudo().with_context(active_test=False)
         vacancy_int_id = recruitment.vacancy_id.id if recruitment.vacancy_id else 0
-        selected_rec = SelectedRec.search([
-            ('vacancy_reference', '=', recruitment.vacancy_reference)
-        ], limit=1)
+        if recruitment.vacancy_id:
+            recruitment.vacancy_id.sudo()._sync_selected_recruitment_records()
+        selected_rec = recruitment.vacancy_id.ext_selected_recruitment_id if recruitment.vacancy_id else False
+        if not selected_rec and recruitment.vacancy_reference:
+            selected_rec = SelectedRec.search([
+                ('vacancy_reference', '=', recruitment.vacancy_reference)
+            ], order='active desc, id desc', limit=1)
         if not selected_rec and vacancy_int_id:
             selected_rec = SelectedRec.search([
                 ('vacancy_id', '=', vacancy_int_id)
-            ], limit=1)
+            ], order='active desc, id desc', limit=1)
+        if selected_rec and not selected_rec.active:
+            selected_rec.write({'active': True})
 
         if not selected_rec:
             delegation_lines = []
@@ -675,30 +681,38 @@ class ExternalRecruitmentShortlistWizard(models.TransientModel):
                 'vacancy_id': vacancy_int_id,
                 'no_of_vacancies': recruitment.no_of_vacancies,
                 'recr_exter_selected_team_id': delegation_lines,
+                'active': True,
             })
 
-        # ── Insert matched candidates (skip duplicates) ───────────────────────
-        SelectedCand = self.env['external.recruitment.selected.candidates']
+        # ── Insert or reactivate matched candidates (skip duplicates) ─────────
+        SelectedCand = self.env['external.recruitment.selected.candidates'].sudo().with_context(
+            active_test=False,
+            bypass_panel_check=True,
+        )
         for candidate in matched_candidates:
             existing = SelectedCand.search([
                 ('ext_rec_sel_cand', '=', selected_rec.id),
                 ('applicant_name', '=', candidate.applicant_name.id)
-            ], limit=1)
+            ], order='active desc, id desc', limit=1)
+            cand_vals = {
+                'ext_rec_sel_cand': selected_rec.id,
+                'applicant_name': candidate.applicant_name.id,
+                'applicant_email': candidate.applicant_email,
+                'emp_gender': candidate.gender,
+                'educational_qualification': candidate.educational_qualification,
+                'cgpa': candidate.highest_cgpa,
+                'relevant_experience': candidate.relevant_experience,
+                'supervisory_experience': candidate.supervisory_experience,
+                'preferred_location': candidate.preferred_location,
+                'vacancy_id': vacancy_int_id,
+                'select_flag': True,
+                'selection_type': 'shortlisted',
+                'active': True,
+            }
             if not existing:
-                SelectedCand.create({
-                    'ext_rec_sel_cand': selected_rec.id,
-                    'applicant_name': candidate.applicant_name.id,
-                    'applicant_email': candidate.applicant_email,
-                    'emp_gender': candidate.gender,
-                    'educational_qualification': candidate.educational_qualification,
-                    'cgpa': candidate.highest_cgpa,
-                    'relevant_experience': candidate.relevant_experience,
-                    'supervisory_experience': candidate.supervisory_experience,
-                    'preferred_location': candidate.preferred_location,
-                    'vacancy_id': vacancy_int_id,
-                    'select_flag': True,
-                    'selection_type': 'shortlisted',
-                })
+                SelectedCand.create(cand_vals)
+            else:
+                existing.write(cand_vals)
             if candidate.applicant_name:
                 candidate.applicant_name.sudo().write({'bunna_app_status': 'shortlisted'})
 

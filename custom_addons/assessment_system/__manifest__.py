@@ -55,6 +55,7 @@ Comprehensive, enterprise-grade candidate assessment platform for Bunna Bank:
         'data/exam_sequences.xml',
         'data/assessment_weight_profiles.xml',
         'data/assessment_cron_data.xml',
+        'data/workunit_manager_sync_data.xml',
         'reports/assessment_ranking_report.xml',
         'reports/assessment_ranking_template.xml',
         'wizards/exam_generation_wizard_views.xml',

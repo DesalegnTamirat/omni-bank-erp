@@ -1,0 +1,841 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ========================================================== -->
+    <!-- ROLE MANAGEMENT DASHBOARD (grouped by category)            -->
+    <!-- ========================================================== -->
+
+    <record id="view_role_overview_dashboard_kanban" model="ir.ui.view">
+        <field name="name">role.overview.dashboard.kanban</field>
+        <field name="model">role.overview.dashboard</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_dashboard o_role_coffee_dashboard"
+                    default_group_by="category"
+                    action="action_open_details" type="object"
+                    group_create="0" group_edit="0" group_delete="0"
+                    records_draggable="0"
+                    create="0" edit="0" delete="0"
+                    sample="1">
+                <field name="name"/>
+                <field name="category"/>
+                <field name="total_active_rules"/>
+                <field name="total_draft_rules"/>
+                <field name="total_granted_records"/>
+                <field name="total_managed_users"/>
+                <field name="total_managed_employees"/>
+                <field name="recent_changes_count"/>
+                <field name="module_name"/>
+                <field name="department_id"/>
+                <field name="operating_unit_id"/>
+                <field name="roles_count"/>
+                <field name="users_count"/>
+                <field name="auto_granted_count"/>
+                <field name="manual_granted_count"/>
+                <field name="att_period_key"/>
+                <field name="att_period_label"/>
+                <field name="att_period_changes_count"/>
+                <field name="act_card_total"/>
+                <field name="act_card_granted"/>
+                <field name="act_card_revoked"/>
+                <field name="act_card_users"/>
+                <field name="act_card_period"/>
+                <field name="att_rule_changes_7d"/>
+                <field name="att_manual_changes_7d"/>
+                <field name="att_temp_changes_period"/>
+                <field name="att_settings_changes_7d"/>
+                <field name="att_no_role_count"/>
+                <field name="att_offboarded_count"/>
+                <field name="att_disabled_emp_active_user_count"/>
+                <field name="att_active_emp_disabled_user_count"/>
+                <field name="att_missing_details_count"/>
+                <field name="att_admin_count"/>
+                <field name="att_active_temp_count"/>
+                <field name="att_expiring_temp_count"/>
+                <field name="att_user_no_employee_count"/>
+                <field name="att_employee_no_user_count"/>
+                <field name="att_invalid_user_count"/>
+                <field name="att_dup_unconsumed_user_count"/>
+                <field name="att_invalid_partner_count"/>
+                <field name="att_dup_unconsumed_partner_count"/>
+                <field name="att_total"/>
+                <field name="att_activity_feed"/>
+                <field name="att_trend"/>
+                <field name="att_top_roles"/>
+                <field name="att_unused_roles"/>
+                <field name="att_unused_count"/>
+                <templates>
+                    <t t-name="card">
+
+                        <!-- KPI SUMMARY CARD (3-Column Full-Width Coffee Bento) -->
+                        <t t-if="record.category.raw_value == 'kpi'">
+                            <div class="o_role_kpi_bento">
+                                <!-- Espresso Hero Banner -->
+                                <div class="o_coffee_hero d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                    <div class="d-flex align-items-center">
+                                        <span class="o_coffee_crema_icon rounded-3 d-inline-flex align-items-center justify-content-center me-2 shadow-sm"
+                                              style="width:34px;height:34px;">
+                                            <i class="fa fa-shield fa-lg"/>
+                                        </span>
+                                        <div>
+                                            <div class="fw-bold fs-6 lh-1">Role Management</div>
+                                            <div class="small opacity-75" style="font-size:0.75rem;">Governance &amp; Security Monitor</div>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex flex-wrap align-items-center gap-1">
+                                        <a type="object" name="action_view_modules_scope"
+                                           class="badge rounded-pill text-decoration-none o_coffee_nav_btn">
+                                            <i class="fa fa-cube me-1"/>Apps
+                                        </a>
+                                        <a type="object" name="action_view_departments_scope"
+                                           class="badge rounded-pill text-decoration-none o_coffee_nav_btn">
+                                            <i class="fa fa-building-o me-1"/>Departments
+                                        </a>
+                                        <a type="object" name="action_view_ous_scope"
+                                           class="badge rounded-pill text-decoration-none o_coffee_nav_btn">
+                                            <i class="fa fa-sitemap me-1"/>Branches / OUs
+                                        </a>
+                                        <span class="mx-1 opacity-50">|</span>
+                                        <a type="object" name="action_set_period_today"
+                                           t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == 'today' ? 'o_coffee_crema_pill' : 'o_coffee_nav_btn'}">Today</a>
+                                        <a type="object" name="action_set_period_7d"
+                                           t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == '7d' ? 'o_coffee_crema_pill' : 'o_coffee_nav_btn'}">7d</a>
+                                        <a type="object" name="action_set_period_30d"
+                                           t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == '30d' ? 'o_coffee_crema_pill' : 'o_coffee_nav_btn'}">30d</a>
+                                        <a type="object" name="action_set_period_90d"
+                                           t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == '90d' ? 'o_coffee_crema_pill' : 'o_coffee_nav_btn'}">90d</a>
+                                        <a type="object" name="action_set_period_all"
+                                           t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == 'all' ? 'o_coffee_crema_pill' : 'o_coffee_nav_btn'}">All</a>
+                                        <a type="object" name="action_open_date_filter_wizard"
+                                           class="badge rounded-pill text-decoration-none text-bg-light text-dark ms-1"
+                                           title="Filter all summary details by date range">
+                                            <i class="fa fa-calendar me-1"/><field name="att_period_label"/>
+                                        </a>
+                                        <span class="badge rounded-pill o_coffee_crema_pill">Live</span>
+                                    </div>
+                                </div>
+
+                                <!-- 3-Column Bento Grid: Fits Full Viewport Without Scroll -->
+                                <div class="row g-2 align-items-stretch">
+                                    <!-- COL 1: Core KPIs + Activity by Source + Date Filter -->
+                                    <div class="col-12 col-xl-4 d-flex flex-column gap-2">
+                                        <div class="o_coffee_panel flex-grow-0">
+                                            <div class="o_coffee_section_title mb-1">
+                                                <i class="fa fa-th-large me-1"/>Core Overview
+                                            </div>
+                                            <div class="row g-1 text-center">
+                                                <div class="col-4">
+                                                    <a type="object" name="action_open_active_rules"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_matcha">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="total_active_rules"/></div>
+                                                        <div class="small fw-semibold mt-1" style="font-size:0.72rem;">Active Rules</div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-4">
+                                                    <a type="object" name="action_open_draft_rules"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_caramel">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="total_draft_rules"/></div>
+                                                        <div class="small fw-semibold mt-1" style="font-size:0.72rem;">Draft Rules</div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-4">
+                                                    <a type="object" name="action_open_employees"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_espresso">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="total_managed_employees"/></div>
+                                                        <div class="small fw-semibold mt-1" style="font-size:0.72rem;">Employees</div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-4">
+                                                    <a type="object" name="action_open_users"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_mocha">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="total_managed_users"/></div>
+                                                        <div class="small fw-semibold mt-1" style="font-size:0.72rem;">Users</div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-4">
+                                                    <a type="object" name="action_open_grants"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_latte">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="total_granted_records"/></div>
+                                                        <div class="small fw-semibold mt-1" style="font-size:0.72rem;">Rule Grants</div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-4">
+                                                    <a type="object" name="action_open_recent_changes"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_roast">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="att_period_changes_count"/></div>
+                                                        <div class="small fw-semibold mt-1" style="font-size:0.72rem;">Changes</div>
+                                                    </a>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="o_coffee_panel flex-grow-1">
+                                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
+                                                <span class="o_coffee_section_title">
+                                                    <i class="fa fa-exchange me-1"/>Activity by Source
+                                                </span>
+                                                <div class="d-flex flex-wrap gap-1">
+                                                    <a type="object" name="action_set_period_today"
+                                                       t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == 'today' ? 'o_coffee_pill_active' : 'o_coffee_pill_idle'}">Today</a>
+                                                    <a type="object" name="action_set_period_7d"
+                                                       t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == '7d' ? 'o_coffee_pill_active' : 'o_coffee_pill_idle'}">7d</a>
+                                                    <a type="object" name="action_set_period_month"
+                                                       t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == 'month' ? 'o_coffee_pill_active' : 'o_coffee_pill_idle'}">Month</a>
+                                                    <a type="object" name="action_set_period_30d"
+                                                       t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == '30d' ? 'o_coffee_pill_active' : 'o_coffee_pill_idle'}">30d</a>
+                                                    <a type="object" name="action_set_period_90d"
+                                                       t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == '90d' ? 'o_coffee_pill_active' : 'o_coffee_pill_idle'}">90d</a>
+                                                    <a type="object" name="action_set_period_all"
+                                                       t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == 'all' ? 'o_coffee_pill_active' : 'o_coffee_pill_idle'}">All</a>
+                                                    <a type="object" name="action_open_date_filter_wizard"
+                                                       t-attf-class="badge rounded-pill text-decoration-none #{record.att_period_key.raw_value == 'custom' ? 'o_coffee_pill_active' : 'o_coffee_pill_idle'}">
+                                                        <i class="fa fa-calendar me-1"/>Date
+                                                    </a>
+                                                </div>
+                                            </div>
+                                            <div class="row g-1 text-center">
+                                                <div class="col-3">
+                                                    <a type="object" name="action_open_rule_changes"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_espresso">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="att_rule_changes_7d"/></div>
+                                                        <div class="small text-muted mt-1" style="font-size:0.72rem;">Rules</div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-3">
+                                                    <a type="object" name="action_open_manual_changes"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_mocha">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="att_manual_changes_7d"/></div>
+                                                        <div class="small text-muted mt-1" style="font-size:0.72rem;">Manual</div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-3">
+                                                    <a type="object" name="action_open_temp_changes"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_matcha">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="att_temp_changes_period"/></div>
+                                                        <div class="small text-muted mt-1" style="font-size:0.72rem;">Temp</div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-3">
+                                                    <a type="object" name="action_open_settings_changes"
+                                                       class="d-block text-decoration-none o_coffee_kpi_tile o_coffee_tile_caramel">
+                                                        <div class="fs-5 fw-bold lh-1"><field name="att_settings_changes_7d"/></div>
+                                                        <div class="small text-muted mt-1" style="font-size:0.72rem;">Settings</div>
+                                                    </a>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- COL 2: Needs Attention Health Monitor -->
+                                    <div class="col-12 col-xl-4">
+                                        <div class="o_coffee_panel">
+                                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
+                                                <span class="o_coffee_section_title">
+                                                    <i class="fa fa-exclamation-triangle me-1 text-warning"/>Needs Attention
+                                                </span>
+                                                <div class="d-flex flex-wrap align-items-center gap-1">
+                                                    <a type="object" name="action_open_user_status_wizard"
+                                                       groups="role_management.group_role_admin"
+                                                       class="badge rounded-pill text-decoration-none o_coffee_pill_active">
+                                                        <i class="fa fa-user-md me-1"/>Enable/Disable
+                                                    </a>
+                                                    <a type="object" name="action_open_offboard_wizard"
+                                                       groups="role_management.group_role_admin"
+                                                       t-if="record.att_offboarded_count.raw_value || record.att_disabled_emp_active_user_count.raw_value"
+                                                       class="badge rounded-pill text-bg-danger text-decoration-none">
+                                                        <i class="fa fa-eraser me-1"/>Clean Offboarded
+                                                    </a>
+                                                    <span t-attf-class="badge rounded-pill #{record.att_total.raw_value ? 'text-bg-danger' : 'text-bg-success'}">
+                                                        <t t-if="record.att_total.raw_value"><field name="att_total"/> review</t>
+                                                        <t t-else="">Clear</t>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <div class="row g-1">
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_offboarded"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_offboarded_count.raw_value ? 'border-danger-subtle bg-danger-subtle text-danger-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-user-times me-2 #{record.att_offboarded_count.raw_value ? 'text-danger' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_offboarded_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Archived w/ roles</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_disabled_emp_active_user"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_disabled_emp_active_user_count.raw_value ? 'border-danger-subtle bg-danger-subtle text-danger-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-user-secret me-2 #{record.att_disabled_emp_active_user_count.raw_value ? 'text-danger' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_disabled_emp_active_user_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Disabled emp / active user</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_active_emp_disabled_user"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_active_emp_disabled_user_count.raw_value ? 'border-warning-subtle bg-warning-subtle text-warning-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-ban me-2 #{record.att_active_emp_disabled_user_count.raw_value ? 'text-warning' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_active_emp_disabled_user_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Active emp / disabled user</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_missing_details"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_missing_details_count.raw_value ? 'border-warning-subtle bg-warning-subtle text-warning-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-address-card-o me-2 #{record.att_missing_details_count.raw_value ? 'text-warning' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_missing_details_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Missing details</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_user_no_employee"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_user_no_employee_count.raw_value ? 'border-warning-subtle bg-warning-subtle text-warning-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-link me-2 #{record.att_user_no_employee_count.raw_value ? 'text-warning' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_user_no_employee_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Users w/o employee</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_employee_no_user"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_employee_no_user_count.raw_value ? 'border-warning-subtle bg-warning-subtle text-warning-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-chain-broken me-2 #{record.att_employee_no_user_count.raw_value ? 'text-warning' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_employee_no_user_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Employees w/o user</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_no_role"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_no_role_count.raw_value ? 'border-warning-subtle bg-warning-subtle text-warning-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-user-o me-2 #{record.att_no_role_count.raw_value ? 'text-warning' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_no_role_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Employees w/o role</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_admins"
+                                                       class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none o_coffee_kpi_tile">
+                                                        <i class="fa fa-lock me-2" style="color:#6f4e37;"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_admin_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">System Admins</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_active_temp_roles"
+                                                       class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none o_coffee_kpi_tile">
+                                                        <i class="fa fa-clock-o me-2" style="color:#b87333;"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_active_temp_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Active temp roles</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_expiring_temp_roles"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_expiring_temp_count.raw_value ? 'border-warning-subtle bg-warning-subtle text-warning-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-hourglass-half me-2 #{record.att_expiring_temp_count.raw_value ? 'text-warning' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_expiring_temp_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Temp expiring 24h</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_invalid_users"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_invalid_user_count.raw_value ? 'border-danger-subtle bg-danger-subtle text-danger-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-user-times me-2 #{record.att_invalid_user_count.raw_value ? 'text-danger' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_invalid_user_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Invalid / stale users</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_dup_unconsumed_users"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_dup_unconsumed_user_count.raw_value ? 'border-warning-subtle bg-warning-subtle text-warning-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-clone me-2 #{record.att_dup_unconsumed_user_count.raw_value ? 'text-warning' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_dup_unconsumed_user_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Dup. unconsumed users</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_invalid_partners"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_invalid_partner_count.raw_value ? 'border-danger-subtle bg-danger-subtle text-danger-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-address-book-o me-2 #{record.att_invalid_partner_count.raw_value ? 'text-danger' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_invalid_partner_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Invalid / stale contacts</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                                <div class="col-6">
+                                                    <a type="object" name="action_open_att_dup_unconsumed_partners"
+                                                       t-attf-class="d-flex align-items-center rounded-3 px-2 py-1 text-decoration-none border #{record.att_dup_unconsumed_partner_count.raw_value ? 'border-warning-subtle bg-warning-subtle text-warning-emphasis' : 'o_coffee_kpi_tile'}">
+                                                        <i t-attf-class="fa fa-files-o me-2 #{record.att_dup_unconsumed_partner_count.raw_value ? 'text-warning' : 'text-success'}"/>
+                                                        <div class="lh-1">
+                                                            <div class="fw-bold"><field name="att_dup_unconsumed_partner_count"/></div>
+                                                            <div class="text-muted" style="font-size:0.71rem;">Dup. unconsumed contacts</div>
+                                                        </div>
+                                                    </a>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- COL 3: Trend Sparkline + Top Roles + Recent Feed -->
+                                    <div class="col-12 col-xl-4 d-flex flex-column gap-2">
+                                        <div class="o_coffee_panel">
+                                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                                <span class="o_coffee_section_title"><i class="fa fa-line-chart me-1"/>Changes per day</span>
+                                                <a type="object" name="action_open_activity_log" class="small text-decoration-none" style="color:#6f4e37;">Logs →</a>
+                                            </div>
+                                            <t t-set="trend" t-value="record.att_trend.raw_value"/>
+                                            <a type="object" name="action_open_activity_log"
+                                               class="d-block text-decoration-none text-reset">
+                                                <t t-if="trend and trend.total">
+                                                    <div class="d-flex justify-content-between align-items-baseline">
+                                                        <span><span class="fs-5 fw-bold" style="color:#3e2723;"><t t-out="trend.last"/></span>
+                                                              <span class="small text-muted ms-1">last <t t-out="trend.days - trend.half"/>d (peak <t t-out="trend.peak"/>)</span></span>
+                                                        <span class="badge rounded-pill o_coffee_crema_pill">
+                                                            <t t-out="trend.start"/> – <t t-out="trend.end"/>
+                                                        </span>
+                                                    </div>
+                                                    <svg viewBox="0 0 300 80" preserveAspectRatio="none" class="w-100 mt-1" style="height:40px;color:#6f4e37;">
+                                                        <polygon t-att-points="trend.area" fill="currentColor" fill-opacity="0.16"/>
+                                                        <polyline t-att-points="trend.line" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+                                                    </svg>
+                                                </t>
+                                                <t t-else="">
+                                                    <div class="text-center text-muted small py-1"><i class="fa fa-inbox me-1"/>No changes in selected period</div>
+                                                </t>
+                                            </a>
+
+                                            <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top mb-1">
+                                                <span class="o_coffee_section_title"><i class="fa fa-bar-chart me-1"/>Top roles</span>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <a type="object" name="action_open_unused_roles" class="small text-decoration-none text-muted">
+                                                        <field name="att_unused_count"/> unused
+                                                    </a>
+                                                    <a type="object" name="action_open_top_roles" class="small text-decoration-none" style="color:#6f4e37;">All →</a>
+                                                </div>
+                                            </div>
+                                            <t t-if="record.att_top_roles.raw_value and record.att_top_roles.raw_value.length">
+                                                <t t-foreach="record.att_top_roles.raw_value.slice(0, 3)" t-as="role" t-key="role_index">
+                                                    <div class="mb-1">
+                                                        <div class="d-flex justify-content-between" style="font-size:0.74rem;">
+                                                            <span class="text-truncate me-2"><t t-out="role.name"/></span>
+                                                            <span class="fw-bold"><t t-out="role.count"/></span>
+                                                        </div>
+                                                        <div class="progress o_coffee_progress_track">
+                                                            <div class="progress-bar o_coffee_bar_mocha rounded-pill" t-attf-style="width: #{role.pct}%;"/>
+                                                        </div>
+                                                    </div>
+                                                </t>
+                                            </t>
+
+                                            <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top mb-1">
+                                                <span class="o_coffee_section_title"><i class="fa fa-history me-1"/>Recent activity</span>
+                                                <a type="object" name="action_open_activity_log" class="small text-decoration-none" style="color:#6f4e37;">View all</a>
+                                            </div>
+                                            <t t-if="record.att_activity_feed.raw_value and record.att_activity_feed.raw_value.length">
+                                                <div class="o_coffee_feed_scroll d-flex flex-column gap-1">
+                                                    <t t-foreach="record.att_activity_feed.raw_value" t-as="act" t-key="act_index">
+                                                        <div class="d-flex align-items-center justify-content-between rounded-2 px-2 py-1 border bg-white" style="font-size:0.74rem;">
+                                                            <span class="text-truncate me-2"><i t-attf-class="fa #{act.icon} me-1" style="color:#6f4e37;"/><t t-out="act.what"/></span>
+                                                            <span class="text-muted flex-shrink-0"><t t-out="act.when"/></span>
+                                                        </div>
+                                                    </t>
+                                                </div>
+                                            </t>
+                                            <t t-else="">
+                                                <div class="text-center text-muted small py-1">No recent activity</div>
+                                            </t>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </t>
+
+                        <!-- ROLE ACTIVITY LOG SUMMARY CARD -->
+                        <t t-elif="record.category.raw_value == 'activity'">
+                            <t t-set="code" t-value="record.module_name.raw_value"/>
+                            <t t-set="stripe" t-value="code == 'rule' ? 'o_coffee_tile_espresso' : (code == 'manual_wizard' ? 'o_coffee_tile_mocha' : (code == 'temporary' ? 'o_coffee_tile_matcha' : (code == 'settings' ? 'o_coffee_tile_caramel' : (code == 'user_status' ? 'o_coffee_tile_roast' : 'o_coffee_tile_latte'))))"/>
+                            <t t-set="ico" t-value="code == 'rule' ? 'fa-cogs' : (code == 'manual_wizard' ? 'fa-hand-pointer-o' : (code == 'temporary' ? 'fa-clock-o' : (code == 'settings' ? 'fa-sliders' : (code == 'user_status' ? 'fa-user-md' : 'fa-eye'))))"/>
+                            <div t-attf-class="o_role_activity_card o_coffee_card_body h-100 d-flex flex-column justify-content-between rounded-3 #{stripe}">
+                                <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
+                                    <span class="fw-bold text-truncate d-flex align-items-center" style="font-size:0.84rem;color:#3e2723;">
+                                        <i t-attf-class="fa #{ico} me-2" style="color:#6f4e37;"/>
+                                        <field name="name"/>
+                                    </span>
+                                    <a type="object" name="action_open_date_filter_wizard"
+                                       class="badge rounded-pill text-decoration-none o_coffee_pill_idle flex-shrink-0"
+                                       style="font-size:0.67rem;"
+                                       title="Click to filter summary details by date">
+                                        <i class="fa fa-calendar me-1"/><field name="act_card_period"/>
+                                    </a>
+                                </div>
+                                <div class="d-flex align-items-baseline justify-content-between my-1">
+                                    <div>
+                                        <span class="o_coffee_metric_num"><field name="act_card_total"/></span>
+                                        <span class="small ms-1 text-muted">events</span>
+                                    </div>
+                                    <span class="badge rounded-pill o_coffee_pill_idle" style="font-size:0.7rem;">
+                                        <i class="fa fa-users me-1"/><field name="act_card_users"/>
+                                    </span>
+                                </div>
+                                <div class="progress o_coffee_progress_track mt-1">
+                                    <div class="progress-bar o_coffee_bar_matcha" t-attf-style="flex: #{record.act_card_granted.raw_value} 1 0;"/>
+                                    <div class="progress-bar o_coffee_bar_roast" t-attf-style="flex: #{record.act_card_revoked.raw_value} 1 0;"/>
+                                </div>
+                                <div class="d-flex justify-content-between align-items-center mt-2 pt-1 border-top" style="font-size:0.73rem;">
+                                    <span class="o_coffee_stat_chip_in fw-semibold">
+                                        +<field name="act_card_granted"/>
+                                        <t t-if="code == 'user_status'"> enabled</t>
+                                        <t t-else=""> granted</t>
+                                    </span>
+                                    <span class="o_coffee_stat_chip_out fw-semibold">
+                                        -<field name="act_card_revoked"/>
+                                        <t t-if="code == 'user_status'"> disabled</t>
+                                        <t t-else=""> revoked</t>
+                                    </span>
+                                </div>
+                            </div>
+                        </t>
+
+                        <!-- MODULE CARD (Espresso Coffee) -->
+                        <t t-elif="record.category.raw_value == 'module'">
+                            <div class="o_coffee_card_body h-100 d-flex flex-column justify-content-between rounded-3 o_coffee_tile_espresso">
+                                <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
+                                    <span class="fw-bold text-truncate d-flex align-items-center" style="font-size:0.84rem;color:#3e2723;">
+                                        <i class="fa fa-cube me-2" style="color:#5d4037;"/>
+                                        <field name="module_name"/>
+                                    </span>
+                                    <span class="badge rounded-pill o_coffee_crema_pill flex-shrink-0" style="font-size:0.7rem;">
+                                        <field name="roles_count"/> roles
+                                    </span>
+                                </div>
+                                <div class="d-flex align-items-baseline justify-content-between my-1">
+                                    <div>
+                                        <span class="o_coffee_metric_num"><field name="users_count"/></span>
+                                        <span class="small ms-1 text-muted">users</span>
+                                    </div>
+                                    <span class="small text-muted" style="font-size:0.72rem;"><field name="auto_granted_count"/> rule · <field name="manual_granted_count"/> manual</span>
+                                </div>
+                                <div class="progress o_coffee_progress_track mt-1">
+                                    <div class="progress-bar o_coffee_bar_espresso" t-attf-style="flex: #{record.auto_granted_count.raw_value} 1 0;"/>
+                                    <div class="progress-bar o_coffee_bar_crema" t-attf-style="flex: #{record.manual_granted_count.raw_value} 1 0;"/>
+                                </div>
+                            </div>
+                        </t>
+
+                        <!-- OPERATING UNIT CARD (Caramel Amber) -->
+                        <t t-elif="record.category.raw_value == 'ou'">
+                            <div class="o_coffee_card_body h-100 d-flex flex-column justify-content-between rounded-3 o_coffee_tile_caramel">
+                                <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
+                                    <span class="fw-bold text-truncate d-flex align-items-center" style="font-size:0.84rem;color:#3e2723;">
+                                        <i class="fa fa-sitemap me-2" style="color:#b87333;"/>
+                                        <field name="name"/>
+                                    </span>
+                                    <span class="badge rounded-pill o_coffee_pill_idle flex-shrink-0" style="font-size:0.7rem;">
+                                        <field name="roles_count"/> roles
+                                    </span>
+                                </div>
+                                <div class="d-flex align-items-baseline justify-content-between my-1">
+                                    <div>
+                                        <span class="o_coffee_metric_num"><field name="users_count"/></span>
+                                        <span class="small ms-1 text-muted">users</span>
+                                    </div>
+                                    <span class="small text-muted" style="font-size:0.72rem;"><field name="auto_granted_count"/> rule · <field name="manual_granted_count"/> manual</span>
+                                </div>
+                                <div class="progress o_coffee_progress_track mt-1">
+                                    <div class="progress-bar o_coffee_bar_mocha" t-attf-style="flex: #{record.auto_granted_count.raw_value} 1 0;"/>
+                                    <div class="progress-bar o_coffee_bar_crema" t-attf-style="flex: #{record.manual_granted_count.raw_value} 1 0;"/>
+                                </div>
+                            </div>
+                        </t>
+
+                        <!-- DEPARTMENT CARD (Matcha Roast) -->
+                        <t t-else="">
+                            <div class="o_coffee_card_body h-100 d-flex flex-column justify-content-between rounded-3 o_coffee_tile_matcha">
+                                <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
+                                    <span class="fw-bold text-truncate d-flex align-items-center" style="font-size:0.84rem;color:#3e2723;">
+                                        <i class="fa fa-building-o me-2" style="color:#3b6e52;"/>
+                                        <field name="name"/>
+                                    </span>
+                                    <span class="badge rounded-pill o_coffee_pill_idle flex-shrink-0" style="font-size:0.7rem;">
+                                        <field name="roles_count"/> roles
+                                    </span>
+                                </div>
+                                <div class="d-flex align-items-baseline justify-content-between my-1">
+                                    <div>
+                                        <span class="o_coffee_metric_num"><field name="users_count"/></span>
+                                        <span class="small ms-1 text-muted">users</span>
+                                    </div>
+                                    <span class="small text-muted" style="font-size:0.72rem;"><field name="auto_granted_count"/> rule · <field name="manual_granted_count"/> manual</span>
+                                </div>
+                                <div class="progress o_coffee_progress_track mt-1">
+                                    <div class="progress-bar o_coffee_bar_matcha" t-attf-style="flex: #{record.auto_granted_count.raw_value} 1 0;"/>
+                                    <div class="progress-bar o_coffee_bar_crema" t-attf-style="flex: #{record.manual_granted_count.raw_value} 1 0;"/>
+                                </div>
+                            </div>
+                        </t>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <!-- 2. Overview Graph -->
+    <record id="view_role_overview_dashboard_graph" model="ir.ui.view">
+        <field name="name">role.overview.dashboard.graph</field>
+        <field name="model">role.overview.dashboard</field>
+        <field name="arch" type="xml">
+            <graph string="Users per Scope" type="bar" order="desc">
+                <field name="name"/>
+                <field name="users_count" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <!-- 3. Overview List -->
+    <record id="view_role_overview_dashboard_list" model="ir.ui.view">
+        <field name="name">role.overview.dashboard.list</field>
+        <field name="model">role.overview.dashboard</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0" action="action_open_details" type="object" class="o_role_coffee_list">
+                <field name="name" string="Scope / Segment"/>
+                <field name="category" widget="badge"
+                       decoration-primary="category == 'kpi'"
+                       decoration-muted="category == 'activity'"
+                       decoration-info="category == 'module'"
+                       decoration-success="category == 'dept'"
+                       decoration-warning="category == 'ou'"/>
+                <field name="roles_count" string="Distinct Roles"/>
+                <field name="users_count" string="Total Users"/>
+                <field name="auto_granted_count" string="Auto-Granted Users" widget="badge" decoration-success="auto_granted_count &gt; 0"/>
+                <field name="manual_granted_count" string="Direct/Manual Users"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- 4. Overview Pivot -->
+    <record id="view_role_overview_dashboard_pivot" model="ir.ui.view">
+        <field name="name">role.overview.dashboard.pivot</field>
+        <field name="model">role.overview.dashboard</field>
+        <field name="arch" type="xml">
+            <pivot string="Role Management Analysis">
+                <field name="category" type="row"/>
+                <field name="name" type="row"/>
+                <field name="roles_count" type="measure"/>
+                <field name="users_count" type="measure"/>
+                <field name="auto_granted_count" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <!-- 5. Overview Search -->
+    <record id="view_role_overview_dashboard_search" model="ir.ui.view">
+        <field name="name">role.overview.dashboard.search</field>
+        <field name="model">role.overview.dashboard</field>
+        <field name="arch" type="xml">
+            <search string="Dashboard Search">
+                <field name="name"/>
+                <field name="module_name"/>
+                <field name="department_id"/>
+                <field name="operating_unit_id"/>
+                <filter name="overview" string="Executive Overview (KPI &amp; Activity)" domain="[('category', 'in', ('kpi', 'activity'))]"/>
+                <separator/>
+                <filter name="kpis" string="KPI Overview" domain="[('category', '=', 'kpi')]"/>
+                <filter name="activity" string="Activity Log Summary" domain="[('category', '=', 'activity')]"/>
+                <filter name="modules" string="Applications / Modules" domain="[('category', '=', 'module')]"/>
+                <filter name="depts" string="Departments" domain="[('category', '=', 'dept')]"/>
+                <filter name="ous" string="Operating Units" domain="[('category', '=', 'ou')]"/>
+                <group>
+                    <filter name="g_cat" string="Category" context="{'group_by': 'category'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- 6. Overview Action -->
+    <record id="action_role_overview_dashboard" model="ir.actions.act_window">
+        <field name="name">Role Management Dashboard</field>
+        <field name="res_model">role.overview.dashboard</field>
+        <field name="view_mode">kanban,graph,list,pivot</field>
+        <field name="context">{'search_default_overview': 1}</field>
+        <field name="search_view_id" ref="view_role_overview_dashboard_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No overview data available</p>
+            <p>Active rules, employees covered and role distribution across applications, departments and operating units.</p>
+        </field>
+    </record>
+
+    <!-- ========================================================== -->
+    <!-- EMPLOYEES PER ROLE (drill-down target of the dashboard)    -->
+    <!-- ========================================================== -->
+
+    <record id="view_auto_role_group_access_kanban" model="ir.ui.view">
+        <field name="name">hr.auto.role.group.access.kanban</field>
+        <field name="model">hr.auto.role.group.access</field>
+        <field name="arch" type="xml">
+            <kanban class="o_role_coffee_access_kanban"
+                    create="0" edit="0" delete="0"
+                    group_create="0" group_edit="0" group_delete="0"
+                    records_draggable="0">
+                <field name="employee_id"/>
+                <field name="user_id"/>
+                <field name="department_id"/>
+                <field name="group_id"/>
+                <field name="module_name"/>
+                <field name="auto_granted"/>
+                <templates>
+                    <t t-name="card">
+                        <div t-attf-class="px-2 py-1 rounded-3 #{record.auto_granted.raw_value ? 'o_coffee_tile_matcha' : 'o_coffee_tile_caramel'}">
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                <span class="fw-bold text-truncate" style="font-size:0.86rem;color:#3e2723;">
+                                    <field name="group_id"/>
+                                </span>
+                                <span t-attf-class="badge rounded-pill flex-shrink-0 #{record.auto_granted.raw_value ? 'o_coffee_badge_matcha' : 'o_coffee_badge_caramel'}"
+                                      style="font-size:0.68rem;">
+                                    <t t-if="record.auto_granted.raw_value"><i class="fa fa-magic me-1"/>Rule</t>
+                                    <t t-else=""><i class="fa fa-user me-1"/>Direct</t>
+                                </span>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-2 small text-muted" style="font-size:0.75rem;">
+                                <span class="badge rounded-pill o_coffee_pill_idle">
+                                    <i class="fa fa-cube me-1"/><field name="module_name"/>
+                                </span>
+                                <span class="text-truncate"><i class="fa fa-user-o me-1"/><field name="employee_id"/></span>
+                                <span t-if="record.department_id.value" class="text-truncate"><i class="fa fa-building-o me-1"/><field name="department_id"/></span>
+                            </div>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="view_auto_role_group_access_list" model="ir.ui.view">
+        <field name="name">hr.auto.role.group.access.list</field>
+        <field name="model">hr.auto.role.group.access</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0" class="o_role_coffee_list">
+                <field name="module_name" string="Module" widget="badge"/>
+                <field name="group_id" string="Role"/>
+                <field name="employee_id" string="Employee"/>
+                <field name="user_id" optional="show" string="User Account"/>
+                <field name="department_id" string="Department"/>
+                <field name="company_id" optional="hide"/>
+                <field name="auto_granted" string="Granted by Rule" widget="badge"
+                       decoration-success="auto_granted"
+                       decoration-info="not auto_granted"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_auto_role_group_access_pivot" model="ir.ui.view">
+        <field name="name">hr.auto.role.group.access.pivot</field>
+        <field name="model">hr.auto.role.group.access</field>
+        <field name="arch" type="xml">
+            <pivot string="Employees per Role">
+                <field name="module_name" type="row"/>
+                <field name="group_id" type="row"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_auto_role_group_access_search" model="ir.ui.view">
+        <field name="name">hr.auto.role.group.access.search</field>
+        <field name="model">hr.auto.role.group.access</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="employee_id"/>
+                <field name="group_id"/>
+                <field name="module_name"/>
+                <field name="department_id"/>
+                <filter name="auto" string="Rule-Granted" domain="[('auto_granted', '=', True)]"/>
+                <filter name="manual" string="Direct/Manual" domain="[('auto_granted', '=', False)]"/>
+                <filter name="hide_base" string="Hide Base / Technical"
+                        domain="[('module_name', '!=', 'base')]"/>
+                <group>
+                    <filter name="g_module" string="Module" context="{'group_by': 'module_name'}"/>
+                    <filter name="g_group" string="Role" context="{'group_by': 'group_id'}"/>
+                    <filter name="g_dept" string="Department" context="{'group_by': 'department_id'}"/>
+                    <filter name="g_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_auto_role_group_access" model="ir.actions.act_window">
+        <field name="name">Employees by Role</field>
+        <field name="res_model">hr.auto.role.group.access</field>
+        <field name="view_mode">list,kanban,pivot</field>
+        <field name="search_view_id" ref="view_auto_role_group_access_search"/>
+        <field name="context">{'search_default_hide_base': 1, 'search_default_g_employee': 1}</field>
+    </record>
+
+    <!-- Paginated Employee Summary (50 per page, alphabetical A-Z, click row -> Role Cards) -->
+    <record id="view_auto_role_employee_summary_list" model="ir.ui.view">
+        <field name="name">hr.auto.role.employee.summary.list</field>
+        <field name="model">hr.auto.role.employee.summary</field>
+        <field name="arch" type="xml">
+            <list limit="50" default_order="employee_id asc" create="0" edit="0" delete="0"
+                  action="action_open_employee_cards" type="object"
+                  class="o_role_coffee_list">
+                <field name="employee_id"/>
+                <field name="user_id" optional="show"/>
+                <field name="department_id"/>
+                <field name="module_count" string="Apps" widget="badge" decoration-info="module_count &gt; 0"/>
+                <field name="roles_count" string="Total Roles" widget="badge" decoration-primary="roles_count &gt; 0"/>
+                <field name="auto_granted_count" string="By Rule" widget="badge" decoration-success="auto_granted_count &gt; 0"/>
+                <field name="manual_granted_count" string="Direct / Manual" widget="badge" decoration-warning="manual_granted_count &gt; 0"/>
+                <field name="module_summary" string="Applications" optional="show"/>
+                <field name="role_summary" string="Roles Preview" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_auto_role_employee_summary_search" model="ir.ui.view">
+        <field name="name">hr.auto.role.employee.summary.search</field>
+        <field name="model">hr.auto.role.employee.summary</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="employee_id"/>
+                <field name="user_id"/>
+                <field name="department_id"/>
+                <field name="module_summary"/>
+                <field name="role_summary"/>
+                <filter name="has_auto" string="Has Rule Roles" domain="[('auto_granted_count', '&gt;', 0)]"/>
+                <filter name="has_manual" string="Has Direct Roles" domain="[('manual_granted_count', '&gt;', 0)]"/>
+                <group>
+                    <filter name="g_dept" string="Department" context="{'group_by': 'department_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_auto_role_employee_summary" model="ir.actions.act_window">
+        <field name="name">Employees by Role</field>
+        <field name="res_model">hr.auto.role.employee.summary</field>
+        <field name="view_mode">list</field>
+        <field name="limit">50</field>
+        <field name="search_view_id" ref="view_auto_role_employee_summary_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No employees with active roles found</p>
+            <p>Click any employee row to view their role cards, or use Search to jump directly to an employee.</p>
+        </field>
+    </record>
+</odoo>

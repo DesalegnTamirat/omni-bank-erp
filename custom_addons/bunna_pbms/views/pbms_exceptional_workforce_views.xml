@@ -348,7 +348,7 @@
                                string="Justification"
                                readonly="not can_edit"
                                placeholder="detail justification ..."/>
-                        <field name="supporting_doc_ids" widget="many2many_binary" readonly="not can_edit" options="{'accepted_file_extensions': '.pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff'}"/>
+                        <field name="supporting_doc_ids" widget="many2many_binary" readonly="not can_edit" options="{'accepted_file_extensions': '.pdf,.doc,.docx,.csv,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff'}"/>
                     </group>
 
                     <notebook class="o_pbms_notebook">

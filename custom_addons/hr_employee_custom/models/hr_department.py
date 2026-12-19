@@ -25,15 +25,19 @@ class HrDepartment(models.Model):
         preventing 'AttributeError: bool object has no attribute split' in search_panel.
         """
         try:
-            self.env.cr.execute("""
-                SELECT 1 FROM hr_department 
-                WHERE parent_path IS NULL OR parent_path = '' 
-                LIMIT 1;
-            """)
-            if self.env.cr.fetchone():
-                _logger.info("Computing missing parent_path for hr_department...")
-                self._parent_store_compute()
-                self.env.cr.commit()
+            with self.env.cr.savepoint(flush=False):
+                self.env.cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('hr_department_parent_path'))")
+                if not self.env.cr.fetchone()[0]:
+                    return
+                self.env.cr.execute("""
+                    SELECT 1 FROM hr_department
+                    WHERE parent_path IS NULL OR parent_path = ''
+                    LIMIT 1;
+                """)
+                if self.env.cr.fetchone():
+                    _logger.info("Computing missing parent_path for hr_department...")
+                    self.env.cr.execute("SET LOCAL lock_timeout = '3s';")
+                    self._parent_store_compute()
         except Exception as e:
             _logger.warning("Could not compute parent_path for hr_department: %s", e)
 

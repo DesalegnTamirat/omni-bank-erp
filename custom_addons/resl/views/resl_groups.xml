@@ -54,26 +54,16 @@
             <field name="user_ids" eval="[(4, ref('base.user_admin'))]"/>
         </record>
 
-        <!-- Every internal user automatically gets group_resl_employee: no
-             manual assignment via the privilege selector is required for
-             the baseline "can request / can be a guarantor" capability. -->
-        <record id="base.group_user" model="res.groups">
-            <field name="implied_ids" eval="[(4, ref('group_resl_employee'))]"/>
-        </record>
-
-        <!-- Safety net, re-run on every module upgrade (not just fresh
-             install): make sure every EXISTING internal user already has
-             this group in their group_ids, not just users created after
-             this rule existed. base.group_user's implied_ids only
-             auto-propagates a newly-added implied group to users added to
-             base.group_user AFTER the implication was defined - it does
-             NOT retroactively backfill users who were already internal
-             users before this module/rule existed. Odoo 19 renamed
-             res.users' groups field from groups_id to group_ids - using
-             the old name here silently does nothing. -->
+        <!-- Every internal user automatically gets group_resl_employee via
+             base.group_user -> group_resl_employee implication and incremental
+             backfill ONLY for users missing it (avoids mass res.users writes
+             and works without requiring a custom method on res.users). -->
         <function model="res.users" name="write"
             eval="(
-                obj('res.users').search([('share', '=', False)]).ids,
+                obj('res.users').search([
+                    ('share', '=', False),
+                    ('group_ids', 'not in', [ref('group_resl_employee')]),
+                ]).ids,
                 {'group_ids': [(4, ref('group_resl_employee'))]}
             )"/>
 
@@ -271,5 +261,10 @@
             <field name="user_ids" eval="[(4, ref('base.user_admin'))]"/>
         </record>
 
+    </data>
+    <data noupdate="1">
+        <record id="base.group_user" model="res.groups">
+            <field name="implied_ids" eval="[(4, ref('group_resl_employee'))]"/>
+        </record>
     </data>
 </odoo>

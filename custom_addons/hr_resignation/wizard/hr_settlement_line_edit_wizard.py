@@ -123,6 +123,9 @@ class HrSettlementLineEditWizard(models.TransientModel):
             'last_edited_by_id': self.env.user.id,
             'last_edited_date': fields.Datetime.now(),
             'last_edit_justification': justification_clean,
+            'adjustments_approved': False,
+            'adjustments_approved_by_id': False,
+            'adjustments_approved_date': False,
         })
 
         # Keep Gross Salary / Net Pay summary lines synced and recompute settlement totals
@@ -299,6 +302,9 @@ class HrSettlementBulkEditWizard(models.TransientModel):
             'last_edited_by_id': self.env.user.id,
             'last_edited_date': now,
             'last_edit_justification': justification_clean,
+            'adjustments_approved': False,
+            'adjustments_approved_by_id': False,
+            'adjustments_approved_date': False,
         })
         settlement._sync_salary_summary_lines()
         settlement._compute_total()

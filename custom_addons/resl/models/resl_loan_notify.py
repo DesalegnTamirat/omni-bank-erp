@@ -18,8 +18,11 @@ _KEY_TODO = 'resl_todo_notify'
 _KEY_SENT = 'resl_inbox_sent'
 
 
+_RESL_LOAN = 'resl.loan'
+
+
 class ReslLoanNotify(models.Model):
-    _inherit = 'resl.loan'
+    _inherit = _RESL_LOAN
 
     def activity_schedule(self, act_type_xmlid='', date_deadline=None, summary='', note='', **act_values):
         activities = super().activity_schedule(
@@ -42,11 +45,24 @@ class ReslLoanNotify(models.Model):
             _logger.exception("Could not record a RESL inbox notification")
         return super().message_notify(*args, **kwargs)
 
+    def _notify_get_recipients(self, message, msg_vals=False, **kwargs):
+        """Every RESL notification goes to the person's inbox (the bell and the
+        Discuss inbox), whatever their "Handle by Emails" preference is: this is
+        Odoo's own mechanism (the recipient's 'notif' type), so the message is
+        also pushed to the browser at once. Without it, a user set to "Handle by
+        Emails" gets an e-mail only - and nothing at all when no outgoing mail
+        server is configured."""
+        recipients = super()._notify_get_recipients(message, msg_vals=msg_vals, **kwargs)
+        for rec in recipients:
+            if rec.get('uid') and rec.get('notif') == 'email':
+                rec['notif'] = 'inbox'
+        return recipients
+
     def _resl_queue_todo_notifications(self, activities, summary, note):
         todo = self.env.cr.precommit.data.setdefault(_KEY_TODO, [])
         first = not todo
         for act in activities:
-            if act.res_model != 'resl.loan' or not act.user_id or not act.res_id:
+            if act.res_model != _RESL_LOAN or not act.user_id or not act.res_id:
                 continue
             todo.append((act.res_id, act.user_id.id, summary or act.summary or '', note or ''))
         if todo and first:
@@ -60,7 +76,7 @@ class ReslLoanNotify(models.Model):
         for loan_id, user_id, summary, note in todo:
             try:
                 user = self.env['res.users'].sudo().browse(user_id)
-                loan = self.env['resl.loan'].sudo().browse(loan_id).exists()
+                loan = self.env[_RESL_LOAN].sudo().browse(loan_id).exists()
                 if not (loan and user.exists() and user.partner_id) or user.id == self.env.user.id:
                     continue
                 key = (loan.id, user.partner_id.id)
