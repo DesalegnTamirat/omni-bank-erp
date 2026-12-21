@@ -640,11 +640,19 @@ class EdsSession(models.Model):
                     ('awarded_venue_id', '!=', False),
                 ])
         else:
+            selections = selection_model.browse()
+        if self.course_id:
+            selections |= selection_model.search([
+                ('course_id', '=', self.course_id.id),
+                ('state', '=', 'awarded'),
+                ('awarded_venue_id', '!=', False),
+            ])
+        if not selections:
             return self.env['eds.venue']
         venues = selections.mapped('awarded_venue_ids') | selections.mapped('awarded_venue_id')
         return venues.filtered('active')
 
-    @api.depends('source_type', 'plan_line_id', 'unscheduled_request_id')
+    @api.depends('source_type', 'plan_line_id', 'unscheduled_request_id', 'course_id')
     def _compute_allowed_venue_ids(self):
         for session in self:
             session.allowed_venue_ids = session._get_allowed_awarded_venues()

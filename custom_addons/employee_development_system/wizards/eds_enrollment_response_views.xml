@@ -6,10 +6,16 @@
         <field name="arch" type="xml">
             <form string="Respond to Training Invitation">
                 <group>
+                    <field name="is_admin_behalf" invisible="1"/>
+                    <field name="is_admin_enroll_mode" invisible="1"/>
                     <field name="enrollment_id"/>
-                    <field name="response"/>
-                    <field name="reason" invisible="response == 'accept'"
-                           required="response == 'decline'"/>
+                    <field name="employee_name" invisible="not is_admin_behalf"/>
+                    <field name="response" readonly="is_admin_enroll_mode"/>
+                    <field name="reason"
+                           string="Reason"
+                           placeholder="Enter reason..."
+                           invisible="response == 'accept' and not is_admin_behalf"
+                           required="response == 'decline' or (response == 'accept' and is_admin_behalf)"/>
                 </group>
                 <field name="commitment_required" invisible="1"/>
                 <group string="Training Commitment" invisible="not commitment_required or response != 'accept'">

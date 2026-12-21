@@ -751,6 +751,8 @@ class EdsEnrollment(models.Model):
         ('absent', 'Absent'),
     ], string='Status', default='suggested', required=True, tracking=True)
     enrolled_date = fields.Date(string='Enrolled Date')
+    enrolled_by_id = fields.Many2one(
+        'res.users', string='Enrolled By', readonly=True, copy=False, tracking=True)
     waitlist_position = fields.Integer(string='Waitlist Position', default=0)
     company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
 
@@ -807,8 +809,19 @@ class EdsEnrollment(models.Model):
     @api.depends_context('uid')
     def _compute_can_respond_invitation(self):
         current_uid = self.env.uid
+        is_admin = (
+            self.env.is_superuser()
+            or self.env.user.has_group('employee_development_system.group_eds_admin')
+            or self.env.user.has_group('base.group_system')
+        )
         for rec in self:
-            if rec.state != 'invited' or rec.session_id.status == 'rescheduled':
+            if rec.session_id.status == 'rescheduled':
+                rec.can_respond_invitation = False
+                continue
+            if is_admin and rec.state in ('invited', 'expired'):
+                rec.can_respond_invitation = True
+                continue
+            if rec.state != 'invited':
                 rec.can_respond_invitation = False
                 continue
             employee = rec.employee_id.sudo()
@@ -1159,8 +1172,13 @@ class EdsEnrollment(models.Model):
         acceptance_fields = {'commitment_years_at_accept', 'commitment_terms_at_accept',
                              'commitment_accepted_at', 'commitment_accepted_by_id'}
         if acceptance_fields & vals.keys():
+            is_admin_ctx = self.env.context.get('eds_admin_enroll') and (
+                self.env.is_superuser()
+                or self.env.user.has_group('employee_development_system.group_eds_admin')
+                or self.env.user.has_group('base.group_system')
+            )
             if (not self.env.su or not self.env.context.get('eds_commitment_acceptance')
-                    or any(rec.employee_id.sudo().user_id.id != self.env.uid for rec in self)):
+                    or (not is_admin_ctx and any(rec.employee_id.sudo().user_id.id != self.env.uid for rec in self))):
                 raise UserError(_('Commitment acceptance must be recorded by the invited employee.'))
         if 'reschedule_previous_state' in vals and not self.env.su:
             raise UserError(_('Reschedule history is set by the session workflow.'))
@@ -1168,9 +1186,10 @@ class EdsEnrollment(models.Model):
             raise UserError(_('Invitation revisions are set by the session workflow.'))
         if 'reschedule_reconfirmation_required' in vals and (
                 not self.env.su or vals['reschedule_reconfirmation_required']
-                or any(rec.reschedule_reconfirmation_required
-                       and rec.employee_id.sudo().user_id.id != self.env.uid for rec in self)):
-            raise UserError(_('Only the invited employee can answer the rescheduled invitation.'))
+                or (not self.env.context.get('eds_admin_enroll') and any(
+                    rec.reschedule_reconfirmation_required
+                    and rec.employee_id.sudo().user_id.id != self.env.uid for rec in self))):
+            raise UserError(_('Only the invited employee or an administrator can answer the rescheduled invitation.'))
         if {'session_id', 'employee_id'} & vals.keys():
             self._lock_enrollment_pairs([
                 (vals.get('session_id', rec.session_id.id),
@@ -1194,9 +1213,10 @@ class EdsEnrollment(models.Model):
         if vals.get('state') in ('enrolled', 'waitlisted') and any(
                 rec.reschedule_reconfirmation_required for rec in self):
             if (not self.env.su or not self.env.context.get('eds_reschedule_acceptance')
-                    or any(rec.state != 'invited'
-                           or rec.employee_id.sudo().user_id.id != self.env.uid
-                           for rec in self if rec.reschedule_reconfirmation_required)):
+                    or (not self.env.context.get('eds_admin_enroll') and any(
+                        rec.state != 'invited'
+                        or rec.employee_id.sudo().user_id.id != self.env.uid
+                        for rec in self if rec.reschedule_reconfirmation_required))):
                 raise UserError(_(
                     'The previous enrollment no longer counts. The invited employee must '
                     'accept the rescheduled invitation again.'))
@@ -1475,17 +1495,19 @@ class EdsEnrollment(models.Model):
         alerts = []
 
         # 1. Outstanding invitations waiting for this employee's response
-        invitations = self.search([
+        invitations = self.sudo().search([
             ('employee_id.user_id', '=', user.id),
             ('state', '=', 'invited'),
             ('session_id.status', 'in', ('scheduled', 'ongoing')),
+            '|',
+            ('session_id.response_deadline', '=', False),
             ('session_id.response_deadline', '>', now),
         ], order='create_date desc, id desc', limit=20)
         for invitation in invitations:
             row = invitation.sudo()
             session = row.session_id
-            deadline = fields.Datetime.context_timestamp(
-                invitation, session.response_deadline)
+            deadline = (fields.Datetime.context_timestamp(invitation, session.response_deadline)
+                        if session.response_deadline else False)
             course_name = session.course_id.name or session.program_name or session.name
             location_name = session._training_location_label()
             if session.venue_id and (session.venue_id.city or session.venue_id.location):
@@ -1506,7 +1528,8 @@ class EdsEnrollment(models.Model):
                 if session.commitment_terms:
                     commitment_text += ' - %s' % session.commitment_terms
                 msg_lines.append(commitment_text)
-            msg_lines.append(_('Respond by: %s') % deadline.strftime('%Y-%m-%d %H:%M %Z'))
+            if deadline:
+                msg_lines.append(_('Respond by: %s') % deadline.strftime('%Y-%m-%d %H:%M %Z'))
             message = '\n'.join(msg_lines)
             alerts.append({
                 'title': _('Training invitation and commitment')
@@ -1671,8 +1694,9 @@ class EdsEnrollment(models.Model):
             venue = session.venue_id
             local_start = fields.Datetime.context_timestamp(rec.with_user(user), session.date_start)
             local_end = fields.Datetime.context_timestamp(rec.with_user(user), session.date_end)
-            local_deadline = fields.Datetime.context_timestamp(
+            local_deadline = (fields.Datetime.context_timestamp(
                 rec.with_user(user), session.response_deadline)
+                if session.response_deadline else False)
             course_name = session.course_id.name or session.program_name or session.name
             location_name = session._training_location_label()
             if venue and (venue.city or venue.location):
@@ -1690,8 +1714,9 @@ class EdsEnrollment(models.Model):
                 _('Starts: %s') % local_start.strftime('%Y-%m-%d %H:%M %Z'),
                 _('Ends: %s') % local_end.strftime('%Y-%m-%d %H:%M %Z'),
                 _('Duration: %s hours') % session.duration_hours,
-                _('Respond by: %s') % local_deadline.strftime('%Y-%m-%d %H:%M %Z'),
             ]
+            if local_deadline:
+                details.append(_('Respond by: %s') % local_deadline.strftime('%Y-%m-%d %H:%M %Z'))
             if session.google_maps_url:
                 details.append(_('Google Maps: %s') % session.google_maps_url)
             if session.batch_id:
@@ -1784,6 +1809,34 @@ class EdsEnrollment(models.Model):
             raise UserError(_('Only suggested participants can be invited.'))
         self.selected = True
         return self.session_id.action_invite_selected()
+
+    def action_admin_enroll(self):
+        """Allow EDS/System Administrators to accept an invitation and enroll an employee on their behalf."""
+        self.ensure_one()
+        is_admin = (
+            self.env.is_superuser()
+            or self.env.user.has_group('employee_development_system.group_eds_admin')
+            or self.env.user.has_group('base.group_system')
+        )
+        if not is_admin:
+            raise AccessError(_('Only EDS Administrators can enroll an invited employee on their behalf.'))
+        if self.session_id.status not in ('scheduled', 'ongoing'):
+            raise UserError(_('Participants can only be enrolled while the session is Scheduled or Ongoing.'))
+        if self.state not in ('invited', 'expired'):
+            raise UserError(_('Only invited or expired participants can be enrolled via this action.'))
+        return {
+            'name': _('Enroll Employee on Their Behalf'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'eds.enrollment.response.wizard',
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'new',
+            'context': {
+                'default_enrollment_id': self.id,
+                'default_response': 'accept',
+                'eds_admin_enroll_mode': True,
+            },
+        }
 
     def action_cancel_suggestion(self):
         """Cancel a suggested participant / replacement before invitation is sent."""

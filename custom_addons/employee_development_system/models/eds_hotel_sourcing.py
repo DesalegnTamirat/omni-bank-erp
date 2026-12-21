@@ -269,11 +269,12 @@ class EdsHotelSelection(models.Model):
                              if rec.source_type == 'unscheduled' else
                              [('plan_line_id', '=', rec.plan_line_id.id), ('source_type', '=', 'annual_plan')])
             sessions = self.env['eds.session'].search(
-                source_domain + [('status', 'not in', ('completed', 'cancelled'))])
+                source_domain + [('status', '=', 'draft')])
             physical_sessions = sessions.filtered(lambda session: not session.is_virtual)
             virtual_sessions = sessions - physical_sessions
             for sess in physical_sessions:
-                if not sess.venue_id or sess.venue_id not in rec.awarded_venue_ids:
+                allowed = sess._get_allowed_awarded_venues()
+                if not sess.venue_id or (sess.venue_id not in rec.awarded_venue_ids and sess.venue_id not in allowed):
                     sess.write({'venue_id': rec.awarded_venue_id.id, 'awarded_venue_id': rec.awarded_venue_id.id})
                 else:
                     sess.write({'awarded_venue_id': sess.venue_id.id})

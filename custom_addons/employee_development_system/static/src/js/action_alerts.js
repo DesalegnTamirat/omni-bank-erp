@@ -25,6 +25,7 @@ class EdsActionHeads extends Component {
             });
             // The Odoo inbox stores the full history; keep this live panel bounded.
             this.state.alerts.splice(40);
+            this.state.isOpen = true;
         };
         this.bus.subscribe("eds.action_notification", this.onAlert);
         this.bus.start();
@@ -49,6 +50,9 @@ class EdsActionHeads extends Component {
             }
             // Keep the live panel bounded even after an offline absence.
             this.state.alerts.splice(40);
+            if (this.state.alerts.some((item) => item.action_required)) {
+                this.state.isOpen = true;
+            }
         } catch {
             // The inbox remains available if this optional reminder cannot load.
         }

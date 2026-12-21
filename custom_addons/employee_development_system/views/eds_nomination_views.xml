@@ -198,6 +198,8 @@
                     <field name="manager_replacement_decision" optional="hide"/>
                     <field name="waitlist_position"/>
                     <field name="enrolled_date"/>
+                    <field name="enrolled_by_id" optional="show" options="{'no_open': True}"/>
+                    <field name="response_note" optional="hide"/>
                     <field name="state" widget="badge" decoration-success="state in ('enrolled','completed')" decoration-warning="state in ('invited','suggested','waitlisted')" decoration-danger="state in ('declined','expired','absent','cancelled')"/>
                     <field name="can_manage_replacement" column_invisible="True"/>
                     <button name="action_open_manager_replacement" string="Replace" type="object" icon="fa-user-plus"
@@ -253,7 +255,7 @@
                         <field name="can_manage_replacement" invisible="1"/>
                         <field name="can_respond_invitation" invisible="1"/>
                         <button name="action_open_response" string="Respond to Invitation" type="object"
-                                class="oe_highlight btn-primary" invisible="not can_respond_invitation or state != 'invited'"/>
+                                class="oe_highlight btn-primary" invisible="not can_respond_invitation or state not in ('invited', 'expired')"/>
                         <button name="action_send_single_invitation" string="Send Invitation" type="object"
                                 class="oe_highlight btn-primary" invisible="state != 'suggested'"/>
                         <button name="action_cancel_suggestion" string="Cancel Suggestion" type="object"
@@ -312,6 +314,7 @@
                                        invisible="not manager_replacement_note"/>
                                 <field name="nomination_id" readonly="1" invisible="not nomination_id"/>
                                 <field name="enrolled_date"/>
+                                <field name="enrolled_by_id" readonly="1" invisible="not enrolled_by_id" options="{'no_open': True}"/>
                                 <field name="waitlist_position" invisible="state != 'waitlisted'"/>
                             </group>
                         </group>

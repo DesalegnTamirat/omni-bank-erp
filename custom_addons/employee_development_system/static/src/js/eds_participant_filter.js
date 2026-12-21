@@ -150,39 +150,13 @@ export class EdsParticipantFilter extends Component {
     get pills() {
         const srvCounts = this.state.serverOptions?.counts;
         const data = this.props.record?.data || {};
-        const recs = this.enrollments;
-        const countBy = (fn) => recs.filter(fn).length;
 
-        const suggested = srvCounts
-            ? srvCounts.suggested
-            : recs.length
-                ? countBy((r) => r.data.state === "suggested")
-                : data.suggested_count || 0;
-        const invited = srvCounts
-            ? srvCounts.invited
-            : recs.length
-                ? countBy((r) => r.data.state === "invited")
-                : data.invited_count || 0;
-        const declined = srvCounts
-            ? srvCounts.declined
-            : recs.length
-                ? countBy((r) => r.data.state === "declined")
-                : data.declined_count || 0;
-        const replaced = srvCounts
-            ? srvCounts.replaced
-            : recs.length
-                ? countBy((r) => r.data.state === "replaced")
-                : data.replaced_count || 0;
-        const enrolled = srvCounts
-            ? srvCounts.enrolled
-            : recs.length
-                ? countBy((r) => ["enrolled", "completed", "incomplete", "absent"].includes(r.data.state))
-                : data.enrolled_count || 0;
-        const expired = srvCounts
-            ? srvCounts.expired
-            : recs.length
-                ? countBy((r) => r.data.state === "expired")
-                : data.expired_count || 0;
+        const suggested = srvCounts ? srvCounts.suggested : (data.suggested_count || 0);
+        const invited = srvCounts ? srvCounts.invited : (data.invited_count || 0);
+        const declined = srvCounts ? srvCounts.declined : (data.declined_count || 0);
+        const replaced = srvCounts ? srvCounts.replaced : (data.replaced_count || 0);
+        const enrolled = srvCounts ? srvCounts.enrolled : (data.enrolled_count || 0);
+        const expired = srvCounts ? srvCounts.expired : (data.expired_count || 0);
 
         return [
             { key: "suggested", label: "Suggested", count: suggested, icon: "fa-lightbulb-o", badgeClass: "text-bg-info" },
@@ -365,18 +339,20 @@ export class EdsParticipantFilter extends Component {
             await this.props.record.save({ reload: false });
         }
 
-        if (!this.hasActiveFilters) {
-            const restoreIds = this._unfilteredIds ? [...this._unfilteredIds] : [...(list._initialCurrentIds || [])];
-            list._currentIds = restoreIds;
-            list.count = restoreIds.length;
-            this.state.matchedCount = restoreIds.length;
-            this.state.totalCount = restoreIds.length;
-            await list.load({ offset: 0, limit: PAGE_SIZE });
-            return;
+        if (this.hasActiveFilters) {
+            this.state.loading = true;
         }
-
-        this.state.loading = true;
         try {
+            if (!this.hasActiveFilters) {
+                const restoreIds = this._unfilteredIds ? [...this._unfilteredIds] : [...(list._initialCurrentIds || [])];
+                list._currentIds = restoreIds;
+                list.count = restoreIds.length;
+                this.state.matchedCount = restoreIds.length;
+                this.state.totalCount = restoreIds.length;
+                await list.load({ offset: 0, limit: PAGE_SIZE });
+                await this._loadServerOptions();
+                return;
+            }
             const matchingIds = await this.orm.call(
                 "eds.session",
                 "search_filtered_enrollment_ids",
@@ -394,6 +370,7 @@ export class EdsParticipantFilter extends Component {
             list.count = matchingIds.length;
             this.state.matchedCount = matchingIds.length;
             await list.load({ offset: 0, limit: PAGE_SIZE });
+            await this._loadServerOptions();
         } finally {
             this.state.loading = false;
         }

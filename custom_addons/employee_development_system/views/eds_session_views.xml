@@ -574,7 +574,8 @@
                                         <field name="course_conflict_status" string="Course Status" widget="badge" decoration-success="course_conflict_status == 'eligible'" decoration-warning="course_conflict_status == 'other_session'" decoration-info="course_conflict_status == 'completed_course'" readonly="1" optional="show"/>
                                         <field name="course_conflict_note" string="Conflict Info" readonly="1" optional="hide"/>
                                         <field name="replacement_employee_id" readonly="1" optional="hide" options="{'no_create': True, 'no_open': True}"/>
-                                        <field name="response_note" readonly="1" optional="hide"/>
+                                        <field name="enrolled_by_id" string="Enrolled By" readonly="1" optional="show" options="{'no_open': True}"/>
+                                        <field name="response_note" string="Response / Enroll Reason" readonly="1" optional="hide"/>
                                         <field name="commitment_accepted_at" readonly="1" optional="hide"/>
                                     </list>
                                 </field>
@@ -598,10 +599,16 @@
                                         <button name="action_send_single_invitation" type="object" string="Invite" icon="fa-paper-plane"
                                                 class="btn-sm btn-outline-primary" invisible="state != 'suggested' or not parent.status == 'scheduled'"
                                                 title="Send invitation to this replacement employee"/>
+                                        <button name="action_admin_enroll" type="object" string="Enroll" icon="fa-check"
+                                                class="btn-sm btn-outline-success"
+                                                invisible="state not in ('invited', 'expired') or parent.status not in ('scheduled', 'ongoing')"
+                                                groups="employee_development_system.group_eds_admin,base.group_system"
+                                                title="Accept invitation and enroll this employee on their behalf"/>
                                         <button name="action_cancel_suggestion" type="object" string="Cancel" icon="fa-times"
                                                 class="btn-sm btn-outline-danger" invisible="state != 'suggested'"
                                                 title="Cancel this replacement suggestion"/>
-                                        <field name="response_note" readonly="1" optional="hide"/>
+                                        <field name="enrolled_by_id" string="Enrolled By" readonly="1" optional="show" options="{'no_open': True}"/>
+                                        <field name="response_note" string="Response / Enroll Reason" readonly="1" optional="hide"/>
                                         <field name="commitment_accepted_at" readonly="1" optional="hide"/>
                                     </list>
                                 </field>
