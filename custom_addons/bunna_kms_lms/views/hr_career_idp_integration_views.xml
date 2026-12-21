@@ -6,6 +6,11 @@
         <field name="model">hr.career.idp</field>
         <field name="inherit_id" ref="hr_employee_custom.view_hr_career_idp_form"/>
         <field name="arch" type="xml">
+            <!-- Hide Review Date until the IDP is approved -->
+            <xpath expr="//field[@name='supervisor_feedback_date']" position="attributes">
+                <attribute name="invisible">state in ('draft', 'submitted', 'ppdd_review') or not supervisor_feedback_date</attribute>
+            </xpath>
+
             <!-- Sync Button at the top of Development Activities Tab -->
             <xpath expr="//page[@name='activities']/field[@name='line_ids']" position="before">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 px-1">
@@ -18,7 +23,7 @@
                             type="object"
                             icon="fa-refresh"
                             class="btn btn-primary btn-sm"
-                            invisible="state == 'completed'"/>
+                            invisible="state in ('draft', 'submitted', 'ppdd_review', 'completed')"/>
                 </div>
             </xpath>
 
@@ -40,13 +45,13 @@
 
             <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='completion_date']" position="after">
                 <field name="lms_kms_progress"
-                       string="Module Progress (%)"
+                       string="LMS/KMS Progress"
                        widget="progressbar"
-                       invisible="activity_type not in ('training_program', 'mentoring', 'document_sop', 'digital_library')"/>
+                       invisible="idp_state in ('draft', 'submitted', 'ppdd_review') or is_other_resource or activity_type not in ('training_program', 'mentoring', 'document_sop', 'digital_library')"/>
                 <field name="lms_kms_sync_status"
-                       string="LMS/KMS Sync Status"
-                       invisible="activity_type not in ('training_program', 'mentoring', 'document_sop', 'digital_library')"/>
-                <field name="last_synced_at" invisible="not last_synced_at"/>
+                       string="LMS/KMS Status"
+                       invisible="idp_state in ('draft', 'submitted', 'ppdd_review') or is_other_resource or activity_type not in ('training_program', 'mentoring', 'document_sop', 'digital_library')"/>
+                <field name="last_synced_at" invisible="not last_synced_at or idp_state in ('draft', 'submitted', 'ppdd_review')"/>
             </xpath>
 
             <!-- Editable List View inside line_ids -->
@@ -66,8 +71,10 @@
             </xpath>
 
             <xpath expr="//page[@name='activities']/field[@name='line_ids']/list/field[@name='status']" position="after">
-                <field name="lms_kms_progress" string="Module Progress (%)" widget="progressbar" optional="show"/>
-                <field name="lms_kms_sync_status" string="LMS/KMS Sync Status" optional="show"/>
+                <field name="lms_kms_sync_status"
+                       string="LMS/KMS Status"
+                       column_invisible="parent.state in ('draft', 'submitted', 'ppdd_review')"
+                       optional="show"/>
             </xpath>
         </field>
     </record>

@@ -8,6 +8,24 @@ _logger = logging.getLogger(__name__)
 class HrCareerIdp(models.Model):
     _inherit = 'hr.career.idp'
 
+    def _sync_active_lms_kms_lines(self):
+        for rec in self:
+            if rec.employee_id and rec.line_ids:
+                try:
+                    rec.line_ids._sync_line_from_lms_kms()
+                except Exception as exc:
+                    _logger.warning("Auto LMS/KMS sync skipped on IDP %s: %s", rec.name, exc)
+
+    def action_manager_approve(self):
+        res = super().action_manager_approve()
+        self.filtered(lambda r: r.state == 'active')._sync_active_lms_kms_lines()
+        return res
+
+    def action_ppdd_approve(self):
+        res = super().action_ppdd_approve()
+        self.filtered(lambda r: r.state == 'active')._sync_active_lms_kms_lines()
+        return res
+
     def action_sync_lms_kms_progress(self):
         """Sync employee progress on Development Activities from linked LMS courses,
         KMS mentoring engagements, and KMS governed documents / digital library."""
@@ -94,13 +112,18 @@ class HrCareerIdpLine(models.Model):
 
     # Progress & sync metadata
     lms_kms_progress = fields.Float(
-        string='Module Progress (%)',
+        string='LMS/KMS Progress (%)',
         default=0.0,
         readonly=True,
+        help='Completion percentage pulled from the linked LMS/KMS module via Sync Progress (LMS/KMS): '
+             'LMS Course = (completed chapters / total chapters) x 100; '
+             'Mentoring = (done tasks / total tasks) x 100 (100% when closed); '
+             'Document SOP / E-Book = 100% once viewed/downloaded in KMS, else 0%.',
     )
     lms_kms_sync_status = fields.Char(
-        string='LMS/KMS Status',
+        string='LMS/KMS Sync Status',
         readonly=True,
+        help='Live status text fetched from the linked LMS enrollment, Mentoring engagement, or KMS read log.',
     )
     last_synced_at = fields.Datetime(
         string='Last Synced',
@@ -274,17 +297,22 @@ class HrCareerIdpLine(models.Model):
             if rec.activity_type != 'digital_library':
                 rec.digital_library_id = False
 
+            is_active_idp = bool(rec.idp_id and rec.idp_id.state not in ('draft', 'submitted', 'ppdd_review'))
             if rec.activity_type == 'training_program':
-                eligible = rec._find_eligible_courses(emp, comp, curr_lvl) if (emp and comp) else self.env['lms.course']
-                if rec.lms_course_id and rec.lms_course_id not in eligible:
-                    rec.lms_course_id = False
-                    rec.resource_support = False
+                if rec.is_other_resource:
                     rec.lms_kms_progress = 0.0
                     rec.lms_kms_sync_status = False
-                elif not rec.lms_course_id:
-                    rec.resource_support = False
-                    rec.lms_kms_progress = 0.0
-                    rec.lms_kms_sync_status = False
+                else:
+                    eligible = rec._find_eligible_courses(emp, comp, curr_lvl) if (emp and comp) else self.env['lms.course']
+                    if rec.lms_course_id and rec.lms_course_id not in eligible:
+                        rec.lms_course_id = False
+                        rec.resource_support = False
+                        rec.lms_kms_progress = 0.0
+                        rec.lms_kms_sync_status = False
+                    elif not rec.lms_course_id:
+                        rec.resource_support = False
+                        rec.lms_kms_progress = 0.0
+                        rec.lms_kms_sync_status = False
             elif rec.activity_type == 'mentoring':
                 matched = rec._find_matching_mentorships(emp, comp) if (emp and comp) else self.env['kms.mentoring.assignment']
                 if matched:
@@ -293,9 +321,13 @@ class HrCareerIdpLine(models.Model):
                     rec.resource_support = best.display_name
                     if not rec.name:
                         rec.name = _("Mentoring: %s") % best.display_name
-                    vals = rec._compute_mentoring_sync_vals(best)
-                    rec.lms_kms_progress = vals['lms_kms_progress']
-                    rec.lms_kms_sync_status = vals['lms_kms_sync_status']
+                    if is_active_idp:
+                        vals = rec._compute_mentoring_sync_vals(best)
+                        rec.lms_kms_progress = vals['lms_kms_progress']
+                        rec.lms_kms_sync_status = vals['lms_kms_sync_status']
+                    else:
+                        rec.lms_kms_progress = 0.0
+                        rec.lms_kms_sync_status = False
                 else:
                     rec.mentoring_id = False
                     rec.resource_support = False
@@ -331,15 +363,19 @@ class HrCareerIdpLine(models.Model):
     def _onchange_linked_lms_kms_resource(self):
         for rec in self:
             emp = rec.idp_id.employee_id if rec.idp_id else False
+            is_active_idp = bool(rec.idp_id and rec.idp_id.state not in ('draft', 'submitted', 'ppdd_review'))
             if rec.activity_type == 'training_program':
                 if rec.lms_course_id:
                     rec.resource_support = rec.lms_course_id.display_name
                     if not rec.name:
                         rec.name = _("Complete Course: %s") % rec.lms_course_id.name
-                    if emp:
+                    if emp and is_active_idp:
                         vals = rec._compute_course_sync_vals(emp, rec.lms_course_id)
                         rec.lms_kms_progress = vals['lms_kms_progress']
                         rec.lms_kms_sync_status = vals['lms_kms_sync_status']
+                    else:
+                        rec.lms_kms_progress = 0.0
+                        rec.lms_kms_sync_status = False
                 else:
                     rec.resource_support = False
                     rec.lms_kms_progress = 0.0
@@ -349,9 +385,13 @@ class HrCareerIdpLine(models.Model):
                     rec.resource_support = rec.mentoring_id.display_name
                     if not rec.name:
                         rec.name = _("Mentoring: %s") % rec.mentoring_id.display_name
-                    vals = rec._compute_mentoring_sync_vals(rec.mentoring_id)
-                    rec.lms_kms_progress = vals['lms_kms_progress']
-                    rec.lms_kms_sync_status = vals['lms_kms_sync_status']
+                    if is_active_idp:
+                        vals = rec._compute_mentoring_sync_vals(rec.mentoring_id)
+                        rec.lms_kms_progress = vals['lms_kms_progress']
+                        rec.lms_kms_sync_status = vals['lms_kms_sync_status']
+                    else:
+                        rec.lms_kms_progress = 0.0
+                        rec.lms_kms_sync_status = False
                 else:
                     rec.resource_support = False
                     rec.lms_kms_progress = 0.0
@@ -361,15 +401,33 @@ class HrCareerIdpLine(models.Model):
                     rec.resource_support = rec.kms_document_id.display_name
                     if not rec.name:
                         rec.name = _("Review Document / SOP: %s") % rec.kms_document_id.name
+                    if emp and is_active_idp:
+                        vals = rec._compute_read_audit_sync_vals(emp, 'kms.document', rec.kms_document_id.id)
+                        rec.lms_kms_progress = vals['lms_kms_progress']
+                        rec.lms_kms_sync_status = vals['lms_kms_sync_status']
+                    else:
+                        rec.lms_kms_progress = 0.0
+                        rec.lms_kms_sync_status = False
                 else:
                     rec.resource_support = False
+                    rec.lms_kms_progress = 0.0
+                    rec.lms_kms_sync_status = False
             elif rec.activity_type == 'digital_library':
                 if rec.digital_library_id:
                     rec.resource_support = rec.digital_library_id.display_name
                     if not rec.name:
                         rec.name = _("Study E-Book: %s") % rec.digital_library_id.title
+                    if emp and is_active_idp:
+                        vals = rec._compute_read_audit_sync_vals(emp, 'kms.digital.library', rec.digital_library_id.id)
+                        rec.lms_kms_progress = vals['lms_kms_progress']
+                        rec.lms_kms_sync_status = vals['lms_kms_sync_status']
+                    else:
+                        rec.lms_kms_progress = 0.0
+                        rec.lms_kms_sync_status = False
                 else:
                     rec.resource_support = False
+                    rec.lms_kms_progress = 0.0
+                    rec.lms_kms_sync_status = False
 
     def _resolve_resource_display_name_from_vals(self, vals, existing=None):
         atype = vals.get('activity_type', existing.activity_type if existing else False)
@@ -436,7 +494,7 @@ class HrCareerIdpLine(models.Model):
         if not enr:
             return {
                 'lms_kms_progress': 0.0,
-                'lms_kms_sync_status': _('Not Enrolled in LMS'),
+                'lms_kms_sync_status': _('Not Enrolled'),
                 'status': self.status,
                 'completion_date': self.completion_date,
             }
@@ -444,13 +502,13 @@ class HrCareerIdpLine(models.Model):
         total_lessons = len(course.sudo().lesson_ids)
         done_lessons = len(enr.completed_lesson_ids)
         state_label = dict(enr._fields['state'].selection).get(enr.state, enr.state)
-        lesson_suffix = f" - {done_lessons}/{total_lessons} lessons" if total_lessons else ""
+        lesson_suffix = f" ({done_lessons}/{total_lessons})" if total_lessons else ""
 
         new_status = self.status
         comp_date = self.completion_date
         if enr.state == 'completed':
             pct = 100.0
-            sync_text = _("Completed & Certified (100%)")
+            sync_text = _("Certified (100%)")
             new_status = 'completed'
             comp_date = enr.completion_date or comp_date or fields.Date.context_today(self)
         elif enr.state == 'pending_feedback':
@@ -460,10 +518,12 @@ class HrCareerIdpLine(models.Model):
                 new_status = 'in_progress'
         elif enr.state == 'disqualified':
             sync_text = _("Disqualified (%.0f%%)") % pct
-        else:
-            sync_text = f"{state_label} ({pct:.0f}%{lesson_suffix})"
+        elif total_lessons or pct > 0 or enr.state in ('in_progress', 'overdue'):
+            sync_text = f"{pct:.0f}%{lesson_suffix}"
             if (enr.state in ('in_progress', 'overdue') or pct > 0) and new_status != 'completed':
                 new_status = 'in_progress'
+        else:
+            sync_text = f"{state_label}"
 
         return {
             'lms_kms_progress': pct,
@@ -474,24 +534,27 @@ class HrCareerIdpLine(models.Model):
 
     def _compute_mentoring_sync_vals(self, assignment):
         assign = assignment.sudo()
-        stage_label = dict(assign._fields['state'].selection).get(assign.state, assign.state)
-        tasks = assign.task_ids
-        done_tasks = len(tasks.filtered(lambda t: t.state == 'done'))
-        done_sessions = len(assign.session_ids.filtered(lambda s: s.state == 'completed'))
+        stage_short = {
+            'draft': _('Draft'),
+            'contract': _('Contract'),
+            'active': _('Active'),
+            'under_review': _('Review'),
+            'completed': _('Completed'),
+            'terminated': _('Terminated'),
+        }.get(assign.state, assign.state)
         pct = round(assign.progress_percentage or 0.0, 2)
 
         new_status = self.status
         comp_date = self.completion_date
         if assign.state == 'completed':
             pct = 100.0
-            sync_text = _("Closed & Completed (100%% - %d session(s))") % done_sessions
+            sync_text = _("Completed (100%)")
             new_status = 'completed'
             comp_date = assign.actual_end_date or comp_date or fields.Date.context_today(self)
         elif assign.state == 'terminated':
-            sync_text = _("Terminated / Re-Matched (%.0f%%)") % pct
+            sync_text = _("Terminated")
         else:
-            detail = f"{done_tasks}/{len(tasks)} tasks, {done_sessions} sessions" if tasks else f"{done_sessions} sessions"
-            sync_text = f"{stage_label} ({pct:.0f}% - {detail})"
+            sync_text = f"{stage_short} ({pct:.0f}%)"
             if assign.state in ('contract', 'active', 'under_review') and new_status != 'completed':
                 new_status = 'in_progress'
 
@@ -519,13 +582,13 @@ class HrCareerIdpLine(models.Model):
                 new_status = 'in_progress'
             return {
                 'lms_kms_progress': 100.0,
-                'lms_kms_sync_status': _("Accessed / Read (%d time(s))") % access_count,
+                'lms_kms_sync_status': _("Read (%dx)") % access_count,
                 'status': new_status,
                 'completion_date': self.completion_date,
             }
         return {
             'lms_kms_progress': 0.0,
-            'lms_kms_sync_status': _("Not Yet Accessed"),
+            'lms_kms_sync_status': _("Unread"),
             'status': new_status,
             'completion_date': self.completion_date,
         }
@@ -538,12 +601,17 @@ class HrCareerIdpLine(models.Model):
                 continue
             upd = None
             if line.activity_type == 'training_program':
-                if line.lms_course_id:
+                if line.is_other_resource:
+                    upd = {
+                        'lms_kms_progress': 0.0,
+                        'lms_kms_sync_status': False,
+                    }
+                elif line.lms_course_id:
                     upd = line._compute_course_sync_vals(emp, line.lms_course_id)
                 else:
                     upd = {
                         'lms_kms_progress': 0.0,
-                        'lms_kms_sync_status': _('No LMS Course Selected'),
+                        'lms_kms_sync_status': _('No Course'),
                     }
             elif line.activity_type == 'mentoring':
                 ment = line.mentoring_id
@@ -559,7 +627,7 @@ class HrCareerIdpLine(models.Model):
                 else:
                     upd = {
                         'lms_kms_progress': 0.0,
-                        'lms_kms_sync_status': _('No Matching Mentorship Found'),
+                        'lms_kms_sync_status': _('No Mentoring'),
                     }
             elif line.activity_type == 'document_sop':
                 if line.kms_document_id:
@@ -567,7 +635,7 @@ class HrCareerIdpLine(models.Model):
                 else:
                     upd = {
                         'lms_kms_progress': 0.0,
-                        'lms_kms_sync_status': _('No Document Selected'),
+                        'lms_kms_sync_status': _('No Document'),
                     }
             elif line.activity_type == 'digital_library':
                 if line.digital_library_id:
@@ -575,9 +643,14 @@ class HrCareerIdpLine(models.Model):
                 else:
                     upd = {
                         'lms_kms_progress': 0.0,
-                        'lms_kms_sync_status': _('No E-Book Selected'),
+                        'lms_kms_sync_status': _('No E-Book'),
                     }
+            else:
+                upd = {
+                    'lms_kms_progress': 0.0,
+                    'lms_kms_sync_status': False,
+                }
 
             if upd is not None:
                 upd['last_synced_at'] = now
-                line.with_context(skip_timeline_required_check=True).sudo().write(upd)
+                line.with_context(skip_timeline_required_check=True, skip_resource_required_check=True).sudo().write(upd)

@@ -69,6 +69,12 @@ export class IdpResourceSelectorField extends Component {
             ? cfg.placeholder
             : _t("Select Goal / Competency first...");
 
+        const rawVal = toRaw(record.data[cfg.field]);
+        const value =
+            rawVal && !rawVal.display_name && record.data[this.props.name]
+                ? { ...rawVal, display_name: record.data[this.props.name] }
+                : rawVal;
+
         return {
             canCreate: false,
             canCreateEdit: false,
@@ -86,7 +92,7 @@ export class IdpResourceSelectorField extends Component {
             string: this.props.record.fields[cfg.field]?.string || _t("Resource / Support"),
             update: (value, options = {}) =>
                 record.update({ [cfg.field]: value }, options),
-            value: toRaw(record.data[cfg.field]),
+            value,
         };
     }
 
