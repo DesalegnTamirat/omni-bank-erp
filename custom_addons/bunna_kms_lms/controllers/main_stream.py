@@ -806,14 +806,7 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
 .text-wrap pre {{ white-space:pre-wrap; word-break:break-word; font-family:inherit; margin:0; line-height:1.5; }}
 @media print {{ body {{ display:none !important; }} }}
 </style>
-<script>
-document.addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('keydown', e => {{
-  if ((e.ctrlKey || e.metaKey) && ['s','p','u','c'].includes((e.key || '').toLowerCase())) {{
-    e.preventDefault();
-  }}
-}});
-</script></head>
+<script src="/bunna_kms_lms/static/src/js/kms_doc_viewer.js"></script></head>
 <body>
 <div class="topbar"><strong>{safe_title}</strong>{right_badge}</div>
 <div class="wm-banner">{safe_wm}</div>
@@ -1428,14 +1421,16 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
         )
         return {'ok': True, 'state': attempt.state}
 
-    @http.route('/kms/video/progress', type='http', auth='user', methods=['POST'], csrf=False)
+    @http.route('/kms/video/progress', type='http', auth='user', methods=['POST'], csrf=True)
     def save_shared_video_progress(self, **kwargs):
         """Persist per-user video resume position & max-watched timestamp (supports fetch & sendBeacon)."""
-        try:
-            raw_body = request.httprequest.get_data(as_text=True) or '{}'
-            payload = json.loads(raw_body)
-        except Exception:
-            payload = dict(kwargs or {})
+        payload = dict(kwargs or {})
+        if not payload.get('video_id'):
+            try:
+                raw_body = request.httprequest.get_data(as_text=True) or '{}'
+                payload = json.loads(raw_body)
+            except Exception:
+                payload = dict(kwargs or {})
 
         video_id = int(payload.get('video_id') or 0)
         current_seconds = float(payload.get('current_seconds') or 0.0)
@@ -1526,197 +1521,7 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
     <span class="lock-tag">🔒 1x Sequential Mode</span>
   </div>""" if enforce_anti_skip else ''
         anti_skip_flag = 'true' if enforce_anti_skip else 'false'
-        video_player_script = f"""
-<script>
-(function() {{
-  var vid = document.getElementById('kmsStreamVideo');
-  var warn = document.getElementById('kmsSkipWarn');
-  var badge = document.getElementById('kmsResumeBadge');
-  var btnPlay = document.getElementById('kmsBtnPlay');
-  var btnRew = document.getElementById('kmsBtnRew');
-  var track = document.getElementById('kmsTrack');
-  var trackMax = document.getElementById('kmsTrackMax');
-  var trackCur = document.getElementById('kmsTrackCur');
-  var timeLbl = document.getElementById('kmsTime');
-  var btnMute = document.getElementById('kmsBtnMute');
-  var btnFs = document.getElementById('kmsBtnFs');
-  if (!vid) return;
-  var enforceAntiSkip = {anti_skip_flag};
-  var maxWatched = {max_sec:.2f};
-  var resumeAt = {resume_sec:.2f};
-  var resumed = false;
-  var lastSavedAt = 0;
-  var lastWallMs = Date.now();
-
-  function fmt(sec) {{
-    sec = Math.max(0, Math.floor(sec || 0));
-    var m = Math.floor(sec / 60);
-    var s = sec % 60;
-    return m + ':' + (s < 10 ? '0' : '') + s;
-  }}
-  function refreshUi() {{
-    var dur = vid.duration || 0;
-    var cur = vid.currentTime || 0;
-    if (btnPlay) btnPlay.textContent = vid.paused ? '▶ Play' : '⏸ Pause';
-    if (btnMute) btnMute.textContent = vid.muted ? '🔇' : '🔊';
-    if (timeLbl) timeLbl.textContent = fmt(cur) + ' / ' + fmt(dur);
-    if (dur > 0) {{
-      if (trackMax) trackMax.style.width = Math.min(100, (Math.max(maxWatched, cur) / dur) * 100) + '%';
-      if (trackCur) trackCur.style.width = Math.min(100, (cur / dur) * 100) + '%';
-    }}
-  }}
-  function showWarn(msg) {{
-    if (!warn) return;
-    warn.textContent = msg;
-    warn.style.display = 'block';
-    clearTimeout(warn._t);
-    warn._t = setTimeout(function() {{ warn.style.display = 'none'; }}, 3500);
-  }}
-  function lockRate() {{
-    if (!enforceAntiSkip) return;
-    if (vid.playbackRate !== 1.0) {{
-      vid.playbackRate = 1.0;
-      showWarn('Fast-forward playback speed is disabled. Normal 1x streaming enforced.');
-    }}
-    if (vid.defaultPlaybackRate !== 1.0) {{
-      vid.defaultPlaybackRate = 1.0;
-    }}
-  }}
-  function clampForward() {{
-    if (!enforceAntiSkip) return false;
-    if (vid.currentTime > maxWatched + 0.5) {{
-      vid.currentTime = maxWatched;
-      showWarn('Skipping forward is disabled. Please watch the video sequentially.');
-      refreshUi();
-      return true;
-    }}
-    return false;
-  }}
-  function applyResume() {{
-    if (resumed) return;
-    resumed = true;
-    lastWallMs = Date.now();
-    if (resumeAt > 0 && (!vid.duration || resumeAt < vid.duration - 1.0)) {{
-      try {{
-        vid.currentTime = resumeAt;
-        if (badge) {{
-          badge.textContent = 'Resumed at ' + fmt(resumeAt);
-          badge.style.display = 'inline-block';
-        }}
-      }} catch (_e) {{}}
-    }}
-    refreshUi();
-  }}
-  function saveProgress(useBeacon) {{
-    var cur = vid.currentTime || 0;
-    if (cur <= 0 && maxWatched <= 0) return;
-    var payload = JSON.stringify({{
-      video_id: {asset.id},
-      current_seconds: cur
-    }});
-    if (useBeacon && navigator.sendBeacon) {{
-      navigator.sendBeacon('/kms/video/progress', new Blob([payload], {{type: 'application/json'}}));
-      return;
-    }}
-    fetch('/kms/video/progress', {{
-      method: 'POST',
-      headers: {{'Content-Type': 'application/json'}},
-      body: payload,
-      keepalive: true
-    }}).catch(function() {{}});
-  }}
-
-  if (enforceAntiSkip) {{
-    vid.removeAttribute('controls');
-    vid.addEventListener('click', function() {{
-      if (vid.paused) vid.play().catch(function() {{}}); else vid.pause();
-    }});
-    if (btnPlay) btnPlay.addEventListener('click', function() {{
-      if (vid.paused) vid.play().catch(function() {{}}); else vid.pause();
-    }});
-    if (btnRew) btnRew.addEventListener('click', function() {{
-      vid.currentTime = Math.max(0, (vid.currentTime || 0) - 10);
-      lastWallMs = Date.now();
-      refreshUi();
-    }});
-    if (btnMute) btnMute.addEventListener('click', function() {{
-      vid.muted = !vid.muted;
-      refreshUi();
-    }});
-    if (btnFs) btnFs.addEventListener('click', function() {{
-      var box = vid.parentElement;
-      if (document.fullscreenElement) {{
-        document.exitFullscreen().catch(function() {{}});
-      }} else if (box && box.requestFullscreen) {{
-        box.requestFullscreen().catch(function() {{}});
-      }}
-    }});
-    if (track) track.addEventListener('click', function(ev) {{
-      if (!vid.duration) return;
-      var rect = track.getBoundingClientRect();
-      var pct = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-      var target = pct * vid.duration;
-      if (target <= maxWatched) {{
-        vid.currentTime = target;
-        lastWallMs = Date.now();
-        refreshUi();
-      }} else {{
-        showWarn('Skipping forward is disabled. You can only seek within watched sections.');
-      }}
-    }});
-    document.addEventListener('keydown', function(ev) {{
-      if (ev.key === 'ArrowRight' || ev.key === 'End' || ev.key === 'PageUp' || ev.key === 'PageDown' || ev.key === 'l' || ev.key === 'L' || ev.key === '>' || ev.key === 'MediaFastForward') {{
-        ev.preventDefault();
-        ev.stopPropagation();
-        showWarn('Keyboard fast-forward/skipping is disabled.');
-      }}
-    }}, true);
-    setInterval(function() {{
-      lockRate();
-      clampForward();
-      refreshUi();
-    }}, 250);
-  }}
-
-  vid.addEventListener('loadedmetadata', applyResume);
-  vid.addEventListener('canplay', function() {{
-    if (!resumed || (resumeAt > 0 && vid.currentTime < 1 && (!vid.duration || resumeAt < vid.duration - 1.0))) {{
-      resumed = false;
-      applyResume();
-    }}
-    refreshUi();
-  }}, {{once: true}});
-  vid.addEventListener('ratechange', lockRate);
-  vid.addEventListener('play', function() {{ lastWallMs = Date.now(); lockRate(); refreshUi(); }});
-  vid.addEventListener('pause', function() {{ saveProgress(false); refreshUi(); }});
-  vid.addEventListener('seeking', clampForward);
-  vid.addEventListener('seeked', clampForward);
-  vid.addEventListener('timeupdate', function() {{
-    lockRate();
-    var now = Date.now();
-    var cur = vid.currentTime || 0;
-    var elapsedSec = Math.max(0.0, (now - lastWallMs) / 1000.0);
-    lastWallMs = now;
-    if (enforceAntiSkip && cur > maxWatched + Math.min(1.25, elapsedSec + 0.5)) {{
-      vid.currentTime = maxWatched;
-      showWarn('Skipping forward is disabled. Please watch the video sequentially.');
-      refreshUi();
-      return;
-    }}
-    if (cur > maxWatched) {{
-      maxWatched = cur;
-    }}
-    refreshUi();
-    if (now - lastSavedAt >= 4000) {{
-      lastSavedAt = now;
-      saveProgress(false);
-    }}
-  }});
-  vid.addEventListener('ended', function() {{ saveProgress(false); refreshUi(); }});
-  window.addEventListener('pagehide', function() {{ saveProgress(true); }});
-  window.addEventListener('beforeunload', function() {{ saveProgress(true); }});
-}})();
-</script>"""
+        csrf_token = html.escape(request.csrf_token())
         page_html = f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"/><title>{safe_title} - KMS Secure Video</title>
 <style>
@@ -1737,16 +1542,16 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px 6px 0 0
 .resume-pill {{ display:none; margin-left:10px; background:#1d4ed8; color:#fff; padding:2px 8px; border-radius:10px; font-size:11px; }}
 .overlay {{ position:fixed; bottom:18px; right:24px; color:rgba(255,255,255,0.45); font-size:11px; pointer-events:none; }}
 </style></head>
-<body oncontextmenu="return false;">
+<body>
 <div class="topbar"><strong>{safe_title}<span id="kmsResumeBadge" class="resume-pill"></span></strong><span>KMS Protected Video Viewer</span></div>
 <div class="wm">{wm_text}</div>
 <div class="wrap">
-  <video id="kmsStreamVideo" {video_controls_attr} disablePictureInPicture src="/lms/video/stream/{asset.id}?quality=720p"></video>
+  <video id="kmsStreamVideo" {video_controls_attr} disablePictureInPicture data-video-id="{asset.id}" data-anti-skip="{anti_skip_flag}" data-max-watched="{max_sec:.2f}" data-resume-at="{resume_sec:.2f}" data-csrf-token="{csrf_token}" src="/lms/video/stream/{asset.id}?quality=720p"></video>
   {locked_bar_html}
   {warn_div}
 </div>
 <div class="overlay">{wm_text}</div>
-{video_player_script}
+<script src="/bunna_kms_lms/static/src/js/kms_video_player.js"></script>
 </body></html>"""
         request.env['kms.lms.audit.log'].log_event(
             action='view', subsystem='kms_lib', res_model='lms.video.asset',

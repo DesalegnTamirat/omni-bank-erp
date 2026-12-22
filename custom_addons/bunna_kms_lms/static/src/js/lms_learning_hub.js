@@ -352,14 +352,14 @@ export class LmsCoursePlayer extends Component {
         if (!vid || !les || !les.video_asset_id) return;
         const cur = Math.floor(vid.currentTime || 0);
         if (cur <= 0) return;
-        const payload = JSON.stringify({
-            video_id: les.video_asset_id,
-            enrollment_id: this.enrollmentId || 0,
-            lesson_id: les.id || 0,
-            current_seconds: cur,
-        });
+        const fd = new FormData();
+        fd.append("csrf_token", (globalThis.odoo && globalThis.odoo.csrf_token) || "");
+        fd.append("video_id", String(les.video_asset_id));
+        fd.append("enrollment_id", String(this.enrollmentId || 0));
+        fd.append("lesson_id", String(les.id || 0));
+        fd.append("current_seconds", String(cur));
         if (navigator.sendBeacon) {
-            navigator.sendBeacon("/kms/video/progress", new Blob([payload], { type: "application/json" }));
+            navigator.sendBeacon("/kms/video/progress", fd);
         }
     }
 
