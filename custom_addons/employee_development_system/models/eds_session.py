@@ -34,12 +34,49 @@ try:
 except ImportError:
     Workbook = None
 
+MODEL_EDS_VENUE = 'eds.venue'
+MODEL_EDS_VENUE_HALL = 'eds.venue.hall'
+MODEL_EDS_VENUE_BOOKING = 'eds.venue.booking'
+MODEL_EDS_BATCH = 'eds.batch'
+MODEL_EDS_SESSION = 'eds.session'
+MODEL_EDS_COURSE = 'eds.course'
+MODEL_EDS_ANNUAL_PLAN_LINE = 'eds.annual.plan.line'
+MODEL_EDS_ANNUAL_PLAN = 'eds.annual.plan'
+MODEL_EDS_UNSCHEDULED_REQUEST = 'eds.unscheduled.request'
+MODEL_EDS_TRAINER = 'eds.trainer'
+MODEL_EDS_EXTERNAL_PROVIDER = 'eds.external.provider'
+MODEL_EDS_VENDOR_SELECTION = 'eds.course.vendor.selection'
+MODEL_EDS_VENDOR_LINE = 'eds.course.vendor.line'
+MODEL_EDS_HOTEL_SELECTION = 'eds.hotel.selection'
+MODEL_EDS_NOMINATION = 'eds.nomination'
+MODEL_EDS_ENROLLMENT = 'eds.enrollment'
+MODEL_EDS_SESSION_ATTENDANCE = 'eds.session.attendance'
+MODEL_EDS_ASSESSMENT = 'eds.assessment'
+MODEL_EDS_ASSESSMENT_QUESTION = 'eds.assessment.question'
+MODEL_HR_EMPLOYEE = 'hr.employee'
+MODEL_RES_COMPANY = 'res.company'
+MODEL_IR_SEQUENCE = 'ir.sequence'
+
+MIXIN_MAIL_THREAD = 'mail.thread'
+MIXIN_MAIL_ACTIVITY = 'mail.activity.mixin'
+MIXIN_ACTIVE_PARENT = 'eds.active.parent.mixin'
+
+GROUP_EDS_OFFICER = 'employee_development_system.group_eds_officer'
+GROUP_EDS_OFFICER_EXEC = (
+    'employee_development_system.group_eds_officer,'
+    'employee_development_system.group_eds_executive'
+)
+ACTION_WINDOW_TYPE = 'ir.actions.act_window'
+VIEW_MODE_LIST_FORM = 'list,form'
+ORDER_ID_DESC = 'id desc'
+ONDELETE_SET_NULL = 'set null'
+
 
 class EdsVenue(models.Model):
     """Registered training venue."""
-    _name = 'eds.venue'
+    _name = MODEL_EDS_VENUE
     _description = 'Training Venue'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = [MIXIN_MAIL_THREAD, MIXIN_MAIL_ACTIVITY]
     _order = 'create_date desc, id desc'
     _rec_name = 'name'
 
@@ -61,7 +98,7 @@ class EdsVenue(models.Model):
     address = fields.Text(string='Address / Location Details')
     location = fields.Char(string='Location Summary')
     capacity = fields.Integer(string='Seating / Hall Capacity', default=30, tracking=True)
-    hall_ids = fields.One2many('eds.venue.hall', 'venue_id', string='Training Halls')
+    hall_ids = fields.One2many(MODEL_EDS_VENUE_HALL, 'venue_id', string='Training Halls')
     hall_count = fields.Integer(
         string='Number of Halls', compute='_compute_hall_count', store=True, readonly=False, tracking=True)
     total_seats = fields.Integer(
@@ -74,7 +111,7 @@ class EdsVenue(models.Model):
         string='Hotel / Venue Documents & Proposals')
     notes = fields.Text(string='General Notes')
     active = fields.Boolean(string='Active', default=True)
-    booking_ids = fields.One2many('eds.venue.booking', 'venue_id', string='Bookings')
+    booking_ids = fields.One2many(MODEL_EDS_VENUE_BOOKING, 'venue_id', string='Bookings')
     booking_count = fields.Integer(string='Booking Count', compute='_compute_booking_count')
 
     @api.depends('hall_ids', 'hall_ids.active')
@@ -137,24 +174,24 @@ class EdsVenue(models.Model):
     def action_view_bookings(self):
         self.ensure_one()
         return {
-            'type': 'ir.actions.act_window',
-            'res_model': 'eds.venue.booking',
-            'view_mode': 'list,form',
+            'type': ACTION_WINDOW_TYPE,
+            'res_model': MODEL_EDS_VENUE_BOOKING,
+            'view_mode': VIEW_MODE_LIST_FORM,
             'domain': [('venue_id', '=', self.id)],
         }
 
 
 class EdsVenueHall(models.Model):
     """Specific hall / room inside a training venue."""
-    _name = 'eds.venue.hall'
+    _name = MODEL_EDS_VENUE_HALL
     _description = 'Training Venue Hall'
-    _inherit = ['eds.active.parent.mixin']
+    _inherit = [MIXIN_ACTIVE_PARENT]
     _active_parent_fields = ('venue_id',)
     _order = 'sequence, name, id'
     _rec_name = 'name'
 
     name = fields.Char(string='Hall / Room Name', required=True)
-    venue_id = fields.Many2one('eds.venue', string='Venue', required=True, ondelete='cascade', index=True)
+    venue_id = fields.Many2one(MODEL_EDS_VENUE, string='Venue', required=True, ondelete='cascade', index=True)
     seat_capacity = fields.Integer(string='Number of Seats / Capacity', required=True, default=30)
     sequence = fields.Integer(string='Sequence', default=10)
     hall_type = fields.Selection([
@@ -189,22 +226,22 @@ class EdsVenueBooking(models.Model):
     A named hall has one schedulable space. A hotel may host concurrent sessions
     in different rooms, so hotel bookings do not conflict at the venue level.
     """
-    _name = 'eds.venue.booking'
+    _name = MODEL_EDS_VENUE_BOOKING
     _description = 'Venue Booking'
-    _inherit = ['eds.active.parent.mixin']
+    _inherit = [MIXIN_ACTIVE_PARENT]
     _active_parent_fields = ('session_id', 'session_id.approved_plan_id', 'venue_id')
     _order = 'create_date desc, id desc'
     _rec_name = 'name'
 
     name = fields.Char(string='Reference', required=True, readonly=True, copy=False,
                        default=lambda self: _('New'))
-    venue_id = fields.Many2one('eds.venue', string='Venue', required=True, ondelete='cascade',
+    venue_id = fields.Many2one(MODEL_EDS_VENUE, string='Venue', required=True, ondelete='cascade',
                                index=True)
-    hall_id = fields.Many2one('eds.venue.hall', string='Assigned Hall / Room',
+    hall_id = fields.Many2one(MODEL_EDS_VENUE_HALL, string='Assigned Hall / Room',
                              domain="[('venue_id', '=', venue_id), ('active', '=', True)]",
-                             ondelete='set null')
+                             ondelete=ONDELETE_SET_NULL)
     hall_seats = fields.Integer(string='Hall Capacity', related='hall_id.seat_capacity', readonly=True)
-    session_id = fields.Many2one('eds.session', string='Session', ondelete='set null')
+    session_id = fields.Many2one(MODEL_EDS_SESSION, string='Session', ondelete=ONDELETE_SET_NULL)
     date_start = fields.Datetime(string='Start', required=True)
     date_end = fields.Datetime(string='End', required=True)
     state = fields.Selection([
@@ -213,7 +250,7 @@ class EdsVenueBooking(models.Model):
         ('cancelled', 'Cancelled'),
     ], string='Status', default='requested', required=True)
     notes = fields.Text(string='Notes')
-    company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
+    company_id = fields.Many2one(MODEL_RES_COMPANY, string='Company', default=lambda self: self.env.company)
 
     _check_date_range_valid = models.Constraint(
         'CHECK(date_end > date_start)',
@@ -226,8 +263,8 @@ class EdsVenueBooking(models.Model):
             if not self.env.su and vals.get('status', 'draft') != 'draft':
                 raise UserError(_('A session must start as a draft and follow the delivery workflow.'))
             if vals.get('name', _('New')) == _('New'):
-                vals['name'] = self.env['ir.sequence'].sudo().next_by_code(
-                    'eds.venue.booking') or _('New')
+                vals['name'] = self.env[MODEL_IR_SEQUENCE].sudo().next_by_code(
+                    MODEL_EDS_VENUE_BOOKING) or _('New')
         return super().create(vals_list)
 
     @api.constrains('venue_id', 'hall_id', 'date_start', 'date_end', 'state')
@@ -275,19 +312,19 @@ class EdsVenueBooking(models.Model):
 
 class EdsBatch(models.Model):
     """Cohort / batch grouping sessions of a course."""
-    _name = 'eds.batch'
+    _name = MODEL_EDS_BATCH
     _description = 'Training Batch / Cohort'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
-    _order = 'id desc'
+    _inherit = [MIXIN_MAIL_THREAD, MIXIN_MAIL_ACTIVITY]
+    _order = ORDER_ID_DESC
     _rec_name = 'name'
 
     name = fields.Char(string='Reference', required=True, readonly=True, copy=False,
                        default=lambda self: _('New'))
-    course_id = fields.Many2one('eds.course', string='Training Program', required=True,
+    course_id = fields.Many2one(MODEL_EDS_COURSE, string='Training Program', required=True,
                                 tracking=True)
     description = fields.Char(string='Batch Name / Period')
     max_capacity = fields.Integer(string='Max Capacity', default=30, tracking=True)
-    session_ids = fields.One2many('eds.session', 'batch_id', string='Sessions')
+    session_ids = fields.One2many(MODEL_EDS_SESSION, 'batch_id', string='Sessions')
     session_count = fields.Integer(string='Session Count', compute='_compute_session_count')
     participant_target = fields.Integer(string='Target Participants', default=0)
     state = fields.Selection([
@@ -296,7 +333,7 @@ class EdsBatch(models.Model):
         ('active', 'Active'),
         ('closed', 'Closed'),
     ], string='Status', default='draft', required=True, tracking=True)
-    company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
+    company_id = fields.Many2one(MODEL_RES_COMPANY, string='Company', default=lambda self: self.env.company)
 
     @api.depends('session_ids')
     def _compute_session_count(self):
@@ -307,7 +344,7 @@ class EdsBatch(models.Model):
     def create(self, vals_list):
         for vals in vals_list:
             if vals.get('name', _('New')) == _('New'):
-                vals['name'] = self.env['ir.sequence'].sudo().next_by_code('eds.batch') or _('New')
+                vals['name'] = self.env[MODEL_IR_SEQUENCE].sudo().next_by_code(MODEL_EDS_BATCH) or _('New')
         return super().create(vals_list)
 
     def write(self, vals):
@@ -357,9 +394,9 @@ class EdsSession(models.Model):
     cancellation . Sessions are created from annual-plan lines on
     publication and feed the planned-vs-actual variance.
     """
-    _name = 'eds.session'
+    _name = MODEL_EDS_SESSION
     _description = 'Training Session'
-    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _inherit = [MIXIN_MAIL_THREAD, MIXIN_MAIL_ACTIVITY, MIXIN_ACTIVE_PARENT]
     _active_parent_fields = ('approved_plan_id', 'plan_line_id.plan_id')
     _order = 'date_start desc, id desc'
     _rec_name = 'name'
@@ -370,7 +407,7 @@ class EdsSession(models.Model):
         if view_type == 'form':
             user = self.env.user
             staff_groups = (
-                'employee_development_system.group_eds_officer',
+                GROUP_EDS_OFFICER,
                 'employee_development_system.group_eds_manager',
                 'employee_development_system.group_eds_admin',
                 'employee_development_system.group_eds_executive',
@@ -392,19 +429,19 @@ class EdsSession(models.Model):
         ('annual_plan', 'Approved Annual Plan'),
         ('unscheduled', 'Approved Unscheduled Request'),
     ], string='Session Source', default='annual_plan', required=True, tracking=True)
-    course_id = fields.Many2one('eds.course', string='Training Program', tracking=True)
+    course_id = fields.Many2one(MODEL_EDS_COURSE, string='Training Program', tracking=True)
     program_name = fields.Char(string='Program Name',
                                readonly=True, help='Catalog course name retained for reports.')
-    plan_line_id = fields.Many2one('eds.annual.plan.line', string='Annual Plan Line',
-                                   ondelete='set null', index=True,
+    plan_line_id = fields.Many2one(MODEL_EDS_ANNUAL_PLAN_LINE, string='Annual Plan Line',
+                                   ondelete=ONDELETE_SET_NULL, index=True,
                                    help='Links the session to the annual plan for variance '
                                         'monitoring.')
     approved_plan_id = fields.Many2one(
-        'eds.annual.plan', string='Approved Annual Plan',
+        MODEL_EDS_ANNUAL_PLAN, string='Approved Annual Plan',
         domain="[('state', 'in', ('published', 'amended')), ('company_id', '=', company_id)]",
         help='Select the published plan whose program will be delivered.')
     unscheduled_request_id = fields.Many2one(
-        'eds.unscheduled.request', string='Approved Unscheduled Request',
+        MODEL_EDS_UNSCHEDULED_REQUEST, string='Approved Unscheduled Request',
         domain="[('state', '=', 'approved'), ('course_id', '!=', False), ('company_id', '=', company_id)]",
         ondelete='restrict', index=True,
         help='Select an approved request after its training program is in the course catalog.')
@@ -421,7 +458,7 @@ class EdsSession(models.Model):
         string='Use Internal Delivery Instead', tracking=True,
         help='Use a certified internal trainer when no provider has been awarded for an external program.')
     internal_fallback_reason = fields.Char(string='Reason for Internal Delivery')
-    batch_id = fields.Many2one('eds.batch', string='Batch / Cohort', ondelete='set null')
+    batch_id = fields.Many2one(MODEL_EDS_BATCH, string='Batch / Cohort', ondelete=ONDELETE_SET_NULL)
     date_start = fields.Datetime(string='Start Date', required=True, index=True, tracking=True)
     response_deadline = fields.Datetime(
         string='Invitation Response Deadline', compute='_compute_response_deadline',
@@ -450,18 +487,18 @@ class EdsSession(models.Model):
     venue_omission_reason = fields.Text(
         string='Reason for No Hotel / Venue', tracking=True,
         help='Required when saving a session without a hotel or venue.')
-    venue_id = fields.Many2one('eds.venue', string='Venue', ondelete='restrict',
+    venue_id = fields.Many2one(MODEL_EDS_VENUE, string='Venue', ondelete='restrict',
                                tracking=True, domain="[('active', '=', True)]")
-    hall_id = fields.Many2one('eds.venue.hall', string='Assigned Hall / Room',
+    hall_id = fields.Many2one(MODEL_EDS_VENUE_HALL, string='Assigned Hall / Room',
                              domain="[('venue_id', '=', venue_id), ('active', '=', True)]",
-                             tracking=True, ondelete='set null')
+                             tracking=True, ondelete=ONDELETE_SET_NULL)
     hall_seats = fields.Integer(string='Hall Capacity', related='hall_id.seat_capacity', readonly=True)
     allowed_venue_ids = fields.Many2many(
-        'eds.venue', compute='_compute_allowed_venue_ids',
+        MODEL_EDS_VENUE, compute='_compute_allowed_venue_ids',
         string='Awarded Venues for This Program',
         help='Venues awarded for this approved plan program or unscheduled request.')
     trainer_ids = fields.Many2many(
-        'eds.trainer', 'eds_session_trainer_rel', 'session_id', 'trainer_id',
+        MODEL_EDS_TRAINER, 'eds_session_trainer_rel', 'session_id', 'trainer_id',
         string='Trainers', tracking=True,
         help='Choose active internal ToT trainers, or trainers registered with the awarded provider.')
     trainer_count = fields.Integer(string='Trainer Count', compute='_compute_trainer_count', store=True)
@@ -471,17 +508,17 @@ class EdsSession(models.Model):
 
     # Awarded Sourcing & Venue Winners
     awarded_provider_id = fields.Many2one(
-        'eds.external.provider', string='Awarded Training Provider / Vendor', tracking=True,
+        MODEL_EDS_EXTERNAL_PROVIDER, string='Awarded Training Provider / Vendor', tracking=True,
         help='Vendor selected / awarded for delivering this course session.')
     allowed_provider_ids = fields.Many2many(
-        'eds.external.provider', compute='_compute_allowed_provider_ids',
+        MODEL_EDS_EXTERNAL_PROVIDER, compute='_compute_allowed_provider_ids',
         string='Awarded Providers for This Program')
     sourcing_id = fields.Many2one(
-        'eds.course.vendor.selection', string='Provider Sourcing', index=True, tracking=True,
+        MODEL_EDS_VENDOR_SELECTION, string='Provider Sourcing', index=True, tracking=True,
         ondelete='restrict',
         help='The provider sourcing record shared by deliveries of this approved program.')
     awarded_bid_id = fields.Many2one(
-        'eds.course.vendor.line', string='Selected Awarded Bid', index=True,
+        MODEL_EDS_VENDOR_LINE, string='Selected Awarded Bid', index=True,
         tracking=True, ondelete='restrict',
         help='Choose one awarded bid for this delivery. An awarded bid may serve multiple sessions.')
     provider_change_reason = fields.Text(
@@ -507,10 +544,10 @@ class EdsSession(models.Model):
     competency_target_ids = fields.One2many(
         'eds.session.competency.target', 'session_id', string='Competency Updates')
     awarded_venue_id = fields.Many2one(
-        'eds.venue', string='Awarded Hotel / Venue', tracking=True,
+        MODEL_EDS_VENUE, string='Awarded Hotel / Venue', tracking=True,
         help='Hotel or venue selected / awarded for hosting this session.')
     omitted_suggestion_employee_ids = fields.Many2many(
-        'hr.employee', 'eds_session_omitted_employee_rel', 'session_id', 'employee_id',
+        MODEL_HR_EMPLOYEE, 'eds_session_omitted_employee_rel', 'session_id', 'employee_id',
         string='Removed Suggested Employees', copy=False,
         help='Employees removed from the draft roster stay removed when suggestions are refreshed.')
 
@@ -522,23 +559,23 @@ class EdsSession(models.Model):
         elif plan_line:
             domain = [('plan_line_id', '=', plan_line.id), ('source_type', '=', 'annual_plan')]
         else:
-            return self.env['eds.course.vendor.selection'], self.env['eds.hotel.selection']
-        sourcing = self.env['eds.course.vendor.selection'].search(
-            domain + [('state', '=', 'awarded')], order='id desc', limit=1)
-        hotel = self.env['eds.hotel.selection'].search(
+            return self.env[MODEL_EDS_VENDOR_SELECTION], self.env[MODEL_EDS_HOTEL_SELECTION]
+        sourcing = self.env[MODEL_EDS_VENDOR_SELECTION].search(
+            domain + [('state', '=', 'awarded')], order=ORDER_ID_DESC, limit=1)
+        hotel = self.env[MODEL_EDS_HOTEL_SELECTION].search(
             domain + [('state', '=', 'awarded'), ('awarded_venue_id', '!=', False)],
-            order='id desc', limit=1)
+            order=ORDER_ID_DESC, limit=1)
         if request and plan_line:
             # Existing addendum sourcing predates the explicit request source.
             if not sourcing:
-                sourcing = self.env['eds.course.vendor.selection'].search([
+                sourcing = self.env[MODEL_EDS_VENDOR_SELECTION].search([
                     ('plan_line_id', '=', plan_line.id), ('state', '=', 'awarded'),
-                ], order='id desc', limit=1)
+                ], order=ORDER_ID_DESC, limit=1)
             if not hotel:
-                hotel = self.env['eds.hotel.selection'].search([
+                hotel = self.env[MODEL_EDS_HOTEL_SELECTION].search([
                     ('plan_line_id', '=', plan_line.id), ('state', '=', 'awarded'),
                     ('awarded_venue_id', '!=', False),
-                ], order='id desc', limit=1)
+                ], order=ORDER_ID_DESC, limit=1)
         return sourcing, hotel
 
     is_external_delivery = fields.Boolean(
@@ -554,31 +591,31 @@ class EdsSession(models.Model):
     def _all_provider_sourcings_for_source(self, plan_line, unscheduled_request=None):
         """Return all awarded provider sourcing records for this approved program or request."""
         request = unscheduled_request or (plan_line.unscheduled_request_id if plan_line else False)
-        sel_model = self.env['eds.course.vendor.selection']
+        sel_model = self.env[MODEL_EDS_VENDOR_SELECTION]
         if request:
             sourcings = sel_model.search([
                 ('unscheduled_request_id', '=', request.id),
                 ('state', '=', 'awarded'),
-            ], order='id desc')
+            ], order=ORDER_ID_DESC)
             if plan_line:
                 sourcings |= sel_model.search([
                     ('plan_line_id', '=', plan_line.id),
                     ('state', '=', 'awarded'),
-                ], order='id desc')
+                ], order=ORDER_ID_DESC)
             return sourcings
         if plan_line:
             sourcings = sel_model.search([
                 ('plan_line_id', '=', plan_line.id),
                 ('source_type', '=', 'annual_plan'),
                 ('state', '=', 'awarded'),
-            ], order='id desc')
+            ], order=ORDER_ID_DESC)
             if plan_line.plan_id and plan_line.course_id:
                 sourcings |= sel_model.search([
                     ('annual_plan_id', '=', plan_line.plan_id.id),
                     ('course_id', '=', plan_line.course_id.id),
                     ('source_type', '=', 'annual_plan'),
                     ('state', '=', 'awarded'),
-                ], order='id desc')
+                ], order=ORDER_ID_DESC)
             return sourcings
         return sel_model
 
@@ -596,7 +633,7 @@ class EdsSession(models.Model):
     def _awarded_bid_for_provider(self, sourcing, provider):
         """Resolve the single awarded bid behind a provider selection (across merged sourcings)."""
         if not provider:
-            return self.env['eds.course.vendor.line']
+            return self.env[MODEL_EDS_VENDOR_LINE]
         bid = sourcing.mapped('line_ids').filtered(
             lambda line: line.status == 'awarded' and line.vendor_id == provider)[:1]
         if not bid:
@@ -607,7 +644,7 @@ class EdsSession(models.Model):
     def _get_allowed_awarded_venues(self):
         """Return active venue awards for this session's approved source only."""
         self.ensure_one()
-        selection_model = self.env['eds.hotel.selection'].sudo()
+        selection_model = self.env[MODEL_EDS_HOTEL_SELECTION].sudo()
         request = (self.unscheduled_request_id or self.plan_line_id.unscheduled_request_id
                    if self.source_type == 'unscheduled' else False)
         if request:
@@ -648,7 +685,7 @@ class EdsSession(models.Model):
                 ('awarded_venue_id', '!=', False),
             ])
         if not selections:
-            return self.env['eds.venue']
+            return self.env[MODEL_EDS_VENUE]
         venues = selections.mapped('awarded_venue_ids') | selections.mapped('awarded_venue_id')
         return venues.filtered('active')
 
@@ -674,19 +711,27 @@ class EdsSession(models.Model):
                     'Bank internal facilities may be selected directly for internal delivery.'))
 
     @api.model
+    def _resolve_winning_bid(self, sourcing, preferred_bid=None, preferred_provider=None):
+        """Resolve the awarded bid from explicit preference or single-winner sourcing."""
+        awards = sourcing.line_ids.filtered(lambda line: line.status == 'awarded')
+        if preferred_provider:
+            preferred_bid = self._awarded_bid_for_provider(sourcing, preferred_provider)
+        elif preferred_bid and preferred_bid not in awards:
+            raise ValidationError(_('The selected bid is not awarded under this provider sourcing.'))
+        if preferred_bid and preferred_bid in awards:
+            return preferred_bid
+        if len(awards) == 1:
+            return awards
+        return self.env[MODEL_EDS_VENDOR_LINE]
+
+    @api.model
     def _sourcing_values_for_plan_line(self, plan_line, unscheduled_request=None,
                                        preferred_bid=None, preferred_provider=None):
         request = unscheduled_request or (plan_line.unscheduled_request_id if plan_line else False)
         sourcing, hotel = self._sourcing_for_plan_line(plan_line, request)
         method = (sourcing.delivery_method or (request.delivery_method if request else False)
                   or (plan_line.delivery_method if plan_line else 'internal'))
-        awards = sourcing.line_ids.filtered(lambda line: line.status == 'awarded')
-        if preferred_provider:
-            preferred_bid = self._awarded_bid_for_provider(sourcing, preferred_provider)
-        elif preferred_bid and preferred_bid not in awards:
-            raise ValidationError(_('The selected bid is not awarded under this provider sourcing.'))
-        winner = (preferred_bid if preferred_bid and preferred_bid in awards else
-                  awards if len(awards) == 1 else self.env['eds.course.vendor.line'])
+        winner = self._resolve_winning_bid(sourcing, preferred_bid, preferred_provider)
         values = {
             'delivery_method': method,
             'sourcing_id': sourcing.id or False,
@@ -698,45 +743,61 @@ class EdsSession(models.Model):
             values['venue_id'] = hotel.awarded_venue_id.id
         return values
 
+    @api.model
+    def _eligible_external_trainers(self, trainers, provider_id):
+        """Filter active external trainers belonging to the given provider."""
+        return trainers.filtered(
+            lambda trainer: trainer.state == 'active'
+            and trainer.trainer_type == 'external'
+            and trainer.external_provider_id.id == provider_id
+        )
+
+    def _resolve_session_trainers_for_sourcing(self, values):
+        """Compute trainer_ids M2M command for a session based on resolved sourcing values."""
+        if values['delivery_method'] == 'internal':
+            eligible = self.trainer_ids.filtered(
+                lambda trainer: trainer.trainer_type == 'internal' and trainer.tot_certified)
+            return [(6, 0, eligible.ids)]
+
+        provider_id = values['awarded_provider_id']
+        eligible = self._eligible_external_trainers(self.trainer_ids, provider_id)
+        if not eligible:
+            sourcing, _hotel = self._sourcing_for_plan_line(
+                self.plan_line_id, self.unscheduled_request_id)
+            awarded_trainers = sourcing.line_ids.filtered(
+                lambda line: line.status == 'awarded').trainer_id
+            eligible = self._eligible_external_trainers(awarded_trainers, provider_id)
+        return [(6, 0, eligible.ids)]
+
+    def _apply_internal_fallback_values(self, values):
+        """Clear or apply internal fallback depending on whether provider awards exist."""
+        sourcing = self.env[MODEL_EDS_VENDOR_SELECTION].browse(values['sourcing_id'])
+        has_awards = bool(sourcing.line_ids.filtered(lambda bid: bid.status == 'awarded'))
+        if has_awards or values['delivery_method'] == 'internal':
+            values.update({'internal_fallback': False, 'internal_fallback_reason': False})
+        else:
+            values.update({'delivery_method': 'internal', 'awarded_bid_id': False,
+                           'awarded_provider_id': False})
+
     def _sync_sourcing_from_plan_line(self):
-        for session in self.filtered(lambda rec: (rec.plan_line_id or rec.unscheduled_request_id)
-                                     and rec.status == 'draft'
-                                     and rec.delivery_method != 'elearning'):
+        draft_sessions = self.filtered(
+            lambda rec: (rec.plan_line_id or rec.unscheduled_request_id)
+            and rec.status == 'draft'
+            and rec.delivery_method != 'elearning'
+        )
+        for session in draft_sessions:
             values = session._sourcing_values_for_plan_line(
                 session.plan_line_id, session.unscheduled_request_id,
                 session.awarded_bid_id, session.awarded_provider_id)
             if session.internal_fallback:
-                sourcing = session.env['eds.course.vendor.selection'].browse(
-                    values['sourcing_id'])
-                if (sourcing.line_ids.filtered(lambda bid: bid.status == 'awarded')
-                        or values['delivery_method'] == 'internal'):
-                    values.update({'internal_fallback': False, 'internal_fallback_reason': False})
-                else:
-                    values.update({'delivery_method': 'internal', 'awarded_bid_id': False,
-                                   'awarded_provider_id': False})
+                session._apply_internal_fallback_values(values)
             if session.is_virtual or session.venue_id:
                 # Keep the user's optional virtual venue or explicit physical choice.
                 # Confirmation checks that an external venue was actually awarded.
                 values.pop('venue_id', None)
             elif not values['awarded_venue_id'] and session.venue_id == session.awarded_venue_id:
                 values['venue_id'] = False
-            if values['delivery_method'] == 'internal':
-                values['trainer_ids'] = [(6, 0, session.trainer_ids.filtered(
-                    lambda trainer: trainer.trainer_type == 'internal' and trainer.tot_certified).ids)]
-            else:
-                sourcing, _hotel = session._sourcing_for_plan_line(
-                    session.plan_line_id, session.unscheduled_request_id)
-                eligible = session.trainer_ids.filtered(
-                    lambda trainer: trainer.state == 'active'
-                    and trainer.trainer_type == 'external'
-                    and trainer.external_provider_id.id == values['awarded_provider_id'])
-                if not eligible:
-                    eligible = sourcing.line_ids.filtered(
-                        lambda line: line.status == 'awarded').trainer_id.filtered(
-                            lambda trainer: trainer.state == 'active'
-                            and trainer.trainer_type == 'external'
-                            and trainer.external_provider_id.id == values['awarded_provider_id'])
-                values['trainer_ids'] = [(6, 0, eligible.ids)]
+            values['trainer_ids'] = session._resolve_session_trainers_for_sourcing(values)
             session.with_context(eds_sync_sourcing=True).write(values)
             session._deselect_already_allocated_suggestions()
 
@@ -837,10 +898,7 @@ class EdsSession(models.Model):
             self.course_id = request.course_id
             self.program_name = request.course_id.name
             self._onchange_certificate_course_defaults()
-            if self.plan_line_id:
-                self._onchange_sourcing_from_plan_line()
-            else:
-                self._onchange_sourcing_from_plan_line()
+            self._onchange_sourcing_from_plan_line()
         elif self.source_type == 'unscheduled':
             self.plan_line_id = False
             self.approved_plan_id = False
@@ -890,6 +948,22 @@ class EdsSession(models.Model):
                 and self.awarded_bid_id.trainer_id.state == 'active'):
             self.trainer_ids = self.awarded_bid_id.trainer_id
 
+    def _apply_onchange_sourcing_venue_and_trainers(self, values):
+        """Apply venue and trainer updates from resolved sourcing values during onchange."""
+        if values['awarded_venue_id'] and not self.is_virtual:
+            self.venue_id = values['awarded_venue_id']
+        elif (self.is_virtual or self.delivery_method != 'internal'
+              or self.venue_id.venue_type != 'internal_hall'):
+            self.venue_id = False
+        if self.delivery_method == 'internal':
+            self.trainer_ids = self.trainer_ids.filtered(
+                lambda trainer: trainer.trainer_type == 'internal' and trainer.tot_certified)
+            return
+        provider_id = self.awarded_provider_id.id
+        eligible = self._eligible_external_trainers(self.trainer_ids, provider_id)
+        self.trainer_ids = eligible or self._eligible_external_trainers(
+            self.awarded_bid_id.trainer_id, provider_id)
+
     def _onchange_sourcing_from_plan_line(self):
         if not self.plan_line_id and not self.unscheduled_request_id:
             return
@@ -910,7 +984,7 @@ class EdsSession(models.Model):
         values = self._sourcing_values_for_plan_line(
             self.plan_line_id, self.unscheduled_request_id,
             preferred_bid, preferred_provider)
-        sourcing = self.env['eds.course.vendor.selection'].browse(values['sourcing_id'])
+        sourcing = self.env[MODEL_EDS_VENDOR_SELECTION].browse(values['sourcing_id'])
         has_awards = bool(sourcing.line_ids.filtered(lambda bid: bid.status == 'awarded'))
         if self.internal_fallback and not has_awards and values['delivery_method'] != 'internal':
             values.update({'delivery_method': 'internal', 'awarded_bid_id': False,
@@ -920,22 +994,7 @@ class EdsSession(models.Model):
         self.awarded_bid_id = values['awarded_bid_id']
         self.awarded_provider_id = values['awarded_provider_id']
         self.awarded_venue_id = values['awarded_venue_id']
-        if values['awarded_venue_id'] and not self.is_virtual:
-            self.venue_id = values['awarded_venue_id']
-        elif (self.is_virtual or self.delivery_method != 'internal'
-              or self.venue_id.venue_type != 'internal_hall'):
-            self.venue_id = False
-        if self.delivery_method != 'internal':
-            winner = self.awarded_bid_id
-            eligible = self.trainer_ids.filtered(
-                lambda trainer: trainer.state == 'active' and trainer.trainer_type == 'external'
-                and trainer.external_provider_id == self.awarded_provider_id)
-            self.trainer_ids = eligible or winner.trainer_id.filtered(
-                lambda trainer: trainer.state == 'active' and trainer.trainer_type == 'external'
-                and trainer.external_provider_id == self.awarded_provider_id)
-        else:
-            self.trainer_ids = self.trainer_ids.filtered(
-                lambda trainer: trainer.trainer_type == 'internal' and trainer.tot_certified)
+        self._apply_onchange_sourcing_venue_and_trainers(values)
 
     @api.onchange('internal_fallback')
     def _onchange_internal_fallback(self):
@@ -973,9 +1032,9 @@ class EdsSession(models.Model):
         return self.env.ref(
             'employee_development_system.action_report_eds_session_certificate_preview').report_action(self)
 
-    nomination_ids = fields.One2many('eds.nomination', 'session_id', string='Nominations')
+    nomination_ids = fields.One2many(MODEL_EDS_NOMINATION, 'session_id', string='Nominations')
     nomination_count = fields.Integer(string='Nomination Count', compute='_compute_nomination_count')
-    enrollment_ids = fields.One2many('eds.enrollment', 'session_id', string='Enrollments')
+    enrollment_ids = fields.One2many(MODEL_EDS_ENROLLMENT, 'session_id', string='Enrollments')
     # The form only needs IDs for domains. A relation to hr.employee would
     # trigger HR record-rule checks while computing or reading this helper.
     enrolled_employee_ids = fields.Json(
@@ -1004,49 +1063,49 @@ class EdsSession(models.Model):
         ('cancelled', 'Cancelled'),
         ('rescheduled', 'Rescheduled'),
     ], string='Status', default='draft', required=True, tracking=True)
-    booking_ids = fields.One2many('eds.venue.booking', 'session_id', string='Venue Bookings')
-    booking_id = fields.Many2one('eds.venue.booking', string='Current Booking',
+    booking_ids = fields.One2many(MODEL_EDS_VENUE_BOOKING, 'session_id', string='Venue Bookings')
+    booking_id = fields.Many2one(MODEL_EDS_VENUE_BOOKING, string='Current Booking',
                                  compute='_compute_booking_id')
 
     # ── attendance & delivery tracking ──
     attendance_ids = fields.One2many(
-        'eds.session.attendance', 'session_id', string='Attendance Records',
-        groups='employee_development_system.group_eds_officer,employee_development_system.group_eds_executive')
+        MODEL_EDS_SESSION_ATTENDANCE, 'session_id', string='Attendance Records',
+        groups=GROUP_EDS_OFFICER_EXEC)
     attendance_summary_ids = fields.One2many(
         'eds.session.attendance.summary', 'session_id', string='Attendance Summary & Report',
-        groups='employee_development_system.group_eds_officer,employee_development_system.group_eds_executive')
+        groups=GROUP_EDS_OFFICER_EXEC)
     cost_ids = fields.One2many('eds.cost', 'session_id', string='Actual Costs')
     attendance_count = fields.Integer(
         string='Attendance Marks', compute='_compute_delivery_counts',
-        groups='employee_development_system.group_eds_officer,employee_development_system.group_eds_executive')
+        groups=GROUP_EDS_OFFICER_EXEC)
     attendance_rate = fields.Float(
         string='Session Attendance %', compute='_compute_attendance_rate', store=True,
         digits=(5, 2),
-        groups='employee_development_system.group_eds_officer,employee_development_system.group_eds_executive',
+        groups=GROUP_EDS_OFFICER_EXEC,
         help='Present marks divided by expected marks for accepted participants and scheduled periods.')
     feedback_ids = fields.One2many('eds.feedback', 'session_id', string='Daily Feedback')
     feedback_count = fields.Integer(string='Feedback', compute='_compute_delivery_counts')
     assessment_ids = fields.One2many(
-        'eds.assessment', 'session_id', string='Assessments',
-        groups='employee_development_system.group_eds_officer,employee_development_system.group_eds_executive')
+        MODEL_EDS_ASSESSMENT, 'session_id', string='Assessments',
+        groups=GROUP_EDS_OFFICER_EXEC)
     pre_assessment_question_ids = fields.One2many(
-        'eds.assessment.question', 'session_id', string='Pre-Assessment Questions',
+        MODEL_EDS_ASSESSMENT_QUESTION, 'session_id', string='Pre-Assessment Questions',
         domain=[('assessment_type', '=', 'pre')],
-        groups='employee_development_system.group_eds_officer')
+        groups=GROUP_EDS_OFFICER)
     post_assessment_question_ids = fields.One2many(
-        'eds.assessment.question', 'session_id', string='Post-Assessment Questions',
+        MODEL_EDS_ASSESSMENT_QUESTION, 'session_id', string='Post-Assessment Questions',
         domain=[('assessment_type', '=', 'post')],
-        groups='employee_development_system.group_eds_officer')
+        groups=GROUP_EDS_OFFICER)
     assessment_count = fields.Integer(
         string='Assessment Count', compute='_compute_delivery_counts',
-        groups='employee_development_system.group_eds_officer,employee_development_system.group_eds_executive')
+        groups=GROUP_EDS_OFFICER_EXEC)
     international_training_ids = fields.One2many(
         'eds.international.training', 'session_id', string='International Training')
     international_training_count = fields.Integer(
         string='International Training Count', compute='_compute_delivery_counts')
 
     notes = fields.Text(string='Notes')
-    company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
+    company_id = fields.Many2one(MODEL_RES_COMPANY, string='Company', default=lambda self: self.env.company)
 
     @api.constrains('date_start', 'date_end')
     def _check_date_range(self):
