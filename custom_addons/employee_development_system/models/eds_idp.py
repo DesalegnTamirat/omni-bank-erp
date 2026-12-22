@@ -125,6 +125,8 @@ class EdsIdp(models.Model):
     def action_approve(self):
         for rec in self:
             rec._require_actual_manager()
+            if rec.create_uid == self.env.user and not self.env.su:
+                raise UserError(_("Segregation of duties: you cannot approve an IDP you created."))
             if rec.state != 'submitted':
                 raise UserError(_("Only submitted IDPs can be approved."))
             rec._workflow_write({'state': 'approved'})

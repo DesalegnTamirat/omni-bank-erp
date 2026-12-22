@@ -597,6 +597,8 @@ class EdsVendorEvaluation(models.Model):
     def action_approve(self):
         for rec in self:
             rec._require_evaluation_approver()
+            if rec.create_uid == self.env.user and not self.env.su:
+                raise UserError(_('Segregation of duties: you cannot approve an evaluation you created.'))
             if rec.state != 'submitted':
                 raise UserError(_('Only submitted evaluations can be approved.'))
             rec.state = 'approved'

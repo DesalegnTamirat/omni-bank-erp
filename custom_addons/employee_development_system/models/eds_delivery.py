@@ -1428,6 +1428,8 @@ class EdsInternationalTraining(models.Model):
         """Submitted -> Approved (L&D Manager / Admin)."""
         for rec in self:
             rec._require_manager()
+            if rec.create_uid == self.env.user and not self.env.su:
+                raise UserError(_('Segregation of duties: you cannot approve an international training record you created.'))
             if rec.approval_state != 'submitted':
                 raise UserError(_('Only submitted international trainings can be approved.'))
             rec.write({'approval_state': 'approved',

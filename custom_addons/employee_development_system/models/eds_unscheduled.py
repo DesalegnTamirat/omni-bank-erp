@@ -598,6 +598,8 @@ class EdsUnscheduledRequest(models.Model):
         """Chief final approval."""
         for rec in self.sorted('id'):
             rec._require_approval_role('group_eds_chief', _('Chief Approver'))
+            if rec.create_uid == self.env.user and not self.env.su:
+                raise UserError(_('Segregation of duties: you cannot approve an unscheduled request you created.'))
             if rec._lock_current_state() != 'chief_approval':
                 raise UserError(_('Only requests pending Chief approval can receive final approval.'))
             if not rec.course_id:

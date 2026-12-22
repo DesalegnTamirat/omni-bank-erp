@@ -311,8 +311,8 @@ access_kms_prot_pkg_mgr,kms.protected.package.mgr,model_kms_protected_package,gr
 access_kms_prot_pkg_auditor,kms.protected.package.auditor,model_kms_protected_package,group_kms_lms_auditor,1,0,0,0
 
 access_kms_cop_idea_emp,kms.cop.idea.emp,model_kms_cop_idea,group_kms_lms_employee,1,1,1,0
-access_kms_cop_idea_sme,kms.cop.idea.sme,model_kms_cop_idea,group_kms_lms_content_owner,1,1,1,1
-access_kms_cop_idea_kmlid,kms.cop.idea.kmlid,model_kms_cop_idea,group_kms_lms_kmlid,1,1,1,1
+access_kms_cop_idea_sme,kms.cop.idea.sme,model_kms_cop_idea,group_kms_lms_content_owner,1,1,1,0
+access_kms_cop_idea_kmlid,kms.cop.idea.kmlid,model_kms_cop_idea,group_kms_lms_kmlid,1,1,1,0
 access_kms_cop_idea_mgr,kms.cop.idea.mgr,model_kms_cop_idea,group_kms_lms_manager,1,1,1,1
 access_kms_cop_idea_auditor,kms.cop.idea.auditor,model_kms_cop_idea,group_kms_lms_auditor,1,0,0,0
 
@@ -323,14 +323,14 @@ access_kms_disc_forum_mgr,kms.discussion.forum.mgr,model_kms_discussion_forum,gr
 access_kms_disc_forum_auditor,kms.discussion.forum.auditor,model_kms_discussion_forum,group_kms_lms_auditor,1,0,0,0
 
 access_kms_disc_idea_emp,kms.discussion.idea.emp,model_kms_discussion_idea,group_kms_lms_employee,1,1,1,0
-access_kms_disc_idea_sme,kms.discussion.idea.sme,model_kms_discussion_idea,group_kms_lms_content_owner,1,1,1,1
-access_kms_disc_idea_kmlid,kms.discussion.idea.kmlid,model_kms_discussion_idea,group_kms_lms_kmlid,1,1,1,1
+access_kms_disc_idea_sme,kms.discussion.idea.sme,model_kms_discussion_idea,group_kms_lms_content_owner,1,1,1,0
+access_kms_disc_idea_kmlid,kms.discussion.idea.kmlid,model_kms_discussion_idea,group_kms_lms_kmlid,1,1,1,0
 access_kms_disc_idea_mgr,kms.discussion.idea.mgr,model_kms_discussion_idea,group_kms_lms_manager,1,1,1,1
 access_kms_disc_idea_auditor,kms.discussion.idea.auditor,model_kms_discussion_idea,group_kms_lms_auditor,1,0,0,0
 
 access_kms_capture_qa_emp,kms.knowledge.capture.qa.emp,model_kms_knowledge_capture_qa,group_kms_lms_employee,1,1,1,0
-access_kms_capture_qa_sme,kms.knowledge.capture.qa.sme,model_kms_knowledge_capture_qa,group_kms_lms_content_owner,1,1,1,1
-access_kms_capture_qa_kmlid,kms.knowledge.capture.qa.kmlid,model_kms_knowledge_capture_qa,group_kms_lms_kmlid,1,1,1,1
+access_kms_capture_qa_sme,kms.knowledge.capture.qa.sme,model_kms_knowledge_capture_qa,group_kms_lms_content_owner,1,1,1,0
+access_kms_capture_qa_kmlid,kms.knowledge.capture.qa.kmlid,model_kms_knowledge_capture_qa,group_kms_lms_kmlid,1,1,1,0
 access_kms_capture_qa_mgr,kms.knowledge.capture.qa.mgr,model_kms_knowledge_capture_qa,group_kms_lms_manager,1,1,1,1
 access_kms_capture_qa_auditor,kms.knowledge.capture.qa.auditor,model_kms_knowledge_capture_qa,group_kms_lms_auditor,1,0,0,0
 
@@ -341,18 +341,18 @@ access_kms_ll_mgr,kms.lesson.learned.mgr,model_kms_lesson_learned,group_kms_lms_
 access_kms_ll_auditor,kms.lesson.learned.auditor,model_kms_lesson_learned,group_kms_lms_auditor,1,0,0,0
 
 access_kms_ll_entry_emp,kms.lesson.learned.entry.emp,model_kms_lesson_learned_entry,group_kms_lms_employee,1,1,1,0
-access_kms_ll_entry_sme,kms.lesson.learned.entry.sme,model_kms_lesson_learned_entry,group_kms_lms_content_owner,1,1,1,1
-access_kms_ll_entry_kmlid,kms.lesson.learned.entry.kmlid,model_kms_lesson_learned_entry,group_kms_lms_kmlid,1,1,1,1
+access_kms_ll_entry_sme,kms.lesson.learned.entry.sme,model_kms_lesson_learned_entry,group_kms_lms_content_owner,1,1,1,0
+access_kms_ll_entry_kmlid,kms.lesson.learned.entry.kmlid,model_kms_lesson_learned_entry,group_kms_lms_kmlid,1,1,1,0
 access_kms_ll_entry_mgr,kms.lesson.learned.entry.mgr,model_kms_lesson_learned_entry,group_kms_lms_manager,1,1,1,1
 access_kms_ll_entry_auditor,kms.lesson.learned.entry.auditor,model_kms_lesson_learned_entry,group_kms_lms_auditor,1,0,0,0
 
 access_kms_mentor_task_emp,kms.mentoring.task.emp,model_kms_mentoring_task,group_kms_lms_employee,1,1,1,0
-access_kms_mentor_task_kmlid,kms.mentoring.task.kmlid,model_kms_mentoring_task,group_kms_lms_kmlid,1,1,1,1
+access_kms_mentor_task_kmlid,kms.mentoring.task.kmlid,model_kms_mentoring_task,group_kms_lms_kmlid,1,1,1,0
 access_kms_mentor_task_mgr,kms.mentoring.task.mgr,model_kms_mentoring_task,group_kms_lms_manager,1,1,1,1
 access_kms_mentor_task_auditor,kms.mentoring.task.auditor,model_kms_mentoring_task,group_kms_lms_auditor,1,0,0,0
 
 access_kms_mentor_prof_emp,kms.mentor.profile.emp,model_kms_mentor_profile,group_kms_lms_employee,1,1,1,0
-access_kms_mentor_prof_kmlid,kms.mentor.profile.kmlid,model_kms_mentor_profile,group_kms_lms_kmlid,1,1,1,1
+access_kms_mentor_prof_kmlid,kms.mentor.profile.kmlid,model_kms_mentor_profile,group_kms_lms_kmlid,1,1,1,0
 access_kms_mentor_prof_mgr,kms.mentor.profile.mgr,model_kms_mentor_profile,group_kms_lms_manager,1,1,1,1
 access_kms_mentor_prof_auditor,kms.mentor.profile.auditor,model_kms_mentor_profile,group_kms_lms_auditor,1,0,0,0
 
@@ -366,8 +366,8 @@ access_kms_mentor_sugg_emp,kms.mentor.suggestion.emp,model_kms_mentor_suggestion
 access_kms_mentor_decline_wiz_emp,kms.mentoring.decline.wizard.emp,model_kms_mentoring_decline_wizard,group_kms_lms_employee,1,1,1,1
 
 access_lms_fb_q_emp,lms.course.feedback.question.emp,model_lms_course_feedback_question,group_kms_lms_employee,1,0,0,0
-access_lms_fb_q_sme,lms.course.feedback.question.sme,model_lms_course_feedback_question,group_kms_lms_content_owner,1,1,1,1
-access_lms_fb_q_kmlid,lms.course.feedback.question.kmlid,model_lms_course_feedback_question,group_kms_lms_kmlid,1,1,1,1
+access_lms_fb_q_sme,lms.course.feedback.question.sme,model_lms_course_feedback_question,group_kms_lms_content_owner,1,1,1,0
+access_lms_fb_q_kmlid,lms.course.feedback.question.kmlid,model_lms_course_feedback_question,group_kms_lms_kmlid,1,1,1,0
 access_lms_fb_q_mgr,lms.course.feedback.question.mgr,model_lms_course_feedback_question,group_kms_lms_manager,1,1,1,1
 access_lms_fb_q_auditor,lms.course.feedback.question.auditor,model_lms_course_feedback_question,group_kms_lms_auditor,1,0,0,0
 

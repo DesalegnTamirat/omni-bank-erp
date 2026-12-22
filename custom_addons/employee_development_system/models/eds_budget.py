@@ -135,6 +135,8 @@ class EdsBudget(models.Model):
     def action_approve(self):
         for rec in self:
             rec._require_group('group_eds_manager')
+            if rec.create_uid == self.env.user and not self.env.su:
+                raise UserError(_('Segregation of duties: you cannot approve a budget you created.'))
             if rec.state != 'draft':
                 raise UserError(_('Only draft budgets can be approved.'))
             rec._workflow_write({'state': 'approved'})

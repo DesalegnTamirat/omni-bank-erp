@@ -101,6 +101,11 @@ class CompetencyLevelChangeLog(models.Model):
     user_id = fields.Many2one(
         'res.users', string='User Responsible', default=lambda self: self.env.user, required=True, readonly=True)
 
+    def unlink(self):
+        if not self.env.su:
+            raise UserError(_("Competency level definition change logs are immutable audit records and cannot be deleted."))
+        return super().unlink()
+
 
 class CompetencyProficiencyLevel(models.Model):
     """Proficiency level line with mandatory behavioral indicators."""
@@ -465,6 +470,8 @@ class Competency(models.Model):
         if not self.env.user.has_group('competency_management.group_competency_admin') and not self.env.su:
             raise UserError(_("Only Competency Administrators can approve competency dictionary entries."))
         for rec in self:
+            if rec.create_uid == self.env.user and not self.env.su:
+                raise UserError(_("Segregation of duties: you cannot approve a competency entry you created."))
             root_id = rec.parent_competency_id.id if rec.parent_competency_id else rec.id
             old_versions = self.with_context(active_test=False).search([
                 ('id', '!=', rec.id),

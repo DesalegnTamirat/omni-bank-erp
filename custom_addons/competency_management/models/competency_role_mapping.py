@@ -226,6 +226,8 @@ class CompetencyRoleMapping(models.Model):
         if not self.env.user.has_group('competency_management.group_competency_admin') and not self.env.su:
             raise UserError(_("Only Competency Administrators can approve role-competency mappings."))
         for rec in self:
+            if rec.create_uid == self.env.user and not self.env.su:
+                raise UserError(_("Segregation of duties: you cannot approve a role-competency mapping you created."))
             prior_approved = self.search([
                 ('job_position_id', '=', rec.job_position_id.id),
                 ('state', '=', 'approved'),
@@ -358,6 +360,13 @@ class CompetencyRoleMapping(models.Model):
             return 'v%s.%s' % (major, int(minor) + 1)
         except Exception:
             return 'v1.1'
+
+    def unlink(self):
+        if not self.env.su:
+            for rec in self:
+                if rec.state != 'draft':
+                    raise UserError(_("Only draft role-competency mappings can be deleted (archive instead)."))
+        return super().unlink()
 
 
 class CompetencyRoleMappingLine(models.Model):

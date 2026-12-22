@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
+import logging
 from odoo import models, api
 from odoo.fields import Domain
+
+_logger = logging.getLogger(__name__)
 
 
 class EdsHrCompat(models.AbstractModel):
@@ -501,8 +504,8 @@ class EdsHrCompat(models.AbstractModel):
                           AND e.id IN ({union_sql})
                         ON CONFLICT DO NOTHING;
                     """, (lm_gid,))
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.warning("Failed to sync EDS line manager role assignments: %s", exc)
 
     @api.model
     def ensure_line_manager_role(self, targets):

@@ -592,6 +592,8 @@ class EdsSponsorship(models.Model):
     def action_approve(self):
         for rec in self:
             rec._require_group('group_eds_chief')
+            if rec.create_uid == self.env.user and not self.env.su:
+                raise UserError(_('Segregation of duties: you cannot approve a sponsorship you created.'))
             if rec.state != 'pending_chief':
                 raise UserError(_("Only sponsorships pending Chief approval can be given final approval."))
             if not rec.bond_start_date or not rec.bond_end_date:
