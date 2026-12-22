@@ -258,7 +258,7 @@ class KmsLmsMobileApiController(http.Controller):
                 'disclaimer_text': exam.disclaimer_text or '',
                 'instructions_html': exam.instructions_html or '',
                 'duration_minutes': exam.time_limit_minutes,
-                'pass_score': exam.passing_score_percentage,
+                'pass_score': 0.0 if (exam.is_section_quiz or exam.assessment_role == 'pre') else exam.passing_score_percentage,
                 'max_attempts': 1 if exam.assessment_role == 'pre' else exam.max_attempts,
                 'enforce_integrity_controls': exam.enforce_integrity_controls,
                 'require_fullscreen': exam.require_fullscreen,

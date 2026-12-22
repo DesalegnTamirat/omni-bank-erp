@@ -166,7 +166,21 @@ class LmsCourse(models.Model):
         default=-1,
         help='-1 uses Certificate Template / Organization default; 0 = Lifetime certificate.'
     )
-    refresher_course_id = fields.Many2one('lms.course', string='Recertification / Refresher Course')
+    recertification_enabled = fields.Boolean(
+        string='Recertification After Expiry',
+        default=True,
+        help='Course Recertification always re-enrolls learners into this course itself after course/certificate expiry.'
+    )
+    refresher_mode = fields.Selection([
+        ('self', 'The Course Itself'),
+        ('other', 'Another Assigned Course'),
+    ], string='Course Refresher Option', default='self', required=True,
+       help='Choose whether Course Refresher launches this course itself or another assigned refresher course.')
+    refresher_course_id = fields.Many2one(
+        'lms.course',
+        string='Assigned Refresher Course',
+        help='Target course when Course Refresher Option is set to Another Assigned Course (or self).'
+    )
 
     is_mandatory = fields.Boolean(
         string='Mandatory Course',
@@ -389,11 +403,21 @@ class LmsCourse(models.Model):
             if rec.feedback_low_rating_threshold < 1.0 or rec.feedback_low_rating_threshold > 5.0:
                 raise ValidationError(_("Validation Error: Low-Rating Quality Flag Threshold must be between 1.0 and 5.0."))
 
-    @api.constrains('refresher_course_id')
-    def _check_refresher_course_self(self):
+    @api.onchange('refresher_mode')
+    def _onchange_refresher_mode(self):
         for rec in self:
-            if rec.refresher_course_id and rec.refresher_course_id.id == rec.id:
-                raise ValidationError(_("Validation Error: A course cannot reference itself as its Refresher Course."))
+            if rec.refresher_mode == 'self':
+                rec.refresher_course_id = False
+
+    def _get_refresher_target_course(self):
+        """Return target course for Course Refresher: either the course itself or another assigned course."""
+        self.ensure_one()
+        if self.refresher_mode == 'other':
+            return self.refresher_course_id
+        # Backward compatibility for pre-existing courses with another course assigned
+        if self.refresher_course_id and self.refresher_course_id.id != self.id:
+            return self.refresher_course_id
+        return self
 
     def _compute_assessment_count(self):
         for rec in self:
@@ -415,6 +439,8 @@ class LmsCourse(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
+        if vals.get('refresher_mode') == 'self' and 'refresher_course_id' not in vals:
+            vals = dict(vals, refresher_course_id=False)
         if not self.env.su and not self.env.context.get('lms_course_workflow'):
             always_editable_scope = {
                 'target_audience', 'target_department_ids', 'target_operating_unit_ids',
@@ -723,8 +749,12 @@ class LmsCourse(models.Model):
         emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
         if not emp:
             raise UserError(_("No active employee profile found for your user account."))
-        existing = self.env['lms.enrollment'].search([('course_id', '=', self.id), ('employee_id', '=', emp.id)], limit=1)
-        if existing:
+        existing = self.env['lms.enrollment'].search(
+            [('course_id', '=', self.id), ('employee_id', '=', emp.id)],
+            order='enrollment_date desc, id desc',
+            limit=1,
+        )
+        if existing and existing.state != 'completed':
             return {
                 'type': 'ir.actions.act_window',
                 'res_model': 'lms.enrollment',
@@ -747,6 +777,154 @@ class LmsCourse(models.Model):
             'view_mode': 'form',
             'target': 'current',
         }
+
+    def _create_or_get_followup_enrollment(self, employee, purpose='recertification', source_certificate=False, enroll_source='catalog'):
+        """Create or reuse an active enrollment on this course for recertification or refresher."""
+        self.ensure_one()
+        if self.state != 'published' or self.is_superseded:
+            raise UserError(_("Course '%s' must be published and active.") % self.name)
+        Enrollment = self.env['lms.enrollment'].sudo()
+        today = fields.Date.context_today(self)
+        active_enr = Enrollment.search([
+            ('course_id', '=', self.id),
+            ('employee_id', '=', employee.id),
+            ('state', 'in', ('enrolled', 'in_progress', 'pending_feedback', 'overdue')),
+        ], order='id desc', limit=1)
+        if active_enr:
+            if active_enr.deadline_date and active_enr.deadline_date < today:
+                active_enr._reset_expired_enrollment()
+                active_enr = False
+            elif purpose and active_enr.enrollment_purpose != purpose:
+                vals = {'enrollment_purpose': purpose}
+                if source_certificate:
+                    vals['source_certificate_id'] = source_certificate.id
+                active_enr.write(vals)
+        if not active_enr:
+            due_date = today + datetime.timedelta(days=self.deadline_days or 30)
+            active_enr = Enrollment.create({
+                'course_id': self.id,
+                'employee_id': employee.id,
+                'enrollment_date': today,
+                'deadline_date': due_date,
+                'state': 'enrolled',
+                'enroll_source': enroll_source,
+                'enrollment_purpose': purpose,
+                'source_certificate_id': source_certificate.id if source_certificate else False,
+            })
+            label = _('Course Recertification') if purpose == 'recertification' else _('Course Refresher')
+            self.sudo().message_post(
+                body=_("%s enrollment started for %s on '%s' (Due Date: %s).") % (
+                    label, employee.name, self.name, due_date
+                )
+            )
+        return active_enr
+
+    def _is_expired_for_employee(self, employee):
+        """Return (expired_cert, is_expired) checking issued certificates or expired enrollment."""
+        self.ensure_one()
+        today = fields.Date.context_today(self)
+        certs = self.env['lms.certificate.record'].sudo().search([
+            ('course_id', '=', self.id),
+            ('employee_id', '=', employee.id),
+            ('status', '!=', 'revoked'),
+        ], order='issue_date desc, id desc')
+        latest_cert = certs[:1]
+        if latest_cert and (latest_cert.status == 'expired' or (latest_cert.expiry_date and latest_cert.expiry_date < today)):
+            return latest_cert, True
+        expired_enr = self.env['lms.enrollment'].sudo().search([
+            ('course_id', '=', self.id),
+            ('employee_id', '=', employee.id),
+            ('deadline_date', '<', today),
+            ('state', '!=', 'completed'),
+        ], order='id desc', limit=1)
+        if expired_enr:
+            return latest_cert, True
+        return latest_cert, False
+
+    def action_course_recertification(self):
+        """Start Course Recertification on THIS course itself after course/certificate expiry."""
+        self.ensure_one()
+        if not self.recertification_enabled:
+            raise UserError(_("Recertification is not enabled on '%s'.") % self.name)
+        emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+        if emp:
+            latest_cert, is_expired = self._is_expired_for_employee(emp)
+            if is_expired:
+                enr = self._create_or_get_followup_enrollment(
+                    emp,
+                    purpose='recertification',
+                    source_certificate=latest_cert,
+                    enroll_source='catalog',
+                )
+                return enr.action_open_player_ui()
+
+        # If privileged manager triggers on the course itself, enroll any staff with expired certificates on this course
+        if self._is_catalog_privileged():
+            today = fields.Date.context_today(self)
+            expired_certs = self.env['lms.certificate.record'].sudo().search([
+                ('course_id', '=', self.id),
+                ('status', '!=', 'revoked'),
+                '|', ('status', '=', 'expired'), ('expiry_date', '<', today),
+            ])
+            enrolled_count = 0
+            seen_emps = set()
+            for cert in expired_certs:
+                if cert.employee_id.id in seen_emps:
+                    continue
+                seen_emps.add(cert.employee_id.id)
+                if cert.status != 'expired':
+                    cert.with_context(lms_cert_workflow=True).write({'status': 'expired'})
+                self._create_or_get_followup_enrollment(
+                    cert.employee_id,
+                    purpose='recertification',
+                    source_certificate=cert,
+                    enroll_source='manager',
+                )
+                enrolled_count += 1
+            if enrolled_count:
+                return {
+                    'type': 'ir.actions.client',
+                    'tag': 'display_notification',
+                    'params': {
+                        'title': _('Course Recertification Enrolled'),
+                        'message': _("%s employee(s) with expired certification were enrolled for recertification in '%s'.") % (
+                            enrolled_count, self.name
+                        ),
+                        'type': 'success',
+                        'sticky': False,
+                    },
+                }
+
+        raise UserError(_(
+            "Course Recertification is only available after the course or certificate has expired. "
+            "Use 'Course Refresher' if you want to refresh before expiry."
+        ))
+
+    def action_course_refresher(self):
+        """Start Course Refresher: can be the course itself OR another assigned refresher course."""
+        self.ensure_one()
+        emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+        if not emp:
+            raise UserError(_("No active employee profile found for your user account."))
+        target = self._get_refresher_target_course()
+        if not target:
+            raise UserError(_(
+                "Please select an Assigned Refresher Course for '%s', or switch Course Refresher Option to 'The Course Itself'."
+            ) % self.name)
+        if target.state != 'published' or target.is_superseded:
+            raise UserError(_("Assigned Refresher Course '%s' is not currently published and active.") % target.name)
+        latest_cert = self.env['lms.certificate.record'].sudo().search([
+            ('course_id', '=', self.id),
+            ('employee_id', '=', emp.id),
+            ('status', '!=', 'revoked'),
+        ], order='issue_date desc, id desc', limit=1)
+        enr = target._create_or_get_followup_enrollment(
+            emp,
+            purpose='refresher',
+            source_certificate=latest_cert,
+            enroll_source='catalog',
+        )
+        return enr.action_open_player_ui()
 
     def _auto_enroll_target_audience(self):
         """Evaluates target audience (company, department, role, branch, individual) and creates enrollments."""
@@ -800,8 +978,8 @@ class LmsCourse(models.Model):
             domain += ['|', ('name', 'ilike', search_text), ('course_code', 'ilike', search_text)]
         courses = self.search(domain, order='create_date desc')
         Enrollment = self.env['lms.enrollment'].sudo()
+        today = fields.Date.context_today(self)
         if emp:
-            today = fields.Date.context_today(self)
             expired_enrs = Enrollment.search([
                 ('employee_id', '=', emp.id),
                 ('deadline_date', '<', today),
@@ -809,7 +987,23 @@ class LmsCourse(models.Model):
             ])
             if expired_enrs:
                 expired_enrs._reset_expired_enrollment()
-        my_enrs = {e.course_id.id: e for e in Enrollment.search([('employee_id', '=', emp.id)])} if emp else {}
+        my_enrs = {}
+        if emp:
+            for e in Enrollment.search([('employee_id', '=', emp.id)], order='enrollment_date desc, id desc'):
+                cid = e.course_id.id
+                prev = my_enrs.get(cid)
+                if not prev:
+                    my_enrs[cid] = e
+                elif prev.state == 'completed' and e.state in ('enrolled', 'in_progress', 'pending_feedback', 'overdue'):
+                    my_enrs[cid] = e
+        my_certs = {}
+        if emp:
+            for cert in self.env['lms.certificate.record'].sudo().search([
+                ('employee_id', '=', emp.id),
+                ('status', '!=', 'revoked'),
+            ], order='issue_date desc, id desc'):
+                if cert.course_id.id not in my_certs:
+                    my_certs[cert.course_id.id] = cert
         lvl_labels = dict(self._fields['course_level'].selection)
         is_priv = self._is_catalog_privileged()
         role_path_cids = self._get_role_learning_path_course_ids(emp)
@@ -819,6 +1013,19 @@ class LmsCourse(models.Model):
             enr = my_enrs.get(c.id)
             if not is_priv and not enr and c.id not in role_path_cids and not c.is_employee_in_target_group(emp):
                 continue
+            cert = my_certs.get(c.id)
+            is_cert_expired = bool(cert and (cert.status == 'expired' or (cert.expiry_date and cert.expiry_date < today)))
+            has_active_enr = bool(enr and enr.state in ('enrolled', 'in_progress', 'pending_feedback', 'overdue'))
+            has_completed = bool((enr and enr.state == 'completed') or cert)
+            refresher_target = c._get_refresher_target_course()
+            can_recertify = bool(c.recertification_enabled and is_cert_expired and not (has_active_enr and enr.enrollment_purpose == 'recertification'))
+            can_refresh = bool(
+                has_completed
+                and refresher_target
+                and refresher_target.state == 'published'
+                and not refresher_target.is_superseded
+                and not (has_active_enr and enr.enrollment_purpose == 'refresher')
+            )
             course_cards.append({
                 'id': c.id,
                 'name': c.name,
@@ -836,6 +1043,7 @@ class LmsCourse(models.Model):
                 'chapters_count': len(c.lesson_ids),
                 'enrollment_id': enr.id if enr else False,
                 'enrollment_state': enr.state if enr else 'not_enrolled',
+                'enrollment_purpose': enr.enrollment_purpose if enr else 'standard',
                 'has_pending_disqualification': bool(enr and enr.sudo().attempt_ids.filtered(
                     lambda a: a.state == 'disqualified' and a.hr_decision == 'pending' and not a.reset_archived
                 )),
@@ -845,6 +1053,12 @@ class LmsCourse(models.Model):
                 'pre_score': round(enr.pre_assessment_score, 1) if enr else 0.0,
                 'post_score': round(enr.post_assessment_score, 1) if enr else 0.0,
                 'learning_gain': round(enr.learning_gain, 1) if enr else 0.0,
+                'certificate_id': cert.id if cert else False,
+                'certificate_status': cert.status if cert else False,
+                'can_recertify': can_recertify,
+                'can_refresh': can_refresh,
+                'refresher_mode': 'other' if (refresher_target and refresher_target.id != c.id) else 'self',
+                'refresher_course_name': refresher_target.name if refresher_target else c.name,
             })
 
         gamification = self.env['hr.employee'].get_gamification_leaderboard_data(period='month')
@@ -943,7 +1157,11 @@ class LmsCourse(models.Model):
         emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
         if not emp:
             raise UserError(_("No active employee profile found for your account."))
-        enr = self.env['lms.enrollment'].sudo().search([('course_id', '=', self.id), ('employee_id', '=', emp.id)], limit=1)
+        all_enrs = self.env['lms.enrollment'].sudo().search(
+            [('course_id', '=', self.id), ('employee_id', '=', emp.id)],
+            order='enrollment_date desc, id desc',
+        )
+        enr = all_enrs.filtered(lambda e: e.state != 'completed')[:1] or all_enrs[:1]
         if not enr:
             due = fields.Date.context_today(self) + datetime.timedelta(days=self.deadline_days or 30)
             enr = self.env['lms.enrollment'].sudo().create({
@@ -1128,8 +1346,10 @@ class LmsLesson(models.Model):
     lesson_type = fields.Selection([
         ('video', 'Internal Hosted Video (Protected)'),
         ('document', 'Reading / SOP Document Review'),
-        ('interactive', 'HTML5 Interactive Guide')
     ], string='Module Type', default='video', required=True)
+
+    def init(self):
+        self.env.cr.execute("UPDATE lms_lesson SET lesson_type = 'document' WHERE lesson_type = 'interactive'")
 
     duration_minutes = fields.Integer(string='Expected Duration (Minutes)', default=15, required=True)
 
@@ -1142,9 +1362,7 @@ class LmsLesson(models.Model):
         string='Linked Governed SOP / Manual',
         domain="[('state', '=', 'approved')]",
     )
-    interactive_file = fields.Binary(string='Upload HTML5 Guide (.html)', attachment=False)
-    interactive_filename = fields.Char(string='HTML5 File Name')
-    content_html = fields.Html(string='Lesson Body / Instructions')
+    content_html = fields.Html(string='Lesson Instructions')
 
     @api.constrains('document_id')
     def _check_document_approved(self):
@@ -1153,44 +1371,6 @@ class LmsLesson(models.Model):
                 raise ValidationError(_(
                     "Invalid Document Selection: '%s' is currently '%s'. Only Approved & Published documents can be linked to a course section."
                 ) % (rec.document_id.name, dict(rec.document_id._fields['state'].selection).get(rec.document_id.state, rec.document_id.state)))
-
-    @api.onchange('interactive_file')
-    def _onchange_interactive_file(self):
-        for rec in self:
-            if not rec.interactive_file:
-                continue
-            html_body = rec._decode_html_bytes(rec.interactive_file)
-            if html_body:
-                rec.content_html = html_body
-
-    @api.model
-    def _decode_html_bytes(self, b64_data):
-        import base64
-        import re
-        try:
-            raw = base64.b64decode(b64_data).decode('utf-8', errors='replace')
-        except Exception:
-            return ''
-        m = re.search(r'<body[^>]*>(.*?)</body>', raw, flags=re.IGNORECASE | re.DOTALL)
-        return m.group(1).strip() if m else raw.strip()
-
-    def _resolve_interactive_html(self):
-        import re
-        self.ensure_one()
-        html = self.content_html or ''
-        if 'o_file_box' in html and 'text/html' in html:
-            m = re.search(r'data-attachment-id=["\'](\d+)["\']', html)
-            if m:
-                att = self.env['ir.attachment'].sudo().browse(int(m.group(1))).exists()
-                if att and att.datas:
-                    decoded = self._decode_html_bytes(att.datas)
-                    if decoded:
-                        return decoded
-        if (not html or html == '<p><br></p>') and self.interactive_file:
-            decoded = self._decode_html_bytes(self.interactive_file)
-            if decoded:
-                return decoded
-        return html
 
     can_skip = fields.Boolean(
         string='Allow Fast-Forward / Skip',
@@ -1261,7 +1441,7 @@ class LmsEnrollment(models.Model):
     _name = 'lms.enrollment'
     _description = 'Employee Course Enrollment & Progress'
     _inherit = ['mail.thread', 'mail.activity.mixin']
-    _order = 'enrollment_date desc'
+    _order = 'enrollment_date desc, id desc'
 
     company_id = fields.Many2one('res.company', related='course_id.company_id', store=True, index=True)
     course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade', index=True)
@@ -1276,6 +1456,14 @@ class LmsEnrollment(models.Model):
         ('eds', 'Employee Development System (EDS)'),
         ('manager', 'HR / Direct Assignment'),
     ], string='Enrollment Source', default='catalog', tracking=True)
+    enrollment_purpose = fields.Selection([
+        ('standard', 'Standard Enrollment'),
+        ('recertification', 'Course Recertification'),
+        ('refresher', 'Course Refresher'),
+    ], string='Enrollment Type', default='standard', tracking=True, index=True)
+    source_certificate_id = fields.Many2one('lms.certificate.record', string='Source Certificate', ondelete='set null')
+    can_recertify = fields.Boolean(compute='_compute_recert_refresher_flags')
+    can_refresh = fields.Boolean(compute='_compute_recert_refresher_flags')
     is_mandatory_assignment = fields.Boolean(string='Mandatory Assignment (EDS/Policy)', default=False)
 
     enrollment_date = fields.Date(string='Enrolled On', default=fields.Date.context_today)
@@ -1433,6 +1621,69 @@ class LmsEnrollment(models.Model):
     attempt_ids = fields.One2many('lms.assessment.attempt', 'enrollment_id', string='Assessment Attempts')
     course_assessment_ids = fields.One2many(related='course_id.assessment_ids', readonly=True, string='Course Assessments')
     current_video_asset_id = fields.Many2one('lms.video.asset', related='current_lesson_id.video_asset_id', readonly=True)
+
+    @api.depends('state', 'deadline_date', 'course_id.recertification_enabled', 'course_id.refresher_mode', 'course_id.refresher_course_id', 'employee_id')
+    def _compute_recert_refresher_flags(self):
+        today = fields.Date.context_today(self)
+        Cert = self.env['lms.certificate.record'].sudo()
+        for rec in self:
+            cert = False
+            if rec.course_id and rec.employee_id:
+                cert = Cert.search([
+                    ('course_id', '=', rec.course_id.id),
+                    ('employee_id', '=', rec.employee_id.id),
+                    ('status', '!=', 'revoked'),
+                ], order='issue_date desc, id desc', limit=1)
+            is_cert_expired = bool(cert and (cert.status == 'expired' or (cert.expiry_date and cert.expiry_date < today)))
+            is_enr_expired = bool(rec.deadline_date and rec.deadline_date < today and rec.state != 'completed')
+            rec.can_recertify = bool(rec.course_id.recertification_enabled and (is_cert_expired or is_enr_expired))
+            target = rec.course_id._get_refresher_target_course() if rec.course_id else False
+            rec.can_refresh = bool(
+                (rec.state == 'completed' or cert)
+                and target
+                and target.state == 'published'
+                and not target.is_superseded
+            )
+
+    def action_course_recertification(self):
+        """Start Course Recertification for this enrollment on its course itself after expiry."""
+        self.ensure_one()
+        if not self.course_id.recertification_enabled:
+            raise UserError(_("Recertification is not enabled on '%s'.") % self.course_id.name)
+        latest_cert, is_expired = self.course_id._is_expired_for_employee(self.employee_id)
+        if not is_expired:
+            raise UserError(_(
+                "Course Recertification is only available after the course or certificate has expired. "
+                "Use 'Course Refresher' if you want to refresh before expiry."
+            ))
+        enr = self.course_id._create_or_get_followup_enrollment(
+            self.employee_id,
+            purpose='recertification',
+            source_certificate=latest_cert,
+            enroll_source=self.enroll_source or 'catalog',
+        )
+        return enr.action_open_player_ui()
+
+    def action_course_refresher(self):
+        """Start Course Refresher for this enrollment (course itself or another assigned course)."""
+        self.ensure_one()
+        target = self.course_id._get_refresher_target_course()
+        if not target:
+            raise UserError(_(
+                "Please select an Assigned Refresher Course for '%s', or switch Course Refresher Option to 'The Course Itself'."
+            ) % self.course_id.name)
+        latest_cert = self.env['lms.certificate.record'].sudo().search([
+            ('course_id', '=', self.course_id.id),
+            ('employee_id', '=', self.employee_id.id),
+            ('status', '!=', 'revoked'),
+        ], order='issue_date desc, id desc', limit=1)
+        enr = target._create_or_get_followup_enrollment(
+            self.employee_id,
+            purpose='refresher',
+            source_certificate=latest_cert,
+            enroll_source=self.enroll_source or 'catalog',
+        )
+        return enr.action_open_player_ui()
 
     def _check_learning_path_prerequisite(self):
         """Enforce FR-LMS-002 strict learning path ordering before starting/completing a course."""
@@ -1908,7 +2159,7 @@ class LmsEnrollment(models.Model):
                 'document_id': lesson_s.document_id.id if lesson_s.document_id else False,
                 'document_name': lesson_s.document_id.name if lesson_s.document_id else '',
                 'document_can_download': bool(lesson_s.document_id and lesson_s.document_id._check_document_access(check_download=True)[0]),
-                'content_html': lesson_s._resolve_interactive_html(),
+                'content_html': lesson_s.content_html or '',
                 'pre_quiz': {
                     'id': chap_pre.id,
                     'name': chap_pre.name,
@@ -1966,6 +2217,13 @@ class LmsEnrollment(models.Model):
         } for a in all_assessments]
 
         cert = self.env['lms.certificate.record'].sudo().search([('enrollment_id', '=', self.id)], limit=1)
+        if not cert and self.employee_id and self.course_id:
+            cert = self.env['lms.certificate.record'].sudo().search([
+                ('employee_id', '=', self.employee_id.id),
+                ('course_id', '=', self.course_id.id),
+                ('status', '!=', 'revoked'),
+            ], order='issue_date desc, id desc', limit=1)
+        refresher_target = course._get_refresher_target_course()
         all_post_passed = all(a._is_passed_for_enrollment(self) for a in all_assessments.filtered(lambda a: a.assessment_role == 'post')) if all_assessments.filtered(lambda a: a.assessment_role == 'post') else True
         all_lessons_done = len(completed_ids) >= len(ordered_lessons) if ordered_lessons else True
 
@@ -1989,6 +2247,7 @@ class LmsEnrollment(models.Model):
 
         return {
             'enrollment_id': self.id,
+            'enrollment_purpose': self.enrollment_purpose or 'standard',
             'state': self.state,
             'progress_percentage': round(self.progress_percentage or 0.0, 1),
             'pre_score': round(self.pre_assessment_score or 0.0, 1),
@@ -2001,6 +2260,11 @@ class LmsEnrollment(models.Model):
             'ready_for_feedback': bool(all_post_passed and all_lessons_done and not self.feedback_submitted),
             'certificate_id': cert.id if cert else False,
             'certificate_serial': cert.certificate_number if cert else '',
+            'certificate_status': cert.status if cert else '',
+            'can_recertify': self.can_recertify,
+            'can_refresh': self.can_refresh,
+            'refresher_mode': 'other' if (refresher_target and refresher_target.id != course.id) else 'self',
+            'refresher_course_name': refresher_target.name if refresher_target else course.name,
             'course': {
                 'id': course.id,
                 'name': course.name,

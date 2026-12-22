@@ -35,8 +35,9 @@
                     <t t-set="d" t-value="cert._get_certificate_render_data()"/>
                     <t t-set="p_color" t-value="d['primary_color']"/>
                     <t t-set="s_color" t-value="d['secondary_color']"/>
-                    <div class="page" style="position: relative; width: 100%; height: 261mm; overflow: hidden; margin: 0; padding: 0; background-color: #FFFFFF; font-family: 'Segoe UI', 'DejaVu Sans', 'Helvetica Neue', Arial, sans-serif; color: #3D1618; box-sizing: border-box;">
+                    <div class="page" style="position: relative; width: 100%; height: 261mm; overflow: hidden; margin: 0; padding: 0; background-color: #FFFFFF; font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif !important; color: #3D1618; box-sizing: border-box;">
                         <style>
+                            <t t-out="cert.get_barlow_font_faces()"/>
                             @page {
                                 size: A4 landscape;
                                 margin: 0mm;
@@ -46,6 +47,7 @@
                                 padding: 0 !important;
                                 width: 100% !important;
                                 background: #FFFFFF;
+                                font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif !important;
                             }
                         </style>
 
@@ -128,91 +130,95 @@
                         <div style="position: absolute; bottom: 15.2mm; left: 122mm; right: 74mm; border-top: 1px solid #7E5B5C; z-index: 2;"/>
 
                         <!-- Main Certificate Content -->
-                        <div style="position: relative; z-index: 4; padding: 18mm 40mm 16mm 40mm; text-align: center;">
+                        <div style="position: relative; z-index: 4; padding: 13mm 22mm 8mm 22mm; text-align: center; font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif;">
                             <!-- Top-Center Official Bunna Bank Logo (PNG includes Emblem, Amharic & English Title) -->
                             <div style="text-align: center;">
                                 <t t-if="d['custom_header_logo']">
-                                    <img t-att-src="image_data_uri(d['custom_header_logo'])" style="max-height: 88px; max-width: 260px; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
+                                    <img t-att-src="image_data_uri(d['custom_header_logo'])" style="max-height: 96px; max-width: 280px; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
                                 </t>
                                 <t t-elif="d['header_logo']">
-                                    <img t-att-src="image_data_uri(d['header_logo'])" style="max-height: 92px; width: auto; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
+                                    <img t-att-src="image_data_uri(d['header_logo'])" style="max-height: 100px; width: auto; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
                                 </t>
                                 <t t-else="">
-                                    <img t-if="d['emblem_logo']" t-att-src="image_data_uri(d['emblem_logo'])" style="height: 56px; width: 56px; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
-                                    <div style="font-size: 14px; font-weight: 800; letter-spacing: 0.7px; color: #2B1718; line-height: 1.15; margin-top: 2px;">
+                                    <img t-if="d['emblem_logo']" t-att-src="image_data_uri(d['emblem_logo'])" style="height: 64px; width: 64px; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
+                                    <div style="font-size: 20px; font-weight: bold; letter-spacing: 0.7px; color: #2B1718; line-height: 1.15; margin-top: 2px;">
                                         BUNNA BANK
                                     </div>
                                 </t>
                             </div>
 
                             <!-- Title -->
-                            <div t-attf-style="font-size: 46px; font-weight: 800; letter-spacing: 0.8px; line-height: 1.15; margin-top: 7mm; color: {{p_color}};">
+                            <div t-attf-style="font-size: 56px; font-weight: bold; letter-spacing: 0.8px; line-height: 1.12; margin-top: 5mm; color: {{p_color}};">
                                 <t t-esc="d['full_title']"/>
                             </div>
 
                             <!-- Presentation Subtitle -->
-                            <div style="font-size: 18px; color: #3D1618; margin-top: 6mm; font-weight: 500; letter-spacing: 0.8px; text-transform: uppercase;">
+                            <div style="font-size: 22px; color: #3D1618; margin-top: 5mm; font-weight: 500; letter-spacing: 0.8px; text-transform: uppercase;">
                                 <t t-esc="d['subtitle']"/>
                             </div>
 
                             <!-- Recipient Name & Horizontal Maroon Line -->
-                            <div style="margin: 10mm auto 0 auto; width: 62%;">
-                                <div style="font-size: 30px; font-weight: 700; line-height: 1.22; color: #3D1618; padding-bottom: 6px; letter-spacing: 0.4px;">
+                            <div style="margin: 8mm auto 0 auto; width: 74%;">
+                                <div style="font-size: 46px; font-weight: bold; line-height: 1.16; color: #3D1618; padding-bottom: 6px; letter-spacing: 0.4px;">
                                     <t t-esc="cert.sudo().employee_id.name"/>
                                 </div>
                                 <div style="border-bottom: 1.5px solid #7E5B5C; width: 100%; margin: 0 auto;"/>
                             </div>
 
                             <!-- Recognition Body Lines -->
-                            <div style="font-size: 20px; color: #3D1618; max-width: 82%; margin: 8mm auto 0 auto; line-height: 1.58; font-weight: 400;">
+                            <div style="font-size: 26px; color: #3D1618; max-width: 94%; margin: 8mm auto 0 auto; line-height: 1.55; font-weight: normal;">
                                 <div><t t-esc="d['completion_phrase']"/></div>
-                                <div><t t-esc="d['course_line']"/></div>
+                                <div style="font-size: 29px; font-weight: bold; margin: 3px 0;"><t t-esc="d['course_line']"/></div>
                                 <div t-if="d['offered_line']"><t t-esc="d['offered_line']"/></div>
                                 <div t-if="d['date_line']"><t t-esc="d['date_line']"/></div>
-                                <div t-if="d['body_text']" style="font-size: 15px; color: #4E2A2C; margin-top: 6px; line-height: 1.44;">
+                                <div t-if="d['body_text']" style="font-size: 21px; color: #4E2A2C; margin-top: 8px; line-height: 1.45;">
                                     <t t-esc="d['body_text']"/>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- Signatories & Optional Official Stamp (Borderless Flex-Free Inline Blocks, Top-Aligned Lines) -->
-                        <div style="position: absolute; bottom: 21mm; left: 72mm; right: 72mm; z-index: 4; text-align: center; font-size: 0;">
-                            <!-- Signatory 1 (Left) -->
-                            <div style="display: inline-block; width: 41%; vertical-align: top; text-align: center; padding: 0 8px; box-sizing: border-box;">
-                                <div style="height: 82px; line-height: 82px; text-align: center; margin-bottom: 4px;">
-                                    <img t-if="d['sig1']['signature']" t-att-src="image_data_uri(d['sig1']['signature'])" style="height: 78px; width: auto; max-width: 240px; vertical-align: bottom; object-fit: contain;"/>
-                                </div>
-                                <div style="border-top: 1.3px solid #7E5B5C; width: 88%; margin: 0 auto 6px auto;"/>
-                                <div style="font-size: 15px; font-weight: 400; color: #3D1618; text-transform: uppercase; line-height: 1.25;">
-                                    <t t-esc="d['sig1']['name']"/>
-                                </div>
-                                <div style="font-size: 11px; font-weight: 800; color: #3D1618; text-transform: uppercase; line-height: 1.3; margin-top: 2px;">
-                                    <t t-esc="d['sig1']['title']"/>
-                                </div>
-                            </div>
+                        <!-- Signatories & Optional Official Stamp (Borderless Table Layout to Guarantee Side-by-Side Alignment) -->
+                        <div style="position: absolute; bottom: 22mm; left: 52mm; right: 44mm; z-index: 4; font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif;">
+                            <table border="0" cellpadding="0" cellspacing="0" style="width: 100%; table-layout: fixed; border-collapse: collapse; border: none !important; margin: 0;">
+                                <tr style="border: none !important;">
+                                    <!-- Signatory 1 (Left) -->
+                                    <td style="width: 41%; vertical-align: top; text-align: center; padding: 0 10px; border: none !important;">
+                                        <div style="height: 76px; line-height: 76px; text-align: center; margin-bottom: 4px;">
+                                            <img t-if="d['sig1']['signature']" t-att-src="image_data_uri(d['sig1']['signature'])" style="height: 72px; width: auto; max-width: 240px; vertical-align: bottom; object-fit: contain;"/>
+                                        </div>
+                                        <div style="border-top: 1.4px solid #7E5B5C; width: 90%; margin: 0 auto 6px auto;"/>
+                                        <div style="font-size: 19px; font-weight: bold; color: #3D1618; text-transform: uppercase; line-height: 1.25;">
+                                            <t t-esc="d['sig1']['name']"/>
+                                        </div>
+                                        <div style="font-size: 14px; font-weight: 500; color: #3D1618; text-transform: uppercase; line-height: 1.28; margin-top: 3px;">
+                                            <t t-esc="d['sig1']['title']"/>
+                                        </div>
+                                    </td>
 
-                            <!-- Optional Central Official Stamp -->
-                            <div style="display: inline-block; width: 18%; vertical-align: top; text-align: center; padding: 12px 4px 0 4px; box-sizing: border-box;">
-                                <img t-if="d['stamp']" t-att-src="image_data_uri(d['stamp'])" style="max-height: 82px; max-width: 92px; object-fit: contain;"/>
-                            </div>
+                                    <!-- Optional Central Official Stamp -->
+                                    <td style="width: 18%; vertical-align: middle; text-align: center; padding: 0 4px; border: none !important;">
+                                        <img t-if="d['stamp']" t-att-src="image_data_uri(d['stamp'])" style="max-height: 92px; max-width: 106px; object-fit: contain;"/>
+                                    </td>
 
-                            <!-- Signatory 2 (Right) -->
-                            <div style="display: inline-block; width: 41%; vertical-align: top; text-align: center; padding: 0 8px; box-sizing: border-box;">
-                                <div style="height: 82px; line-height: 82px; text-align: center; margin-bottom: 4px;">
-                                    <img t-if="d['sig2']['signature']" t-att-src="image_data_uri(d['sig2']['signature'])" style="height: 78px; width: auto; max-width: 240px; vertical-align: bottom; object-fit: contain;"/>
-                                </div>
-                                <div style="border-top: 1.3px solid #7E5B5C; width: 88%; margin: 0 auto 6px auto;"/>
-                                <div style="font-size: 15px; font-weight: 400; color: #3D1618; text-transform: uppercase; line-height: 1.25;">
-                                    <t t-esc="d['sig2']['name']"/>
-                                </div>
-                                <div style="font-size: 11px; font-weight: 800; color: #3D1618; text-transform: uppercase; line-height: 1.3; margin-top: 2px;">
-                                    <t t-esc="d['sig2']['title']"/>
-                                </div>
-                            </div>
+                                    <!-- Signatory 2 (Right) -->
+                                    <td style="width: 41%; vertical-align: top; text-align: center; padding: 0 10px; border: none !important;">
+                                        <div style="height: 76px; line-height: 76px; text-align: center; margin-bottom: 4px;">
+                                            <img t-if="d['sig2']['signature']" t-att-src="image_data_uri(d['sig2']['signature'])" style="height: 72px; width: auto; max-width: 240px; vertical-align: bottom; object-fit: contain;"/>
+                                        </div>
+                                        <div style="border-top: 1.4px solid #7E5B5C; width: 90%; margin: 0 auto 6px auto;"/>
+                                        <div style="font-size: 19px; font-weight: bold; color: #3D1618; text-transform: uppercase; line-height: 1.25;">
+                                            <t t-esc="d['sig2']['name']"/>
+                                        </div>
+                                        <div style="font-size: 14px; font-weight: 500; color: #3D1618; text-transform: uppercase; line-height: 1.28; margin-top: 3px;">
+                                            <t t-esc="d['sig2']['title']"/>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </table>
                         </div>
 
                         <!-- Discreet Verification Footer -->
-                        <div style="position: absolute; bottom: 8mm; left: 95mm; right: 95mm; z-index: 4; text-align: center; font-size: 9.5px; color: #8A6B6C;">
+                        <div style="position: absolute; bottom: 7mm; left: 50mm; right: 50mm; z-index: 4; text-align: center; font-size: 13.5px; color: #6E4F50; font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif;">
                             Serial: <strong><t t-esc="cert.certificate_number"/></strong>
                             &#160;|&#160; Verification: <strong><t t-esc="cert.verification_hash"/></strong>
                             <t t-if="cert.expiry_date">

@@ -457,8 +457,65 @@ class EdsHrCompat(models.AbstractModel):
                         )
                           AND name->>'en_US' IS DISTINCT FROM %s;
                     """, (label, xml_name, label))
+
+                # 4. Auto-grant group_eds_line_manager to active managers, coaches, and supervisors
+                self.env.cr.execute("""
+                    SELECT res_id FROM ir_model_data
+                    WHERE module = 'employee_development_system'
+                      AND name = 'group_eds_line_manager'
+                      AND model = 'res.groups'
+                    LIMIT 1;
+                """)
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    lm_gid = row[0]
+                    emp_id_queries = [
+                        "SELECT DISTINCT parent_id FROM hr_employee WHERE active IS TRUE AND parent_id IS NOT NULL",
+                    ]
+                    self.env.cr.execute("""
+                        SELECT table_name, column_name
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND (
+                              (table_name = 'operating_unit' AND column_name = 'manager_id')
+                              OR (table_name = 'hr_department' AND column_name = 'manager_id')
+                              OR (table_name = 'eds_workplace_assignment' AND column_name = 'mentor_id')
+                              OR (table_name = 'eds_internship_application' AND column_name = 'supervisor_id')
+                          );
+                    """)
+                    for tbl, col in self.env.cr.fetchall():
+                        emp_id_queries.append(
+                            f"SELECT DISTINCT {col} FROM {tbl} WHERE {col} IS NOT NULL"
+                        )
+                    union_sql = " UNION ".join(emp_id_queries)
+                    self.env.cr.execute(f"""
+                        INSERT INTO res_groups_users_rel (gid, uid)
+                        SELECT %s, u.id
+                        FROM res_users u
+                        JOIN hr_employee e ON e.user_id = u.id
+                        WHERE u.active IS TRUE
+                          AND e.active IS TRUE
+                          AND e.id IN ({union_sql})
+                        ON CONFLICT DO NOTHING;
+                    """, (lm_gid,))
         except Exception:
             pass
+
+    @api.model
+    def ensure_line_manager_role(self, targets):
+        """Automatically grant group_eds_line_manager to active users for the given employees/users."""
+        if not targets:
+            return
+        group = self.env.ref('employee_development_system.group_eds_line_manager', raise_if_not_found=False)
+        if not group:
+            return
+        users = self.env['res.users'].sudo()
+        if targets._name == 'res.users':
+            users = targets.sudo()
+        elif targets._name == 'hr.employee':
+            users = targets.sudo().mapped('user_id')
+        for user in users.filtered(lambda u: u.active and group not in u.group_ids):
+            user.sudo().write({'group_ids': [(4, group.id)]})
 
 
 class EdsActiveParentMixin(models.AbstractModel):

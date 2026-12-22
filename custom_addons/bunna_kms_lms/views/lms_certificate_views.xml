@@ -24,6 +24,8 @@
             <form string="Training Certificate" create="0">
                 <header>
                     <button name="action_print_certificate" string="Print Official Certificate (PDF)" type="object" class="oe_highlight" invisible="status == 'revoked'"/>
+                    <button name="action_course_recertification" string="Course Recertification" type="object" class="btn-warning" invisible="status != 'expired'" help="Re-enroll in this same course after expiry."/>
+                    <button name="action_course_refresher" string="Course Refresher" type="object" class="btn-info" invisible="status == 'revoked'" help="Launch refresher in this course itself or another assigned refresher course."/>
                     <button name="action_revoke_certificate" string="Revoke Certificate" type="object" class="btn-danger" invisible="status == 'revoked'" groups="bunna_kms_lms.group_kms_lms_manager"/>
                     <field name="status" widget="statusbar" statusbar_visible="valid,expiring_soon,expired,revoked"/>
                 </header>

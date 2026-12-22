@@ -24,15 +24,13 @@
                                    readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="video_asset_id" invisible="lesson_type != 'video'" required="lesson_type == 'video'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="document_id" domain="[('state', '=', 'approved')]" invisible="lesson_type != 'document'" required="lesson_type == 'document'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
-                            <field name="interactive_filename" invisible="1"/>
-                            <field name="interactive_file" filename="interactive_filename" invisible="lesson_type != 'interactive'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                         </group>
                     </group>
                     <div class="mt-3" invisible="lesson_type == 'video'">
-                        <h4 class="o_horizontal_separator mt-2 mb-2">HTML5 Interactive Guide / Lesson Instructions</h4>
+                        <h4 class="o_horizontal_separator mt-2 mb-2">Lesson Instructions</h4>
                         <field name="content_html" nolabel="1"
                                readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"
-                               placeholder="Type instructions here, or upload an .html file above to populate automatically..."/>
+                               placeholder="Type lesson instructions here..."/>
                     </div>
                 </sheet>
             </form>
@@ -75,6 +73,8 @@
                     <button name="action_publish_course" string="Publish &amp; Enroll Target Staff" type="object" class="oe_highlight" invisible="state != 'approved' and not (state == 'draft' and not reviewer_id)" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_self_enroll" string="Enroll / Start Course" type="object" class="btn-primary" invisible="state != 'published' or is_superseded"/>
                     <button name="action_open_course_player_ui" string="Open Course Player UI" type="object" class="btn-success" invisible="state != 'published' or is_superseded"/>
+                    <button name="action_course_recertification" string="Course Recertification" type="object" class="btn-warning" invisible="state != 'published' or is_superseded or not recertification_enabled" help="Recertify in this course itself after course/certificate expiry."/>
+                    <button name="action_course_refresher" string="Course Refresher" type="object" class="btn-info" invisible="state != 'published' or is_superseded" help="Launch refresher in this course itself or the assigned refresher course."/>
                     <button name="action_minor_correction_mode" string="Minor Correction (Preserve Progress)" type="object" class="btn-secondary" invisible="state != 'published' or minor_correction_active" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_supersede_and_create_version" string="Substantive Change (New Version)" type="object" class="btn-warning" invisible="state != 'published'" groups="bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_archive_course" string="Archive Course" type="object" invisible="state not in ('published', 'approved')" groups="bunna_kms_lms.group_kms_lms_manager"/>
@@ -102,7 +102,13 @@
                             <field name="reviewer_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)" options="{'no_create': True}"/>
                             <field name="certificate_template_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="certificate_validity_months" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
-                            <field name="refresher_course_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="recertification_enabled" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="refresher_mode" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="refresher_course_id"
+                                   invisible="refresher_mode != 'other'"
+                                   required="refresher_mode == 'other'"
+                                   domain="[('state', '=', 'published'), ('is_superseded', '=', False)]"
+                                   readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="is_mandatory" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="pre_assessment_required" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="delivery_type"/>
@@ -173,12 +179,10 @@
                                                 <field name="prerequisite_lesson_ids" widget="many2many_tags" domain="[('course_id', '=', parent.id), ('module_id', '=', module_id), ('id', '!=', id)]"/>
                                                 <field name="video_asset_id" invisible="lesson_type != 'video'"/>
                                                 <field name="document_id" domain="[('state', '=', 'approved')]" invisible="lesson_type != 'document'"/>
-                                                <field name="interactive_filename" invisible="1"/>
-                                                <field name="interactive_file" filename="interactive_filename" invisible="lesson_type != 'interactive'"/>
                                             </group>
                                         </group>
-                                        <group string="HTML5 Interactive Guide / Lesson Instructions">
-                                            <field name="content_html" nolabel="1" placeholder="Enter rich HTML content, step-by-step interactive guide, instructions, tables, or callouts..."/>
+                                        <group string="Lesson Instructions" invisible="lesson_type == 'video'">
+                                            <field name="content_html" nolabel="1" placeholder="Enter lesson instructions or notes..."/>
                                         </group>
                                     </sheet>
                                 </form>
@@ -277,8 +281,8 @@
                                     <field name="name"/>
                                     <field name="assessment_role"/>
                                     <field name="time_limit_minutes"/>
-                                    <field name="passing_score_percentage"/>
-                                    <field name="max_attempts"/>
+                                    <field name="passing_score_percentage" invisible="assessment_role == 'pre'"/>
+                                    <field name="max_attempts" invisible="assessment_role == 'pre'"/>
                                     <field name="sample_size"/>
                                 </list>
                             </field>
@@ -348,6 +352,7 @@
                 <field name="operating_unit_id"/>
                 <field name="job_id"/>
                 <field name="enroll_source"/>
+                <field name="enrollment_purpose" optional="show"/>
                 <field name="enrollment_date"/>
                 <field name="deadline_date"/>
                 <field name="pre_assessment_score"/>
@@ -370,9 +375,13 @@
                     <button name="action_start_course" string="Start / Resume Course" type="object" class="btn-secondary" invisible="state in ('pending_feedback', 'completed', 'disqualified')"/>
                     <button name="action_complete_current_lesson" string="Complete Current Chapter" type="object" class="btn-success" invisible="state != 'in_progress'"/>
                     <button name="action_open_feedback_form" string="Submit Course Reaction / Feedback" type="object" class="btn-warning" invisible="state != 'pending_feedback'"/>
+                    <button name="action_course_recertification" string="Course Recertification" type="object" class="btn-warning" invisible="not can_recertify"/>
+                    <button name="action_course_refresher" string="Course Refresher" type="object" class="btn-info" invisible="not can_refresh"/>
                     <field name="state" widget="statusbar" statusbar_visible="enrolled,in_progress,pending_feedback,completed,overdue,disqualified"/>
                 </header>
                 <sheet>
+                    <field name="can_recertify" invisible="1"/>
+                    <field name="can_refresh" invisible="1"/>
                     <div class="alert alert-danger mb-2" role="alert" invisible="state != 'disqualified'">
                         <strong>Disqualified Course:</strong> HR confirmed an integrity disqualification on this enrollment. Course continuation is locked.
                     </div>
@@ -385,6 +394,8 @@
                     </div>
                     <group>
                         <group string="Progress &amp; Compliance">
+                            <field name="enrollment_purpose" readonly="1"/>
+                            <field name="source_certificate_id" readonly="1" invisible="not source_certificate_id"/>
                             <field name="enrollment_date" readonly="1"/>
                             <field name="ongoing_date" readonly="1"/>
                             <field name="deadline_date" readonly="1"/>
@@ -449,6 +460,7 @@
                 <field name="gender"/>
                 <field name="course_level"/>
                 <field name="enroll_source"/>
+                <field name="enrollment_purpose" optional="show"/>
                 <field name="learning_outcome_status"/>
                 <filter string="Active / Assigned (Not Completed)" name="active_assigned" domain="[('state', 'in', ('enrolled', 'in_progress', 'overdue', 'pending_feedback'))]"/>
                 <filter string="Improved (Post &gt; Pre)" name="outcome_improved" domain="[('learning_outcome_status', '=', 'improved')]"/>

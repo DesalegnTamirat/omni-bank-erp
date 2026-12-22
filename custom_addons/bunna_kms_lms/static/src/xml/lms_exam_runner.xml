@@ -15,8 +15,8 @@
                         <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3 py-3 px-4">
                             <div>
                                 <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                                    <span t-attf-class="badge #{state.data.assessment_role === 'pre' ? 'bg-info text-dark' : 'bg-primary'}">
-                                        <t t-esc="state.data.assessment_role === 'pre' ? 'Pre-Assessment (Baseline)' : 'Post-Assessment'"/>
+                                    <span t-attf-class="badge #{state.data.assessment_role === 'pre' ? 'bg-info text-dark' : (state.data.is_section_quiz ? 'bg-secondary' : 'bg-primary')}">
+                                        <t t-esc="state.data.assessment_role === 'pre' ? 'Pre-Assessment (Baseline)' : (state.data.is_section_quiz ? 'Course / Section Quiz' : 'Post-Assessment')"/>
                                     </span>
                                     <span class="badge bg-light text-dark border" t-esc="state.data.course_name"/>
                                     <span t-if="state.data.prerequisite_lesson_name" class="badge bg-light text-secondary border" t-esc="state.data.prerequisite_lesson_name"/>
@@ -46,7 +46,12 @@
                                         t-if="state.data.state !== 'in_progress' or !state.data.integrity_acknowledged"
                                         class="btn btn-outline-secondary"
                                         t-on-click="() => this.backToCourse()">
-                                    <i class="fa fa-arrow-left me-1"/> Back to Course
+                                    <t t-if="state.data.is_section_quiz and state.data.state !== 'in_progress'">
+                                        <i class="fa fa-arrow-right me-1"/> Proceed to the Next Chapter
+                                    </t>
+                                    <t t-else="">
+                                        <i class="fa fa-arrow-left me-1"/> Proceed to Course
+                                    </t>
                                 </button>
                             </div>
                         </div>
@@ -62,7 +67,7 @@
                                 <span t-if="state.data.time_limit_minutes > 0" class="badge bg-light text-dark border">
                                     Time Limit: <t t-esc="state.data.time_limit_minutes"/> min
                                 </span>
-                                <span t-if="state.data.assessment_role === 'post'" class="badge bg-light text-dark border">
+                                <span t-if="state.data.assessment_role === 'post' and !state.data.is_section_quiz" class="badge bg-light text-dark border">
                                     Pass Mark: <t t-esc="state.data.passing_score_percentage"/>%
                                 </span>
                                 <span t-if="state.data.enforce_integrity_controls" class="badge bg-warning-subtle text-dark border border-warning">
@@ -224,6 +229,7 @@
                                     <div>
                                         <h4 class="fw-bold mb-1">
                                             <t t-if="state.data.assessment_role === 'pre'">Pre-Assessment Completed</t>
+                                            <t t-elif="state.data.is_section_quiz">Quiz Completed</t>
                                             <t t-elif="state.data.is_passed">Assessment Passed</t>
                                             <t t-else="">Assessment Submitted</t>
                                         </h4>
@@ -234,7 +240,7 @@
                                     </div>
                                     <div t-if="!state.data.hide_score" class="text-end">
                                         <div class="display-6 fw-bold text-primary"><t t-esc="state.data.score_percentage"/>%</div>
-                                        <div t-if="state.data.assessment_role === 'post'" class="small">
+                                        <div t-if="state.data.assessment_role === 'post' and !state.data.is_section_quiz" class="small">
                                             Pass Mark: <strong t-esc="state.data.passing_score_percentage"/>%
                                         </div>
                                     </div>
@@ -248,7 +254,7 @@
                                 <div t-if="state.data.post_fail_action === 'retake'" class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                                     <span>
                                         <strong>Attempt Not Passed:</strong> You scored <strong t-esc="state.data.score_percentage"/>% (Pass mark: <strong t-esc="state.data.passing_score_percentage"/>%).
-                                        You still have <strong t-esc="state.data.attempts_remaining"/> attempt(s) left. Take your time to review your answers below, then click <strong>Retake Assessment</strong> when ready.
+                                        You still have <strong t-esc="state.data.attempts_remaining"/> attempt(s) left. Click <strong>Retake Assessment</strong> when ready.
                                     </span>
                                     <button type="button" class="btn btn-sm btn-warning fw-semibold" t-att-disabled="state.busy" t-on-click="() => this.retakeAssessment()">
                                         <i class="fa fa-refresh me-1"/> Retake Assessment
@@ -285,14 +291,19 @@
                                             t-if="!state.data.post_fail_action"
                                             class="btn btn-primary"
                                             t-on-click="() => this.backToCourse()">
-                                        <i class="fa fa-arrow-left me-1"/> Return to Course
+                                        <t t-if="state.data.is_section_quiz">
+                                            <i class="fa fa-arrow-right me-1"/> Proceed to the Next Chapter
+                                        </t>
+                                        <t t-else="">
+                                            <i class="fa fa-arrow-left me-1"/> Return to Course
+                                        </t>
                                     </button>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- Read-Only Question Review -->
-                        <div class="card border-0 shadow-sm">
+                        <!-- Read-Only Question Review (hidden for Pre-Assessment and Course/Section Quiz) -->
+                        <div t-if="state.data.show_question_results" class="card border-0 shadow-sm">
                             <div class="card-header bg-white fw-bold py-2 px-4">Answer Review</div>
                             <div class="list-group list-group-flush">
                                 <t t-foreach="state.data.questions" t-as="rq" t-key="rq.answer_id">

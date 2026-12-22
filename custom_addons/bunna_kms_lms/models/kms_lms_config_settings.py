@@ -244,7 +244,6 @@ class KmsLmsConfig(models.Model):
             ('lms.certificate.template', 'signatory_1_signature'),
             ('lms.certificate.template', 'signatory_2_signature'),
             ('lms.course', 'thumbnail_image'),
-            ('lms.course.section', 'interactive_file'),
             ('lms.video.asset', 'video_file'),
             ('lms.video.rendition', 'video_file'),
         )

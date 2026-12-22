@@ -1,4 +1,32 @@
 /* Bunna Bank KMS & LMS Styling */
+@font-face {
+    font-family: 'Barlow';
+    src: url('/bunna_kms_lms/static/src/fonts/Barlow-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: 'Barlow';
+    src: url('/bunna_kms_lms/static/src/fonts/Barlow-Medium.ttf') format('truetype');
+    font-weight: 500;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: 'Barlow';
+    src: url('/bunna_kms_lms/static/src/fonts/Barlow-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: 'Barlow Medium';
+    src: url('/bunna_kms_lms/static/src/fonts/Barlow-Medium.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+}
+
 .o_kms_watermark_canvas {
     position: absolute;
     top: 0;
@@ -18,8 +46,8 @@
 }
 
 .o_lms_progress_bar_custom {
-    height: 18px;
-    font-size: 11px;
+    height: 20px;
+    font-size: 13px;
     font-weight: bold;
 }
 
@@ -34,6 +62,9 @@
     overflow-y: auto;
     overflow-x: hidden;
     background: #f8fafc;
+    font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif !important;
+    font-size: 16px;
+    line-height: 1.5;
 }
 
 .o_lms_hero_card {
@@ -64,6 +95,9 @@
     overflow-y: auto;
     overflow-x: hidden;
     background: #f8fafc;
+    font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif !important;
+    font-size: 16px;
+    line-height: 1.5;
 }
 
 .o_lms_sidebar {
@@ -77,6 +111,58 @@
     overflow-y: auto;
     overflow-x: hidden;
     background: #f8fafc;
+    font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif !important;
+    font-size: 16px;
+    line-height: 1.5;
+}
+
+.o_lms_exam_runner {
+    font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif !important;
+    font-size: 16px;
+    line-height: 1.5;
+}
+
+.o_lms_hub_root h1, .o_lms_hub_root h2, .o_lms_hub_root h3, .o_lms_hub_root h4, .o_lms_hub_root h5, .o_lms_hub_root h6,
+.o_lms_hub_root button, .o_lms_hub_root input, .o_lms_hub_root select, .o_lms_hub_root textarea,
+.o_lms_player_root h1, .o_lms_player_root h2, .o_lms_player_root h3, .o_lms_player_root h4, .o_lms_player_root h5, .o_lms_player_root h6,
+.o_lms_player_root button, .o_lms_player_root input, .o_lms_player_root select, .o_lms_player_root textarea,
+.o_kms_dashboard_root h1, .o_kms_dashboard_root h2, .o_kms_dashboard_root h3, .o_kms_dashboard_root h4, .o_kms_dashboard_root h5, .o_kms_dashboard_root h6,
+.o_kms_dashboard_root button, .o_kms_dashboard_root input, .o_kms_dashboard_root select, .o_kms_dashboard_root textarea,
+.o_lms_exam_runner h1, .o_lms_exam_runner h2, .o_lms_exam_runner h3, .o_lms_exam_runner h4, .o_lms_exam_runner h5, .o_lms_exam_runner h6,
+.o_lms_exam_runner button, .o_lms_exam_runner input, .o_lms_exam_runner select, .o_lms_exam_runner textarea {
+    font-family: 'Barlow', 'Barlow Medium', Arial, sans-serif;
+}
+
+.o_lms_hub_root .small,
+.o_lms_hub_root small,
+.o_lms_player_root .small,
+.o_lms_player_root small,
+.o_kms_dashboard_root .small,
+.o_kms_dashboard_root small,
+.o_lms_exam_runner .small,
+.o_lms_exam_runner small {
+    font-size: 14.5px !important;
+}
+
+.o_lms_hub_root .badge,
+.o_lms_player_root .badge,
+.o_kms_dashboard_root .badge,
+.o_lms_exam_runner .badge {
+    font-size: 13.5px;
+}
+
+.o_lms_hub_root .btn,
+.o_lms_player_root .btn,
+.o_kms_dashboard_root .btn,
+.o_lms_exam_runner .btn {
+    font-size: 15px;
+}
+
+.o_lms_hub_root .btn-sm,
+.o_lms_player_root .btn-sm,
+.o_kms_dashboard_root .btn-sm,
+.o_lms_exam_runner .btn-sm {
+    font-size: 14px;
 }
 
 .o_kms_hero_card {
@@ -93,19 +179,20 @@
 }
 
 .o_kms_hero_filters .o_kms_filter_label {
-    font-size: 0.72rem;
+    font-size: 0.82rem;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.8);
+    color: rgba(255, 255, 255, 0.85);
     margin: 0;
     letter-spacing: 0.3px;
     text-transform: uppercase;
-    line-height: 1.1;
+    line-height: 1.15;
 }
 
 .o_kms_hero_card .o_kms_hero_select,
 .o_kms_hero_card .o_kms_hero_date {
     width: auto !important;
-    height: 32px;
+    height: 36px;
+    font-size: 14px;
     background-color: #ffffff !important;
     color: #1f2937 !important;
     border: 1px solid rgba(255, 255, 255, 0.35) !important;

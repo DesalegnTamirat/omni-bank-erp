@@ -113,26 +113,26 @@
                                     <div class="position-relative overflow-hidden mb-3"
                                          t-attf-style="height: 170px; border-radius: 10px; background: #{c.thumbnail_url ? 'url(' + c.thumbnail_url + ') center/cover no-repeat' : 'linear-gradient(135deg, #541718 0%, #8b2628 60%, #b8860b 100%)'};">
                                         <div class="position-absolute top-0 start-0 p-2">
-                                            <span class="badge bg-white text-dark shadow-sm" style="font-size: 11px; border-radius: 6px;" t-esc="c.code"/>
+                                            <span class="badge bg-white text-dark shadow-sm" style="font-size: 12.5px; border-radius: 6px;" t-esc="c.code"/>
                                         </div>
                                         <div t-if="c.is_mandatory_assignment" class="position-absolute top-0 end-0 p-2">
-                                            <span class="badge bg-danger shadow-sm" style="font-size: 11px; border-radius: 6px;">EDS Mandatory</span>
+                                            <span class="badge bg-danger shadow-sm" style="font-size: 12.5px; border-radius: 6px;">EDS Mandatory</span>
                                         </div>
                                     </div>
                                     <div class="px-2 pb-2 d-flex flex-column flex-grow-1 justify-content-between">
                                         <div>
                                             <div class="d-flex align-items-center gap-2 mb-2">
                                                 <span class="d-inline-flex align-items-center justify-content-center border bg-light fw-bold"
-                                                      style="width: 24px; height: 24px; border-radius: 6px; font-size: 11px; color: #541718;">
+                                                      style="width: 26px; height: 26px; border-radius: 6px; font-size: 12.5px; color: #541718;">
                                                     B
                                                 </span>
-                                                <span class="text-muted text-truncate" style="font-size: 13px; font-weight: 500;" t-esc="c.category || 'Bunna Bank Academy'"/>
+                                                <span class="text-muted text-truncate" style="font-size: 14px; font-weight: 500;" t-esc="c.category || 'Bunna Bank Academy'"/>
                                             </div>
-                                            <h5 class="fw-bold mb-1" style="color: #1f2937; font-size: 16px; line-height: 1.35;" t-esc="c.name"/>
+                                            <h5 class="fw-bold mb-1" style="color: #1f2937; font-size: 17.5px; line-height: 1.35;" t-esc="c.name"/>
                                             <p t-if="c.short_description" class="text-muted mb-2"
-                                               style="font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"
+                                               style="font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"
                                                t-esc="c.short_description"/>
-                                            <div class="text-muted mb-3" style="font-size: 12.5px;">
+                                            <div class="text-muted mb-3" style="font-size: 13.5px;">
                                                 <span class="text-warning fw-bold">★</span>
                                                 <strong class="text-dark ms-1" t-esc="c.avg_rating"/>
                                                 <span> (<t t-esc="c.feedback_count"/>)</span>
@@ -146,22 +146,22 @@
                                         </div>
                                         <div>
                                             <div class="d-flex flex-wrap gap-2 mb-3">
-                                                <span class="badge fw-semibold px-2 py-1" style="background: #fef3c7; color: #92400e; border-radius: 6px; font-size: 11.5px;">
+                                                <span class="badge fw-semibold px-2 py-1" style="background: #fef3c7; color: #92400e; border-radius: 6px; font-size: 13px;">
                                                     <i class="fa fa-bolt me-1"/>+<t t-esc="c.xp"/> XP
                                                 </span>
-                                                <span t-if="c.enrollment_state === 'completed'" class="badge fw-semibold px-2 py-1" style="background: #dcfce7; color: #166534; border-radius: 6px; font-size: 11.5px;">
+                                                <span t-if="c.enrollment_state === 'completed'" class="badge fw-semibold px-2 py-1" style="background: #dcfce7; color: #166534; border-radius: 6px; font-size: 13px;">
                                                     Completed
                                                 </span>
-                                                <span t-elif="c.enrollment_state === 'disqualified'" class="badge fw-semibold px-2 py-1" style="background: #fee2e2; color: #991b1b; border-radius: 6px; font-size: 11.5px;">
+                                                <span t-elif="c.enrollment_state === 'disqualified'" class="badge fw-semibold px-2 py-1" style="background: #fee2e2; color: #991b1b; border-radius: 6px; font-size: 13px;">
                                                     Disqualified Course
                                                 </span>
-                                                <span t-elif="c.has_pending_disqualification" class="badge fw-semibold px-2 py-1" style="background: #fef9c3; color: #854d0e; border-radius: 6px; font-size: 11.5px;">
+                                                <span t-elif="c.has_pending_disqualification" class="badge fw-semibold px-2 py-1" style="background: #fef9c3; color: #854d0e; border-radius: 6px; font-size: 13px;">
                                                     Pending HR Review
                                                 </span>
-                                                <span t-elif="c.enrollment_state === 'in_progress'" class="badge fw-semibold px-2 py-1" style="background: #dbeafe; color: #1e40af; border-radius: 6px; font-size: 11.5px;">
+                                                <span t-elif="c.enrollment_state === 'in_progress'" class="badge fw-semibold px-2 py-1" style="background: #dbeafe; color: #1e40af; border-radius: 6px; font-size: 13px;">
                                                     In Progress
                                                 </span>
-                                                <span t-else="" class="badge fw-semibold px-2 py-1" style="background: #f1f5f9; color: #475569; border-radius: 6px; font-size: 11.5px;">
+                                                <span t-else="" class="badge fw-semibold px-2 py-1" style="background: #f1f5f9; color: #475569; border-radius: 6px; font-size: 13px;">
                                                     Not Taken
                                                 </span>
                                             </div>
@@ -178,13 +178,31 @@
                                                     type="button" class="btn btn-danger w-100 py-2" style="border-radius: 8px;" disabled="disabled">
                                                 <i class="fa fa-ban me-1"/> Disqualified Course
                                             </button>
-                                            <button t-else="" type="button" class="btn btn-primary w-100 py-2 fw-semibold" style="border-radius: 8px;"
-                                                    t-on-click="() => this.openCoursePlayer(c.id)">
-                                                <t t-if="c.enrollment_state === 'completed'">Review Course</t>
-                                                <t t-elif="c.enrollment_state === 'enrolled' and !c.has_pending_disqualification">Start Course</t>
-                                                <t t-elif="c.enrollment_id">Continue Learning</t>
-                                                <t t-else="">Start Course</t>
-                                            </button>
+                                            <t t-else="">
+                                                <button type="button" class="btn btn-primary w-100 py-2 fw-semibold" style="border-radius: 8px;"
+                                                        t-on-click="() => this.openCoursePlayer(c.id)">
+                                                    <t t-if="c.enrollment_state === 'completed'">Review Course</t>
+                                                    <t t-elif="c.enrollment_state === 'enrolled' and !c.has_pending_disqualification">Start Course</t>
+                                                    <t t-elif="c.enrollment_id">Continue Learning</t>
+                                                    <t t-else="">Start Course</t>
+                                                </button>
+                                                <div t-if="c.can_recertify or c.can_refresh" class="d-flex gap-2 mt-2">
+                                                    <button t-if="c.can_recertify" type="button"
+                                                            class="btn btn-warning btn-sm flex-fill fw-semibold"
+                                                            style="border-radius: 8px;"
+                                                            title="Recertify in this course itself after expiry"
+                                                            t-on-click="() => this.startRecertification(c.id)">
+                                                        <i class="fa fa-refresh me-1"/> Course Recertification
+                                                    </button>
+                                                    <button t-if="c.can_refresh" type="button"
+                                                            class="btn btn-outline-primary btn-sm flex-fill fw-semibold"
+                                                            style="border-radius: 8px;"
+                                                            t-att-title="c.refresher_mode === 'other' ? ('Open assigned refresher: ' + c.refresher_course_name) : 'Take refresher on this course itself'"
+                                                            t-on-click="() => this.startRefresher(c.id)">
+                                                        <i class="fa fa-repeat me-1"/> Course Refresher
+                                                    </button>
+                                                </div>
+                                            </t>
                                         </div>
                                     </div>
                                 </div>
@@ -452,6 +470,14 @@
                                 t-on-click="openCertificate">
                             <i class="fa fa-certificate me-1"/> Certificate (<t t-esc="state.data.certificate_serial"/>)
                         </button>
+                        <button t-if="state.data.can_recertify" type="button" class="btn btn-sm btn-outline-warning fw-semibold"
+                                t-on-click="startRecertification">
+                            <i class="fa fa-refresh me-1"/> Course Recertification
+                        </button>
+                        <button t-if="state.data.can_refresh" type="button" class="btn btn-sm btn-outline-info fw-semibold"
+                                t-on-click="startRefresher">
+                            <i class="fa fa-repeat me-1"/> Course Refresher
+                        </button>
                     </div>
                 </div>
 
@@ -483,7 +509,7 @@
                                                 <i t-else="" class="fa fa-play-circle"/>
                                                 <div>
                                                     <div class="small fw-semibold" t-esc="les.name"/>
-                                                    <div class="opacity-75" style="font-size:11px;">
+                                                    <div class="opacity-75" style="font-size:12.5px;">
                                                         <t t-esc="les.lesson_type"/> • <t t-esc="les.duration_minutes"/>m
                                                     </div>
                                                 </div>
@@ -502,7 +528,7 @@
                                         t-on-click="() => this.startAssessment(qz.id)">
                                     <span>
                                         <strong t-esc="qz.name"/>
-                                        <div style="font-size:11px;" class="text-muted">
+                                        <div style="font-size:12.5px;" class="text-muted">
                                             <t t-esc="qz.role === 'pre' ? 'Pre-Quiz' : 'Post-Quiz'"/> • <t t-esc="qz.chapter_name"/>
                                         </div>
                                     </span>

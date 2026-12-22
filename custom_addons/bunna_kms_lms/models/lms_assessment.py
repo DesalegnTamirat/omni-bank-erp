@@ -302,7 +302,8 @@ class LmsAssessment(models.Model):
     passing_score_percentage = fields.Float(
         string='Passing Mark (%)',
         default=lambda self: self.env.company.lms_default_pass_score or 75.0,
-        required=True
+        required=False,
+        help='Passing threshold for Post-Assessment only (not used on Pre-Assessment or Section Quizzes).',
     )
     max_attempts = fields.Integer(
         string='Maximum Allowed Attempts',
@@ -311,7 +312,7 @@ class LmsAssessment(models.Model):
         help='Upon exhausting attempts without passing, employee is flagged to Governance/HR.'
     )
 
-    randomize_questions = fields.Boolean(string='Randomize Questions from Course Bank', default=True)
+    randomize_questions = fields.Boolean(string='Randomize Questions from Course question Bank', default=True)
     question_pool_ids = fields.Many2many(
         'lms.question.pool', string='Specific Question Subset (Empty = All Course Questions)',
         domain="[('course_id', '=', course_id)]",
@@ -337,6 +338,21 @@ class LmsAssessment(models.Model):
     require_fullscreen = fields.Boolean(string='Require Fullscreen During Attempt', default=True)
 
     attempt_ids = fields.One2many('lms.assessment.attempt', 'assessment_id', string='Candidate Attempts')
+
+    @api.onchange('assessment_role', 'is_section_quiz')
+    def _onchange_assessment_role_passing_mark(self):
+        for rec in self:
+            if rec.assessment_role == 'pre' or rec.is_section_quiz:
+                rec.passing_score_percentage = 0.0
+            elif not rec.passing_score_percentage:
+                rec.passing_score_percentage = self.env.company.lms_default_pass_score or 75.0
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('assessment_role') == 'pre' or vals.get('is_section_quiz'):
+                vals['passing_score_percentage'] = 0.0
+        return super().create(vals_list)
 
     def _effective_question_pool(self):
         self.ensure_one()
@@ -570,7 +586,11 @@ class LmsAssessment(models.Model):
                     raise ValidationError(_(
                         "Locked Assessment: Course '%s' is '%s' and its assessment configuration cannot be modified directly.")
                         % (c.name, c.state))
-        return super().write(vals)
+        res = super().write(vals)
+        no_pass_recs = self.filtered(lambda r: (r.assessment_role == 'pre' or r.is_section_quiz) and r.passing_score_percentage != 0.0)
+        if no_pass_recs:
+            super(LmsAssessment, no_pass_recs).write({'passing_score_percentage': 0.0})
+        return res
 
     def unlink(self):
         if not self.env.su and not self.env.context.get('lms_course_workflow'):
@@ -595,6 +615,7 @@ class LmsAssessmentAttempt(models.Model):
     company_id = fields.Many2one('res.company', related='assessment_id.company_id', store=True, index=True)
     assessment_id = fields.Many2one('lms.assessment', string='Assessment', required=True, ondelete='cascade', index=True)
     assessment_role = fields.Selection(related='assessment_id.assessment_role', store=True)
+    is_section_quiz = fields.Boolean(related='assessment_id.is_section_quiz', readonly=True)
     prerequisite_lesson_id = fields.Many2one(related='assessment_id.prerequisite_lesson_id', readonly=True)
     enrollment_id = fields.Many2one('lms.enrollment', string='Enrollment Record', required=True, ondelete='cascade', index=True)
     employee_id = fields.Many2one('hr.employee', string='Candidate', required=True, index=True)
@@ -1075,7 +1096,12 @@ class LmsAssessmentAttempt(models.Model):
         if rec.state == 'in_progress' and rec.deadline_time:
             remaining_seconds = max(0, int((rec.deadline_time - fields.Datetime.now()).total_seconds()))
 
-        show_results = rec.state != 'in_progress'
+        hide_question_results = bool(rec.assessment_role == 'pre' or rec.assessment_id.is_section_quiz)
+        show_question_results = bool(
+            rec.state in ('graded', 'timed_out')
+            and not hide_question_results
+            and rec.is_passed
+        )
         hide_pre_score = rec.assessment_role == 'pre' and not rec.show_pre_score
 
         questions = []
@@ -1105,7 +1131,7 @@ class LmsAssessmentAttempt(models.Model):
                 'selected_option_ids': selected_ids,
                 'answered': bool(selected_ids),
             }
-            if show_results:
+            if show_question_results:
                 q_payload.update({
                     'candidate_answer_summary': ans.candidate_answer_summary or _('Not Answered'),
                     'correct_answer_summary': ans.correct_answer_summary or '',
@@ -1160,7 +1186,8 @@ class LmsAssessmentAttempt(models.Model):
             'instructions_html': '' if rec.assessment_id.is_section_quiz else (rec.instructions_html or ''),
             'time_limit_minutes': rec.assessment_id.time_limit_minutes or 0,
             'remaining_seconds': remaining_seconds,
-            'passing_score_percentage': rec.assessment_id.passing_score_percentage or 0.0,
+            'passing_score_percentage': 0.0 if hide_question_results else (rec.assessment_id.passing_score_percentage or 0.0),
+            'show_question_results': show_question_results,
             'show_pre_score': bool(rec.show_pre_score),
             'hide_score': hide_pre_score,
             'score_percentage': 0.0 if hide_pre_score else round(rec.score_percentage or 0.0, 2),
@@ -1243,6 +1270,7 @@ class LmsAttemptAnswer(models.Model):
 
     @api.depends(
         'attempt_id.state',
+        'attempt_id.is_passed',
         'question_id',
         'question_id.option_ids.is_correct',
         'question_id.option_ids.option_text',
@@ -1252,7 +1280,13 @@ class LmsAttemptAnswer(models.Model):
     )
     def _compute_answer_review(self):
         for rec in self:
-            if rec.attempt_id.state == 'in_progress' or not rec.question_id:
+            if (
+                rec.attempt_id.state == 'in_progress'
+                or not rec.question_id
+                or rec.attempt_id.assessment_role == 'pre'
+                or rec.attempt_id.assessment_id.is_section_quiz
+                or not rec.attempt_id.is_passed
+            ):
                 rec.candidate_answer_summary = False
                 rec.correct_answer_summary = False
                 rec.answer_status = False

@@ -66,8 +66,8 @@
                 <field name="course_id"/>
                 <field name="assessment_role"/>
                 <field name="time_limit_minutes"/>
-                <field name="passing_score_percentage"/>
-                <field name="max_attempts"/>
+                <field name="passing_score_percentage" invisible="assessment_role == 'pre'"/>
+                <field name="max_attempts" invisible="assessment_role == 'pre'"/>
                 <field name="sample_size"/>
             </list>
         </field>
@@ -84,6 +84,7 @@
                 <sheet>
                     <field name="course_state" invisible="1"/>
                     <field name="course_minor_correction" invisible="1"/>
+                    <field name="is_section_quiz" invisible="1"/>
                     <div class="oe_title">
                         <label for="name" string="Assessment Title"/>
                         <h1><field name="name" placeholder="e.g. AML/CFT Knowledge &amp; Regulatory Final Exam" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/></h1>
@@ -117,8 +118,8 @@
                                     <field name="attempt_number"/>
                                     <field name="start_time"/>
                                     <field name="submit_time"/>
-                                    <field name="score_percentage"/>
-                                    <field name="is_passed"/>
+                                    <field name="score_percentage" column_invisible="parent.assessment_role == 'pre'"/>
+                                    <field name="is_passed" column_invisible="parent.assessment_role == 'pre' or parent.is_section_quiz"/>
                                     <field name="violation_type"/>
                                     <field name="reinstated"/>
                                     <field name="state" widget="badge"/>
@@ -143,8 +144,8 @@
                 <field name="assessment_role"/>
                 <field name="prerequisite_lesson_id"/>
                 <field name="time_limit_minutes"/>
-                <field name="passing_score_percentage"/>
-                <field name="max_attempts"/>
+                <field name="passing_score_percentage" invisible="assessment_role == 'pre'"/>
+                <field name="max_attempts" invisible="assessment_role == 'pre'"/>
                 <field name="sample_size"/>
             </list>
         </field>
@@ -160,6 +161,7 @@
                     <button name="action_start_exam" string="Start Assessment (Gate Check)" type="object" class="oe_highlight"/>
                 </header>
                 <sheet>
+                    <field name="is_section_quiz" invisible="1"/>
                     <div class="oe_title">
                         <label for="name" string="Assessment Title"/>
                         <h1><field name="name" readonly="1"/></h1>
@@ -195,8 +197,8 @@
                                     <field name="attempt_number"/>
                                     <field name="start_time"/>
                                     <field name="submit_time"/>
-                                    <field name="score_percentage"/>
-                                    <field name="is_passed"/>
+                                    <field name="score_percentage" column_invisible="parent.assessment_role == 'pre'"/>
+                                    <field name="is_passed" column_invisible="parent.assessment_role == 'pre' or parent.is_section_quiz"/>
                                     <field name="violation_type"/>
                                     <field name="reinstated"/>
                                     <field name="state" widget="badge"/>
@@ -285,7 +287,8 @@
                 <header>
                     <button name="action_acknowledge_integrity" string="Acknowledge Rules &amp; Begin Assessment" type="object" class="oe_highlight" invisible="state != 'in_progress' or integrity_acknowledged or not enforce_integrity_controls"/>
                     <button name="action_submit_answers" string="Submit Exam &amp; Auto-Grade" type="object" class="btn-primary" invisible="state != 'in_progress' or (enforce_integrity_controls and not integrity_acknowledged)"/>
-                    <button name="action_back_to_course" string="Return to Course" type="object" class="btn-secondary" invisible="state == 'in_progress'"/>
+                    <button name="action_back_to_course" string="Return to Course" type="object" class="btn-secondary" invisible="state == 'in_progress' or is_section_quiz"/>
+                    <button name="action_back_to_course" string="Proceed to the Next Chapter" type="object" class="oe_highlight" invisible="state == 'in_progress' or not is_section_quiz"/>
                     <button name="action_submit_appeal" string="Submit Disqualification Explanation" type="object" class="btn-info" invisible="state != 'disqualified' or hr_decision != 'pending' or appeal_submitted"/>
                     <button name="action_reinstate_attempt" string="Reinstate Attempt (Unseen Questions)" type="object" class="btn-warning" invisible="state != 'disqualified' or hr_decision != 'pending'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_confirm_disqualification" string="Confirm Disqualification (Disqualified Course)" type="object" class="btn-danger" invisible="state != 'disqualified' or hr_decision != 'pending'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
@@ -294,6 +297,7 @@
                 <sheet>
                     <field name="enforce_integrity_controls" invisible="1"/>
                     <field name="assessment_role" invisible="1"/>
+                    <field name="is_section_quiz" invisible="1"/>
                     <field name="show_pre_score" invisible="1"/>
                     <field name="integrity_acknowledged" widget="lms_exam_guard"/>
                     <div class="alert alert-info mb-2" role="alert" invisible="assessment_role != 'pre'">
@@ -321,7 +325,7 @@
                         </group>
                         <group string="Results &amp; Learning Objectives">
                             <field name="score_percentage" readonly="1" invisible="assessment_role == 'pre' and not show_pre_score"/>
-                            <field name="is_passed" readonly="1" invisible="assessment_role == 'pre'"/>
+                            <field name="is_passed" readonly="1" invisible="assessment_role == 'pre' or is_section_quiz"/>
                             <field name="objective_breakdown" readonly="1" invisible="assessment_role == 'pre' and not show_pre_score"/>
                         </group>
                     </group>
@@ -344,17 +348,18 @@
                         </group>
                     </group>
                     <notebook class="o_kms_lms_notebook">
-                        <page string="Exam Questions &amp; Answers" name="questions" invisible="state == 'in_progress' and enforce_integrity_controls and not integrity_acknowledged">
+                        <page string="Exam Questions &amp; Answers" name="questions"
+                              invisible="(state == 'in_progress' and enforce_integrity_controls and not integrity_acknowledged) or (state != 'in_progress' and (assessment_role == 'pre' or is_section_quiz or not is_passed))">
                             <field name="answer_ids" readonly="state != 'in_progress'">
                                 <list string="Questions" create="0" delete="0" editable="bottom">
                                     <field name="question_id" readonly="1"/>
                                     <field name="question_type" readonly="1"/>
                                     <field name="selected_option_id" domain="[('question_id', '=', question_id)]" invisible="question_type == 'multi'" column_invisible="parent.state != 'in_progress'"/>
                                     <field name="selected_option_ids" widget="many2many_tags" domain="[('question_id', '=', question_id)]" invisible="question_type != 'multi'" column_invisible="parent.state != 'in_progress'"/>
-                                    <field name="candidate_answer_summary" readonly="1" column_invisible="parent.state == 'in_progress'"/>
-                                    <field name="answer_status" readonly="1" widget="badge" decoration-success="answer_status == 'correct'" decoration-danger="answer_status == 'wrong'" decoration-warning="answer_status == 'unanswered'" column_invisible="parent.state == 'in_progress'"/>
-                                    <field name="correct_answer_summary" readonly="1" column_invisible="parent.state == 'in_progress'"/>
-                                    <field name="answer_explanation" readonly="1" column_invisible="parent.state == 'in_progress'"/>
+                                    <field name="candidate_answer_summary" readonly="1" column_invisible="parent.state == 'in_progress' or parent.assessment_role == 'pre' or parent.is_section_quiz or not parent.is_passed"/>
+                                    <field name="answer_status" readonly="1" widget="badge" decoration-success="answer_status == 'correct'" decoration-danger="answer_status == 'wrong'" decoration-warning="answer_status == 'unanswered'" column_invisible="parent.state == 'in_progress' or parent.assessment_role == 'pre' or parent.is_section_quiz or not parent.is_passed"/>
+                                    <field name="correct_answer_summary" readonly="1" column_invisible="parent.state == 'in_progress' or parent.assessment_role == 'pre' or parent.is_section_quiz or not parent.is_passed"/>
+                                    <field name="answer_explanation" readonly="1" column_invisible="parent.state == 'in_progress' or parent.assessment_role == 'pre' or parent.is_section_quiz or not parent.is_passed"/>
                                 </list>
                             </field>
                         </page>

@@ -13,7 +13,7 @@ patch(NavBar.prototype, {
     get currentApp() {
         const app = super.currentApp;
         if (app && app.xmlid === "bunna_kms_lms.menu_kms_lms_root") {
-            return { ...app, name: "KMS Dashboard" };
+            return { ...app, name: "Dashboard" };
         }
         return app;
     },

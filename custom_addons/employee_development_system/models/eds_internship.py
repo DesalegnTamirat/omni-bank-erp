@@ -267,8 +267,12 @@ class EdsInternshipApplication(models.Model):
                 self.work_unit_id = False
             if self.supervisor_id:
                 self._check_supervisor_lookup_access()
-            if self.supervisor_id and self.supervisor_id.sudo().department_id != self.department_id:
-                self.supervisor_id = False
+                leader = (
+                    self._resolve_work_unit_leader(self.work_unit_id, department=self.department_id)
+                    if self.work_unit_id else self.env['hr.employee']
+                )
+                if self.supervisor_id != leader and self.supervisor_id.sudo().department_id != self.department_id:
+                    self.supervisor_id = False
             if self.is_internal and self.employee_id and self.employee_id.department_id != self.department_id:
                 self.employee_id = False
                 self.applicant_name = False
@@ -390,12 +394,18 @@ class EdsInternshipApplication(models.Model):
                     and not compat.is_operating_unit_in_departments(
                         rec.work_unit_id, rec.department_id)):
                 raise ValidationError(_('The assigned work unit is outside the selected department.'))
-            if rec.supervisor_id and rec.department_id and rec.supervisor_id.sudo().department_id != rec.department_id:
-                raise ValidationError(_('The supervisor must belong to the selected department.'))
-            if rec.supervisor_id and rec.work_unit_id:
-                supervisor_unit = compat.get_employee_operating_unit(rec.supervisor_id)
-                if supervisor_unit and supervisor_unit != rec.work_unit_id:
-                    raise ValidationError(_('The supervisor must belong to the assigned work unit.'))
+            leader = (
+                rec._resolve_work_unit_leader(rec.work_unit_id, department=rec.department_id)
+                if rec.work_unit_id else self.env['hr.employee']
+            )
+            is_auto_leader = bool(rec.supervisor_id and leader and rec.supervisor_id == leader)
+            if not is_auto_leader:
+                if rec.supervisor_id and rec.department_id and rec.supervisor_id.sudo().department_id != rec.department_id:
+                    raise ValidationError(_('The supervisor must belong to the selected department.'))
+                if rec.supervisor_id and rec.work_unit_id:
+                    supervisor_unit = compat.get_employee_operating_unit(rec.supervisor_id)
+                    if supervisor_unit and supervisor_unit != rec.work_unit_id:
+                        raise ValidationError(_('The supervisor must belong to the assigned work unit.'))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -547,7 +557,12 @@ class EdsInternshipApplication(models.Model):
             if not rec.supervisor_id or not rec.start_date or not rec.end_date:
                 raise ValidationError(_(
                     'Assign a supervisor and both internship dates before confirming the start.'))
-            if (self.env['eds.hr.compat'].get_employee_operating_unit(rec.supervisor_id)
+            leader = (
+                rec._resolve_work_unit_leader(rec.work_unit_id, department=rec.department_id)
+                if rec.work_unit_id else self.env['hr.employee']
+            )
+            if (rec.supervisor_id != leader
+                    and self.env['eds.hr.compat'].get_employee_operating_unit(rec.supervisor_id)
                     != rec.work_unit_id):
                 raise ValidationError(_(
                     'The assigned supervisor must belong to the host work unit.'))

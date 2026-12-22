@@ -381,7 +381,7 @@
                                                     </span>
                                                     <div>
                                                         <div class="fw-semibold small" t-esc="item.title"/>
-                                                        <div class="text-muted" style="font-size: 12px;" t-esc="item.subtitle"/>
+                                                        <div class="text-muted" style="font-size: 13.5px;" t-esc="item.subtitle"/>
                                                     </div>
                                                 </div>
                                                 <button type="button" class="btn btn-sm btn-outline-primary text-nowrap"
@@ -984,7 +984,7 @@
                                                  alt="Winner" class="rounded-circle" style="width:40px;height:40px;object-fit:cover;"/>
                                             <div class="flex-grow-1">
                                                 <div class="fw-bold small" t-esc="w.employee"/>
-                                                <div class="text-muted" style="font-size: 11px;">
+                                                <div class="text-muted" style="font-size: 13px;">
                                                     <t t-esc="w.department"/> • <t t-esc="w.month"/>/<t t-esc="w.year"/>
                                                 </div>
                                             </div>

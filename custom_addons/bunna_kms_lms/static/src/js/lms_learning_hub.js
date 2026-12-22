@@ -98,6 +98,20 @@ export class LmsLearningHub extends Component {
             await this.action.doAction(normalizeWindowAction(act));
         }
     }
+
+    async startRecertification(courseId) {
+        const act = await this.orm.call("lms.course", "action_course_recertification", [[courseId]]);
+        if (act) {
+            await this.action.doAction(normalizeWindowAction(act));
+        }
+    }
+
+    async startRefresher(courseId) {
+        const act = await this.orm.call("lms.course", "action_course_refresher", [[courseId]]);
+        if (act) {
+            await this.action.doAction(normalizeWindowAction(act));
+        }
+    }
 }
 
 registry.category("actions").add("bunna_lms_learning_dashboard", LmsLearningHub);
@@ -185,6 +199,22 @@ export class LmsCoursePlayer extends Component {
             views: [[false, "form"]],
             target: "current",
         });
+    }
+
+    async startRecertification() {
+        if (!this.state.data || !this.state.data.course) return;
+        const act = await this.orm.call("lms.course", "action_course_recertification", [[this.state.data.course.id]]);
+        if (act) {
+            await this.action.doAction(normalizeWindowAction(act));
+        }
+    }
+
+    async startRefresher() {
+        if (!this.state.data || !this.state.data.course) return;
+        const act = await this.orm.call("lms.course", "action_course_refresher", [[this.state.data.course.id]]);
+        if (act) {
+            await this.action.doAction(normalizeWindowAction(act));
+        }
     }
 
     async selectLesson(lessonId) {
@@ -497,16 +527,17 @@ export class LmsCoursePlayer extends Component {
         await this.refreshPlayer();
         const certId = (res && res.certificate_id) || (this.state.data && this.state.data.certificate_id);
         if (certId) {
-            await this.action.doAction({
+            const actionService = this.action;
+            const pdfAct = await this.orm.call("lms.certificate.record", "action_print_certificate", [[certId]]);
+            await actionService.doAction({
                 type: "ir.actions.act_window",
                 res_model: "lms.certificate.record",
                 res_id: certId,
                 views: [[false, "form"]],
                 target: "current",
             });
-            const pdfAct = await this.orm.call("lms.certificate.record", "action_print_certificate", [[certId]]);
             if (pdfAct) {
-                await this.action.doAction(pdfAct);
+                await actionService.doAction(pdfAct);
             }
         }
     }

@@ -313,7 +313,7 @@ export class LmsExamRunner extends Component {
             const d = this.state.data;
             if (d && d.post_fail_action === "retake") {
                 this.notification.add(
-                    `You scored ${d.score_percentage}% (Pass mark: ${d.passing_score_percentage}%). Review your answers below and click 'Retake Assessment' when you are ready (${d.attempts_remaining} attempt(s) left).`,
+                    `You scored ${d.score_percentage}% (Pass mark: ${d.passing_score_percentage}%). Click 'Retake Assessment' when you are ready (${d.attempts_remaining} attempt(s) left).`,
                     { type: "warning" }
                 );
             } else if (d && d.post_fail_action === "restart_course") {

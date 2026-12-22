@@ -81,13 +81,17 @@ class LmsCertificateRecord(models.Model):
     @api.model
     def _generate_certificate_for_employee(self, employee_id, course_id, enrollment_id=False):
         """Called automatically upon passing post-training assessment or assessment-free course."""
+        enr = self.env['lms.enrollment'].sudo().browse(enrollment_id) if enrollment_id else False
         existing = self.search([
             ('employee_id', '=', employee_id),
             ('course_id', '=', course_id),
             ('status', 'in', ('valid', 'expiring_soon'))
         ], limit=1)
         if existing:
-            return existing
+            if enr and enr.enrollment_purpose == 'recertification' and existing.enrollment_id.id != enr.id and existing.status == 'expiring_soon':
+                existing.with_context(lms_cert_workflow=True).write({'status': 'expired'})
+            else:
+                return existing
 
         course = self.env['lms.course'].sudo().browse(course_id)
         company = course.company_id or self.env.company
@@ -257,6 +261,15 @@ class LmsCertificateRecord(models.Model):
             'sig2': sig2,
         }
 
+    @api.model
+    def get_barlow_font_faces(self):
+        """Return base64-embedded Barlow @font-face CSS rules for offline wkhtmltopdf certificate rendering."""
+        try:
+            from odoo.addons.hr_employee_custom.models.report_font_utils import get_barlow_font_faces_css
+            return get_barlow_font_faces_css()
+        except Exception:
+            return ''
+
     def action_print_certificate(self):
         """Generate branded QWeb PDF certificate using the linked template."""
         self.ensure_one()
@@ -274,6 +287,48 @@ class LmsCertificateRecord(models.Model):
             raise UserError(_("Issued training certificates cannot be deleted for audit compliance."))
         return super().unlink()
 
+    def action_course_recertification(self):
+        """Launch Course Recertification on the certificate's course itself after expiry."""
+        self.ensure_one()
+        if self.status == 'revoked':
+            raise UserError(_("Revoked certificates cannot be recertified directly."))
+        if not self.course_id.recertification_enabled:
+            raise UserError(_("Recertification is not enabled on '%s'.") % self.course_id.name)
+        today = fields.Date.context_today(self)
+        is_expired = self.status == 'expired' or (self.expiry_date and self.expiry_date < today)
+        if not is_expired:
+            raise UserError(_(
+                "Course Recertification is only available after the certificate/course expires (Expiry Date: %s). "
+                "Use 'Course Refresher' if you want to take a refresher before expiry."
+            ) % (self.expiry_date or _('Lifetime')))
+        if self.status != 'expired':
+            self.with_context(lms_cert_workflow=True).write({'status': 'expired'})
+        enr = self.course_id._create_or_get_followup_enrollment(
+            self.employee_id,
+            purpose='recertification',
+            source_certificate=self,
+            enroll_source='catalog',
+        )
+        return enr.action_open_player_ui()
+
+    def action_course_refresher(self):
+        """Launch Course Refresher: either the course itself or another assigned refresher course."""
+        self.ensure_one()
+        if self.status == 'revoked':
+            raise UserError(_("Revoked certificates cannot launch a refresher."))
+        target = self.course_id._get_refresher_target_course()
+        if not target:
+            raise UserError(_(
+                "Please select an Assigned Refresher Course for '%s', or switch Course Refresher Option to 'The Course Itself'."
+            ) % self.course_id.name)
+        enr = target._create_or_get_followup_enrollment(
+            self.employee_id,
+            purpose='refresher',
+            source_certificate=self,
+            enroll_source='catalog',
+        )
+        return enr.action_open_player_ui()
+
     def action_revoke_certificate(self):
         for rec in self:
             rec.with_context(lms_cert_workflow=True).write({'status': 'revoked'})
@@ -290,7 +345,7 @@ class LmsCertificateRecord(models.Model):
 
     @api.model
     def _cron_check_certificate_expiry(self):
-        """Scheduled job: update expiring/expired certificates and auto-trigger recertification if enabled."""
+        """Scheduled job: update expiring/expired certificates and auto-trigger recertification after expiry."""
         today = fields.Date.context_today(self)
         active_certs = self.search([('status', 'in', ('valid', 'expiring_soon')), ('expiry_date', '!=', False)])
         for cert in active_certs:
@@ -302,31 +357,33 @@ class LmsCertificateRecord(models.Model):
             elif (cert.expiry_date - today).days <= lead_days and cert.status != 'expiring_soon':
                 cert.with_context(lms_cert_workflow=True).write({'status': 'expiring_soon'})
                 cert.employee_id.message_post(
-                    body=_("Certificate '%s' for course '%s' expires on %s. Please complete recertification.") % (
+                    body=_("Certificate '%s' for course '%s' expires on %s. Recertification in the course will be required after expiry.") % (
                         cert.certificate_number, cert.course_id.name, cert.expiry_date
                     )
                 )
-                self._maybe_trigger_recertification(cert, company, today)
 
     @api.model
     def _maybe_trigger_recertification(self, cert, company, today):
+        """Course Recertification always re-enrolls the employee into the course itself after expiry."""
         if not company.lms_auto_recertify_on_expiry:
             return
-        refresher = cert.course_id.refresher_course_id or cert.course_id
-        if refresher.state != 'published':
+        course = cert.course_id
+        if not course or not course.recertification_enabled or course.state != 'published' or course.is_superseded:
             return
         existing_open = self.env['lms.enrollment'].sudo().search([
-            ('course_id', '=', refresher.id),
+            ('course_id', '=', course.id),
             ('employee_id', '=', cert.employee_id.id),
-            ('state', 'in', ('enrolled', 'in_progress')),
+            ('state', 'in', ('enrolled', 'in_progress', 'pending_feedback')),
         ], limit=1)
         if not existing_open:
             self.env['lms.enrollment'].sudo().create({
-                'course_id': refresher.id,
+                'course_id': course.id,
                 'employee_id': cert.employee_id.id,
                 'enrollment_date': today,
-                'deadline_date': today + datetime.timedelta(days=refresher.deadline_days or 30),
+                'deadline_date': today + datetime.timedelta(days=course.deadline_days or 30),
                 'state': 'enrolled',
+                'enrollment_purpose': 'recertification',
+                'source_certificate_id': cert.id,
             })
 
 
