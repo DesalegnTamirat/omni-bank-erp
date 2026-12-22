@@ -93,6 +93,9 @@ export class LmsExamRunner extends Component {
 
         onMounted(() => {
             this._syncGuardListeners();
+            if (this.state.data && this.state.data.state === "in_progress" && this.state.data.integrity_acknowledged) {
+                this.enterFullscreen();
+            }
             this._timerInterval = setInterval(() => this._tickTimer(), 1000);
         });
 
@@ -210,6 +213,9 @@ export class LmsExamRunner extends Component {
             if (this.state.currentIndex >= (data.questions || []).length) {
                 this.state.currentIndex = 0;
             }
+            if (data && data.state !== "in_progress") {
+                this.exitFullscreen();
+            }
         } finally {
             this.state.loading = false;
         }
@@ -220,17 +226,21 @@ export class LmsExamRunner extends Component {
     }
 
     enterFullscreen() {
-        if (document.documentElement.requestFullscreen) {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
             document.documentElement.requestFullscreen().catch(() => {});
+        }
+    }
+
+    exitFullscreen() {
+        if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
         }
     }
 
     async acknowledgeRules() {
         this.state.busy = true;
         try {
-            if (this.state.data && this.state.data.require_fullscreen) {
-                this.enterFullscreen();
-            }
+            this.enterFullscreen();
             await this.orm.call("lms.assessment.attempt", "action_acknowledge_integrity", [[this.attemptId]]);
             await this.loadWorkspace();
         } finally {
@@ -309,6 +319,7 @@ export class LmsExamRunner extends Component {
             await this.orm.call("lms.assessment.attempt", "action_submit_answers", [[this.attemptId]], {
                 timed_out: Boolean(force && this.state.remainingSeconds <= 0),
             });
+            this.exitFullscreen();
             await this.loadWorkspace();
             const d = this.state.data;
             if (d && d.post_fail_action === "retake") {
@@ -349,6 +360,7 @@ export class LmsExamRunner extends Component {
         }
         this.state.busy = true;
         try {
+            this.enterFullscreen();
             const act = await this.orm.call("lms.assessment", "action_start_exam", [[this.state.data.assessment_id]]);
             if (act && act.res_id) {
                 this.attemptId = act.res_id;

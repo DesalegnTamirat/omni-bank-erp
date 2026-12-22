@@ -259,7 +259,7 @@
     </record>
 
     <record id="action_lms_assessment" model="ir.actions.act_window">
-        <field name="name">Course Assessments</field>
+        <field name="name">Assessments &amp; Exams</field>
         <field name="res_model">lms.assessment</field>
         <field name="view_mode">list,form</field>
     </record>

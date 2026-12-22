@@ -46,7 +46,7 @@
 
     <!-- Action -->
     <record id="action_kms_expert_skill" model="ir.actions.act_window">
-        <field name="name">Expert Skills &amp; Competency Domains</field>
+        <field name="name">Competency Skills &amp; Domains</field>
         <field name="res_model">kms.expert.skill</field>
         <field name="view_mode">list,form</field>
         <field name="help" type="html">

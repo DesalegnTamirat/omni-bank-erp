@@ -58,7 +58,7 @@
     </record>
 
     <record id="action_kms_lms_recognition" model="ir.actions.act_window">
-        <field name="name">Monthly Recognition (Best Scorer / Best Contributor)</field>
+        <field name="name">Monthly Best Scorer &amp; Contributor</field>
         <field name="res_model">kms.lms.monthly.recognition</field>
         <field name="view_mode">list,form</field>
     </record>
@@ -115,7 +115,7 @@
     </record>
 
     <record id="action_kms_lms_badge" model="ir.actions.act_window">
-        <field name="name">Recognition Badges</field>
+        <field name="name">XP Badge Levels</field>
         <field name="res_model">kms.lms.badge</field>
         <field name="view_mode">list,form</field>
     </record>
@@ -151,7 +151,7 @@
     </record>
 
     <record id="action_kms_lms_gamification_point" model="ir.actions.act_window">
-        <field name="name">Points Ledger &amp; Leaderboard</field>
+        <field name="name">Points Leaderboard &amp; Analytics</field>
         <field name="res_model">kms.lms.gamification.point</field>
         <field name="view_mode">list,pivot,graph</field>
         <field name="context">{'search_default_group_by_employee': 1}</field>

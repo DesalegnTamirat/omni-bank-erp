@@ -398,6 +398,9 @@ class EdsHrCompat(models.AbstractModel):
         super()._register_hook()
         try:
             with self.env.cr.savepoint():
+                self.env.cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('eds_compat_register_hook'))")
+                if not self.env.cr.fetchone()[0]:
+                    return
                 # 1. Deactivate restrictive record rule on hr.employee that blocks non-managers from reading employees in EDS
                 self.env.cr.execute("""
                     UPDATE ir_rule

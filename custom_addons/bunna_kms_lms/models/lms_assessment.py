@@ -944,6 +944,8 @@ class LmsAssessmentAttempt(models.Model):
             enrollment = rec.enrollment_id.sudo()
             if rec.assessment_id.is_section_quiz:
                 vals = {}
+                if enrollment.state == 'enrolled':
+                    vals['state'] = 'in_progress'
                 if rec.assessment_id.prerequisite_lesson_id:
                     ordered_lessons = enrollment.course_id.lesson_ids.sorted(lambda l: (l.sequence, l.id))
                     gate_lesson = rec.assessment_id.prerequisite_lesson_id
@@ -961,6 +963,8 @@ class LmsAssessmentAttempt(models.Model):
                 )
                 pre_done = all(a._is_submitted_for_enrollment(enrollment) for a in course_pre_exams) if course_pre_exams else True
                 vals = {'pre_assessment_passed': pre_done}
+                if enrollment.state == 'enrolled':
+                    vals['state'] = 'in_progress'
                 if not rec.assessment_id.prerequisite_lesson_id or not course_pre_exams:
                     vals['pre_assessment_score'] = pct
                 enrollment.write(vals)

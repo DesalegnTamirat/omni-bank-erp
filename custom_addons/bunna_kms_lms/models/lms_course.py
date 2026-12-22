@@ -1042,7 +1042,7 @@ class LmsCourse(models.Model):
                 'modules_count': len(c.module_ids),
                 'chapters_count': len(c.lesson_ids),
                 'enrollment_id': enr.id if enr else False,
-                'enrollment_state': enr.state if enr else 'not_enrolled',
+                'enrollment_state': ('in_progress' if enr.state == 'enrolled' and enr.pre_assessment_passed else enr.state) if enr else 'not_enrolled',
                 'enrollment_purpose': enr.enrollment_purpose if enr else 'standard',
                 'has_pending_disqualification': bool(enr and enr.sudo().attempt_ids.filtered(
                     lambda a: a.state == 'disqualified' and a.hr_decision == 'pending' and not a.reset_archived
@@ -1118,7 +1118,7 @@ class LmsCourse(models.Model):
                     'duration_hours': round(c.total_duration_hours or 0.0, 2),
                     'xp': int(c.gamification_points or 0),
                     'enrollment_id': enr.id if enr else False,
-                    'enrollment_state': enr.state if enr else 'not_enrolled',
+                    'enrollment_state': ('in_progress' if enr.state == 'enrolled' and enr.pre_assessment_passed else enr.state) if enr else 'not_enrolled',
                     'progress_percentage': round(enr.progress_percentage, 1) if enr else 0.0,
                     'completed': is_completed,
                     'locked': locked,

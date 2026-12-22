@@ -112,6 +112,13 @@
                         <field name="level1_submitted_count" readonly="1"/>
                         <field name="level1_pending_count" readonly="1"/>
                     </group>
+                    <group string="Level 1 Reaction Feedback Net Averages (%)" col="8"
+                           invisible="level1_submitted_count == 0">
+                        <field name="level1_course_avg" readonly="1"/>
+                        <field name="level1_hotel_avg" readonly="1"/>
+                        <field name="level1_org_avg" readonly="1"/>
+                        <field name="level1_net_avg" readonly="1"/>
+                    </group>
                     <div class="mb-2">
                         <button name="action_open_level1_anonymous_responses" type="object"
                                 string="View Anonymous Responses" class="btn btn-secondary btn-sm me-2"

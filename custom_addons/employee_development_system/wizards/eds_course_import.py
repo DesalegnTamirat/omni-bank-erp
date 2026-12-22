@@ -65,7 +65,7 @@ class EdsCourseImport(models.TransientModel):
         # Title Banner
         ws['A1'] = 'BUNNA BANK S.C. — COURSE CATALOG BULK IMPORT TEMPLATE'
         ws['A1'].font = Font(name='Calibri', size=14, bold=True, color=primary_color)
-        ws.merge_cells('A1:O1')
+        ws.merge_cells('A1:P1')
 
         # Instructions
         ws['A2'] = (
@@ -98,6 +98,7 @@ class EdsCourseImport(models.TransientModel):
             'Target Departments',
             'Target Job Positions',
             'Target Competencies',
+            'Target PMS Measures',
             'Description & Objectives',
         ]
         ws.row_dimensions[4].height = 28
@@ -124,6 +125,7 @@ class EdsCourseImport(models.TransientModel):
                 'Branch Operations, Retail Banking',
                 'Customer Service Officer, Branch Cashier',
                 'Cash Operations, Customer Service',
+                '',
                 'Covers day-to-day branch teller and back-office banking operations, vault management, and internal controls.',
             ],
             [
@@ -141,6 +143,7 @@ class EdsCourseImport(models.TransientModel):
                 '',
                 '',
                 'Regulatory Compliance, AML/CFT',
+                '',
                 'Mandatory annual refresher on KYC, suspicious transaction identification, and NBE reporting compliance.',
             ],
             [
@@ -158,6 +161,7 @@ class EdsCourseImport(models.TransientModel):
                 'Credit Underwriting, Corporate Banking, Risk Management',
                 'Credit Analyst, Senior Loan Officer, Relationship Manager',
                 'Credit Risk Analysis, Financial Modeling',
+                '',
                 'Comprehensive workshop on cash flow lending, ratio analysis, balance sheet audit, and working capital appraisal.',
             ],
             [
@@ -175,6 +179,7 @@ class EdsCourseImport(models.TransientModel):
                 '',
                 '',
                 'Strategic Thinking, Executive Leadership',
+                '',
                 'Executive immersion in digital banking disruption, corporate governance, and change leadership.',
             ],
             [
@@ -192,6 +197,7 @@ class EdsCourseImport(models.TransientModel):
                 'Information Technology, Information Security',
                 '',
                 'Information Security, Digital Hygiene',
+                '',
                 'Interactive e-learning module on phishing defense, password management, and data privacy protection.',
             ],
         ]
@@ -225,7 +231,8 @@ class EdsCourseImport(models.TransientModel):
             'L': 38,  # Target Departments
             'M': 38,  # Target Jobs
             'N': 35,  # Competencies
-            'O': 50,  # Description
+            'O': 35,  # Target PMS Measures
+            'P': 50,  # Description
         }
         for col_letter, width in widths.items():
             ws.column_dimensions[col_letter].width = width
@@ -255,6 +262,7 @@ class EdsCourseImport(models.TransientModel):
             ('Target Departments', 'Comma-separated department names (e.g. Credit Underwriting, Retail Banking)', 'Optional. Leave blank to apply bank-wide.'),
             ('Target Job Positions', 'Comma-separated job position titles (e.g. Credit Analyst, Branch Manager)', 'Optional. Leave blank to apply to all positions.'),
             ('Target Competencies', 'Comma-separated competency names from Competency Framework', 'Optional. Automatically maps competency lines.'),
+            ('Target PMS Measures', 'Comma-separated PMS individual measurement names', 'Optional. Automatically maps PMS measurement lines (default threshold 75%).'),
             ('Description & Objectives', 'Course syllabus, key learning topics, behavioral goals', 'Optional text overview of the curriculum.'),
         ]
 
@@ -427,19 +435,19 @@ class EdsCourseImport(models.TransientModel):
             'Course Name', 'Course Code', 'Category', 'Program Category',
             'Delivery Method', 'Delivery Place', 'Duration (Days)', 'Schedule',
             'Target Audience', 'Min Tenure Months', 'Status',
-            'Target Departments', 'Target Job Positions', 'Target Competencies', 'Description'
+            'Target Departments', 'Target Job Positions', 'Target Competencies', 'Target PMS Measures', 'Description'
         ])
         writer.writerow([
             'Branch Operations & Cash Management Fundamentals', '', 'Developmental',
             'Technical / Functional', 'Internal Delivery', 'Local', '3', 'Annual',
             'Staff Below MLM', '0', 'Active', 'Branch Operations, Retail Banking',
-            'Customer Service Officer, Branch Cashier', 'Cash Operations',
+            'Customer Service Officer, Branch Cashier', 'Cash Operations', '',
             'Covers day-to-day teller, vault management, and branch internal controls.'
         ])
         writer.writerow([
             'Anti-Money Laundering (AML) & Counter-Terrorist Financing (CFT)', '', 'Technical / Compliance',
             'Compliance', 'Internal Delivery', 'Local', '2', 'Annual',
-            'All Staff', '0', 'Active', '', '', 'Regulatory Compliance',
+            'All Staff', '0', 'Active', '', '', 'Regulatory Compliance', '',
             'Mandatory annual refresher on KYC, suspicious transaction identification, and NBE reporting.'
         ])
         csv_data = output.getvalue().encode('utf-8-sig')
@@ -541,6 +549,8 @@ class EdsCourseImport(models.TransientModel):
                 col_map.setdefault('jobs', c)
             elif 'competenc' in val:
                 col_map.setdefault('competencies', c)
+            elif 'pms' in val or 'measure' in val:
+                col_map.setdefault('pms_measures', c)
             elif 'description' in val or 'objective' in val or 'syllabus' in val or 'summary' in val:
                 col_map.setdefault('description', c)
 
@@ -617,6 +627,8 @@ class EdsCourseImport(models.TransientModel):
                 col_map.setdefault('jobs', c_idx)
             elif 'competenc' in val:
                 col_map.setdefault('competencies', c_idx)
+            elif 'pms' in val or 'measure' in val:
+                col_map.setdefault('pms_measures', c_idx)
             elif 'description' in val or 'objective' in val or 'summary' in val:
                 col_map.setdefault('description', c_idx)
 
@@ -727,6 +739,7 @@ class EdsCourseImport(models.TransientModel):
         Dept = self.env['hr.department'].sudo()
         Job = self.env['hr.job'].sudo()
         Competency = self.env['competency.competency'].sudo() if 'competency.competency' in self.env else None
+        PmsMeasure = self.env['performance.job.measure'].sudo() if 'performance.job.measure' in self.env else None
 
         created_count = 0
         updated_count = 0
@@ -805,6 +818,21 @@ class EdsCourseImport(models.TransientModel):
                             'weight_pct': 100,
                         }))
 
+            # Target PMS measures
+            pms_lines = []
+            pms_raw = str(row.get('pms_measures') or '').strip()
+            if pms_raw and PmsMeasure:
+                seen_measure_ids = set()
+                for m_name in [x.strip() for x in pms_raw.replace(';', ',').split(',') if x.strip()]:
+                    found_measure = PmsMeasure.search([('name', '=ilike', m_name)], limit=1)
+                    if found_measure and found_measure.id not in seen_measure_ids:
+                        seen_measure_ids.add(found_measure.id)
+                        pms_lines.append((0, 0, {
+                            'job_measure_id': found_measure.id,
+                            'min_threshold': 75.0,
+                            'weight_pct': 100.0,
+                        }))
+
             vals = {
                 'name': course_name,
                 'category': self._normalize_category(row.get('category')),
@@ -831,6 +859,8 @@ class EdsCourseImport(models.TransientModel):
                     existing.write(vals)
                     if comp_lines and not existing.competency_line_ids:
                         existing.write({'competency_line_ids': comp_lines})
+                    if pms_lines and not existing.pms_measure_line_ids:
+                        existing.write({'pms_measure_line_ids': pms_lines})
                     updated_count += 1
                     log_entries.append((
                         'success',
@@ -841,6 +871,8 @@ class EdsCourseImport(models.TransientModel):
                         vals['code'] = course_code
                     if comp_lines:
                         vals['competency_line_ids'] = comp_lines
+                    if pms_lines:
+                        vals['pms_measure_line_ids'] = pms_lines
                     new_course = Course.create(vals)
                     created_count += 1
                     log_entries.append((

@@ -43,7 +43,7 @@
                                 <span t-elif="state.data.state === 'disqualified'" class="badge bg-danger fs-6 px-3 py-2">Disqualified</span>
 
                                 <button type="button"
-                                        t-if="state.data.state !== 'in_progress' or !state.data.integrity_acknowledged"
+                                        t-if="(state.data.state !== 'in_progress' or !state.data.integrity_acknowledged) and !(state.data.assessment_role === 'post' and state.data.is_passed and state.data.state !== 'in_progress' and state.data.enrollment_state === 'pending_feedback' and !state.data.feedback_submitted)"
                                         class="btn btn-outline-secondary"
                                         t-on-click="() => this.backToCourse()">
                                     <t t-if="state.data.is_section_quiz and state.data.state !== 'in_progress'">
@@ -288,7 +288,7 @@
 
                                 <div class="d-flex flex-wrap gap-2">
                                     <button type="button"
-                                            t-if="!state.data.post_fail_action"
+                                            t-if="!state.data.post_fail_action and state.data.assessment_role !== 'pre' and !(state.data.assessment_role === 'post' and state.data.is_passed and state.data.enrollment_state === 'pending_feedback' and !state.data.feedback_submitted)"
                                             class="btn btn-primary"
                                             t-on-click="() => this.backToCourse()">
                                         <t t-if="state.data.is_section_quiz">

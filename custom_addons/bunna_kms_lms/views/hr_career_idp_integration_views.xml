@@ -37,6 +37,7 @@
                 <field name="mentoring_id" invisible="1"/>
                 <field name="kms_document_id" invisible="1"/>
                 <field name="digital_library_id" invisible="1"/>
+                <field name="is_other_resource" invisible="1"/>
             </xpath>
 
             <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='resource_support']" position="attributes">

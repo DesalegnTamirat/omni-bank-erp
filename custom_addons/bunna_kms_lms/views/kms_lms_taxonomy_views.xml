@@ -78,7 +78,7 @@
     </record>
 
     <record id="action_kms_library_material_type" model="ir.actions.act_window">
-        <field name="name">Material Classifications</field>
+        <field name="name">Digital Library Classifications</field>
         <field name="res_model">kms.library.material.type</field>
         <field name="view_mode">list,form</field>
         <field name="help" type="html">
@@ -162,7 +162,7 @@
     </record>
 
     <record id="action_kms_knowledge_capture_type" model="ir.actions.act_window">
-        <field name="name">Knowledge Capture Types</field>
+        <field name="name">Knowledge Capture Methodologies</field>
         <field name="res_model">kms.knowledge.capture.type</field>
         <field name="view_mode">list,form</field>
         <field name="help" type="html">

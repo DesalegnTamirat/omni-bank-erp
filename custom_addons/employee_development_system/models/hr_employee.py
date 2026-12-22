@@ -335,3 +335,17 @@ class HrEmployeeEds(models.Model):
             safe_fields = ['id', 'display_name']
         return self.sudo().search_read(
             domain=full_domain, fields=safe_fields, offset=offset, limit=limit, order=order)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        managers = records.mapped('parent_id')
+        if managers:
+            self.env['eds.hr.compat'].ensure_line_manager_role(managers)
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        if 'parent_id' in vals and vals.get('parent_id'):
+            self.env['eds.hr.compat'].ensure_line_manager_role(self.mapped('parent_id'))
+        return res

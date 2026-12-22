@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import models, fields, api, _
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from dateutil.relativedelta import relativedelta
 
 from .eds_action_notification import clear_action_activities, notify_action, role_users
@@ -29,7 +29,13 @@ class EdsSponsorship(models.Model):
             self, specification, super().web_read, ('employee_id',))
 
     name = fields.Char(string='Sponsorship Ref', required=True, copy=False, default=lambda self: _('New'))
-    employee_id = fields.Many2one('hr.employee', string='Employee', required=True, tracking=True)
+    employee_id = fields.Many2one(
+        'hr.employee', string='Employee', required=True,
+        default=lambda self: self.env.user.employee_id, tracking=True)
+    requester_id = fields.Many2one(
+        'res.users', string='Requester / Initiator',
+        default=lambda self: self.env.user, readonly=True, tracking=True)
+    is_eds_staff = fields.Boolean(compute='_compute_is_eds_staff')
     program_name = fields.Char(string='Sponsored Program / Certification', required=True, tracking=True)
     provider_name = fields.Char(string='Certification / Training Provider', tracking=True)
     exam_date = fields.Date(string='Target Exam / Start Date', tracking=True)
@@ -284,13 +290,21 @@ class EdsSponsorship(models.Model):
 
     state = fields.Selection([
         ('draft', 'Draft'),
-        ('eligibility_check', 'Eligibility Verified'),
+        ('eligibility_check', 'Pending Team Leader'),
+        ('pending_director', 'Pending Director'),
+        ('pending_chief', 'Pending Chief'),
         ('approved', 'Approved'),
         ('active', 'Active Bond'),
         ('completed', 'Bond Obligation Fulfilled'),
         ('breached', 'Bond Breached'),
         ('waived', 'Bond Waived'),
     ], string='Status', default='draft', required=True, tracking=True)
+
+    @api.depends_context('uid')
+    def _compute_is_eds_staff(self):
+        staff = self.env.su or self.env.user.has_group('employee_development_system.group_eds_officer')
+        for rec in self:
+            rec.is_eds_staff = staff
 
     def _require_group(self, group_xml_id):
         if not (self.env.su or self.env.user.has_group('employee_development_system.' + group_xml_id)
@@ -304,7 +318,15 @@ class EdsSponsorship(models.Model):
             'pms_score_available', 'pms_source_label',
         }
         vals_list = [self._synchronize_bond_terms(vals) for vals in vals_list]
+        is_staff = self.env.su or self.env.user.has_group('employee_development_system.group_eds_officer')
         for vals in vals_list:
+            if not is_staff:
+                my_emp = self.env.user.employee_id
+                if not my_emp:
+                    raise AccessError(_('Your user account must be linked to an employee record to request sponsorship.'))
+                if vals.get('employee_id') and vals['employee_id'] != my_emp.id:
+                    raise AccessError(_('Employees can only request sponsorship for themselves.'))
+                vals['employee_id'] = my_emp.id
             if any(vals.get(field) for field in internal_pms_fields):
                 raise UserError(_('Use Fetch PMS Score to load the PMS result.'))
             for field in internal_pms_fields:
@@ -325,12 +347,21 @@ class EdsSponsorship(models.Model):
         requested = set(vals)
         target_state = vals.get('state')
         locked_terms = requested & self._approved_terms
+        is_staff = self.env.su or self.env.user.has_group('employee_development_system.group_eds_officer')
         for rec in self:
+            if not is_staff:
+                if rec.employee_id.sudo().user_id != self.env.user:
+                    raise AccessError(_('You can only edit your own sponsorship request.'))
+                if rec.state != 'draft' and (requested - {'state'}):
+                    raise AccessError(_('Submitted sponsorship requests can only be modified by L&D staff.'))
+                if 'employee_id' in vals and vals['employee_id'] != rec.employee_id.id:
+                    raise AccessError(_('Employees cannot change the sponsorship employee.'))
             if (rec.state in ('completed', 'breached', 'waived') and target_state
                     and target_state != rec.state):
                 raise UserError(_('A completed, breached, or waived bond cannot change status.'))
-            if rec.state in self._approved_states and target_state in ('draft', 'eligibility_check'):
-                raise UserError(_('An approved sponsorship cannot be returned to draft or eligibility review.'))
+            if rec.state in self._approved_states and target_state in (
+                    'draft', 'eligibility_check', 'pending_director', 'pending_chief'):
+                raise UserError(_('An approved sponsorship cannot be returned to draft or pending review.'))
             if (rec.state in ('active', 'completed', 'breached', 'waived')
                     and target_state == 'approved'):
                 raise UserError(_('An activated or closed bond cannot return to approval.'))
@@ -513,9 +544,11 @@ class EdsSponsorship(models.Model):
 
     def action_verify_eligibility(self):
         for rec in self:
-            rec._require_group('group_eds_officer')
+            is_staff = self.env.su or self.env.user.has_group('employee_development_system.group_eds_officer')
+            if not is_staff and rec.employee_id.sudo().user_id != self.env.user:
+                raise AccessError(_('You can only submit your own sponsorship request.'))
             if rec.state != 'draft':
-                raise UserError(_("Only draft sponsorships can have eligibility verified."))
+                raise UserError(_("Only draft sponsorships can be submitted for eligibility verification."))
             rec._compute_eligibility()
             if not rec.eligible:
                 minimum = self.env['ir.config_parameter'].sudo().get_param(
@@ -524,17 +557,43 @@ class EdsSponsorship(models.Model):
                     'Employee does not meet the minimum %s months continuous service requirement '
                     '(current: %s months). Verify the employment start date in HR.')
                     % (minimum, rec.service_months))
-            rec.state = 'eligibility_check'
-            notify_action(rec, role_users(rec, 'group_eds_manager'),
-                          _('Approve sponsorship'),
-                          _('Sponsorship %s for %s is eligible and awaits approval.')
+            rec.sudo().write({'state': 'eligibility_check'})
+            notify_action(rec, role_users(rec, 'group_eds_team_leader'),
+                          _('Team Leader: Review sponsorship'),
+                          _('Sponsorship %s for %s is eligible and awaits Team Leader approval.')
+                          % (rec.name, rec.employee_id.sudo().name))
+
+    def action_team_leader_approve(self):
+        for rec in self:
+            rec._require_group('group_eds_team_leader')
+            if rec.state != 'eligibility_check':
+                raise UserError(_("Only sponsorships pending Team Leader review can be forwarded to Director."))
+            rec.state = 'pending_director'
+            clear_action_activities(rec)
+            rec.message_post(body=_("Team Leader (%s) approved and forwarded to Director.") % self.env.user.name)
+            notify_action(rec, role_users(rec, 'group_eds_director'),
+                          _('Director: Review sponsorship'),
+                          _('Sponsorship %s for %s was approved by Team Leader and awaits Director approval.')
+                          % (rec.name, rec.employee_id.sudo().name))
+
+    def action_director_approve(self):
+        for rec in self:
+            rec._require_group('group_eds_director')
+            if rec.state != 'pending_director':
+                raise UserError(_("Only sponsorships pending Director review can be forwarded to Chief."))
+            rec.state = 'pending_chief'
+            clear_action_activities(rec)
+            rec.message_post(body=_("Director (%s) approved and forwarded to Chief.") % self.env.user.name)
+            notify_action(rec, role_users(rec, 'group_eds_chief'),
+                          _('Chief: Approve sponsorship'),
+                          _('Sponsorship %s for %s was approved by Director and awaits Chief approval.')
                           % (rec.name, rec.employee_id.sudo().name))
 
     def action_approve(self):
         for rec in self:
-            rec._require_group('group_eds_manager')
-            if rec.state != 'eligibility_check':
-                raise UserError(_("Only sponsorships with verified eligibility can be approved."))
+            rec._require_group('group_eds_chief')
+            if rec.state != 'pending_chief':
+                raise UserError(_("Only sponsorships pending Chief approval can be given final approval."))
             if not rec.bond_start_date or not rec.bond_end_date:
                 raise ValidationError(_(
                     'Set the bond start date and end date before approving the sponsorship. '
@@ -543,11 +602,12 @@ class EdsSponsorship(models.Model):
                 raise ValidationError(_('The bond end date must be after its start date.'))
             rec.state = 'approved'
             clear_action_activities(rec)
+            rec.message_post(body=_("Chief (%s) gave final approval for sponsorship '%s'.") % (self.env.user.name, rec.name))
             notify_action(rec, role_users(rec, 'group_eds_officer'),
                           _('Activate approved sponsorship'),
                           _('Sponsorship %s is approved. Attach the signed bond and activate it.')
                           % rec.name)
-            notify_action(rec, rec.employee_id.sudo().user_id,
+            notify_action(rec, (rec.employee_id.sudo().user_id | rec.requester_id).filtered('active'),
                           _('Sponsorship approved'),
                           _('Your sponsorship for %s has been approved.') % rec.program_name,
                           action_required=False)

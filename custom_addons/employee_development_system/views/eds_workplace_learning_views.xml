@@ -8,11 +8,12 @@
                 <field name="name"/>
                 <field name="program_type" widget="badge"/>
                 <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
+                <field name="supervisor_id" options="{'no_create': True, 'no_open': True}"/>
                 <field name="mentor_id" options="{'no_create': True, 'no_open': True}"/>
                 <field name="department_id"/>
                 <field name="start_date"/>
                 <field name="end_date"/>
-                <field name="state" widget="badge" decoration-info="state == 'draft'" decoration-success="state == 'active'" decoration-muted="state == 'completed'"/>
+                <field name="state" widget="badge" decoration-info="state == 'draft'" decoration-warning="state == 'pending_acceptance'" decoration-success="state == 'active'" decoration-danger="state == 'rejected'" decoration-muted="state == 'completed'"/>
             </list>
         </field>
     </record>
@@ -23,13 +24,20 @@
         <field name="arch" type="xml">
             <form string="Workplace Learning Assignment">
                 <header>
-                    <button name="action_activate" string="Activate Assignment" type="object" class="oe_highlight" invisible="state != 'draft'"
-                            groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <field name="can_assignee_decide" invisible="1"/>
+                    <button name="action_submit_assigned" string="Assign &amp; Notify" type="object" class="oe_highlight" invisible="state != 'draft'"
+                            groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <button name="action_assignee_accept" string="Accept" type="object" class="oe_highlight" invisible="not can_assignee_decide"
+                            groups="employee_development_system.group_eds_employee,employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <button name="action_assignee_reject" string="Reject" type="object" class="btn-danger" invisible="not can_assignee_decide"
+                            groups="employee_development_system.group_eds_employee,employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <button name="action_reset_draft" string="Reset to Draft" type="object" invisible="state != 'rejected'"
+                            groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                     <button name="action_complete" string="Mark Completed" type="object" class="oe_highlight" invisible="state != 'active'"
-                            groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                    <button name="action_cancel" string="Cancel" type="object" invisible="state in ('completed', 'cancelled')"
-                            groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                    <field name="state" widget="statusbar" statusbar_visible="draft,active,completed"/>
+                            groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <button name="action_cancel" string="Cancel" type="object" invisible="state in ('completed', 'cancelled', 'rejected')"
+                            groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,pending_acceptance,active,completed"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -40,6 +48,7 @@
                             <field name="program_type" widget="badge"/>
                             <field name="trigger_event"/>
                             <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
+                            <field name="supervisor_id" options="{'no_create': True, 'no_open': True}"/>
                             <field name="mentor_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
                             <field name="department_id"/>
                             <field name="job_id"/>
@@ -53,6 +62,8 @@
                             <field name="completed_session_count"/>
                             <field name="total_hours"/>
                             <field name="min_required_sessions"/>
+                            <field name="decision_remark" invisible="state not in ('pending_acceptance', 'rejected', 'cancelled')"
+                                   placeholder="Enter rejection or cancellation reason..."/>
                         </group>
                     </group>
                     <notebook class="o_eds_notebook">

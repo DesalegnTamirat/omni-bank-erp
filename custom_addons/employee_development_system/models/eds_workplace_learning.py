@@ -2,7 +2,7 @@
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError, UserError
 
-from .eds_action_notification import notify_action
+from .eds_action_notification import clear_action_activities, notify_action
 from .eds_employee_projection import safe_employee_web_read
 
 
@@ -47,11 +47,17 @@ class EdsWorkplaceAssignment(models.Model):
     end_date = fields.Date(string='Target End Date', tracking=True)
     focus_areas = fields.Char(string='Competencies / Focus Areas')
     notes = fields.Text(string='Assignment Objectives & Guidance Notes')
-    decision_remark = fields.Text(string='Decision / Cancellation Justification', tracking=True)
+    decision_remark = fields.Text(string='Decision / Rejection / Cancellation Reason', tracking=True)
+    supervisor_id = fields.Many2one(
+        'hr.employee', string='Employee Supervisor',
+        related='employee_id.parent_id', store=True, readonly=True)
+    can_assignee_decide = fields.Boolean(compute='_compute_can_assignee_decide')
     state = fields.Selection([
         ('draft', 'Draft'),
+        ('pending_acceptance', 'Pending Assignee Acceptance'),
         ('active', 'Active'),
         ('completed', 'Completed'),
+        ('rejected', 'Rejected'),
         ('cancelled', 'Cancelled'),
     ], string='Status', default='draft', required=True, tracking=True)
     company_id = fields.Many2one(
@@ -104,6 +110,17 @@ class EdsWorkplaceAssignment(models.Model):
             rec.completed_session_count = len(completed)
             rec.total_hours = round(sum(completed.mapped('duration_hours')), 2)
 
+    @api.depends('state', 'mentor_id.user_id')
+    @api.depends_context('uid')
+    def _compute_can_assignee_decide(self):
+        is_admin = self.env.su or self.env.user.has_group('employee_development_system.group_eds_admin')
+        for rec in self:
+            assignee_user = rec.mentor_id.sudo().user_id
+            rec.can_assignee_decide = bool(
+                rec.state == 'pending_acceptance'
+                and (is_admin or (assignee_user and assignee_user == self.env.user))
+            )
+
     @api.constrains('employee_id', 'mentor_id')
     def _check_mentor_not_self(self):
         for rec in self:
@@ -118,16 +135,7 @@ class EdsWorkplaceAssignment(models.Model):
 
     def _require_assignment_actor(self):
         self.ensure_one()
-        self._require_group('group_eds_line_manager')
-        if (self.env.su or self.env.user.has_group(
-                'employee_development_system.group_eds_officer')):
-            return
-        compat = self.env['eds.hr.compat']
-        unit = compat.get_employee_operating_unit(self.employee_id)
-        managed_unit = bool(unit and unit.id in compat.get_managed_operating_units().ids)
-        if (self.employee_id.sudo().parent_id.user_id != self.env.user
-                and not managed_unit):
-            raise AccessError(_('Only the employee manager or L&D may manage this assignment.'))
+        self._require_group('group_eds_officer')
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -135,18 +143,16 @@ class EdsWorkplaceAssignment(models.Model):
             if not self.env.su:
                 if vals.get('state', 'draft') != 'draft':
                     raise AccessError(_('Workplace assignments must start as drafts.'))
-                employee = self.env['hr.employee'].sudo().browse(vals.get('employee_id'))
-                compat = self.env['eds.hr.compat']
-                unit = compat.get_employee_operating_unit(employee)
-                if (not self.env.user.has_group(
-                        'employee_development_system.group_eds_officer')
-                        and employee.sudo().parent_id.user_id != self.env.user
-                        and not (unit and unit.id in compat.get_managed_operating_units().ids)):
-                    raise AccessError(_('Only the employee manager or L&D may create this assignment.'))
+                if not self.env.user.has_group('employee_development_system.group_eds_officer'):
+                    raise AccessError(_('Only Officer, Team Leader, Director, Chief, or Admin may create this assignment.'))
             if vals.get('name', _('New')) == _('New'):
                 vals['name'] = self.env['ir.sequence'].sudo().next_by_code(
                     'eds.workplace.assignment') or _('New')
-        return super().create(vals_list)
+        records = super().create(vals_list)
+        self.env['eds.hr.compat'].ensure_line_manager_role(
+            records.mapped('mentor_id') | records.mapped('employee_id.parent_id')
+        )
+        return records
 
     def write(self, vals):
         if not self.env.su:
@@ -154,11 +160,16 @@ class EdsWorkplaceAssignment(models.Model):
                 raise AccessError(_('Use workplace assignment workflow actions to change status.'))
             fixed = {'employee_id', 'mentor_id', 'program_type', 'company_id', 'start_date'}
             if fixed & vals.keys() and any(rec.state != 'draft' for rec in self):
-                raise UserError(_('Assignees and program details cannot change after activation.'))
-            if any(rec.state in ('completed', 'cancelled') for rec in self) and (
+                raise UserError(_('Assignees and program details cannot change after submission.'))
+            if any(rec.state in ('completed', 'cancelled', 'rejected') for rec in self) and (
                     fixed | {'end_date', 'focus_areas', 'notes'}) & vals.keys():
-                raise UserError(_('A closed workplace assignment cannot be edited.'))
-        return super().write(vals)
+                raise UserError(_('A closed or rejected workplace assignment cannot be edited.'))
+        res = super().write(vals)
+        if {'mentor_id', 'employee_id'} & vals.keys():
+            self.env['eds.hr.compat'].ensure_line_manager_role(
+                self.mapped('mentor_id') | self.mapped('employee_id.parent_id')
+            )
+        return res
 
     def _workflow_write(self, vals):
         return super(EdsWorkplaceAssignment, self).write(vals)
@@ -167,6 +178,80 @@ class EdsWorkplaceAssignment(models.Model):
         if not (self.env.su or self.env.user.has_group('employee_development_system.' + group_xml_id)
                 or self.env.user.has_group('employee_development_system.group_eds_admin')):
             raise UserError(_('You do not have the required authority for this step.'))
+
+    def action_submit_assigned(self):
+        for rec in self:
+            rec._require_assignment_actor()
+            if rec.state != 'draft':
+                raise UserError(_("Only draft assignments can be assigned and sent for acceptance."))
+            assignee = rec.mentor_id.sudo()
+            if assignee:
+                self.env['eds.hr.compat'].ensure_line_manager_role(assignee)
+            assignee_user = assignee.user_id if assignee else self.env['res.users']
+            if not assignee_user or not assignee_user.active:
+                raise ValidationError(_(
+                    'The assigned Buddy / Mentor / Coach (%s) needs an active Odoo user account.'
+                ) % (assignee.name if assignee else _('Unknown')))
+            rec._workflow_write({'state': 'pending_acceptance'})
+            rec.message_post(body=_(
+                "Workplace learning assignment '%s' assigned to %s and sent for acceptance."
+            ) % (rec.name, assignee.name))
+            notify_action(
+                rec, assignee_user,
+                _('Accept or reject workplace learning assignment'),
+                _('You have been assigned to %s (%s) for %s. Please accept or reject.') % (
+                    rec.name, rec.program_type, rec.employee_id.sudo().name))
+
+    def action_assignee_accept(self):
+        for rec in self:
+            if rec.state != 'pending_acceptance':
+                raise UserError(_("Only assignments pending acceptance can be accepted."))
+            if not rec.can_assignee_decide:
+                raise AccessError(_("Only the assigned Buddy / Mentor / Coach or an EDS Admin can accept this assignment."))
+            clear_action_activities(rec)
+            rec._workflow_write({'state': 'active'})
+            rec.message_post(body=_(
+                "%s accepted workplace learning assignment '%s'. Assignment is now active."
+            ) % (self.env.user.name, rec.name))
+            emp_user = rec.employee_id.sudo().user_id
+            notify_action(rec, emp_user,
+                          _('Workplace learning assigned'),
+                          _('Your workplace learning assignment %s has been accepted and is now active.') % rec.name,
+                          action_required=False)
+            if rec.create_uid and rec.create_uid != self.env.user:
+                notify_action(rec, rec.create_uid,
+                              _('Workplace learning accepted'),
+                              _('%s accepted workplace learning assignment %s.') % (self.env.user.name, rec.name),
+                              action_required=False)
+
+    def action_assignee_reject(self):
+        for rec in self:
+            if rec.state != 'pending_acceptance':
+                raise UserError(_("Only assignments pending acceptance can be rejected."))
+            if not rec.can_assignee_decide:
+                raise AccessError(_("Only the assigned Buddy / Mentor / Coach or an EDS Admin can reject this assignment."))
+            if not (rec.decision_remark or '').strip():
+                raise ValidationError(_('Please enter a rejection reason in Decision / Rejection Reason before rejecting.'))
+            clear_action_activities(rec)
+            rec._workflow_write({'state': 'rejected'})
+            rec.message_post(body=_(
+                "%s rejected workplace learning assignment '%s'. Reason: %s"
+            ) % (self.env.user.name, rec.name, rec.decision_remark))
+            recipients = (rec.create_uid | rec.employee_id.sudo().user_id).filtered('active')
+            notify_action(
+                rec, recipients,
+                _('Workplace learning rejected'),
+                _('Workplace learning assignment %s was rejected by %s: %s') % (
+                    rec.name, self.env.user.name, rec.decision_remark),
+                action_required=False)
+
+    def action_reset_draft(self):
+        for rec in self:
+            rec._require_assignment_actor()
+            if rec.state != 'rejected':
+                raise UserError(_("Only rejected assignments can be returned to draft."))
+            rec._workflow_write({'state': 'draft'})
+            rec.message_post(body=_("Workplace learning assignment '%s' returned to draft.") % rec.name)
 
     def action_activate(self):
         for rec in self:
@@ -222,8 +307,8 @@ class EdsWorkplaceAssignment(models.Model):
     def action_cancel(self):
         for rec in self:
             rec._require_assignment_actor()
-            if rec.state not in ('draft', 'active'):
-                raise UserError(_("Only draft or active assignments can be cancelled."))
+            if rec.state not in ('draft', 'pending_acceptance', 'active'):
+                raise UserError(_("Only draft, pending, or active assignments can be cancelled."))
             if not (rec.decision_remark or '').strip():
                 raise ValidationError(_('Explain why this workplace assignment is cancelled.'))
             rec._workflow_write({'state': 'cancelled'})

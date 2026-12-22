@@ -73,7 +73,7 @@
     </record>
 
     <record id="action_kms_mentoring_program" model="ir.actions.act_window">
-        <field name="name">Mentoring Programs Configuration</field>
+        <field name="name">Mentoring Program Structures</field>
         <field name="res_model">kms.mentoring.program</field>
         <field name="view_mode">list,form</field>
     </record>

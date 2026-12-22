@@ -109,6 +109,10 @@ class HrCareerIdpLine(models.Model):
         domain="[('id', 'in', eligible_library_ids)]",
         ondelete='set null',
     )
+    is_other_resource = fields.Boolean(
+        string='Other Resource',
+        default=False,
+    )
 
     # Progress & sync metadata
     lms_kms_progress = fields.Float(

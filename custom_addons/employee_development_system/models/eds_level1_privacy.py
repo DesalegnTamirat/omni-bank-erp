@@ -48,6 +48,18 @@ class EdsSessionLevel1Privacy(models.Model):
         string='Filled', compute='_compute_level1_completion_counts')
     level1_pending_count = fields.Integer(
         string='Not Filled', compute='_compute_level1_completion_counts')
+    level1_course_avg = fields.Float(
+        string='Course Net Average (%)', digits=(5, 2),
+        compute='_compute_level1_reaction_averages')
+    level1_hotel_avg = fields.Float(
+        string='Hotel Net Average (%)', digits=(5, 2),
+        compute='_compute_level1_reaction_averages')
+    level1_org_avg = fields.Float(
+        string='Organization / Vendor Net Average (%)', digits=(5, 2),
+        compute='_compute_level1_reaction_averages')
+    level1_net_avg = fields.Float(
+        string='Overall Net Average (%)', digits=(5, 2),
+        compute='_compute_level1_reaction_averages')
     level1_completion_roster_ids = fields.One2many(
         'eds.enrollment', 'session_id', string='Survey Completion Roster',
         domain=[('state', 'in', ('completed', 'incomplete'))],
@@ -73,6 +85,45 @@ class EdsSessionLevel1Privacy(models.Model):
             session.level1_received_count = sent
             session.level1_submitted_count = filled
             session.level1_pending_count = sent - filled
+
+    @api.depends('level1_feedback_ids.state', 'level1_feedback_ids.line_ids.score_pct')
+    def _compute_level1_reaction_averages(self):
+        buckets = {
+            session.id: {'course': [], 'hotel': [], 'vendor': [], 'all': []}
+            for session in self
+        }
+        session_ids = [s.id for s in self if s.id]
+        if session_ids:
+            surveys = self.env['eds.evaluation.level1'].sudo().search([
+                ('session_id', 'in', session_ids),
+                ('state', 'in', ('submitted', 'consolidated')),
+            ])
+            for survey in surveys:
+                b = buckets.get(survey.session_id.id)
+                if not b:
+                    continue
+                for line in survey.line_ids:
+                    q = line.question_id
+                    qtype = q.question_type
+                    if qtype in ('scale_1_5', 'scale_1_10'):
+                        if not line.rating_val:
+                            continue
+                    elif qtype == 'yes_no':
+                        if line.yes_no_val not in ('yes', 'no'):
+                            continue
+                    else:
+                        continue
+                    area = q.target_area or {'trainer': 'vendor', 'venue': 'hotel'}.get(q.category, 'course')
+                    if area not in ('course', 'hotel', 'vendor'):
+                        area = 'course'
+                    b[area].append(line.score_pct)
+                    b['all'].append(line.score_pct)
+        for session in self:
+            b = buckets.get(session.id, {})
+            session.level1_course_avg = round(sum(b.get('course', [])) / len(b['course']), 2) if b.get('course') else 0.0
+            session.level1_hotel_avg = round(sum(b.get('hotel', [])) / len(b['hotel']), 2) if b.get('hotel') else 0.0
+            session.level1_org_avg = round(sum(b.get('vendor', [])) / len(b['vendor']), 2) if b.get('vendor') else 0.0
+            session.level1_net_avg = round(sum(b.get('all', [])) / len(b['all']), 2) if b.get('all') else 0.0
 
     @api.depends('level1_feedback_ids')
     def _compute_level1_questions_locked(self):

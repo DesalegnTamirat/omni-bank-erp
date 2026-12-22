@@ -414,7 +414,9 @@ class EdsInternshipApplication(models.Model):
                 raise AccessError(_('An internship must begin in Application Received.'))
             if vals.get('name', _('New')) == _('New'):
                 vals['name'] = self.env['ir.sequence'].next_by_code('eds.internship.application') or _('New')
-        return super(EdsInternshipApplication, self).create(vals_list)
+        records = super(EdsInternshipApplication, self).create(vals_list)
+        self.env['eds.hr.compat'].ensure_line_manager_role(records.mapped('supervisor_id'))
+        return records
 
     def write(self, vals):
         previous_supervisors = ({rec.id: rec.supervisor_id.id for rec in self}
@@ -460,6 +462,7 @@ class EdsInternshipApplication(models.Model):
 
         result = super().write(vals)
         if 'supervisor_id' in vals and vals['supervisor_id']:
+            self.env['eds.hr.compat'].ensure_line_manager_role(self.mapped('supervisor_id'))
             for rec in self:
                 if (rec.supervisor_id.id != previous_supervisors.get(rec.id)
                         and rec.status in ('accepted', 'placed', 'ongoing')):
@@ -484,6 +487,8 @@ class EdsInternshipApplication(models.Model):
             if not rec.work_unit_id:
                 raise ValidationError(_('Select the proposed host work unit before notifying it.'))
             leader_emp = rec._resolve_work_unit_leader(rec.work_unit_id, department=rec.department_id) or rec.supervisor_id
+            if leader_emp:
+                self.env['eds.hr.compat'].ensure_line_manager_role(leader_emp)
             manager_user = leader_emp.sudo().user_id if leader_emp else self.env['res.users']
             if not manager_user or not manager_user.active:
                 raise ValidationError(_('The host work unit needs an active manager user to review this application.'))
