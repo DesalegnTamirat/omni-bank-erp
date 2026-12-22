@@ -436,7 +436,28 @@ class LmsCourse(models.Model):
         for vals in vals_list:
             if vals.get('course_code', _('New')) == _('New'):
                 vals['course_code'] = self.env['ir.sequence'].next_by_code('lms.course.sequence') or 'CRS-001'
-        return super().create(vals_list)
+        records = super().create(vals_list)
+        for rec, vals in zip(records, vals_list):
+            if 'recertification_enabled' not in vals:
+                has_exp = rec._has_expiry_policy()
+                if rec.recertification_enabled != has_exp:
+                    rec.with_context(lms_course_workflow=True).write({'recertification_enabled': has_exp})
+        return records
+
+    def _has_expiry_policy(self):
+        self.ensure_one()
+        company = (self.company_id or self.env.company).sudo()
+        if self.certificate_validity_months >= 0:
+            return self.certificate_validity_months > 0
+        if self.certificate_template_id and self.certificate_template_id.validity_months >= 0:
+            return self.certificate_template_id.validity_months > 0
+        default_months = company.lms_certificate_validity_months if company.lms_certificate_validity_months is not None else 24
+        return default_months > 0
+
+    @api.onchange('certificate_validity_months', 'certificate_template_id', 'company_id')
+    def _onchange_expiry_recertification(self):
+        for rec in self:
+            rec.recertification_enabled = rec._has_expiry_policy()
 
     def write(self, vals):
         if vals.get('refresher_mode') == 'self' and 'refresher_course_id' not in vals:
@@ -466,7 +487,13 @@ class LmsCourse(models.Model):
                             "Published Course Locked: '%s' is Published. Click 'Minor Correction (Preserve Progress)' "
                             "for minor in-place edits, or 'Substantive Change (New Version)' to create a new Draft version."
                         ) % rec.name)
-        return super().write(vals)
+        res = super().write(vals)
+        if {'certificate_validity_months', 'certificate_template_id', 'company_id'} & vals.keys() and 'recertification_enabled' not in vals:
+            for rec in self:
+                has_exp = rec._has_expiry_policy()
+                if rec.recertification_enabled != has_exp:
+                    super(LmsCourse, rec).write({'recertification_enabled': has_exp})
+        return res
 
     def unlink(self):
         if not self.env.su:
@@ -987,6 +1014,15 @@ class LmsCourse(models.Model):
             ])
             if expired_enrs:
                 expired_enrs._reset_expired_enrollment()
+            expired_certs = self.env['lms.certificate.record'].sudo().search([
+                ('employee_id', '=', emp.id),
+                ('status', 'in', ('valid', 'expiring_soon')),
+                ('expiry_date', '!=', False),
+                ('expiry_date', '<', today),
+            ])
+            for cert in expired_certs:
+                cert.with_context(lms_cert_workflow=True).write({'status': 'expired'})
+                cert._maybe_trigger_recertification(cert, cert.company_id or self.env.company, today)
         my_enrs = {}
         if emp:
             for e in Enrollment.search([('employee_id', '=', emp.id)], order='enrollment_date desc, id desc'):

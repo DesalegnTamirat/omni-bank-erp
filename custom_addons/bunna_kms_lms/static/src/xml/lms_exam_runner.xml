@@ -38,9 +38,20 @@
                                 <span t-elif="state.data.state === 'in_progress' and state.data.time_limit_minutes > 0" class="badge bg-light text-dark border px-3 py-2">
                                     <i class="fa fa-clock-o me-1"/> <t t-esc="state.data.time_limit_minutes"/> min
                                 </span>
-                                <span t-elif="state.data.state === 'graded'" class="badge bg-success fs-6 px-3 py-2">Submitted &amp; Graded</span>
-                                <span t-elif="state.data.state === 'timed_out'" class="badge bg-warning text-dark fs-6 px-3 py-2">Time Expired</span>
-                                <span t-elif="state.data.state === 'disqualified'" class="badge bg-danger fs-6 px-3 py-2">Disqualified</span>
+                                <div t-elif="state.data.state !== 'in_progress'" class="o_statusbar_status d-flex align-items-center" style="pointer-events: none;">
+                                    <span class="btn btn-sm o_arrow_button disabled border bg-transparent text-muted">
+                                        In Progress
+                                    </span>
+                                    <span t-if="state.data.state === 'graded'" class="btn btn-sm o_arrow_button o_arrow_button_current disabled border border-success bg-transparent text-success fw-semibold">
+                                        Submitted &amp; Graded
+                                    </span>
+                                    <span t-elif="state.data.state === 'timed_out'" class="btn btn-sm o_arrow_button o_arrow_button_current disabled border border-warning bg-transparent text-warning fw-semibold">
+                                        Time Expired
+                                    </span>
+                                    <span t-elif="state.data.state === 'disqualified'" class="btn btn-sm o_arrow_button o_arrow_button_current disabled border border-danger bg-transparent text-danger fw-semibold">
+                                        Disqualified
+                                    </span>
+                                </div>
 
                                 <button type="button"
                                         t-if="(state.data.state !== 'in_progress' or !state.data.integrity_acknowledged) and !(state.data.assessment_role === 'post' and state.data.is_passed and state.data.state !== 'in_progress' and state.data.enrollment_state === 'pending_feedback' and !state.data.feedback_submitted)"
@@ -282,7 +293,7 @@
                                         </t>
                                     </span>
                                     <button type="button" class="btn btn-sm btn-success fw-semibold" t-att-disabled="state.busy" t-on-click="() => this.openCourseFeedback()">
-                                        <i class="fa fa-commenting me-1"/> Submit Course Feedback
+                                        <i class="fa fa-arrow-right me-1"/> Proceed to Feedback
                                     </button>
                                 </div>
 

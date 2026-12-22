@@ -364,27 +364,75 @@ class LmsCertificateRecord(models.Model):
 
     @api.model
     def _maybe_trigger_recertification(self, cert, company, today):
-        """Course Recertification always re-enrolls the employee into the course itself after expiry."""
-        if not company.lms_auto_recertify_on_expiry:
-            return
+        """Course Recertification always re-enrolls the employee into the course itself with empty progress and notifies them."""
         course = cert.course_id
         if not course or not course.recertification_enabled or course.state != 'published' or course.is_superseded:
             return
-        existing_open = self.env['lms.enrollment'].sudo().search([
+        emp = cert.employee_id
+        due_date = today + datetime.timedelta(days=course.deadline_days or 30)
+
+        # Reset any video watch progress for this course so progress starts completely empty
+        course_video_ids = course.lesson_ids.mapped('video_asset_id').ids
+        if course_video_ids and emp.user_id:
+            self.env['lms.video.watch.progress'].sudo().search([
+                ('video_asset_id', 'in', course_video_ids),
+                ('user_id', '=', emp.user_id.id),
+            ]).write({'last_seconds': 0.0, 'max_watched_seconds': 0.0})
+
+        Enrollment = self.env['lms.enrollment'].sudo()
+        existing_open = Enrollment.search([
             ('course_id', '=', course.id),
-            ('employee_id', '=', cert.employee_id.id),
-            ('state', 'in', ('enrolled', 'in_progress', 'pending_feedback')),
-        ], limit=1)
-        if not existing_open:
-            self.env['lms.enrollment'].sudo().create({
-                'course_id': course.id,
-                'employee_id': cert.employee_id.id,
+            ('employee_id', '=', emp.id),
+            ('state', 'in', ('enrolled', 'in_progress', 'pending_feedback', 'overdue')),
+        ], order='id desc', limit=1)
+        if existing_open:
+            if existing_open.enrollment_purpose == 'recertification' and existing_open.source_certificate_id.id == cert.id:
+                return
+            existing_open.attempt_ids.sudo().write({'reset_archived': True})
+            existing_open.write({
+                'state': 'enrolled',
                 'enrollment_date': today,
-                'deadline_date': today + datetime.timedelta(days=course.deadline_days or 30),
+                'deadline_date': due_date,
+                'progress_percentage': 0.0,
+                'completed_lesson_ids': [(5, 0, 0)],
+                'current_lesson_id': False,
+                'last_video_seconds': 0,
+                'max_watched_seconds': 0,
+                'total_watch_seconds': 0,
+                'pre_assessment_passed': False,
+                'pre_assessment_score': 0.0,
+                'post_assessment_passed': False,
+                'post_assessment_score': 0.0,
+                'feedback_submitted': False,
+                'completion_date': False,
+                'enrollment_purpose': 'recertification',
+                'source_certificate_id': cert.id,
+            })
+            enr = existing_open
+        else:
+            enr = Enrollment.create({
+                'course_id': course.id,
+                'employee_id': emp.id,
+                'enrollment_date': today,
+                'deadline_date': due_date,
                 'state': 'enrolled',
                 'enrollment_purpose': 'recertification',
                 'source_certificate_id': cert.id,
             })
+
+        msg = _(
+            "Course Expired & Re-Enrolled: Your certification '%s' for '%s' expired on %s. "
+            "You have been re-enrolled with fresh progress so you can retake the course and earn a new certificate (Due Date: %s)."
+        ) % (cert.certificate_number, course.name, cert.expiry_date or today, due_date)
+        if emp.user_id and emp.user_id.active:
+            self.env['kms.lms.audit.log'].notify_users(
+                enr,
+                [emp.user_id],
+                subject=_("Course Expired — Recertification Enrolled: %s") % course.name,
+                message_text=msg,
+                toast_type='warning',
+            )
+        emp.sudo().message_post(body=msg)
 
 
 class HrEmployeeLmsCertificates(models.Model):

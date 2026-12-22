@@ -190,7 +190,7 @@
                         </page>
                         <page string="Gamification, Competency &amp; Feedback" name="gamification_feedback">
                             <group>
-                                <group string="Course XP &amp; Badges (LMS #1)">
+                                <group string="Course XP &amp; Badges">
                                     <field name="gamification_points" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                                     <field name="retake_xp_penalty" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                                     <field name="gamification_badge_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
@@ -207,7 +207,7 @@
                                     </field>
                                 </group>
                             </group>
-                            <group string="Course Feedback Builder &amp; Star Rating Policy (LMS #5)">
+                            <group string="Course Feedback Builder &amp; Star Rating Policy">
                                 <group>
                                     <field name="feedback_required" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                                     <field name="feedback_anonymous" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>

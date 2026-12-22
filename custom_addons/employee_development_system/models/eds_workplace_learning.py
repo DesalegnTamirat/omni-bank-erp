@@ -113,12 +113,11 @@ class EdsWorkplaceAssignment(models.Model):
     @api.depends('state', 'mentor_id.user_id')
     @api.depends_context('uid')
     def _compute_can_assignee_decide(self):
-        is_admin = self.env.su or self.env.user.has_group('employee_development_system.group_eds_admin')
         for rec in self:
             assignee_user = rec.mentor_id.sudo().user_id
             rec.can_assignee_decide = bool(
                 rec.state == 'pending_acceptance'
-                and (is_admin or (assignee_user and assignee_user == self.env.user))
+                and (self.env.su or (assignee_user and assignee_user == self.env.user))
             )
 
     @api.constrains('employee_id', 'mentor_id')
@@ -207,7 +206,7 @@ class EdsWorkplaceAssignment(models.Model):
             if rec.state != 'pending_acceptance':
                 raise UserError(_("Only assignments pending acceptance can be accepted."))
             if not rec.can_assignee_decide:
-                raise AccessError(_("Only the assigned Buddy / Mentor / Coach or an EDS Admin can accept this assignment."))
+                raise AccessError(_("Only the assigned Buddy / Mentor / Coach can accept this assignment."))
             clear_action_activities(rec)
             rec._workflow_write({'state': 'active'})
             rec.message_post(body=_(
@@ -229,7 +228,7 @@ class EdsWorkplaceAssignment(models.Model):
             if rec.state != 'pending_acceptance':
                 raise UserError(_("Only assignments pending acceptance can be rejected."))
             if not rec.can_assignee_decide:
-                raise AccessError(_("Only the assigned Buddy / Mentor / Coach or an EDS Admin can reject this assignment."))
+                raise AccessError(_("Only the assigned Buddy / Mentor / Coach can reject this assignment."))
             if not (rec.decision_remark or '').strip():
                 raise ValidationError(_('Please enter a rejection reason in Decision / Rejection Reason before rejecting.'))
             clear_action_activities(rec)
