@@ -739,6 +739,7 @@ class EdsEnrollment(models.Model):
     nomination_id = fields.Many2one('eds.nomination', string='Nomination', ondelete='cascade')
     state = fields.Selection([
         ('suggested', 'Suggested'),
+        ('replacement', 'Replacement'),
         ('invited', 'Invitation Sent'),
         ('enrolled', 'Enrolled'),
         ('waitlisted', 'Waitlisted'),
@@ -1232,7 +1233,7 @@ class EdsEnrollment(models.Model):
                 raise UserError(_(
                     'Previously invited participants must receive a new invitation '
                     'after rescheduling. Cancel the participant record if they will not attend.'))
-            if any(rec.session_id.status != 'draft' and rec.state not in ('suggested',) + allowed_terminal_states for rec in self):
+            if any(rec.session_id.status != 'draft' and rec.state not in ('suggested', 'replacement') + allowed_terminal_states for rec in self):
                 raise UserError(_('A scheduled invitation cannot be removed from the roster. The employee may reject it instead.'))
         return super().write(vals)
 
@@ -1380,10 +1381,10 @@ class EdsEnrollment(models.Model):
             )
 
     def unlink(self):
-        if any(rec.session_id.status != 'draft' and rec.state not in ('suggested', 'cancelled') for rec in self):
+        if any(rec.session_id.status != 'draft' and rec.state not in ('suggested', 'replacement', 'cancelled') for rec in self):
             raise UserError(_('Active or enrolled participants cannot be deleted after scheduling. They may decline the invitation, and you may add another employee.'))
         for rec in self:
-            if rec.replaces_enrollment_id and rec.state in ('suggested', 'cancelled'):
+            if rec.replaces_enrollment_id and rec.state in ('suggested', 'replacement', 'cancelled'):
                 rec.replaces_enrollment_id.sudo().write({
                     'manager_replacement_decision': 'pending',
                     'replacement_employee_id': False,
@@ -1755,11 +1756,11 @@ class EdsEnrollment(models.Model):
                           map_url=session.google_maps_url)
 
     def action_invite(self):
-        if any(rec.state == 'suggested' and rec.session_id.response_deadline
+        if any(rec.state in ('suggested', 'replacement') and rec.session_id.response_deadline
                and rec.session_id.response_deadline <= fields.Datetime.now() for rec in self):
             raise UserError(_('The invitation response deadline has passed. Extend it before inviting more employees.'))
         missing = self.filtered(
-            lambda row: row.state == 'suggested' and row.selected
+            lambda row: row.state in ('suggested', 'replacement') and row.selected
             and row.session_id.status == 'scheduled'
             and (not row.employee_id.sudo().user_id or not row.employee_id.sudo().user_id.active
                  or row.employee_id.sudo().user_id.share
@@ -1771,7 +1772,7 @@ class EdsEnrollment(models.Model):
                 'training invitations: %s%s. Link their accounts or remove them from the invitation list.')
                 % (names, '…' if len(missing) > 5 else ''))
         for rec in self:
-            if rec.state != 'suggested' or not rec.selected or rec.session_id.status != 'scheduled':
+            if rec.state not in ('suggested', 'replacement') or not rec.selected or rec.session_id.status != 'scheduled':
                 continue
             rec.write({
                 'state': 'invited', 'selected': False,
@@ -1804,8 +1805,8 @@ class EdsEnrollment(models.Model):
     def action_send_single_invitation(self):
         """Send invitation directly to this suggested participant / replacement."""
         self.ensure_one()
-        if self.state != 'suggested':
-            raise UserError(_('Only suggested participants can be invited.'))
+        if self.state not in ('suggested', 'replacement'):
+            raise UserError(_('Only suggested or replacement participants can be invited.'))
         self.selected = True
         return self.session_id.action_invite_selected()
 
@@ -1840,8 +1841,8 @@ class EdsEnrollment(models.Model):
     def action_cancel_suggestion(self):
         """Cancel a suggested participant / replacement before invitation is sent."""
         for rec in self:
-            if rec.state != 'suggested':
-                raise UserError(_('Only suggested participants can be cancelled.'))
+            if rec.state not in ('suggested', 'replacement'):
+                raise UserError(_('Only suggested or replacement participants can be cancelled.'))
             original = rec.replaces_enrollment_id
             if original:
                 original.sudo().write({

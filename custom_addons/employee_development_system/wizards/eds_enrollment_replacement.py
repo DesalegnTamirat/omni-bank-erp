@@ -169,7 +169,7 @@ class EdsEnrollmentReplacementWizard(models.TransientModel):
             ], limit=1)
             if existing_replacement:
                 existing_replacement.with_context(eds_manual_roster=True).write({
-                    'state': 'suggested',
+                    'state': 'replacement',
                     'selected': True,
                     'replaces_enrollment_id': enrollment.id,
                     'source_summary': _('Manager replacement for %s') % (
@@ -181,7 +181,7 @@ class EdsEnrollmentReplacementWizard(models.TransientModel):
                     eds_manual_roster=True).create({
                         'session_id': session.id,
                         'employee_id': replacement.id,
-                        'state': 'suggested',
+                        'state': 'replacement',
                         'selected': True,
                         'replaces_enrollment_id': enrollment.id,
                         'source_summary': _('Manager replacement for %s') % (

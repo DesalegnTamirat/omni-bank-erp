@@ -152,6 +152,7 @@ export class EdsParticipantFilter extends Component {
         const data = this.props.record?.data || {};
 
         const suggested = srvCounts ? srvCounts.suggested : (data.suggested_count || 0);
+        const replacement = srvCounts ? srvCounts.replacement : (data.replacement_count || 0);
         const invited = srvCounts ? srvCounts.invited : (data.invited_count || 0);
         const declined = srvCounts ? srvCounts.declined : (data.declined_count || 0);
         const replaced = srvCounts ? srvCounts.replaced : (data.replaced_count || 0);
@@ -160,6 +161,7 @@ export class EdsParticipantFilter extends Component {
 
         return [
             { key: "suggested", label: "Suggested", count: suggested, icon: "fa-lightbulb-o", badgeClass: "text-bg-info" },
+            { key: "replacement", label: "Replacement", count: replacement, icon: "fa-exchange", badgeClass: "text-bg-primary" },
             { key: "invited", label: "Invite", count: invited, icon: "fa-envelope-o", badgeClass: "text-bg-primary" },
             { key: "declined", label: "Declined", count: declined, icon: "fa-times-circle", badgeClass: "text-bg-danger" },
             { key: "replaced", label: "Replaced", count: replaced, icon: "fa-user-plus", badgeClass: "text-bg-warning" },

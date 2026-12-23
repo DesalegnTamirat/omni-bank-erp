@@ -1043,6 +1043,7 @@ class EdsSession(models.Model):
         help='Employee IDs confirmed or attended for this session, used by form filters.')
     enrolled_count = fields.Integer(string='Enrolled', compute='_compute_enrollment_counts')
     suggested_count = fields.Integer(string='Suggested', compute='_compute_enrollment_counts')
+    replacement_count = fields.Integer(string='Replacement', compute='_compute_enrollment_counts')
     invited_count = fields.Integer(string='Invited', compute='_compute_enrollment_counts')
     declined_count = fields.Integer(string='Declined', compute='_compute_enrollment_counts')
     replaced_count = fields.Integer(string='Replaced', compute='_compute_enrollment_counts')
@@ -1184,6 +1185,7 @@ class EdsSession(models.Model):
         """Show employee responses, independently of capacity and planned demand."""
         for rec in self:
             rec.suggested_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'suggested'))
+            rec.replacement_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'replacement'))
             rec.invited_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'invited'))
             rec.declined_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'declined'))
             rec.replaced_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'replaced'))
@@ -1193,7 +1195,7 @@ class EdsSession(models.Model):
                 and (not e.nomination_id or e.response_date
                      or e.nomination_id.employee_confirmed == 'confirmed')))
             rec.pending_count = len(rec.enrollment_ids.filtered(
-                lambda e: e.state == 'invited' or e.state == 'suggested' and e.selected or (
+                lambda e: e.state == 'invited' or (e.state in ('suggested', 'replacement') and e.selected) or (
                     e.state in ('enrolled', 'waitlisted') and e.nomination_id
                     and e.nomination_id.employee_confirmed == 'pending')))
             rec.waitlist_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'waitlisted'))
@@ -1228,6 +1230,7 @@ class EdsSession(models.Model):
         comps = set()
         counts = {
             'suggested': 0,
+            'replacement': 0,
             'invited': 0,
             'declined': 0,
             'replaced': 0,
@@ -1238,6 +1241,8 @@ class EdsSession(models.Model):
         for e in enrollments:
             if e.state == 'suggested':
                 counts['suggested'] += 1
+            elif e.state == 'replacement':
+                counts['replacement'] += 1
             elif e.state == 'invited':
                 counts['invited'] += 1
             elif e.state == 'declined':
@@ -2385,7 +2390,7 @@ class EdsSession(models.Model):
                 raise UserError(_('Confirm the session schedule before sending invitations.'))
         self._expire_pending_invitations()
         invitations = self.mapped('enrollment_ids').filtered(
-            lambda row: row.selected and row.state == 'suggested')
+            lambda row: row.selected and row.state in ('suggested', 'replacement'))
         warnings = self._missing_prerequisites_for_invitations(invitations)
         if warnings:
             wizard = self.env['eds.prerequisite.warning.wizard'].create({
@@ -2401,6 +2406,38 @@ class EdsSession(models.Model):
                 'target': 'new',
             }
         invitations.action_invite()
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client', 'tag': 'bunna_refresh_form',
+                'params': {'res_model': self._name, 'res_id': self.id},
+            }
+
+    def action_invite_replacements(self):
+        """Send invitations to all pending Replacement participants on the session."""
+        for rec in self:
+            if rec.status != 'scheduled':
+                raise UserError(_('Confirm the session schedule before sending invitations.'))
+        self._expire_pending_invitations()
+        replacements = self.mapped('enrollment_ids').filtered(
+            lambda row: row.state == 'replacement')
+        if not replacements:
+            raise UserError(_('There are no pending Replacement participants to invite.'))
+        replacements.write({'selected': True})
+        warnings = self._missing_prerequisites_for_invitations(replacements)
+        if warnings:
+            wizard = self.env['eds.prerequisite.warning.wizard'].create({
+                'enrollment_ids': [(6, 0, replacements.ids)],
+                'warning_text': '\n'.join(warnings),
+            })
+            return {
+                'name': _('Prerequisite Warning'),
+                'type': 'ir.actions.act_window',
+                'res_model': 'eds.prerequisite.warning.wizard',
+                'res_id': wizard.id,
+                'view_mode': 'form',
+                'target': 'new',
+            }
+        replacements.action_invite()
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client', 'tag': 'bunna_refresh_form',

@@ -227,7 +227,7 @@ class HrCareerIdpLine(models.Model):
     )
 
     @api.depends(
-        'award_id', 'award_id.attachment_filename',
+        'award_id',
         'lms_certificate_id', 'lms_certificate_id.certificate_number',
         'lms_certificate_id.course_id', 'lms_certificate_id.issue_date',
     )
