@@ -346,6 +346,7 @@ class DisciplineCase(models.Model):
             ('on_track', 'On Track'),
             ('warning', 'Approaching Deadline'),
             ('overdue', 'Overdue / Expiring'),
+            ('completed', 'Completed'),
         ]
 
     sla_status = fields.Selection(
@@ -487,7 +488,7 @@ class DisciplineCase(models.Model):
 
             # SLA Status determination
             if rec.state in ['closed', 'revoked', 'enforced']:
-                rec.sla_status = 'on_track'
+                rec.sla_status = 'completed'
             else:
                 critical_deadline = min(s_deadline, p_deadline)
                 days_left = (critical_deadline - today).days
@@ -497,6 +498,17 @@ class DisciplineCase(models.Model):
                     rec.sla_status = 'warning'
                 else:
                     rec.sla_status = 'on_track'
+
+    @api.model
+    def _sync_terminal_sla_status(self):
+        """Ensure terminal cases (closed/revoked/enforced) have sla_status='completed' after upgrade."""
+        terminal_cases = self.sudo().with_context(active_test=False).search([
+            ('state', 'in', ('closed', 'revoked', 'enforced')),
+            ('sla_status', '!=', 'completed'),
+        ])
+        if terminal_cases:
+            terminal_cases.with_context(force_write=True).write({'sla_status': 'completed'})
+        return True
 
     @api.depends('stage_entry_date', 'create_date', 'stage_deadline', 'prescription_deadline', 'state')
     def _compute_stage_sla_live(self):
@@ -1585,7 +1597,7 @@ class DisciplineCase(models.Model):
                     p_app = pending_apps[0]
                     lvl_label = dict(p_app._fields['appeal_level'].selection).get(p_app.appeal_level, p_app.appeal_level)
                     reviewer = p_app.reviewer_id.name or dict(p_app._fields['appeal_target_authority'].selection).get(p_app.appeal_target_authority, 'Designated Authority')
-                    rec.appeal_outcome_display = _("A %s level appeal (%s) has been submitted and is currently under active review by %s.") % (lvl_label, p_app.name, reviewer)
+                    rec.appeal_outcome_display = _("A %s (%s) has been submitted and is currently under active review by %s.") % (lvl_label, p_app.name, reviewer)
                 else:
                     rec.appeal_outcome_display = _("An appeal has been submitted and is currently under review.")
             elif decided_appeals:
@@ -2511,9 +2523,9 @@ class DisciplineCase(models.Model):
                 continue
 
             origin_type = rec._get_case_origin_type()
-            first_appeal = rec.appeal_ids.filtered(lambda a: a.appeal_level == 'first')
-            second_appeal = rec.appeal_ids.filtered(lambda a: a.appeal_level == 'second')
-            third_appeal = rec.appeal_ids.filtered(lambda a: a.appeal_level == 'third')
+            first_appeal = rec.appeal_ids.filtered(lambda a: a.appeal_level == 'first' and a.state != 'draft')
+            second_appeal = rec.appeal_ids.filtered(lambda a: a.appeal_level == 'second' and a.state != 'draft')
+            third_appeal = rec.appeal_ids.filtered(lambda a: a.appeal_level == 'third' and a.state != 'draft')
 
             # 1. No appeal filed yet -> deadline based on initial decision
             if not first_appeal:

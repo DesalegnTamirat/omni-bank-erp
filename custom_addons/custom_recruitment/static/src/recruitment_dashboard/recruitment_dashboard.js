@@ -23,6 +23,7 @@ export class RecruitmentDashboard extends Component {
                 probation_total: 0, probation_completed: 0, probation_pending: 0,
                 transfer_total: 0, transfer_approved: 0, transfer_pending: 0,
             },
+            userInfo: { name: "", department: "", role_label: "", avatar_url: "" },
             loading: true,
         });
 
@@ -32,11 +33,27 @@ export class RecruitmentDashboard extends Component {
 
         onWillStart(async () => {
             await loadBundle("web.chartjs_lib");
+            await this._loadUserProfile();
         });
 
         onMounted(async () => {
             await this._loadData();
         });
+    }
+
+    async _loadUserProfile() {
+        try {
+            const info = await this.orm.call(
+                "recruitment.manpower.dashboard.service",
+                "get_logged_user_profile",
+                []
+            );
+            if (info) {
+                this.state.userInfo = info;
+            }
+        } catch (err) {
+            console.warn("Could not load logged user profile for Recruitment Dashboard:", err);
+        }
     }
 
     // ── Date helpers ──────────────────────────────────────────────────────

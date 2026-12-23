@@ -3102,6 +3102,9 @@ class ReslLoan(models.Model):
         if not emp:
             return []
         emp = emp.sudo()
+        # OD account closed in Core Banking: the old requests are archived first,
+        # so the employee is judged as a new requestor.
+        self._sync_closed_od_account(emp)
         virtual = self.new({'employee_id': emp.id})
         _ok, reasons = self.env[RESL_VALIDATIONS].check_borrower_eligibility(
             virtual, emp, raise_exception=False

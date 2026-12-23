@@ -41,6 +41,7 @@ export class AssessmentDashboard extends Component {
             },
             my_action_evals: [],
             user_name: "",
+            userInfo: { name: "", department: "", role_label: "", avatar_url: "" },
             loading: true,
         });
 
@@ -154,6 +155,12 @@ export class AssessmentDashboard extends Component {
             Object.assign(this.state.stats, data.stats || {});
             this.state.my_action_evals = data.my_action_evals || [];
             this.state.user_name = data.user_name || "";
+            this.state.userInfo = data.user_info || {
+                name: data.user_name || "",
+                department: "",
+                role_label: "",
+                avatar_url: "",
+            };
         } catch (error) {
             console.error("Failed to load assessment dashboard data:", error);
         } finally {

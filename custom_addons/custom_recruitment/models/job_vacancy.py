@@ -2908,17 +2908,40 @@ class JobVacancy(models.Model):
             raise UserError(
                 _("No candidates have passed the examination and interview assessments (minimum 50% required in each stage). Cannot proceed to notify the approval committee."))
 
-        # Validate that every selected candidate has an assigned hiring work unit
+        # Validate Hiring Work Unit using existing vacancy/candidate work units (no extra column required on external candidates)
+        allowed_ous = self.get_hiring_operating_units()
         for cand in selected_candidates:
-            if not getattr(cand, 'assigned_work_unit_id', False):
-                if hasattr(cand, '_compute_assigned_work_unit_id'):
-                    cand._compute_assigned_work_unit_id()
-                if not getattr(cand, 'assigned_work_unit_id', False):
-                    cand_name = cand.emp_name.name if getattr(cand, 'emp_name', False) else (cand.name if hasattr(cand, 'name') else 'Selected Candidate')
-                    raise ValidationError(_(
-                        "Candidate '%s' does not have an assigned Hiring Work Unit. "
-                        "Please select a specific hiring work unit for every selected candidate before notifying the committee."
-                    ) % cand_name)
+            if 'assigned_work_unit_id' in cand._fields:
+                if not cand.assigned_work_unit_id:
+                    if hasattr(cand, '_compute_assigned_work_unit_id'):
+                        cand._compute_assigned_work_unit_id()
+                    if not cand.assigned_work_unit_id:
+                        if len(allowed_ous) == 1:
+                            cand.assigned_work_unit_id = allowed_ous[0]
+                        elif not allowed_ous and self.operating_unit_id:
+                            cand.assigned_work_unit_id = self.operating_unit_id
+                has_work_unit = bool(cand.assigned_work_unit_id)
+            else:
+                # External candidates use existing vacancy hiring work units or existing workunit_id
+                has_work_unit = bool(getattr(cand, 'workunit_id', False) or allowed_ous or self.operating_unit_id)
+
+            if not has_work_unit:
+                raw_emp = getattr(cand, 'emp_name', False)
+                app_rec = getattr(cand, 'applicant_name', False)
+                cand_name = (
+                    raw_emp.name if raw_emp and hasattr(raw_emp, 'name')
+                    else (
+                        app_rec.partner_name if app_rec and getattr(app_rec, 'partner_name', False)
+                        else (
+                            app_rec.name if app_rec and getattr(app_rec, 'name', False)
+                            else (raw_emp or getattr(cand, 'display_name', False) or getattr(cand, 'name', False) or 'Selected Candidate')
+                        )
+                    )
+                )
+                raise ValidationError(_(
+                    "Candidate '%s' does not have an assigned Hiring Work Unit. "
+                    "Please select a specific hiring work unit for every selected candidate before notifying the committee."
+                ) % cand_name)
 
         members = False
         if sel:

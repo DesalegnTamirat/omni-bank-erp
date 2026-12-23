@@ -900,10 +900,15 @@ class HrEmployeeJobHistory(models.Model):
             old_wage = round_half_up_wage(old.get('wage', 0.0))
             new_grade = emp.job_grade
             grade_changed = (old['job_grade'] != new_grade_id)
+            ctx_offer_wage = self.env.context.get('recruitment_offer_salary')
 
-            if grade_changed and new_grade:
+            if ctx_offer_wage and float(ctx_offer_wage) > 0:
+                new_wage = round_half_up_wage(ctx_offer_wage)
+            elif grade_changed and new_grade:
                 if reason == 'demotion':
                     new_wage = old_wage
+                elif reason == 'recruitment':
+                    new_wage = old_wage if old_wage > 0 else round_half_up_wage(self._calculate_grade_step_salary(new_grade, 0.0))
                 elif ctx_new_wage and float(ctx_new_wage) > 0:
                     new_wage = round_half_up_wage(ctx_new_wage)
                 else:
@@ -1034,9 +1039,17 @@ class HrEmployeeJobHistory(models.Model):
         employees = super().create(vals_list)
         for emp in employees:
             job_id = self._get_job_id(emp)
-            if job_id or emp.job_grade:
-                initial_wage = self._get_employee_current_wage(emp)
-                new_wage = self._calculate_grade_step_salary(emp.job_grade, initial_wage) if emp.job_grade else initial_wage
+            version_wage = self.env['hr.job.history']._get_employee_version_wage(emp)
+            ctx_offer_wage = self.env.context.get('recruitment_offer_salary')
+            if job_id or emp.job_grade or version_wage or ctx_offer_wage:
+                initial_wage = 0.0
+                if ctx_offer_wage and float(ctx_offer_wage) > 0:
+                    new_wage = round_half_up_wage(ctx_offer_wage)
+                elif version_wage and version_wage > 0:
+                    # Preserve initial salary explicitly supplied at creation (e.g. Offer Letter salary)
+                    new_wage = round_half_up_wage(version_wage)
+                else:
+                    new_wage = self._calculate_grade_step_salary(emp.job_grade, 0.0) if emp.job_grade else 0.0
 
                 contracts = self.env['hr.version'].search([
                     ('employee_id', '=', emp.id),
@@ -1045,25 +1058,28 @@ class HrEmployeeJobHistory(models.Model):
                 if not contracts and hasattr(emp, 'contract_id') and emp.contract_id:
                     contracts = emp.contract_id
 
-                if contracts and new_wage:
+                if contracts and (new_wage or emp.job_grade or job_id or emp.default_operating_unit_id or emp.department_id):
                     version_fields = self.env['hr.version']._fields
-                    contract_vals = {}
-                    if 'wage' in version_fields:
-                        contract_vals['wage'] = new_wage
-                    if emp.job_grade and 'job_grade' in version_fields:
-                        contract_vals['job_grade'] = emp.job_grade.id
-                    if job_id and 'job_id' in version_fields:
-                        contract_vals['job_id'] = job_id
-                    if emp.default_operating_unit_id and 'operating_unit_id' in version_fields:
-                        contract_vals['operating_unit_id'] = emp.default_operating_unit_id.id
-                    if emp.department_id and 'department_id' in version_fields:
-                        contract_vals['department_id'] = emp.department_id.id
-                    if contract_vals:
-                        contracts.with_context(
-                            wage_history_source='recruitment',
-                            wage_history_effective_date=fields.Date.context_today(self),
-                            wage_history_reason='Initial Employee Onboarding',
-                        ).write(contract_vals)
+                    for contract in contracts:
+                        contract_vals = {}
+                        if new_wage and 'wage' in version_fields:
+                            cur_c_wage = round_half_up_wage(getattr(contract, 'wage', 0.0))
+                            if cur_c_wage != new_wage:
+                                contract_vals['wage'] = new_wage
+                        if emp.job_grade and 'job_grade' in version_fields and contract.job_grade != emp.job_grade:
+                            contract_vals['job_grade'] = emp.job_grade.id
+                        if job_id and 'job_id' in version_fields and contract.job_id.id != job_id:
+                            contract_vals['job_id'] = job_id
+                        if emp.default_operating_unit_id and 'operating_unit_id' in version_fields and contract.operating_unit_id != emp.default_operating_unit_id:
+                            contract_vals['operating_unit_id'] = emp.default_operating_unit_id.id
+                        if emp.department_id and 'department_id' in version_fields and contract.department_id != emp.department_id:
+                            contract_vals['department_id'] = emp.department_id.id
+                        if contract_vals:
+                            contract.with_context(
+                                wage_history_source='recruitment',
+                                wage_history_effective_date=fields.Date.context_today(self),
+                                wage_history_reason='Initial Employee Onboarding',
+                            ).write(contract_vals)
 
                 job_obj = self.env['hr.job'].browse(job_id) if job_id else False
                 position_name = job_obj.name if job_obj else False
@@ -1080,6 +1096,17 @@ class HrEmployeeJobHistory(models.Model):
                     'job_history_start_date': fields.Date.context_today(self),
                     'reason_for_change': 'recruitment',
                 })
+                if new_wage and new_wage > 0 and 'hr.wage.history' in self.env:
+                    WageHist = self.env['hr.wage.history'].sudo()
+                    if not WageHist.search([('employee_id', '=', emp.id)], limit=1):
+                        WageHist._record_wage_change(
+                            employee=emp,
+                            old_wage=0.0,
+                            new_wage=new_wage,
+                            start_date=fields.Date.context_today(self),
+                            source_type='recruitment',
+                            reason='Initial Employee Onboarding',
+                        )
         return employees
 
     # ── Experience Letter Helper Methods ─────────────────────────

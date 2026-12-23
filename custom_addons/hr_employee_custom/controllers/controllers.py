@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+import time
 from odoo import http, SUPERUSER_ID, _, tools
 from odoo.http import request
 from odoo.addons.web.controllers.home import Home, SIGN_UP_REQUEST_PARAMS
@@ -68,88 +69,35 @@ class BunnaEmployeeHome(Home):
 
     @http.route('/web/login', type='http', auth="public")
     def web_login(self, redirect=None, **kw):
-        if request.httprequest.method == 'POST':
-            login = request.params.get('login', '').strip()
-            password = request.params.get('password', '')
-            force_logout = bool(request.params.get('force_logout'))
+        start = time.monotonic()
+        old_sid = request.session.sid
+        response = super().web_login(redirect=redirect, **kw)  # authenticates once
+        step_start = time.monotonic()
+        _logger.info("LOGINTIME authentication and page: %.0f ms", (step_start - start) * 1000)
 
-            if login and password:
-                try:
-                    auth_info = request.env['res.users'].sudo()._login(
-                        {'type': 'password', 'login': login, 'password': password},
-                        {'interactive': True}
-                    )
-                    uid = auth_info.get('uid') if isinstance(auth_info, dict) else None
-                    if uid:
-                        SessionModel = request.env['user.active.session'].sudo()
-                        active_sessions = SessionModel.search([
-                            ('user_id', '=', uid),
-                            ('is_active', '=', True)
-                        ])
-                        if active_sessions and force_logout:
-                            _logger.info("User %s requested force logout — unlinking %d active session(s).", uid, len(active_sessions))
-                            active_sessions.unlink()
-                        elif active_sessions and not force_logout:
-                            curr_sid = request.session.sid
-                            if not (curr_sid and any(SessionModel._is_same_session(s.sid, curr_sid) for s in active_sessions)):
-                                _logger.info("Duplicate login attempt for user %s. Showing force logout prompt.", uid)
-                                if request.env.uid is None:
-                                    if request.session.uid is None:
-                                        request.env["ir.http"]._auth_method_public()
-                                    else:
-                                        request.update_env(user=request.session.uid)
+        if request.httprequest.method == 'POST' and request.params.get('login_success'):
+            prompt = self._check_duplicate_session(old_sid)
+            _logger.info("LOGINTIME duplicate session check: %.0f ms", (time.monotonic() - step_start) * 1000)
+            if prompt is not None:
+                _logger.info("LOGINTIME TOTAL (prompt shown): %.0f ms", (time.monotonic() - start) * 1000)
+                return prompt
 
-                                values = {k: v for k, v in request.params.items() if k in SIGN_UP_REQUEST_PARAMS}
-                                try:
-                                    values['databases'] = http.db_list()
-                                except Exception:
-                                    values['databases'] = None
-                                if not tools.config.get('list_db', True):
-                                    values['disable_database_manager'] = True
-
-                                values['error'] = _("You are currently logged in on another device or browser.")
-                                values['show_force_logout_prompt'] = True
-                                values['login'] = login
-                                values['password'] = password
-                                response = request.render('web.login', values)
-                                response.headers['Cache-Control'] = 'no-cache'
-                                response.headers['X-Frame-Options'] = 'SAMEORIGIN'
-                                return response
-                except Exception:
-                    _logger.warning("Custom login session check encountered an error.")
-                    pass
-
-        response = super().web_login(redirect=redirect, **kw)
-
+        step_start = time.monotonic()
         if request.session.uid and request.session.sid:
             try:
                 request._save_session()
-            except Exception as e:
-                _logger.debug("request._save_session exception in web_login: %s", e)
-
-            if hasattr(response, 'set_cookie'):
-                from odoo.http import get_session_max_inactivity
-                try:
-                    response.set_cookie(
-                        'session_id',
-                        request.session.sid,
-                        max_age=get_session_max_inactivity(request.env),
-                        httponly=True
-                    )
-                except Exception as e:
-                    _logger.debug("response.set_cookie exception in web_login: %s", e)
+            except Exception:
+                _logger.exception("Could not save session in web_login")
 
             user = request.env['res.users'].sudo().browse(request.session.uid)
             if user.exists() and not user._is_public():
-                ip = request.httprequest.remote_addr if (request and hasattr(request, 'httprequest')) else None
-                user_agent = request.httprequest.headers.get('User-Agent') if (request and hasattr(request, 'httprequest')) else None
                 reg = request.env['user.active.session'].sudo().register_or_update_active(
-                    request.session.uid,
+                    user.id,
                     request.session.sid,
-                    ip_address=ip,
-                    user_agent=user_agent
+                    ip_address=request.httprequest.remote_addr,
+                    user_agent=request.httprequest.headers.get('User-Agent'),
                 )
-                _logger.info("web_login registered active session record: %s with sid=%s", reg, request.session.sid)
+                _logger.info("web_login registered active session record: %s", reg)
 
         if hasattr(response, 'qcontext') and isinstance(response.qcontext, dict):
             if request.params.get('reason') == 'concurrent_session':
@@ -157,6 +105,49 @@ class BunnaEmployeeHome(Home):
             if not response.qcontext.get('login'):
                 response.qcontext['login'] = request.params.get('login', '') or request.session.get('auth_login', '')
 
+        now = time.monotonic()
+        _logger.info("LOGINTIME session registration: %.0f ms", (now - step_start) * 1000)
+        _logger.info("LOGINTIME TOTAL %s: %.0f ms", request.httprequest.method, (now - start) * 1000)
+        return response
+
+    def _check_duplicate_session(self, old_sid):
+        """Return the force-logout prompt if another device is logged in, else None."""
+        uid = request.session.uid or request.session.get('pre_uid')  # pre_uid: 2FA pending
+        if not uid:
+            return None
+        SessionModel = request.env['user.active.session'].sudo()
+        active = SessionModel.search([('user_id', '=', uid), ('is_active', '=', True)])
+        if not active:
+            return None
+        if request.params.get('force_logout'):
+            _logger.info("User %s requested force logout, unlinking %d session(s).", uid, len(active))
+            active.unlink()
+            return None
+        if any(SessionModel._is_same_session(s.sid, old_sid) for s in active):
+            return None
+
+        # Another device is logged in: undo this login and show the prompt
+        _logger.info("Duplicate login attempt for user %s. Showing force logout prompt.", uid)
+        request.session.logout(keep_db=True)
+        request.update_env(user=request.env.ref('base.public_user').id)
+        request._save_session()  # so the form's CSRF token matches the new session
+
+        values = {k: v for k, v in request.params.items() if k in SIGN_UP_REQUEST_PARAMS}
+        try:
+            values['databases'] = http.db_list()
+        except Exception:
+            values['databases'] = None
+        if not tools.config.get('list_db', True):
+            values['disable_database_manager'] = True
+        values.update(
+            error=_("You are currently logged in on another device or browser."),
+            show_force_logout_prompt=True,
+            login=request.params.get('login', ''),
+            password=request.params.get('password', ''),
+        )
+        response = request.render('web.login', values)
+        response.headers['Cache-Control'] = 'no-cache'
+        response.headers['X-Frame-Options'] = 'SAMEORIGIN'
         return response
 
 
@@ -177,7 +168,5 @@ class BunnaSession(Session):
         if uid or sid:
             request.env['user.active.session'].sudo().terminate_session(sid=sid, user_id=uid)
         return super().logout(redirect=redirect)
-
-
 
 

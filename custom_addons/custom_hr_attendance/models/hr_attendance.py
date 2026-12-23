@@ -34,54 +34,76 @@ class HrAttendance(models.Model):
 
     def _auto_init(self):
         res = super()._auto_init()
-        # High-Speed Performance Indexes for 6,000 Concurrent Check-Ins
+        # Check existing indexes first so we never acquire unnecessary SHARE / ACCESS EXCLUSIVE locks during upgrades
+        self.env.cr.execute("""
+            SELECT indexname FROM pg_indexes
+            WHERE schemaname = current_schema() AND tablename = 'hr_attendance'
+        """)
+        existing_indexes = {row[0] for row in self.env.cr.fetchall()}
+
         # 1. Unique constraint & partial index: strictly at most one open attendance session per employee
-        self.env.cr.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS hr_attendance_one_open_per_emp 
-            ON hr_attendance (employee_id) 
-            WHERE (check_out IS NULL);
-        """)
+        if 'hr_attendance_one_open_per_emp' not in existing_indexes:
+            self.env.cr.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS hr_attendance_one_open_per_emp 
+                ON hr_attendance (employee_id) 
+                WHERE (check_out IS NULL);
+            """)
         # 2. Partial Index for Open Attendance Sessions with check_in
-        self.env.cr.execute("""
-            CREATE INDEX IF NOT EXISTS hr_attendance_open_session_fast_idx 
-            ON hr_attendance (employee_id, check_in) 
-            WHERE (check_out IS NULL);
-        """)
+        if 'hr_attendance_open_session_fast_idx' not in existing_indexes:
+            self.env.cr.execute("""
+                CREATE INDEX IF NOT EXISTS hr_attendance_open_session_fast_idx 
+                ON hr_attendance (employee_id, check_in) 
+                WHERE (check_out IS NULL);
+            """)
         # 3. Composite Index for Daily Lateness Dashboard Queries
-        self.env.cr.execute("""
-            CREATE INDEX IF NOT EXISTS hr_attendance_daily_lateness_fast_idx 
-            ON hr_attendance (date, employee_id, check_in_status);
-        """)
+        if 'hr_attendance_daily_lateness_fast_idx' not in existing_indexes:
+            self.env.cr.execute("""
+                CREATE INDEX IF NOT EXISTS hr_attendance_daily_lateness_fast_idx 
+                ON hr_attendance (date, employee_id, check_in_status);
+            """)
         # 4. Composite index for date-range queries on attendance per employee
-        self.env.cr.execute("""
-            CREATE INDEX IF NOT EXISTS hr_attendance_employee_checkin_idx
-            ON hr_attendance (employee_id, check_in);
-        """)
-        # 5. Clean up duplicate, legacy, and redundant indexes to ensure optimal write speed
-        self.env.cr.execute("""
-            DROP INDEX IF EXISTS idx_hr_attendance_active;
-            DROP INDEX IF EXISTS idx_hr_attendance_employee_id;
-            DROP INDEX IF EXISTS hr_attendance_checkin_status_idx;
-            DROP INDEX IF EXISTS hr_attendance__is_force_checkout_index;
-            DROP INDEX IF EXISTS idx_hr_attendance_create_uid;
-            DROP INDEX IF EXISTS idx_hr_attendance_write_uid;
-            DROP INDEX IF EXISTS idx_hr_attendance_overtime_approved_by_id;
-            DROP INDEX IF EXISTS idx_hr_attendance_pre_defined_attendance_id;
-        """)
+        if 'hr_attendance_employee_checkin_idx' not in existing_indexes:
+            self.env.cr.execute("""
+                CREATE INDEX IF NOT EXISTS hr_attendance_employee_checkin_idx
+                ON hr_attendance (employee_id, check_in);
+            """)
+        # 5. Clean up duplicate, legacy, and redundant indexes only if they actually exist
+        legacy_indexes = [
+            'idx_hr_attendance_active',
+            'idx_hr_attendance_employee_id',
+            'hr_attendance_checkin_status_idx',
+            'hr_attendance__is_force_checkout_index',
+            'idx_hr_attendance_create_uid',
+            'idx_hr_attendance_write_uid',
+            'idx_hr_attendance_overtime_approved_by_id',
+            'idx_hr_attendance_pre_defined_attendance_id',
+        ]
+        to_drop = [idx for idx in legacy_indexes if idx in existing_indexes]
+        for idx in to_drop:
+            self.env.cr.execute(f"DROP INDEX IF EXISTS {idx};")
+
         # 6. Partial index on is_force_checkout for reporting queries
-        self.env.cr.execute("""
-            CREATE INDEX IF NOT EXISTS hr_attendance_force_checkout_idx
-            ON hr_attendance (employee_id)
-            WHERE is_force_checkout = TRUE;
-        """)
+        if 'hr_attendance_force_checkout_idx' not in existing_indexes:
+            self.env.cr.execute("""
+                CREATE INDEX IF NOT EXISTS hr_attendance_force_checkout_idx
+                ON hr_attendance (employee_id)
+                WHERE is_force_checkout = TRUE;
+            """)
         # 7. Self-healing guard: Nullify orphaned last_attendance_id references on hr_employee
         try:
             self.env.cr.execute("""
-                UPDATE hr_employee
-                SET last_attendance_id = NULL
+                SELECT 1 FROM hr_employee
                 WHERE last_attendance_id IS NOT NULL
-                  AND last_attendance_id NOT IN (SELECT id FROM hr_attendance);
+                  AND last_attendance_id NOT IN (SELECT id FROM hr_attendance)
+                LIMIT 1;
             """)
+            if self.env.cr.fetchone():
+                self.env.cr.execute("""
+                    UPDATE hr_employee
+                    SET last_attendance_id = NULL
+                    WHERE last_attendance_id IS NOT NULL
+                      AND last_attendance_id NOT IN (SELECT id FROM hr_attendance);
+                """)
         except Exception:
             pass
         # 8. Ensure system-wide attachment storage is configured as 'db' (Base64 in database)

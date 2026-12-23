@@ -21,6 +21,7 @@ const STAGE_LABELS = {
     submitted: "Submitted",
     info_requested: "Info Requested",
     returned: "Returned",
+    rejection_recommended: "Rejection Recommended",
     rejected: "Rejected",
     district_approved: "District Approved",
     district_endorsed: "District Endorsed",
@@ -29,6 +30,8 @@ const STAGE_LABELS = {
     cpco_review: "CPCO Review",
     committee_review: "Committee Review",
     ceo_approval: "CEO Approval",
+    board_ceo_approval: "Board / CEO Approval",
+    hr_fulfillment: "HR Fulfillment",
     ho_endorse: "HO Endorsement",
     cpco_endorse: "CPCO Endorsement",
     ho_reviewed: "Head Office Reviewed",
@@ -42,7 +45,33 @@ const STAGE_LABELS = {
 const IN_REVIEW_STAGES = [
     'district_approved', 'district_endorsed', 'chief_review',
     'people_solutions_review', 'cpco_review', 'committee_review',
-    'ceo_approval', 'ho_endorse', 'cpco_endorse', 'ho_reviewed'
+    'ceo_approval', 'board_ceo_approval', 'hr_fulfillment',
+    'ho_endorse', 'cpco_endorse', 'ho_reviewed'
+];
+
+const CORE_CHART_STAGES = [
+    'draft',
+    'submitted',
+    'chief_review',
+    'district_endorsed',
+    'ho_reviewed',
+    'approved',
+    'returned',
+];
+
+const EXTRA_CHART_STAGES = [
+    'info_requested',
+    'district_approved',
+    'people_solutions_review',
+    'cpco_review',
+    'committee_review',
+    'ceo_approval',
+    'board_ceo_approval',
+    'ho_endorse',
+    'cpco_endorse',
+    'hr_fulfillment',
+    'rejection_recommended',
+    'rejected',
 ];
 
 const STAGE_DOMAINS = {
@@ -50,6 +79,7 @@ const STAGE_DOMAINS = {
     submitted: [['state', '=', 'submitted']],
     info_requested: [['state', '=', 'info_requested']],
     returned: [['state', '=', 'returned']],
+    rejection_recommended: [['state', '=', 'rejection_recommended']],
     rejected: [['state', '=', 'rejected']],
     district_approved: [['state', '=', 'district_approved']],
     district_endorsed: [['state', '=', 'district_endorsed']],
@@ -58,6 +88,8 @@ const STAGE_DOMAINS = {
     cpco_review: [['state', '=', 'cpco_review']],
     committee_review: [['state', '=', 'committee_review']],
     ceo_approval: [['state', '=', 'ceo_approval']],
+    board_ceo_approval: [['state', '=', 'board_ceo_approval']],
+    hr_fulfillment: [['state', '=', 'hr_fulfillment']],
     ho_endorse: [['state', '=', 'ho_endorse']],
     cpco_endorse: [['state', '=', 'cpco_endorse']],
     ho_reviewed: [['state', '=', 'ho_reviewed']],
@@ -65,7 +97,7 @@ const STAGE_DOMAINS = {
     closed: [['state', '=', 'closed']],
     in_review: [['state', 'in', IN_REVIEW_STAGES]],
     in_review_or_submitted: [['state', 'in', ['submitted', ...IN_REVIEW_STAGES]]],
-    returned_rejected: [['state', 'in', ['returned', 'rejected', 'info_requested']]],
+    returned_rejected: [['state', 'in', ['returned', 'rejection_recommended', 'rejected', 'info_requested']]],
 };
 
 const MODEL_CONFIG = {
@@ -101,9 +133,12 @@ export class PbmsDashboard extends Component {
             planTypes: [{ id: 'all', name: 'All Plans' }],
             submission: [],
             chartsLoaded: false,
+            isHoOnly: false,
         });
 
         this.charts = {};
+        this._chartTimer = null;
+        this._destroyed = false;
 
         this.onDocumentClick = (ev) => {
             if (this.state.cycleDropdownOpen || this.state.planTypeDropdownOpen) {
@@ -118,6 +153,7 @@ export class PbmsDashboard extends Component {
                 this.state.cycles = data.cycles || [];
                 this.state.cycleId = data.active_cycle_id || (data.cycles.length ? data.cycles[0].id : false);
                 this.state.submission = data.submission || [];
+                this.state.isHoOnly = Boolean(data.is_ho_only);
                 if (data.plan_types && data.plan_types.length) {
                     this.state.planTypes = data.plan_types;
                 }
@@ -134,9 +170,26 @@ export class PbmsDashboard extends Component {
         });
 
         onWillUnmount(() => {
+            this._destroyed = true;
+            if (this._chartTimer) {
+                clearTimeout(this._chartTimer);
+                this._chartTimer = null;
+            }
             this.destroyCharts();
             window.removeEventListener("click", this.onDocumentClick);
         });
+    }
+
+    _scheduleInitCharts() {
+        if (this._chartTimer) {
+            clearTimeout(this._chartTimer);
+        }
+        this._chartTimer = setTimeout(() => {
+            this._chartTimer = null;
+            if (!this._destroyed) {
+                this.initCharts();
+            }
+        }, 100);
     }
 
     async loadData() {
@@ -147,6 +200,7 @@ export class PbmsDashboard extends Component {
                 this.state.cycles = data.cycles;
             }
             this.state.submission = data.submission || [];
+            this.state.isHoOnly = Boolean(data.is_ho_only);
             if (data.plan_types && data.plan_types.length) {
                 this.state.planTypes = data.plan_types;
                 if (!this.state.planTypes.some(p => p.id === this.state.selectedModel)) {
@@ -157,7 +211,7 @@ export class PbmsDashboard extends Component {
             console.error("Error refreshing PBMS dashboard data:", err);
         } finally {
             this.state.loading = false;
-            setTimeout(() => this.initCharts(), 100);
+            this._scheduleInitCharts();
         }
     }
 
@@ -183,7 +237,7 @@ export class PbmsDashboard extends Component {
         this.state.selectedModel = planId;
         this.state.planTypeDropdownOpen = false;
         this.render();
-        setTimeout(() => this.initCharts(), 100);
+        this._scheduleInitCharts();
     }
 
     getSelectedCycleName() {
@@ -224,29 +278,71 @@ export class PbmsDashboard extends Component {
     getStatusCounts(planData) {
         const counts = {};
         let total = 0;
-        for (const stage in STAGE_LABELS) {
-            let count = 0;
-            for (const uType in planData.counts) {
-                count += planData.counts[uType][stage] || 0;
+        for (const uType in planData.counts) {
+            const unitCounts = planData.counts[uType] || {};
+            for (const stage in unitCounts) {
+                const val = unitCounts[stage] || 0;
+                counts[stage] = (counts[stage] || 0) + val;
+                total += val;
             }
-            counts[stage] = count;
-            total += count;
         }
-        counts.in_review = (
-            (counts.district_approved || 0) +
-            (counts.district_endorsed || 0) +
-            (counts.chief_review || 0) +
-            (counts.people_solutions_review || 0) +
-            (counts.cpco_review || 0) +
-            (counts.committee_review || 0) +
-            (counts.ceo_approval || 0) +
-            (counts.ho_endorse || 0) +
-            (counts.cpco_endorse || 0) +
-            (counts.ho_reviewed || 0)
+        counts.in_review = IN_REVIEW_STAGES.reduce((acc, s) => acc + (counts[s] || 0), 0);
+        counts.returned_rejected = (
+            (counts.returned || 0) +
+            (counts.rejection_recommended || 0) +
+            (counts.rejected || 0) +
+            (counts.info_requested || 0)
         );
-        counts.returned_rejected = (counts.returned || 0) + (counts.rejected || 0) + (counts.info_requested || 0);
         counts.total = total;
         return counts;
+    }
+
+    getModelLabel(modelName) {
+        const sub = this.state.submission.find(s => s.model === modelName);
+        if (sub && sub.label) return sub.label;
+        const pt = this.state.planTypes.find(p => p.id === modelName);
+        if (pt && pt.name) return pt.name;
+        return MODEL_CONFIG[modelName]?.label || modelName;
+    }
+
+    _buildBaseDomain(modelFilter = null) {
+        const domain = [
+            ['active', '=', true],
+            ['is_consolidated_ho_plan', '=', false],
+            ['line_ids', '!=', false],
+        ];
+        if (this.state.cycleId) {
+            domain.push(['cycle_id', '=', this.state.cycleId]);
+        }
+        if (modelFilter && modelFilter !== 'all') {
+            domain.push(['category', '=', modelFilter]);
+        } else if (this.state.selectedModel && this.state.selectedModel !== 'all') {
+            domain.push(['category', '=', this.state.selectedModel]);
+        } else if (this.state.planTypes && this.state.planTypes.length) {
+            const allowedCats = this.state.planTypes.filter(p => p.id !== 'all').map(p => p.id);
+            if (allowedCats.length) {
+                domain.push(['category', 'in', allowedCats]);
+            }
+        }
+        if (!this.state.isHoOnly) {
+            domain.push(['is_consolidated_district_plan', '=', false]);
+        } else {
+            const mobCats = ['deposit', 'customer_base', 'fx', 'digital_banking'];
+            domain.push(
+                '|',
+                '&', ['category', 'in', mobCats],
+                '|', ['is_consolidated_district_plan', '=', true],
+                '&', ['is_consolidated_district_plan', '=', false], ['org_unit_type', '=', 'head_office'],
+                '&', ['category', 'not in', mobCats],
+                '&', ['is_consolidated_district_plan', '=', false],
+                '|', ['org_unit_type', '=', 'head_office'],
+                ['state', 'in', [
+                    'district_approved', 'district_endorsed', 'committee_review',
+                    'board_ceo_approval', 'ho_reviewed', 'ho_endorse', 'cpco_endorse', 'approved',
+                ]],
+            );
+        }
+        return domain;
     }
 
     stageTotalFor(formatEntry, stageKey) {
@@ -310,18 +406,7 @@ export class PbmsDashboard extends Component {
     }
 
     openKPIView(stage = null) {
-        const domain = [];
-        if (this.state.cycleId) {
-            domain.push(['cycle_id', '=', this.state.cycleId]);
-        }
-        if (this.state.selectedModel && this.state.selectedModel !== 'all') {
-            domain.push(['category', '=', this.state.selectedModel]);
-        } else if (this.state.planTypes && this.state.planTypes.length) {
-            const allowedCats = this.state.planTypes.filter(p => p.id !== 'all').map(p => p.id);
-            if (allowedCats.length) {
-                domain.push(['category', 'in', allowedCats]);
-            }
-        }
+        const domain = this._buildBaseDomain();
         if (stage && STAGE_DOMAINS[stage]) {
             domain.push(...STAGE_DOMAINS[stage]);
         }
@@ -351,18 +436,12 @@ export class PbmsDashboard extends Component {
     }
 
     openChartSegment(modelName) {
-        const domain = [];
-        if (this.state.cycleId) {
-            domain.push(['cycle_id', '=', this.state.cycleId]);
-        }
-        if (modelName && modelName !== 'all') {
-            domain.push(['category', '=', modelName]);
-        }
+        const domain = this._buildBaseDomain(modelName);
 
         this.action.doAction({
             type: "ir.actions.act_window",
             res_model: "pbms.planning.category",
-            name: MODEL_CONFIG[modelName]?.label || modelName,
+            name: this.getModelLabel(modelName),
             views: [[false, "list"], [false, "kanban"], [false, "form"]],
             target: "current",
             domain: domain,
@@ -371,13 +450,7 @@ export class PbmsDashboard extends Component {
     }
 
     openPlanByStatus(modelName, stage) {
-        const domain = [];
-        if (this.state.cycleId) {
-            domain.push(['cycle_id', '=', this.state.cycleId]);
-        }
-        if (modelName && modelName !== 'all') {
-            domain.push(['category', '=', modelName]);
-        }
+        const domain = this._buildBaseDomain(modelName);
         if (stage && STAGE_DOMAINS[stage]) {
             domain.push(...STAGE_DOMAINS[stage]);
         }
@@ -385,7 +458,7 @@ export class PbmsDashboard extends Component {
         this.action.doAction({
             type: "ir.actions.act_window",
             res_model: "pbms.planning.category",
-            name: `${MODEL_CONFIG[modelName]?.label || modelName} - ${STAGE_LABELS[stage] || stage}`,
+            name: `${this.getModelLabel(modelName)} - ${STAGE_LABELS[stage] || stage}`,
             views: [[false, "list"], [false, "form"]],
             target: "current",
             domain: domain,
@@ -398,7 +471,7 @@ export class PbmsDashboard extends Component {
         if (!canvas || typeof Chart === 'undefined') return;
 
         const ctx = canvas.getContext('2d');
-        const filteredData = this.getFilteredData();
+        const filteredData = this.getFilteredData().filter(p => this.getStatusCounts(p).total > 0);
 
         if (filteredData.length === 0) return;
 
@@ -460,19 +533,14 @@ export class PbmsDashboard extends Component {
         if (!canvas || typeof Chart === 'undefined') return;
 
         const ctx = canvas.getContext('2d');
-        const filteredData = this.getFilteredData();
+        const filteredData = this.getFilteredData().filter(p => this.getStatusCounts(p).total > 0);
 
         if (filteredData.length === 0) return;
 
-        const stages = [
-            'draft',
-            'submitted',
-            'chief_review',
-            'district_endorsed',
-            'ho_reviewed',
-            'approved',
-            'returned',
-        ];
+        const activeExtraStages = EXTRA_CHART_STAGES.filter(
+            stage => filteredData.some(plan => this.stageTotalFor(plan, stage) > 0)
+        );
+        const stages = [...CORE_CHART_STAGES, ...activeExtraStages];
         const stageLabels = stages.map(s => STAGE_LABELS[s] || s);
 
         const datasets = filteredData.map((plan) => {

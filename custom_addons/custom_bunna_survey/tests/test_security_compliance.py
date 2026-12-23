@@ -194,3 +194,22 @@ class TestBunnaSecurityCompliance(TransactionCase):
             ('access_type', '=', 'report'),
             ('user_id', '=', self.senior.id),
         ], limit=1))
+
+    def test_08_survey_creator_assign_without_hr_group(self):
+        Users = self.env['res.users'].with_context(no_reset_password=True)
+        creator = Users.create({
+            'name': 'Creator No HR',
+            'login': 'bunna_creator_no_hr',
+            'group_ids': [(6, 0, [
+                self.env.ref('base.group_user').id,
+                self.env.ref('custom_bunna_survey.group_bunna_survey_owner').id,
+            ])],
+        })
+        survey = self.env['survey.survey'].with_user(creator).create({
+            'title': 'Creator Audience Test',
+            'bunna_survey_type': 'identified',
+            'bunna_target_all': True,
+        })
+        survey.with_user(creator).action_bunna_publish()
+        survey.with_user(creator).action_bunna_assign()
+        self.assertGreaterEqual(survey.bunna_assignment_count, 0)

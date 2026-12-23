@@ -65,16 +65,27 @@ export class RecruitmentEfficiencyDashboard extends Component {
                 delayed_vac_count: 0,
             },
             vacancyRows: [],
+            userInfo: { name: "", department: "", role_label: "", avatar_url: "" },
         });
 
         onWillStart(async () => {
             await loadBundle("web.chartjs_lib");
-            const opts = await this.orm.call(
-                "recruitment.efficiency.dashboard.service",
-                "get_filter_options",
-                []
-            );
+            const [opts, info] = await Promise.all([
+                this.orm.call(
+                    "recruitment.efficiency.dashboard.service",
+                    "get_filter_options",
+                    []
+                ),
+                this.orm.call(
+                    "recruitment.manpower.dashboard.service",
+                    "get_logged_user_profile",
+                    []
+                ).catch(() => null),
+            ]);
             this.state.filters = opts || this.state.filters;
+            if (info) {
+                this.state.userInfo = info;
+            }
         });
 
         onMounted(async () => {

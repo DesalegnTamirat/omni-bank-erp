@@ -75,8 +75,15 @@ class PbmsWorkflowMixin(models.AbstractModel):
 
     @api.model
     def browse(self, ids=()):
+        if not ids or type(ids) is int:
+            return super().browse(ids)
         if isinstance(ids, (list, tuple)):
-            if any(isinstance(item, dict) for item in ids):
+            has_dict = False
+            for item in ids:
+                if type(item) is dict:
+                    has_dict = True
+                    break
+            if has_dict:
                 clean_ids = []
                 for item in ids:
                     if isinstance(item, dict) and "id" in item:
@@ -278,6 +285,44 @@ class PbmsWorkflowMixin(models.AbstractModel):
     approver_id = fields.Many2one("res.users", string="SPPMD Approver", readonly=True, copy=False)
     approval_date = fields.Datetime(string="Approval Date", readonly=True, copy=False)
     return_reason = fields.Text(string="Return Reason", copy=False)
+    is_returned = fields.Boolean(
+        string="Returned",
+        default=False,
+        copy=False,
+        tracking=True,
+        index=True,
+        help="Flag indicating this plan has been returned for revision.",
+    )
+    is_rejected = fields.Boolean(
+        string="Rejected",
+        compute="_compute_is_rejected_flag",
+        store=True,
+        index=True,
+        help="Flag indicating this plan has been rejected.",
+    )
+    status_flag = fields.Selection(
+        [("returned", "Returned"), ("rejected", "Rejected")],
+        string="Flag",
+        compute="_compute_status_flag",
+        store=True,
+        index=True,
+        help="Active status flag when the plan is returned or rejected.",
+    )
+
+    @api.depends("state")
+    def _compute_is_rejected_flag(self):
+        for rec in self:
+            rec.is_rejected = (rec.state == "rejected")
+
+    @api.depends("state", "is_returned", "is_rejected")
+    def _compute_status_flag(self):
+        for rec in self:
+            if rec.is_rejected or rec.state == "rejected":
+                rec.status_flag = "rejected"
+            elif rec.is_returned or rec.state == "returned":
+                rec.status_flag = "returned"
+            else:
+                rec.status_flag = False
 
 
     company_id = fields.Many2one(
@@ -825,6 +870,18 @@ class PbmsWorkflowMixin(models.AbstractModel):
         )
         return ou_type == "head_office"
 
+    def _is_ho_workunit_plan(self):
+        """True for planning records belonging to a Head Office work unit
+        (excluding generated Bank-Wide consolidated overview records)."""
+        self.ensure_one()
+        if getattr(self, "is_consolidated_ho_plan", False):
+            return False
+        return bool(
+            getattr(self, "org_unit_type", False) == "head_office"
+            or getattr(self, "is_head_office_unit", False)
+            or self._is_head_office_plan()
+        )
+
     def _is_ho_functional_reviewer_plan(self, category):
         """Check if this plan is an own-unit plan of the Head Office Functional Reviewer
         for the given category."""
@@ -1159,11 +1216,10 @@ class PbmsWorkflowMixin(models.AbstractModel):
         if user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su:
             return True
 
-        # SPPMD Approver can edit Head Office plans during active SPPMD review before final approval
+        # SPPMD Approver can edit non-finalized plans during active SPPMD review before final approval
         if (
             user._pbms_is_sppmd_approver()
-            and self.org_unit_type == "head_office"
-            and state in ("ho_reviewed", "info_requested")
+            and self._pbms_can_sppmd_review_plan()
             and not self._is_plan_self_submitted(user)
         ):
             return True
@@ -1187,11 +1243,16 @@ class PbmsWorkflowMixin(models.AbstractModel):
 
         # Respective Chief / Deputy Chief / Direct Manager while holding the plan at their review stage
         cat = getattr(self, "category", False)
-        is_chief_stage = state == "chief_review" or (
+        is_dist_non_mp = (self._is_district_plan() or self.org_unit_type in ("district_office", "regional_office")) and cat != "manpower"
+        init_second_chief = bool(
             cat == "initiative_budget"
             and state == "district_endorsed"
-            and bool(getattr(self, "chief_approver_id", False))
+            and (
+                bool(getattr(self, "chief_approver_id", False))
+                or (getattr(self, "submitted_by", False) and self.submitted_by.sudo()._pbms_is_deputy_chief() and not self.submitted_by.sudo()._pbms_is_actual_chief())
+            )
         )
+        is_chief_stage = not is_dist_non_mp and (state in ("chief_review", "district_approved") or init_second_chief)
         is_applicable_chief_unit = (
             self._is_head_office_plan()
             or self._is_district_plan()
@@ -1202,8 +1263,9 @@ class PbmsWorkflowMixin(models.AbstractModel):
             if user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su:
                 return True
             chief_user = self._get_plan_chief_user()
+            already_acted_chief = bool(getattr(self, "chief_approver_id", False) and self.chief_approver_id.id == user.id)
             is_deputy_holder = (
-                state == "chief_review"
+                state in ("chief_review", "district_approved")
                 and not self._is_plan_self_submitted(user)
                 and self._is_plan_manager_user(user)
             )
@@ -1215,15 +1277,9 @@ class PbmsWorkflowMixin(models.AbstractModel):
                     and user._pbms_is_ceo()
                 )
             )
-            already_acted_init = bool(
-                cat == "initiative_budget"
-                and state == "district_endorsed"
-                and getattr(self, "chief_approver_id", False)
-                and self.chief_approver_id.id == user.id
-            )
-            if not already_acted_init and (
+            if not already_acted_chief and (
                 is_deputy_holder
-                or ((user._pbms_is_respective_chief() or user._pbms_is_ceo() or self._is_plan_manager_user(user)) and is_designated_chief)
+                or ((user._pbms_is_respective_chief() or user._pbms_is_deputy_chief() or user._pbms_is_ceo() or self._is_plan_manager_user(user)) and is_designated_chief)
             ) and not self._is_plan_self_submitted(user):
                 return True
 
@@ -1241,8 +1297,8 @@ class PbmsWorkflowMixin(models.AbstractModel):
         if user._pbms_is_budget_hiring_committee() and state == "committee_review" and getattr(self, "category", False) in ("manpower", "fixed_asset", "initiative_budget", "general_expense"):
             return True
 
-        # HR Reviewer / CPCO / People Solutions during HR fulfillment stage
-        if (user._pbms_is_people_solutions() or user._pbms_is_cpco() or user._pbms_is_ho_reviewer() or user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su) and state == "hr_fulfillment" and getattr(self, "category", False) == "manpower":
+        # HR Reviewer / CPCO / People Solutions / People Operations during HR fulfillment stage
+        if (user._pbms_is_people_solutions() or user._pbms_is_cpco() or user._pbms_is_people_operations() or user._pbms_is_ho_reviewer() or user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su) and state == "hr_fulfillment" and getattr(self, "category", False) == "manpower":
             return True
 
         # CEO during ceo_approval / board_ceo_approval stage
@@ -1473,17 +1529,27 @@ class PbmsWorkflowMixin(models.AbstractModel):
         return False
 
     def _pbms_check_content_write_access(self, vals):
+        # If no budget / financial target content fields are being modified in vals, allow write
+        has_content_fields = any(k in PBMS_CONTENT_FIELDS for k in vals)
+        if not has_content_fields:
+            return
         if (
-            self.env.is_admin()
-            or self.env.user._pbms_is_sppmd_admin()
-            or self.env.su
+            self.env.su
             or self.env.context.get("pbms_target_cascade")
             or self.env.context.get("bypass_plan_lock")
         ):
             return
-        # If no budget / financial target content fields are being modified in vals, allow write
-        has_content_fields = any(k in PBMS_CONTENT_FIELDS for k in vals)
-        if not has_content_fields:
+        # Final approved / rejected / closed records (and endorsed workforce plans) cannot have content modified by any user
+        if "state" not in vals:
+            for record in self:
+                if record.state in ("approved", "rejected", "closed") or (
+                    getattr(record, "category", False) == "manpower"
+                    and record.state in ("ho_endorse", "cpco_endorse")
+                ):
+                    raise AccessError(_(
+                        "This record is already final approved or closed and cannot be modified."
+                    ))
+        if self.env.is_admin() or self.env.user._pbms_is_sppmd_admin():
             return
 
         for record in self:
@@ -1531,6 +1597,12 @@ class PbmsWorkflowMixin(models.AbstractModel):
         return []
 
     def write(self, vals):
+        vals = dict(vals)
+        if "state" in vals:
+            if vals["state"] == "returned":
+                vals.setdefault("is_returned", True)
+            else:
+                vals.setdefault("is_returned", False)
         self._pbms_check_content_write_access(vals)
         protected = self._protected_write_fields()
         is_admin_or_bypass = (
@@ -1571,13 +1643,14 @@ class PbmsWorkflowMixin(models.AbstractModel):
             return
         AuditModel = self.env["pbms.review.comment"].sudo()
         for line in self:
-            if hasattr(line, "review_comment_ids"):
+            line_sudo = line.sudo()
+            if hasattr(line_sudo, "review_comment_ids"):
                 AuditModel.create({
-                    "plan_id": line.id,
+                    "plan_id": line_sudo.id,
                     "user_id": self.env.uid,
                     "date": fields.Datetime.now(),
-                    "stage_from": stage_from or (line.state if hasattr(line, "state") else ""),
-                    "stage_to": stage_to or (line.state if hasattr(line, "state") else ""),
+                    "stage_from": stage_from or (line_sudo.state if hasattr(line_sudo, "state") else ""),
+                    "stage_to": stage_to or (line_sudo.state if hasattr(line_sudo, "state") else ""),
                     "action_type": action_type or "review_comment",
                     "comment": comment or _("No remarks provided."),
                 })
@@ -2024,7 +2097,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
         """Mark existing pending activities on this recordset as completed rapidly without chatter clutter."""
         if not self or "activity_ids" not in self._fields:
             return
-        activities = self.mapped("activity_ids")
+        activities = self.sudo().mapped("activity_ids")
         if activities:
             try:
                 activities.sudo().unlink()
@@ -2233,9 +2306,10 @@ class PbmsWorkflowMixin(models.AbstractModel):
     def _notify_returned(self, reason, is_info_request=False, return_info=None):
         """FR-WP-054: Notify appropriate reviewer/submitter when plan is returned for revision or info is requested."""
         for line in self:
-            line._clear_pbms_activities(feedback=_("Returned for revision / info requested."))
+            line_sudo = line.sudo()
+            line_sudo._clear_pbms_activities(feedback=_("Returned for revision / info requested."))
 
-            info = return_info or line._get_return_target_info(line.state)
+            info = return_info or line_sudo._get_return_target_info(line_sudo.state)
             target_users = info.get("assigned_users", self.env["res.users"])
             target_partners = info.get("partner_ids", self.env["res.partner"])
             level_label = info.get("level_label", _("Submitter"))
@@ -2254,14 +2328,14 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 "title": title,
                 "stage": route_desc,
                 "reason": reason or _("Please review and adjust."),
-                "unit": line.org_unit_id.display_name if line.org_unit_id else "",
+                "unit": line_sudo.org_unit_id.display_name if line_sudo.org_unit_id else "",
             }
 
-            line.message_post(body=msg, message_type="notification", subtype_xmlid="mail.mt_note")
+            line_sudo.message_post(body=msg, message_type="notification", subtype_xmlid="mail.mt_note")
             recipients = target_users or target_partners
             if recipients:
-                ret_subject = _("↩️ %s: %s") % (title, line.display_name)
-                line._send_inbox_notification(recipients, ret_subject, msg)
+                ret_subject = _("↩️ %s: %s") % (title, line_sudo.display_name)
+                line_sudo._send_inbox_notification(recipients, ret_subject, msg)
 
     def _notify_approved(self, stage_label, is_final=False):
         """Notify submitters and stakeholders upon final approval."""
@@ -2290,9 +2364,10 @@ class PbmsWorkflowMixin(models.AbstractModel):
     def _notify_rejected(self, reason):
         """FR-WP-056: Notify submitter of plan rejection."""
         for line in self:
-            line._clear_pbms_activities(feedback=_("Plan rejected."))
-            stakeholders = line._get_plan_stakeholder_partners()
-            unit_name = line.org_unit_id.display_name if line.org_unit_id else ""
+            line_sudo = line.sudo()
+            line_sudo._clear_pbms_activities(feedback=_("Plan rejected."))
+            stakeholders = line_sudo._get_plan_stakeholder_partners()
+            unit_name = line_sudo.org_unit_id.display_name if line_sudo.org_unit_id else ""
             rej_reason = reason or _("Rejected by reviewer.")
 
             msg = Markup(
@@ -2304,12 +2379,12 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 "unit": unit_name,
             }
 
-            line.message_post(body=msg, message_type="notification", subtype_xmlid="mail.mt_note")
-            line._send_pbms_mail_template("bunna_pbms.mail_template_plan_rejected", partner_ids=stakeholders.ids)
+            line_sudo.message_post(body=msg, message_type="notification", subtype_xmlid="mail.mt_note")
+            line_sudo._send_pbms_mail_template("bunna_pbms.mail_template_plan_rejected", partner_ids=stakeholders.ids)
 
             if stakeholders:
-                cat_title = getattr(line, "plan_category_title", False) or _("Plan Request")
-                req_no = getattr(line, "request_number", "") or "Plan"
+                cat_title = getattr(line_sudo, "plan_category_title", False) or _("Plan Request")
+                req_no = getattr(line_sudo, "request_number", "") or "Plan"
                 inbox_body = Markup(
                     "<b>%(cat)s Status Update: Plan Rejected</b><br/>"
                     "<b>Plan / Request:</b> %(req)s<br/>"
@@ -2322,7 +2397,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
                     "unit": unit_name,
                     "reason": rej_reason,
                 }
-                line._send_inbox_notification(
+                line_sudo._send_inbox_notification(
                     stakeholders,
                     _("%s Rejected: %s - %s") % (cat_title, req_no, unit_name),
                     inbox_body,
@@ -2582,6 +2657,37 @@ class PbmsWorkflowMixin(models.AbstractModel):
                                 ))
                             prev_val = val
                             prev_m = m_label
+                elif cat == c:
+                    is_incremental = plan._is_category_incremental(c) if hasattr(plan, "_is_category_incremental") else True
+                    prev_val = None
+                    prev_m = None
+                    for fname, m_label in MONTH_SEQUENCE:
+                        val = getattr(plan, fname, 0.0) or 0.0
+                        if c == "deposit":
+                            if float_is_zero(val, precision_digits=2):
+                                raise ValidationError(_(
+                                    "%(category)s - %(month)s: Monthly plan cannot be zero. Each month must have a positive or negative target.",
+                                    category=cat_label,
+                                    month=m_label,
+                                ))
+                        else:
+                            if val <= 0.0:
+                                raise ValidationError(_(
+                                    "%(category)s — %(month)s: Each month must have a value greater than zero.",
+                                    category=cat_label,
+                                    month=m_label,
+                                ))
+                        if is_incremental and prev_val is not None and float(val) < float(prev_val):
+                            raise ValidationError(_(
+                                "%(category)s: %(curr_month)s plan must not be below %(prev_month)s plan (%(curr_month)s: %(val)s, %(prev_month)s: %(prev_val)s). Each month's plan must be greater than or equal to the previous month.",
+                                category=cat_label,
+                                curr_month=m_label,
+                                prev_month=prev_m,
+                                val=val,
+                                prev_val=prev_val,
+                            ))
+                        prev_val = val
+                        prev_m = m_label
 
             # Fixed Asset quarterly non-decreasing validation when configured as incremental
             fa_lines = plan.line_ids.filtered(lambda l: l.line_type == "fixed_asset") if hasattr(plan, "line_ids") else plan.env["pbms.plan.category.line"]
@@ -2634,37 +2740,6 @@ class PbmsWorkflowMixin(models.AbstractModel):
                             ))
                         prev_val = val
                         prev_q = q_label
-                elif cat == c:
-                    is_incremental = plan._is_category_incremental(c) if hasattr(plan, "_is_category_incremental") else True
-                    prev_val = None
-                    prev_m = None
-                    for fname, m_label in MONTH_SEQUENCE:
-                        val = getattr(plan, fname, 0.0) or 0.0
-                        if c == "deposit":
-                            if float_is_zero(val, precision_digits=2):
-                                raise ValidationError(_(
-                                    "%(category)s - %(month)s: Monthly plan cannot be zero. Each month must have a positive or negative target.",
-                                    category=cat_label,
-                                    month=m_label,
-                                ))
-                        else:
-                            if val <= 0.0:
-                                raise ValidationError(_(
-                                    "%(category)s — %(month)s: Each month must have a value greater than zero.",
-                                    category=cat_label,
-                                    month=m_label,
-                                ))
-                        if is_incremental and prev_val is not None and float(val) < float(prev_val):
-                            raise ValidationError(_(
-                                "%(category)s: %(curr_month)s plan must not be below %(prev_month)s plan (%(curr_month)s: %(val)s, %(prev_month)s: %(prev_val)s). Each month's plan must be greater than or equal to the previous month.",
-                                category=cat_label,
-                                curr_month=m_label,
-                                prev_month=prev_m,
-                                val=val,
-                                prev_val=prev_val,
-                            ))
-                        prev_val = val
-                        prev_m = m_label
 
     # =========================================================================
     # WORKFLOW ACTIONS
@@ -2756,13 +2831,20 @@ class PbmsWorkflowMixin(models.AbstractModel):
                         has_line_justification = any(l.justification_category_id for l in mp_lines)
                         if not has_line_justification and not line.business_justification:
                             raise ValidationError(_("A Business Justification is required before submitting the Workforce / Manpower Plan."))
-                    for l in mp_lines:
-                        if not l.justification_category_id:
+                    for mp_line in mp_lines:
+                        if not mp_line.justification_category_id:
                             raise ValidationError(_("Please specify a Justification Category for all requested positions."))
-                        if l.justification_category_id.requires_remarks and not l.other_justification:
-                            raise ValidationError(_("Additional remarks are required for position '%s' because '%s' is selected as justification.") % (
-                                l.job_id.name if l.job_id else l.new_job_title or _("New Position"),
-                                l.justification_category_id.name
+                        if mp_line.justification_category_id.requires_remarks and not mp_line.other_justification:
+                            position_name = (
+                                (mp_line.job_id.name if mp_line.job_id else False)
+                                or mp_line.new_job_title
+                                or _("New Position")
+                            )
+                            justification_name = mp_line.justification_category_id.name or ""
+                            raise ValidationError(_(
+                                "Additional remarks are required for position '%(position)s' because '%(justification)s' is selected as justification.",
+                                position=position_name,
+                                justification=justification_name,
                             ))
 
         # 0. Ensure all lines and all category plans have their quarter targets, costs, and annual totals computed
@@ -2833,7 +2915,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
             elif is_ho and target_cat in ("general_expense", "fixed_asset"):
                 key = ("submitted", False, False)
             elif (is_ho and is_ho_cascade_cat) or is_people_ops:
-                _, mgr_role = line._classify_manager_chief_role(line._get_direct_manager_for_user(self.env.user))
+                _chief_user, mgr_role = line._classify_manager_chief_role(line._get_direct_manager_for_user(self.env.user))
                 if mgr_role in ("respective_chief", "deputy_chief"):
                     key = ("chief_review", False, False)
                 elif target_cat == "manpower":
@@ -3246,12 +3328,13 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 if hasattr(line, "_compute_category_summaries"):
                     line._compute_category_summaries()
 
-            # Collect cycle and category to consolidate Bank-Wide Head Office once in batch
-            if target_cat in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding"):
+            # Collect cycle and category to consolidate Bank-Wide Head Office once in batch.
+            # Plans coming from Head Office work units must NOT generate a consolidated plan.
+            if not line._is_ho_workunit_plan() and target_cat in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding"):
                 ho_consolidate_keys.add((line.cycle_id.id, target_cat))
 
-            # If line was already the Head Office plan, also ensure only endorsed district and approved branch plans are approved
-            if line.org_unit_type == "head_office":
+            # If line is the Bank-Wide Consolidated Head Office plan, also ensure endorsed district and approved branch plans are approved
+            if line.is_consolidated_ho_plan:
                 sub_plans = self.env[line._name].search([
                     ("cycle_id", "=", line.cycle_id.id),
                     ("category", "=", target_cat),
@@ -4342,14 +4425,16 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 if is_ho:
                     if hasattr(line.line_ids, "_populate_approved_from_annual_total_batch"):
                         line.line_ids._populate_approved_from_annual_total_batch()
-                        line.line_ids.with_context(**ctx).write({"is_cascaded": True})
+                        if line.is_consolidated_ho_plan:
+                            line.line_ids.with_context(**ctx).write({"is_cascaded": True})
                     else:
                         for pl_line in line.line_ids:
                             vals = {
                                 "approved_opening_balance": getattr(pl_line, "opening_balance", 0.0) or 0.0,
                                 "approved_annual_total": getattr(pl_line, "annual_total", 0.0) or 0.0,
-                                "is_cascaded": True,
                             }
+                            if line.is_consolidated_ho_plan:
+                                vals["is_cascaded"] = True
                             for i in range(1, 13):
                                 vals[f"approved_m{i:02d}"] = getattr(pl_line, f"m{i:02d}", 0.0) or 0.0
                             if pl_line.line_type == "fixed_asset":
@@ -4419,7 +4504,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
             if line.state not in ("submitted", "district_approved", "district_endorsed", "ho_reviewed", "info_requested", "rejection_recommended", "chief_review", "people_solutions_review", "cpco_review", "board_ceo_approval", "committee_review", "hr_fulfillment", "ceo_approval", "ho_endorse", "cpco_endorse"):
                 continue
             old_state = line.state
-            vals = {"state": "rejected", "return_reason": reason}
+            vals = {"state": "rejected", "return_reason": reason, "is_returned": False}
             if line.state in ("chief_review", "district_approved", "district_endorsed"):
                 vals.update({"chief_approver_id": self.env.uid, "chief_approval_date": fields.Datetime.now()})
             elif line.state == "committee_review":
@@ -4428,6 +4513,8 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 vals.update({"ceo_approver_id": self.env.uid, "ceo_approval_date": fields.Datetime.now()})
             elif line.state == "ho_reviewed":
                 vals.update({"approver_id": self.env.uid, "approval_date": fields.Datetime.now()})
+            if old_state in ("district_approved", "district_endorsed") and self.env.user._pbms_is_ho_reviewer():
+                vals.update({"ho_reviewer_id": self.env.uid, "ho_review_date": fields.Datetime.now()})
             line.write(vals)
             line._log_audit_action("reject", old_state, "rejected", reason)
             line._notify_rejected(reason)
@@ -4461,7 +4548,10 @@ class PbmsWorkflowMixin(models.AbstractModel):
             return_info = line._get_return_target_info(old_state)
             target_state = return_info["target_state"]
 
-            line.write({"state": target_state, "return_reason": reason})
+            ret_vals = {"state": target_state, "return_reason": reason, "is_returned": True}
+            if old_state in ("district_approved", "district_endorsed") and self.env.user._pbms_is_ho_reviewer():
+                ret_vals.update({"ho_reviewer_id": self.env.uid, "ho_review_date": fields.Datetime.now()})
+            line.write(ret_vals)
             line._log_audit_action("return", old_state, target_state, reason)
             line._notify_returned(reason, is_info_request=False, return_info=return_info)
 
@@ -4490,7 +4580,10 @@ class PbmsWorkflowMixin(models.AbstractModel):
             return_info = line._get_return_target_info(old_state)
             target_state = "info_requested"
 
-            line.write({"state": target_state})
+            info_vals = {"state": target_state}
+            if old_state in ("district_approved", "district_endorsed") and self.env.user._pbms_is_ho_reviewer():
+                info_vals.update({"ho_reviewer_id": self.env.uid, "ho_review_date": fields.Datetime.now()})
+            line.write(info_vals)
             line._log_audit_action("request_info", old_state, target_state, comment)
             line._notify_returned(comment, is_info_request=True, return_info=return_info)
 
@@ -4607,7 +4700,10 @@ class PbmsWorkflowMixin(models.AbstractModel):
         """Action for Head Office Functional Reviewers to consolidate all
         District Overview plans and Branch plans into the Bank-Wide Overview Plan,
         and automatically submit it directly to the SPPMD Final Approver."""
+        consolidated_any = False
         for rec in self:
+            if rec._is_ho_workunit_plan():
+                continue
             target_cat = getattr(rec, "category", False)
             ho_unit = rec.org_unit_id if (rec.org_unit_type == "head_office" and not rec.org_unit_id.parent_unit) else False
             if not ho_unit:
@@ -4629,12 +4725,25 @@ class PbmsWorkflowMixin(models.AbstractModel):
                 ho_plan = rec._consolidate_ho_plan_data(rec.cycle_id, ho_unit)
 
             if ho_plan:
+                consolidated_any = True
                 if ho_plan.state in ("draft", "returned", "info_requested"):
                     ho_plan.with_context(bypass_plan_lock=True).write({
                         "state": "district_endorsed",
                     })
                 if hasattr(ho_plan, "_sync_category_records"):
                     ho_plan.with_context(bypass_plan_lock=True)._sync_category_records()
+
+        if not consolidated_any and self and all(r._is_ho_workunit_plan() for r in self):
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Bank Consolidation'),
+                    'message': _('Planning categories from Head Office work units do not generate consolidation.'),
+                    'type': 'info',
+                    'sticky': False,
+                }
+            }
 
         return {
             'type': 'ir.actions.client',
@@ -4691,6 +4800,7 @@ class PbmsWorkflowMixin(models.AbstractModel):
         all_plans.sudo().with_context(bypass_plan_lock=True, skip_sync_category_records=True, skip_split_mixed_lines=True).write({
             "state": "draft",
             "return_reason": False,
+            "is_returned": False,
         })
 
         for line in all_plans:

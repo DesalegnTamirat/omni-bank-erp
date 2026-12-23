@@ -564,6 +564,8 @@ class DisciplineDashboard extends Component {
                 this.state.is_auditor = result.is_auditor !== undefined ? result.is_auditor : false;
                 this.state.is_manager_only = result.is_manager_only !== undefined ? result.is_manager_only : false;
                 this.state.is_employee_only = result.is_employee_only !== undefined ? result.is_employee_only : false;
+                this.state.is_committee_panel_member = result.is_committee_panel_member !== undefined ? result.is_committee_panel_member : false;
+                this.state.panel_meeting_ids = result.panel_meeting_ids || [];
                 this.state.show_hierarchy_filter = result.show_hierarchy_filter !== undefined ? result.show_hierarchy_filter : false;
                 this.state.show_unit_filter = result.show_unit_filter !== undefined ? result.show_unit_filter : false;
                 this.state.level = result.level || this.state.level;

@@ -1491,12 +1491,14 @@ class HelpdeskTeam(models.Model):
                     ("escalation_level", "<=", 1),
                 ]
             elif active_role == "back_line":
-                same_ou_backline_dom = scope_base_dom + [
-                    "|", "|", "|",
+                same_ou_backline_dom = ["&"] + scope_base_dom + [
+                    "|", "|", "|", "|", "|",
                     ("is_escalated", "=", True),
                     ("escalation_level", ">=", 2),
                     ("is_under_review", "=", True),
                     ("reviewed_by_id", "in", sub_user_list),
+                    ("user_id", "in", sub_user_list),
+                    ("contact_center_agent_id", "in", sub_emp_list),
                 ]
                 domain += ["|"] + same_ou_backline_dom + esc_to_user_dom
             else:
@@ -1515,13 +1517,16 @@ class HelpdeskTeam(models.Model):
 
             elif active_role == "back_line":
 
-                domain += [
-                    "|", "|", "|",
+                cc_bl_terms = [
                     ("is_escalated", "=", True),
                     ("escalation_level", ">=", 2),
                     ("is_under_review", "=", True),
                     ("reviewed_by_id", "!=", False),
+                    ("user_id", "=", user.id),
                 ]
+                if emp:
+                    cc_bl_terms.append(("contact_center_agent_id", "=", emp.id))
+                domain += ["|"] * (len(cc_bl_terms) - 1) + cc_bl_terms
 
             if team_id:
 
@@ -1579,19 +1584,16 @@ class HelpdeskTeam(models.Model):
 
                 # Back Office view: Backline tickets of this operating unit + tickets escalated to this leader + review/audited tickets
 
-                same_ou_backline_dom = same_ou_dom + [
-
-                    "|", "|", "|",
-
+                tl_bl_terms = [
                     ("is_escalated", "=", True),
-
                     ("escalation_level", ">=", 2),
-
                     ("is_under_review", "=", True),
-
                     ("reviewed_by_id", "=", user.id),
-
+                    ("user_id", "=", user.id),
                 ]
+                if emp:
+                    tl_bl_terms.append(("contact_center_agent_id", "=", emp.id))
+                same_ou_backline_dom = ["&"] + same_ou_dom + ["|"] * (len(tl_bl_terms) - 1) + tl_bl_terms
 
                 domain += ["|"] + same_ou_backline_dom + esc_to_user_dom
 
@@ -1607,48 +1609,45 @@ class HelpdeskTeam(models.Model):
 
         elif is_front_line:
             # Branch Frontline: Operating unit cases and assigned tickets
-            own_ticket_dom = [
-                "|", "|", "|", "|", "|", "|", "|",
-                ("operating_unit_id", "in", user_ou_ids),
-                ("parent_operating_unit_id", "in", user_ou_ids),
-                ("directorate_operating_unit_id", "in", user_ou_ids),
-                ("executive_operating_unit_id", "in", user_ou_ids),
+            fl_terms = []
+            if user_ou_ids:
+                fl_terms.extend([
+                    ("operating_unit_id", "in", user_ou_ids),
+                    ("parent_operating_unit_id", "in", user_ou_ids),
+                    ("directorate_operating_unit_id", "in", user_ou_ids),
+                    ("executive_operating_unit_id", "in", user_ou_ids),
+                ])
+            fl_terms.extend([
                 ("user_id", "=", user.id),
                 ("create_uid", "=", user.id),
                 ("escalated_to_user_id", "=", user.id),
                 ("escalated_to_level_3_user_id", "=", user.id),
-            ] if user_ou_ids else [
-                "|", "|", "|",
-                ("user_id", "=", user.id),
-                ("create_uid", "=", user.id),
-                ("escalated_to_user_id", "=", user.id),
-                ("escalated_to_level_3_user_id", "=", user.id),
-            ]
-            domain += own_ticket_dom
+            ])
+            if emp:
+                fl_terms.append(("contact_center_agent_id", "=", emp.id))
+            domain += ["|"] * (len(fl_terms) - 1) + fl_terms
 
         else:
             # Branch Backline: Operating unit cases, assigned tickets, and reviewed tickets
-            back_line_dom = [
-                "|", "|", "|", "|", "|", "|", "|", "|", "|",
-                ("operating_unit_id", "in", user_ou_ids),
-                ("parent_operating_unit_id", "in", user_ou_ids),
-                ("directorate_operating_unit_id", "in", user_ou_ids),
-                ("executive_operating_unit_id", "in", user_ou_ids),
+            bl_terms = []
+            if user_ou_ids:
+                bl_terms.extend([
+                    ("operating_unit_id", "in", user_ou_ids),
+                    ("parent_operating_unit_id", "in", user_ou_ids),
+                    ("directorate_operating_unit_id", "in", user_ou_ids),
+                    ("executive_operating_unit_id", "in", user_ou_ids),
+                ])
+            bl_terms.extend([
                 ("user_id", "=", user.id),
                 ("create_uid", "=", user.id),
                 ("escalated_to_user_id", "=", user.id),
                 ("escalated_to_level_3_user_id", "=", user.id),
                 ("is_under_review", "=", True),
                 ("reviewed_by_id", "=", user.id),
-            ] if user_ou_ids else [
-                "|", "|", "|", "|", "|",
-                ("user_id", "=", user.id),
-                ("create_uid", "=", user.id),
-                ("escalated_to_user_id", "=", user.id),
-                ("escalated_to_level_3_user_id", "=", user.id),
-                ("is_under_review", "=", True),
-                ("reviewed_by_id", "=", user.id),
-            ]
+            ])
+            if emp:
+                bl_terms.append(("contact_center_agent_id", "=", emp.id))
+            back_line_dom = ["|"] * (len(bl_terms) - 1) + bl_terms
 
             if team_id:
 
@@ -1982,6 +1981,13 @@ class HelpdeskTeam(models.Model):
         new_dom = open_dom & fields.Domain("stage_id.name", "=", "New")
         in_progress_dom = open_dom & ~new_dom
 
+        stage_resolved_dom = fields.Domain("stage_id.name", "in", resolved_names)
+        stage_closed_dom = (
+            fields.Domain("stage_id.closed", "=", True)
+            | fields.Domain("stage_id.name", "in", ["Closed", "Close"])
+        )
+        active_open_dom = ~stage_resolved_dom & ~stage_closed_dom & ~rejected_dom
+
         drill_domains = {
             "total": ~rejected_dom,
             "new": new_dom,
@@ -1994,6 +2000,36 @@ class HelpdeskTeam(models.Model):
         counts = {
             key: ticket_model.search_count(domain + dom) for key, dom in drill_domains.items()
         }
+
+        reopen_dom = fields.Domain("is_reopened", "=", True) | fields.Domain("stage_id.name", "ilike", "reopen")
+        review_dom = fields.Domain("is_under_review", "=", True) | fields.Domain("stage_id.name", "in", ["Review", "Under Review"])
+        reviewed_dom = fields.Domain("reviewed_by_id", "=", filter_uid) if filter_uid else fields.Domain("reviewed_by_id", "!=", False)
+
+        now_drill_str = fields.Datetime.to_string(fields.Datetime.now())
+        breached_dom = (
+            fields.Domain("sla_status", "=", "failed")
+            | fields.Domain("ola_status", "=", "failed")
+            | (
+                fields.Domain("closed", "=", False)
+                & fields.Domain("stage_id.closed", "=", False)
+                & (fields.Domain("sla_deadline", "<", now_drill_str) | fields.Domain("ola_deadline", "<", now_drill_str))
+            )
+        )
+        drill_domains.update({
+            "reopen": list(reopen_dom),
+            "unassigned": list(active_open_dom & fields.Domain("user_id", "=", False)),
+            "review": list(review_dom),
+            "reviewed": list(reviewed_dom),
+            "rejected": list(rejected_dom),
+            "urgent": list(active_open_dom & fields.Domain("priority", "in", ["2", "3"])),
+            "very_high": list(active_open_dom & fields.Domain("priority", "=", "3")),
+            "high": list(active_open_dom & fields.Domain("priority", "=", "2")),
+            "urgent_unassigned": list(active_open_dom & fields.Domain("priority", "in", ["2", "3"]) & fields.Domain("user_id", "=", False)),
+            "sla_failed": list(breached_dom),
+            "sla_open_breached": list(breached_dom & fields.Domain("stage_id.closed", "=", False)),
+            "sla_critical_breached": list(breached_dom & fields.Domain("priority", "in", ["2", "3"])),
+            "sla_unassigned_breached": list(breached_dom & fields.Domain("user_id", "=", False)),
+        })
 
         new_count = counts["new"]
         in_progress_count = counts["in_progress"]
@@ -2136,14 +2172,14 @@ class HelpdeskTeam(models.Model):
         urgent_count = len(urgent_tickets)
         very_high_count = 0
         high_count = 0
-        unassigned_count = 0
+        urgent_unassigned_count = 0
         for ut in urgent_tickets:
             if ut.priority == "3":
                 very_high_count += 1
             elif ut.priority == "2":
                 high_count += 1
             if not ut.user_id:
-                unassigned_count += 1
+                urgent_unassigned_count += 1
 
         critical_urgent_list = []
 
@@ -2276,9 +2312,24 @@ class HelpdeskTeam(models.Model):
 
         # ── 5. Case Resolution (1st Line, 2nd Line, Pending) ──────────────────
 
-        l1_tickets = all_tickets.filtered(lambda t: t.escalation_level <= 1 and not t.is_escalated)
+        def _was_ticket_escalated(t):
+            return bool(
+                t.escalation_level > 1
+                or t.is_escalated
+                or t.escalated_to_team_id
+                or t.escalation_date
+                or getattr(t, "is_level_3_escalated", False)
+                or getattr(t, "is_ceo_escalated", False)
+                or (
+                    t.original_operating_unit_id
+                    and t.operating_unit_id
+                    and t.original_operating_unit_id.id != t.operating_unit_id.id
+                )
+            )
 
-        l2_tickets = all_tickets.filtered(lambda t: t.escalation_level > 1 or t.is_escalated)
+        l1_tickets = all_tickets.filtered(lambda t: not _was_ticket_escalated(t))
+
+        l2_tickets = all_tickets.filtered(_was_ticket_escalated)
 
         l1_resolved = len(l1_tickets.filtered(lambda t: _is_resolved(t) or _is_closed(t)))
         l1_total = len(l1_tickets)
@@ -2323,7 +2374,7 @@ class HelpdeskTeam(models.Model):
             sub_ous = self.env["operating.unit"].sudo().browse(list(subordinate_ou_ids))
             for ou in sub_ous:
                 ou_key = f"ou:{ou.id}"
-                work_unit_map[ou_key] = {"name": ou.name, "coach_id": 0, "ou_id": ou.id, "total": 0, "open": 0, "solved": 0}
+                work_unit_map[ou_key] = {"name": ou.name, "coach_id": 0, "ou_id": ou.id, "ids": [], "total": 0, "open": 0, "solved": 0}
 
             for t in all_tickets:
                 ssp = getattr(t, "sub_service_provider_coach_id", False)
@@ -2341,7 +2392,8 @@ class HelpdeskTeam(models.Model):
                 else:
                     continue
                 if wu_key not in work_unit_map:
-                    work_unit_map[wu_key] = {"name": wu_name, "coach_id": coach_id, "ou_id": ou_id, "total": 0, "open": 0, "solved": 0}
+                    work_unit_map[wu_key] = {"name": wu_name, "coach_id": coach_id, "ou_id": ou_id, "ids": [], "total": 0, "open": 0, "solved": 0}
+                work_unit_map[wu_key]["ids"].append(t.id)
                 work_unit_map[wu_key]["total"] += 1
                 if _is_resolved(t) or _is_closed(t):
                     work_unit_map[wu_key]["solved"] += 1
@@ -2372,7 +2424,8 @@ class HelpdeskTeam(models.Model):
                     ou_id = 0
 
                 if wu_key not in work_unit_map:
-                    work_unit_map[wu_key] = {"name": wu_name, "coach_id": coach_id, "ou_id": ou_id, "total": 0, "open": 0, "solved": 0}
+                    work_unit_map[wu_key] = {"name": wu_name, "coach_id": coach_id, "ou_id": ou_id, "ids": [], "total": 0, "open": 0, "solved": 0}
+                work_unit_map[wu_key]["ids"].append(t.id)
                 work_unit_map[wu_key]["total"] += 1
                 if _is_resolved(t) or _is_closed(t):
                     work_unit_map[wu_key]["solved"] += 1
@@ -2388,7 +2441,7 @@ class HelpdeskTeam(models.Model):
                 existing_names = {v["name"].lower() for v in work_unit_map.values() if v.get("name")}
                 for cu in core_units:
                     if cu.lower() not in existing_names:
-                        work_unit_map[f"core:{cu}"] = {"name": cu, "coach_id": 0, "ou_id": 0, "total": 0, "open": 0, "solved": 0}
+                        work_unit_map[f"core:{cu}"] = {"name": cu, "coach_id": 0, "ou_id": 0, "ids": [], "total": 0, "open": 0, "solved": 0}
 
         sorted_work_units = sorted(work_unit_map.items(), key=lambda x: x[1]["total"], reverse=True)
 
@@ -2400,6 +2453,9 @@ class HelpdeskTeam(models.Model):
 
             pct = round((wu_stat["total"] / sub_total_cases * 100), 1) if sub_total_cases else 0
 
+            wu_ids = wu_stat.get("ids") or []
+            wu_domain = [["id", "in", wu_ids[:5000]]] if wu_ids else [["id", "=", 0]]
+
             work_units_list.append({
 
                 "key": wu_key,
@@ -2409,6 +2465,8 @@ class HelpdeskTeam(models.Model):
                 "coach_id": wu_stat["coach_id"],
 
                 "ou_id": wu_stat["ou_id"],
+
+                "domain": wu_domain,
 
                 "total": wu_stat["total"],
 
@@ -3422,7 +3480,7 @@ class HelpdeskTeam(models.Model):
 
                 "high": high_count,
 
-                "unassigned": unassigned_count,
+                "unassigned": urgent_unassigned_count,
 
                 "tickets": critical_urgent_list,
 
@@ -3748,7 +3806,7 @@ class HelpdeskTeam(models.Model):
 
             ("CSAT Rating Average", f"{data['kpi']['rating_avg']} / 5 ({data['kpi']['rating_count']} ratings)", "Customer satisfaction rating"),
 
-            ("Logged Labor Labor", f"{data['kpi']['total_hours']} hours", "Timesheet hours tracked"),
+            ("Logged Labor Hours", f"{data['kpi']['total_hours']} hours", "Timesheet hours tracked"),
 
         ]
 
@@ -3780,13 +3838,20 @@ class HelpdeskTeam(models.Model):
 
         r += 1
 
-        for ch in data.get("channels", []):
+        ch_rows = data.get("channels") or data.get("manager_channels") or data.get("front_back_channels") or []
+        ch_total = sum(ch.get("count", 0) for ch in ch_rows)
+
+        for ch in ch_rows:
+
+            pct_val = ch.get("percentage")
+            if pct_val is None:
+                pct_val = round((ch.get("count", 0) / ch_total * 100), 1) if ch_total else 0.0
 
             ws1.write(r, 0, ch["label"], fmt_cell)
 
-            ws1.write(r, 1, ch["count"], fmt_cell_center)
+            ws1.write(r, 1, ch.get("count", 0), fmt_cell_center)
 
-            ws1.write(r, 2, f"{ch['percentage']}%", fmt_cell_center)
+            ws1.write(r, 2, f"{pct_val}%", fmt_cell_center)
 
             r += 1
 
@@ -3872,9 +3937,9 @@ class HelpdeskTeam(models.Model):
 
             ws2.write(r2, 5, t.case_type_id.name or "", fmt_cell)
 
-            ws2.write(r2, 6, t.category_id.name or "", fmt_cell)
+            ws2.write(r2, 6, t.service_id.name or "", fmt_cell)
 
-            ws2.write(r2, 7, t.service_id.name or "", fmt_cell)
+            ws2.write(r2, 7, t.service_sub_category_id.name or "", fmt_cell)
 
             ws2.write(r2, 8, ssp_label, fmt_cell)
 

@@ -194,3 +194,63 @@ class HrOnboardingTaskTemplate(models.Model):
                         "An Onboarding Task Template with the description '%s' already exists.\n\n"
                         "Each workplace onboarding task description must be unique to avoid redundant tasks."
                     ) % clean_name)
+
+
+class ResGroupsOnboardingSync(models.Model):
+    _inherit = "res.groups"
+
+    @api.model
+    def _ensure_onboarding_implied_groups(self):
+        """Ensure base/default onboarding group memberships without triggering redundant writes on upgrade."""
+        imd = self.env["ir.model.data"].sudo()
+        cr = self.env.cr
+
+        def _ref_id(xmlid):
+            return imd._xmlid_to_res_id(xmlid, raise_if_not_found=False)
+
+        onb_user_id = _ref_id("custom_onboarding_induction.group_onboarding_induction_user")
+        onb_officer_id = _ref_id("custom_onboarding_induction.group_onboarding_induction_officer")
+        onb_it_id = _ref_id("custom_onboarding_induction.group_onboarding_induction_it")
+        onb_fac_id = _ref_id("custom_onboarding_induction.group_onboarding_induction_facility")
+        onb_mgr_id = _ref_id("custom_onboarding_induction.group_onboarding_induction_manager")
+        base_user_id = _ref_id("base.group_user")
+        sys_id = _ref_id("base.group_system")
+        erp_id = _ref_id("base.group_erp_manager")
+        root_uid = _ref_id("base.user_root")
+        admin_uid = _ref_id("base.user_admin")
+
+        implied_pairs = []
+        if onb_officer_id and onb_user_id:
+            implied_pairs.append((onb_officer_id, onb_user_id))
+        if onb_it_id and onb_user_id:
+            implied_pairs.append((onb_it_id, onb_user_id))
+        if onb_fac_id and onb_user_id:
+            implied_pairs.append((onb_fac_id, onb_user_id))
+        if onb_mgr_id and onb_officer_id:
+            implied_pairs.append((onb_mgr_id, onb_officer_id))
+        if base_user_id and onb_user_id:
+            implied_pairs.append((base_user_id, onb_user_id))
+        if sys_id and onb_mgr_id:
+            implied_pairs.append((sys_id, onb_mgr_id))
+        if erp_id and onb_mgr_id:
+            implied_pairs.append((erp_id, onb_mgr_id))
+
+        for gid, hid in implied_pairs:
+            cr.execute(
+                "SELECT 1 FROM res_groups_implied_rel WHERE gid = %s AND hid = %s LIMIT 1",
+                (gid, hid),
+            )
+            if not cr.fetchone():
+                self.sudo().browse(gid).write({"implied_ids": [(4, hid)]})
+
+        if onb_mgr_id:
+            missing_uids = []
+            for uid in filter(None, (root_uid, admin_uid)):
+                cr.execute(
+                    "SELECT 1 FROM res_groups_users_rel WHERE gid = %s AND uid = %s LIMIT 1",
+                    (onb_mgr_id, uid),
+                )
+                if not cr.fetchone():
+                    missing_uids.append(uid)
+            if missing_uids:
+                self.sudo().browse(onb_mgr_id).write({"user_ids": [(4, uid) for uid in missing_uids]})

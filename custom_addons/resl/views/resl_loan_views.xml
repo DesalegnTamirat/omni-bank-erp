@@ -28,6 +28,8 @@
                     <filter string="Manager Review" name="filter_manager_review" domain="[('status','=','manager_review')]"/>
                     <filter string="Waiting Guarantees" name="filter_guarantor_pending" domain="[('status','=','guarantor_pending')]"/>
                     <filter string="Draft" name="filter_draft" domain="[('status','=','draft')]"/>
+                    <filter string="OD Account Closed" name="filter_od_account_closed"
+                        domain="[('od_account_closed','=',True),('active','in',[True,False])]"/>
                     <filter string="Rejected Requests" name="filter_rejected" domain="[('status','=','rejected')]"/>
                     <separator/>
                     <filter string="Needs Replacement" name="filter_replacement" domain="[('needs_guarantor_replacement','=',True)]"/>
@@ -502,6 +504,16 @@
                         </div>
 
                         <!-- Policy & Status Banners -->
+                        <field name="od_account_closed" invisible="1"/>
+                        <div class="alert alert-danger d-flex align-items-center"
+                            invisible="not od_account_closed">
+                            <i class="fa fa-ban me-2"/>
+                            <span>The OD account <field name="bank_account_number" readonly="1" class="oe_inline"/>
+                            of this request was closed on
+                            <field name="od_account_closed_date" readonly="1" class="oe_inline"/>.
+                            The request is archived and no longer counts as the employee's request.</span>
+                        </div>
+
                         <div class="alert alert-danger d-flex align-items-center"
                             invisible="not needs_guarantor_replacement">
                             <i class="fa fa-exclamation-triangle me-2"/>

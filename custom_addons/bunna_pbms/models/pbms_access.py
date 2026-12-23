@@ -66,7 +66,8 @@ PBMS_WORKFLOW_ONLY_FIELDS = frozenset({
     "committee_approver_id", "committee_approval_date", "committee_comment",
     "ceo_approver_id", "ceo_approval_date", "ceo_comment",
     "ho_endorser_id", "ho_endorse_date", "cpco_endorser_id", "cpco_endorse_date",
-    "return_reason", "message_follower_ids", "message_ids",
+    "return_reason", "is_returned", "is_rejected", "status_flag",
+    "message_follower_ids", "message_ids",
     "activity_ids", "activity_state", "activity_user_id",
     "activity_type_id", "activity_date_deadline",
     "has_message", "message_main_attachment_id", "message_needaction",
@@ -787,11 +788,11 @@ class ResUsers(models.Model):
         if not emp_ids:
             emps = self.env["hr.employee"].sudo().search([("user_id", "=", user.id)])
             emp_ids.extend(emps.ids)
-        if emp_ids and self.env["operating.unit"].sudo().search_count([("manager_id", "in", emp_ids)]):
-            return True
-        if self.env["operating.unit"].sudo().search_count([("manager_id.user_id", "=", user.id)]):
-            return True
-        return False
+        if emp_ids:
+            ou_domain = ["|", ("manager_id", "in", emp_ids), ("manager_id.user_id", "=", user.id)]
+        else:
+            ou_domain = [("manager_id.user_id", "=", user.id)]
+        return bool(self.env["operating.unit"].sudo().search_count(ou_domain))
 
     @tools.ormcache()
     def _pbms_branch_user_group_id(self):
@@ -870,14 +871,17 @@ class ResUsers(models.Model):
         super()._compute_all_group_ids()
         branch_group = self.env.ref("bunna_pbms.group_pbms_branch_user", raise_if_not_found=False)
         deputy_group = self.env.ref("bunna_pbms.group_pbms_deputy_chief", raise_if_not_found=False)
+        if not branch_group and not deputy_group:
+            return
         for user in self:
             extra_groups = self.env["res.groups"]
-            if branch_group and user._pbms_is_operating_unit_manager():
+            all_groups = user.all_group_ids
+            if branch_group and branch_group not in all_groups and user._pbms_is_operating_unit_manager():
                 extra_groups |= branch_group
-            if deputy_group and user._pbms_is_deputy_chief():
+            if deputy_group and deputy_group not in all_groups and user._pbms_is_deputy_chief():
                 extra_groups |= deputy_group
-            if extra_groups and not extra_groups <= user.all_group_ids:
-                user.all_group_ids = user.all_group_ids | extra_groups
+            if extra_groups:
+                user.all_group_ids = all_groups | extra_groups
 
     @api.model
     def _sync_all_ou_managers_branch_group(self):
@@ -1202,22 +1206,60 @@ class ResUsers(models.Model):
             return ["manpower", "fixed_asset", "general_expense", "initiative_budget"]
 
         # Respective Chiefs (who are not HO reviewers or admins): head office categories + workforce
+        # plus any category enabled for or submitted by their subordinate / scoped operating units
         if is_chief and not (is_ho or is_district):
-            chief_cats = {"manpower", "general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding"}
-            user_ou_ids = self._pbms_operating_unit_ids()
-            if user_ou_ids:
-                try:
-                    self.env.cr.execute("SELECT to_regclass('pbms_planning_category') IS NOT NULL")
-                    if self.env.cr.fetchone()[0]:
+            chief_cats = {
+                "manpower", "general_expense", "fixed_asset", "credit_portfolio",
+                "initiative_budget", "loan_disbursement_collection", "loan_outstanding",
+            }
+            chief_ou_ids = (
+                set(self._pbms_operating_unit_ids())
+                | set(self._pbms_child_operating_unit_ids())
+                | set(self._pbms_chief_scope_unit_ids())
+            )
+            Config = self.env.get("pbms.planning.config")
+            if Config is not None and chief_ou_ids:
+                chief_ous = self.env["operating.unit"].sudo().browse(list(chief_ou_ids))
+                for cat in all_cats:
+                    if cat not in chief_cats and any(Config.is_category_enabled(cat, ou) for ou in chief_ous):
+                        chief_cats.add(cat)
+            try:
+                self.env.cr.execute("SELECT to_regclass('pbms_planning_category') IS NOT NULL")
+                if self.env.cr.fetchone()[0]:
+                    if chief_ou_ids:
                         self.env.cr.execute(
-                            "SELECT DISTINCT category FROM pbms_planning_category WHERE org_unit_id IN %s AND active = true",
-                            (tuple(user_ou_ids),),
+                            """
+                            SELECT DISTINCT category
+                            FROM pbms_planning_category
+                            WHERE active = true
+                              AND (
+                                org_unit_id IN %s
+                                OR plan_manager_id = %s
+                                OR respective_chief_id = %s
+                                OR chief_approver_id = %s
+                              )
+                            """,
+                            (tuple(chief_ou_ids), self.id, self.id, self.id),
                         )
-                        for (cat,) in self.env.cr.fetchall():
-                            if cat:
-                                chief_cats.add(cat)
-                except Exception as err:
-                    _logger.debug("PBMS access helper fallback: %s", err)
+                    else:
+                        self.env.cr.execute(
+                            """
+                            SELECT DISTINCT category
+                            FROM pbms_planning_category
+                            WHERE active = true
+                              AND (
+                                plan_manager_id = %s
+                                OR respective_chief_id = %s
+                                OR chief_approver_id = %s
+                              )
+                            """,
+                            (self.id, self.id, self.id),
+                        )
+                    for (cat,) in self.env.cr.fetchall():
+                        if cat:
+                            chief_cats.add(cat)
+            except Exception as err:
+                _logger.debug("PBMS access helper fallback: %s", err)
             return [c for c in all_cats if c in chief_cats]
 
         # Head Office Functional Reviewer

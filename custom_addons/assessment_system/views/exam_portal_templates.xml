@@ -9,9 +9,9 @@
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <title><t t-esc="exam.name"/> - Bunna Bank Exam Assessment</title>
-                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
-                <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
-                <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+                <link rel="stylesheet" href="/assessment_system/static/lib/bootstrap/bootstrap.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/fontawesome/css/all.min.css"/>
+                <script src="/assessment_system/static/lib/bootstrap/bootstrap.bundle.min.js"></script>
                 <script src="/assessment_system/static/src/js/proctoring.js?v=2.1"></script>
                 <script src="/assessment_system/static/src/js/exam_timer.js?v=2.1"></script>
                 
@@ -745,8 +745,8 @@
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <title>Assessment Submitted - Bunna Bank</title>
-                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
-                <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/bootstrap/bootstrap.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/fontawesome/css/all.min.css"/>
                 <style>
                     body {
                         background-color: #f8fafc;
@@ -858,7 +858,7 @@
             <head>
                 <meta charset="utf-8"/>
                 <title>Assessment Disqualified - Bunna Bank</title>
-                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/bootstrap/bootstrap.min.css"/>
             </head>
             <body class="bg-light d-flex align-items-center justify-content-center vh-100">
                 <div class="card p-5 text-center shadow-sm border-danger" style="max-width: 550px;">
@@ -882,8 +882,8 @@
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <title>Examination Interrupted - Bunna Bank Assessment</title>
-                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
-                <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/bootstrap/bootstrap.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/fontawesome/css/all.min.css"/>
                 <style>
                     :root {
                         --bb-maroon: #541817;
@@ -1043,8 +1043,8 @@
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <title>Exam Waiting Room - Bunna Bank</title>
-                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
-                <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/bootstrap/bootstrap.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/fontawesome/css/all.min.css"/>
                 <style>
                     :root {
                         --bb-primary: #3E2010;
@@ -1295,7 +1295,7 @@
             <head>
                 <meta charset="utf-8"/>
                 <title>Assessment Error - Bunna Bank</title>
-                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/bootstrap/bootstrap.min.css"/>
             </head>
             <body class="bg-light d-flex align-items-center justify-content-center vh-100">
                 <div class="card p-5 text-center shadow-sm" style="max-width: 550px;">
@@ -1314,7 +1314,7 @@
             <head>
                 <meta charset="utf-8"/>
                 <title>Assessment Results Portal - Bunna Bank</title>
-                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
+                <link rel="stylesheet" href="/assessment_system/static/lib/bootstrap/bootstrap.min.css"/>
                 <style>
                     body { background-color: #f4f6f8; font-family: system-ui, -apple-system, sans-serif; color: #1e293b; }
                     .portal-header { background: linear-gradient(135deg, #3E2010 0%, #541718 100%); color: #fff; padding: 26px 0; border-bottom: 4px solid #ffc107; }
@@ -1583,7 +1583,7 @@
                         </t>
                     </t>
                 </div>
-                <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+                <script src="/assessment_system/static/lib/bootstrap/bootstrap.bundle.min.js"></script>
             </body>
         </html>
     </template>

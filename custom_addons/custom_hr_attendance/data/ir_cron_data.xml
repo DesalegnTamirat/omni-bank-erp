@@ -83,4 +83,9 @@
             <field name="active" eval="False"/>
         </record>
     </data>
+
+    <data noupdate="0">
+        <!-- Automatically synchronize hierarchy-based Manager roles on module install/upgrade -->
+        <function model="res.users" name="sync_all_attendance_managers"/>
+    </data>
 </odoo>

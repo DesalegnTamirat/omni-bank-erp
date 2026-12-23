@@ -75,7 +75,7 @@ class HrCareerIdp(models.Model):
         'employee.grade', string='Job Grade',
         compute='_compute_job_grade_id', store=True, readonly=False,
         default=_default_job_grade_id,
-        tracking=True, precompute=True,
+        tracking=True,
     )
     department_id = fields.Many2one(
         'hr.department', string='Department / Directorate',
@@ -289,7 +289,7 @@ class HrCareerIdp(models.Model):
     supervisor_feedback = fields.Text(
         string='Supervisor Review & Feedback', tracking=True,
         help="Manager's overall review, developmental recommendations, and feedback for the employee.")
-    supervisor_feedback_date = fields.Date(string='Supervisor Review Date', tracking=True)
+    supervisor_feedback_date = fields.Date(string='Supervisor Review Date', readonly=True, tracking=True)
 
     # Computed fields to control form access
     is_owner = fields.Boolean(compute='_compute_is_owner', string='Is Owner')
@@ -455,6 +455,7 @@ class HrCareerIdp(models.Model):
             rec_db_id = rec._origin.id if rec._origin else (rec.id if isinstance(rec.id, int) else 0)
             other_domain = [
                 ('idp_id.employee_id', '=', emp.id),
+                ('idp_id.active', '=', True),
                 ('competency_id', '!=', False),
             ]
             if rec_db_id:
@@ -721,6 +722,7 @@ class HrCareerIdp(models.Model):
             offset=offset, limit=limit, order=order, count_limit=count_limit)
 
     def write(self, vals):
+        self._check_career_archive_access(vals, _('Individual Development Plan'))
         if not self.env.su and not self.env.context.get('force_write'):
             if ('supervisor_feedback' in vals or 'supervisor_feedback_date' in vals):
                 is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
@@ -845,6 +847,7 @@ class HrCareerIdp(models.Model):
             # Competencies already covered in other active/open IDPs
             other_idp_lines = self.env['hr.career.idp.line'].sudo().search([
                 ('idp_id.employee_id', '=', emp.id),
+                ('idp_id.active', '=', True),
                 ('idp_id.state', 'in', ['draft', 'submitted', 'ppdd_review', 'active', 'extension_requested', 'extension_ppdd_review']),
                 ('idp_id', '!=', rec.id),
             ])
@@ -956,6 +959,11 @@ class HrCareerIdp(models.Model):
             if not rec.line_ids:
                 raise ValidationError(_("Development Activities are mandatory. Please add at least one Development Activity before submitting your Development Plan to your manager."))
             rec._validate_timeline_dates(require_dates=True)
+            for line in rec.line_ids:
+                if not (line.resource_support or '').strip():
+                    raise ValidationError(_(
+                        "Resource / Support is mandatory for all Development Activities (missing on '%s')."
+                    ) % (line.name or _('New Activity')))
             if not rec.employee_commitment_date:
                 rec.employee_commitment_date = fields.Date.today()
         self.write({'state': 'submitted'})
@@ -1015,7 +1023,7 @@ class HrCareerIdp(models.Model):
                 'manager_approved_by_id': self.env.user.id,
                 'manager_approval_date': fields.Date.today(),
             })
-            rec.line_ids.filtered(lambda l: l.status in ('pending', False)).write({'status': 'in_progress'})
+            rec.line_ids.filtered(lambda l: l.status in ('pending', False)).with_context(force_write=True).write({'status': 'in_progress'})
 
             # Auto-snapshot competency gaps at the moment of IDP activation
             try:
@@ -1064,7 +1072,7 @@ class HrCareerIdp(models.Model):
         """Manager returns plan to draft for employee revision."""
         for rec in self:
             prev_state = rec.state
-            rec.write({'state': 'draft'})
+            rec.write({'state': 'draft', 'proof_submitted': False})
             rec._complete_career_activities(all_users=True)
             # Do not send notifications if the IDP was already in Draft.
             if prev_state == 'draft':
@@ -1139,7 +1147,7 @@ class HrCareerIdp(models.Model):
                 'ppdd_approved_by_id': self.env.user.id,
                 'ppdd_approval_date': fields.Date.today(),
             })
-            rec.line_ids.filtered(lambda l: l.status in ('pending', False)).write({'status': 'in_progress'})
+            rec.line_ids.filtered(lambda l: l.status in ('pending', False)).with_context(force_write=True).write({'status': 'in_progress'})
 
             # Auto-snapshot competency gaps at the moment of IDP activation
             try:
@@ -1249,6 +1257,75 @@ class HrCareerIdp(models.Model):
             elif rec.state == 'ppdd_review':
                 return rec.action_ppdd_approve()
 
+    # LMS/KMS / Other External Training helper
+    has_other_training = fields.Boolean(
+        compute='_compute_has_other_training',
+        string='Has Other Training',
+    )
+    proof_submitted = fields.Boolean(
+        string='Proof Submitted to Manager',
+        default=False,
+        copy=False,
+        readonly=True,
+        tracking=True,
+    )
+
+    @api.depends('line_ids.activity_type', 'line_ids.is_other_resource')
+    def _compute_has_other_training(self):
+        for rec in self:
+            rec.has_other_training = any(
+                l.activity_type == 'training_program' and l.is_other_resource
+                for l in rec.line_ids
+            )
+
+    def action_submit_proof_to_manager(self):
+        """Employee notifies their manager that Awards Received certificates have been linked for Other activities."""
+        for rec in self:
+            if rec.state != 'active':
+                raise ValidationError(_("Proof can only be submitted while the Development Plan is Active / In Progress."))
+            other_lines = rec.line_ids.filtered(
+                lambda l: l.activity_type == 'training_program' and l.is_other_resource
+            )
+            for line in other_lines:
+                line_label = line.name or line.resource_support or _('Other Training')
+                if not line.award_id:
+                    raise ValidationError(_(
+                        "Please select your Award / Certificate record for '%s' before submitting to your manager."
+                    ) % line_label)
+                if not line.award_attachment:
+                    raise ValidationError(_(
+                        "The selected Award / Certificate '%(award)s' for '%(activity)s' has no attached certificate file yet."
+                    ) % {'award': line.award_id.display_name, 'activity': line_label})
+
+            rec.sudo().write({'proof_submitted': True})
+            mgr_users = rec._get_career_manager_users()
+            if mgr_users:
+                rec._notify_idp_event(
+                    title=_('IDP Certificate Submitted for Review'),
+                    notify_users=mgr_users,
+                    greeting_name=None,
+                    intro=Markup(
+                        _('%(emp)s has linked completion certificate(s) from Awards Received on IDP (<b>%(idp)s</b>). '
+                          'Please review the attached file(s) and mark as Completed when verified.')
+                    ) % {'emp': escape(rec.employee_id.name or ''), 'idp': escape(rec.name or '')},
+                    toast_title=_('Proof Submitted'),
+                    toast_message=_('Certificate proof submitted to manager for IDP %s.') % rec.name,
+                    toast_type='success',
+                )
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Submitted to Manager'),
+                    'message': _('Your linked certificate(s) have been submitted for manager verification.'),
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                },
+            }
+        return True
+
     def action_complete(self):
         is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
         current_emp = self.env.user.employee_id
@@ -1273,7 +1350,17 @@ class HrCareerIdp(models.Model):
                 })
             if not rec.supervisor_feedback or not rec.supervisor_feedback.strip():
                 raise ValidationError(_("Supervisor Review & Feedback is mandatory. Please provide supervisor feedback before completing this development plan."))
-            rec.line_ids.filtered(lambda l: l.status != 'completed').write({
+            for line in rec.line_ids.filtered(lambda l: l.activity_type == 'training_program' and l.is_other_resource):
+                line_label = line.name or line.resource_support or _('Other Training')
+                if not line.award_id:
+                    raise ValidationError(_(
+                        "Activity '%s' is marked as Other. Please wait for the employee to select the matching Award / Certificate from Awards Received before marking as Completed."
+                    ) % line_label)
+                if not line.award_attachment:
+                    raise ValidationError(_(
+                        "The selected Award / Certificate '%(award)s' for '%(activity)s' does not have an attached certificate file yet."
+                    ) % {'award': line.award_id.display_name, 'activity': line_label})
+            rec.line_ids.filtered(lambda l: l.status != 'completed').with_context(force_write=True).write({
                 'status': 'completed',
                 'completion_date': fields.Date.context_today(self)
             })
@@ -1556,21 +1643,10 @@ class HrCareerIdp(models.Model):
         }
 
     def unlink(self):
-        is_admin = self.env.is_admin() or self.env.user.has_group('base.group_system') or self.env.user.has_group('hr.group_hr_manager')
-        for rec in self:
-            rec_sudo = rec.sudo()
-            if rec_sudo.state == 'draft':
-                if not (rec_sudo.create_uid == self.env.user or is_admin):
-                    raise UserError(_(
-                        "Draft IDP '%s' can only be deleted by its creator (%s) or an HR Administrator."
-                    ) % (rec_sudo.name, rec_sudo.create_uid.name or 'unknown'))
-            else:
-                state_label = dict(rec_sudo._fields['state'].selection).get(rec_sudo.state, rec_sudo.state)
-                raise UserError(_(
-                    "IDP record '%s' in status '%s' cannot be permanently deleted. "
-                    "Please archive this IDP (Action > Archive) to retain historical development records."
-                ) % (rec_sudo.name, state_label))
-        return super(HrCareerIdp, self.sudo()).unlink()
+        return self._career_soft_delete_or_unlink(
+            _('Individual Development Plan'),
+            lambda recs: super(HrCareerIdp, recs.sudo()).unlink(),
+        )
 
     @api.model
     def action_export_excel(self, domain=None, visible_fields=None, include_summary=None):
@@ -1679,6 +1755,187 @@ class HrCareerIdpLine(models.Model):
     
     # 6. Resource / Support
     resource_support = fields.Char(string='Resource / Support', help='Resources, budget, systems, or mentor support required')
+    is_other_resource = fields.Boolean(
+        string='Other',
+        default=False,
+        help='When checked under Formal Training Program, Resource / Support accepts custom text instead of an LMS Course.',
+    )
+
+    idp_employee_id = fields.Many2one(
+        'hr.employee',
+        related='idp_id.employee_id',
+        string='IDP Employee',
+    )
+    award_id = fields.Many2one(
+        'hr.awards',
+        string='Award / Certificate',
+        domain="['|', ('employee_id', '=', idp_employee_id), ('employee_name', '=', idp_employee_id)]",
+        ondelete='set null',
+        help='Certificate or award record uploaded under Employee Master -> Awards Received.',
+    )
+    award_attachment = fields.Binary(
+        compute='_compute_award_certificate',
+        string='Certificate File',
+        readonly=True,
+    )
+    award_attachment_filename = fields.Char(
+        compute='_compute_award_certificate',
+        string='Certificate Filename',
+        readonly=True,
+    )
+
+    @api.depends('award_id')
+    def _compute_award_certificate(self):
+        for rec in self:
+            award = rec.award_id
+            doc = False
+            fname = False
+            if award:
+                doc = getattr(award, 'certificate_document', False)
+                fname = getattr(award, 'certificate_filename', False)
+                if not doc and getattr(award, 'certificate_attachment_id', False):
+                    doc = award.certificate_attachment_id.datas
+                    fname = fname or award.certificate_attachment_id.name
+                if not doc and getattr(award, 'eds_certificate_id', False):
+                    doc = getattr(award.eds_certificate_id, 'file', False)
+                    fname = fname or getattr(award.eds_certificate_id, 'filename', False)
+            rec.award_attachment = doc
+            rec.award_attachment_filename = fname
+    award_institution = fields.Char(
+        related='award_id.institution_name',
+        string='Institution',
+        readonly=True,
+    )
+    award_date = fields.Date(
+        related='award_id.date_awarded',
+        string='Award Date',
+        readonly=True,
+    )
+
+    @api.onchange('activity_type')
+    def _onchange_activity_type_other_resource(self):
+        for rec in self:
+            if rec.activity_type != 'training_program':
+                rec.is_other_resource = False
+                rec.award_id = False
+
+    @api.onchange('is_other_resource')
+    def _onchange_is_other_resource(self):
+        for rec in self:
+            if rec.activity_type != 'training_program':
+                rec.is_other_resource = False
+                continue
+            if rec.is_other_resource:
+                had_lms = bool('lms_course_id' in rec._fields and rec.lms_course_id)
+                if had_lms:
+                    rec.lms_course_id = False
+                    rec.resource_support = False
+                if 'lms_kms_progress' in rec._fields:
+                    rec.lms_kms_progress = 0.0
+                if 'lms_kms_sync_status' in rec._fields:
+                    rec.lms_kms_sync_status = False
+            else:
+                rec.resource_support = False
+                rec.award_id = False
+                if 'lms_kms_progress' in rec._fields:
+                    rec.lms_kms_progress = 0.0
+                if 'lms_kms_sync_status' in rec._fields:
+                    rec.lms_kms_sync_status = False
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        has_lms = 'lms_course_id' in self._fields
+        is_admin = (
+            self.env.su
+            or self.env.is_superuser()
+            or self.env.user._is_admin()
+            or self.env.user.id in (1, 2)
+            or self.env.user.has_group('hr.group_hr_manager')
+            or self.env.user.has_group('hr_employee_custom.group_career_path_admin')
+        )
+        for vals in vals_list:
+            if not is_admin and vals.get('idp_id'):
+                idp = self.env['hr.career.idp'].sudo().browse(vals['idp_id'])
+                if idp.exists():
+                    if idp.state == 'completed':
+                        raise ValidationError(_("Cannot add development activities to a Completed Development Plan."))
+                    if idp.state != 'draft' and not idp.is_manager_user:
+                        raise ValidationError(_("Employees cannot add new development activities after the IDP has been submitted or approved."))
+            if vals.get('activity_type', 'training_program') != 'training_program':
+                vals['is_other_resource'] = False
+            if vals.get('is_other_resource') and has_lms:
+                vals['lms_course_id'] = False
+        return super().create(vals_list)
+
+    def write(self, vals):
+        has_lms = 'lms_course_id' in self._fields
+        vals_to_write = dict(vals)
+
+        if 'activity_type' in vals_to_write and vals_to_write['activity_type'] != 'training_program':
+            vals_to_write['is_other_resource'] = False
+            vals_to_write.setdefault('award_id', False)
+
+        if vals_to_write.get('is_other_resource') and has_lms:
+            vals_to_write['lms_course_id'] = False
+
+        is_admin = (
+            self.env.su
+            or self.env.is_superuser()
+            or self.env.user._is_admin()
+            or self.env.user.id in (1, 2)
+            or self.env.user.has_group('hr.group_hr_manager')
+            or self.env.user.has_group('hr_employee_custom.group_career_path_admin')
+        )
+        if not is_admin and not self.env.context.get('force_write'):
+            plan_fields = {
+                'competency_id', 'activity_type', 'name', 'target_outcome',
+                'target_date', 'resource_support', 'is_other_resource', 'target_gap',
+            }
+            changed_plan = plan_fields.intersection(vals_to_write)
+            for rec in self:
+                idp = rec.idp_id
+                if not idp:
+                    continue
+                if idp.state == 'completed':
+                    raise ValidationError(_("Completed Development Plan activities cannot be modified."))
+                if changed_plan and idp.state != 'draft':
+                    raise ValidationError(_(
+                        "Approved or submitted development activity plan details cannot be edited. Only certificate selection or feedback is allowed."
+                    ))
+                if 'award_id' in vals_to_write:
+                    if idp.state != 'active':
+                        raise ValidationError(_("Award / Certificate can only be linked while the IDP is Active / In Progress."))
+                    if not idp.is_owner:
+                        raise ValidationError(_("Only the employee can select and submit the Award / Certificate for verification."))
+                if ('supervisor_feedback' in vals_to_write or 'status' in vals_to_write or 'completion_date' in vals_to_write) and not idp.is_manager_user:
+                    raise ValidationError(_("Only your reviewing manager can update Supervisor Feedback or line completion status."))
+
+        prev_awards = {rec.id: rec.award_id.id for rec in self} if 'award_id' in vals_to_write else {}
+        res = super().write(vals_to_write)
+        if prev_awards:
+            changed_idps = (
+                self.filtered(lambda r: r.award_id.id != prev_awards.get(r.id))
+                .mapped('idp_id')
+                .filtered('proof_submitted')
+            )
+            if changed_idps:
+                changed_idps.sudo().write({'proof_submitted': False})
+        return res
+
+    def unlink(self):
+        is_admin = (
+            self.env.su
+            or self.env.is_superuser()
+            or self.env.user._is_admin()
+            or self.env.user.id in (1, 2)
+            or self.env.user.has_group('hr.group_hr_manager')
+            or self.env.user.has_group('hr_employee_custom.group_career_path_admin')
+        )
+        if not is_admin:
+            for rec in self:
+                if rec.idp_id and rec.idp_id.state != 'draft':
+                    raise ValidationError(_("Development activity lines cannot be deleted after the IDP has been submitted or approved."))
+        return super().unlink()
     
     # 7. Progress / Status
     status = fields.Selection([
@@ -1712,6 +1969,7 @@ class HrCareerIdpLine(models.Model):
 
     idp_state = fields.Selection(related='idp_id.state', string="IDP Status")
     is_manager = fields.Boolean(compute='_compute_is_manager', string="Is Manager")
+    is_owner = fields.Boolean(related='idp_id.is_owner', string="Is Owner")
 
     # IDs of competencies where the employee has a gap vs the target role â€”
     # used as a domain on competency_id so the dropdown only shows gap items.
@@ -1733,6 +1991,7 @@ class HrCareerIdpLine(models.Model):
                     idp_db_id = idp._origin.id if idp._origin else (idp.id if isinstance(idp.id, int) else 0)
                     other_domain = [
                         ('idp_id.employee_id', '=', idp.employee_id.id),
+                        ('idp_id.active', '=', True),
                         ('idp_id.state', 'in', ['draft', 'submitted', 'ppdd_review', 'active', 'extension_requested', 'extension_ppdd_review']),
                     ]
                     if idp_db_id:
@@ -1783,6 +2042,16 @@ class HrCareerIdpLine(models.Model):
                 err = rec.idp_id._get_line_timeline_error(rec)
                 if err:
                     raise ValidationError(err)
+
+    @api.constrains('resource_support')
+    def _check_resource_support(self):
+        if self.env.context.get('skip_resource_required_check'):
+            return
+        for rec in self:
+            if not (rec.resource_support or '').strip():
+                raise ValidationError(_(
+                    "Resource / Support is mandatory for Development Activity '%s'."
+                ) % (rec.name or _('New Activity')))
 
 
 class HrCareerIdpExtensionLog(models.Model):

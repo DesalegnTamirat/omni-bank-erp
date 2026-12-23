@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_resl_loan_form_guarantor_release" model="ir.ui.view">
+        <field name="name">resl.loan.form.guarantor.release</field>
+        <field name="model">resl.loan</field>
+        <field name="inherit_id" ref="resl.view_resl_loan_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/field[@name='progress_status']" position="before">
+                <field name="can_request_release" invisible="1"/>
+                <field name="can_accept_release" invisible="1"/>
+                <button name="action_request_release" type="object"
+                    string="Request Replacement" icon="fa-sign-out" class="btn-secondary"
+                    confirm="Ask the requester to replace you as guarantor? You remain the guarantor until the new one has signed."
+                    invisible="not can_request_release"/>
+                <button name="action_accept_release" type="object"
+                    string="Accept and Replace" icon="fa-exchange" class="btn-primary"
+                    invisible="not can_accept_release"/>
+            </xpath>
+            <xpath expr="//sheet/div[hasclass('oe_title')]" position="after">
+                <field name="release_overdue" invisible="1"/>
+                <div class="alert alert-danger" invisible="not release_overdue">
+                    <i class="fa fa-clock-o me-2"/>
+                    <b>Guarantor replacement overdue.</b> Days waiting:
+                    <field name="release_days" readonly="1" nolabel="1" class="d-inline"/>
+                </div>
+                <div class="alert alert-warning" invisible="not release_notice">
+                    <i class="fa fa-exchange me-2"/>
+                    <field name="release_notice" readonly="1" nolabel="1" class="d-inline"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+</odoo>

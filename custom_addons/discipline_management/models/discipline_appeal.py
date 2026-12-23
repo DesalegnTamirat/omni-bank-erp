@@ -1363,7 +1363,7 @@ class DisciplineAppeal(models.Model):
                     'Case "%s" is currently in "%s" state.'
                 ) % (rec.case_id.name, case_status))
 
-    # Appeal Window Enforcement (10 Calendar Days for 1st level appeal)
+    # Appeal Window Enforcement (Working days + Time Off extension)
     @api.constrains('submission_date', 'case_id')
     def _check_appeal_window(self):
         for rec in self:
@@ -1380,8 +1380,11 @@ class DisciplineAppeal(models.Model):
                             appeal_days = int(val) if val else 5
                         except (ValueError, TypeError):
                             appeal_days = 5
-                        deadline = base_date + timedelta(days=appeal_days)
-                    if rec.submission_date > deadline:
+                        if appeal_days <= 0:
+                            appeal_days = 5
+                        dl = rec.case_id._add_working_days(base_date, appeal_days)
+                        deadline = rec.case_id._extend_deadline_for_leave(rec.case_id.employee_id, base_date, dl) if dl else False
+                    if deadline and rec.submission_date > deadline:
                         raise ValidationError(_(
                             'Appeal Window Expired: Policy restricts appeal submission to the configured appeal window '
                             'from the decision date (%s). Deadline was %s.'
@@ -2697,6 +2700,7 @@ class DisciplineAppeal(models.Model):
                     if versions:
                         versions.write({'active': True})
                 
+                case.sudo()._sync_linked_suspensions('exonerate')
                 rec._revert_demotion_if_needed(case)
                 new_ded_status = rec._apply_payroll_appeal_adjustment(case, 0.0, 0.0, is_exonerated=True)
                 
@@ -2743,6 +2747,7 @@ class DisciplineAppeal(models.Model):
                         if versions:
                             versions.write({'active': True})
                     
+                    case.sudo()._sync_linked_suspensions('exonerate')
                     rec._revert_demotion_if_needed(case)
                     new_ded_status = rec._apply_payroll_appeal_adjustment(case, 0.0, 0.0, is_exonerated=True)
                     
@@ -2775,6 +2780,12 @@ class DisciplineAppeal(models.Model):
                     was_dismissed = bool(rec.original_punishment_type == 'dismissal' or case.punishment_type == 'dismissal' or not emp_sudo.active)
                     if was_dismissed and new_punish != 'dismissal':
                         emp_vals = {'active': True}
+                        has_active_susp = bool(self.env['discipline.suspension'].sudo().search_count([
+                            ('employee_id', '=', emp_sudo.id),
+                            ('state', 'in', ('active', 'extended')),
+                        ]))
+                        if not has_active_susp:
+                            emp_vals.update({'is_suspended': False, 'suspension_type': False})
                         if 'departure_reason_id' in emp_sudo._fields:
                             emp_vals['departure_reason_id'] = False
                         if 'departure_date' in emp_sudo._fields:
@@ -2888,7 +2899,7 @@ class DisciplineAppeal(models.Model):
                     )
                     if channel:
                         msg_body = Markup(_(
-                            '<p><strong>Official Disciplinary Appeal Decision Notice (%s Level)</strong></p>'
+                            '<p><strong>Official Disciplinary Appeal Decision Notice (%s)</strong></p>'
                             '<p>Dear %s,</p>'
                             '<p>A formal decision has been rendered on your disciplinary appeal (Ref: <strong>%s</strong>) for Case <strong>%s</strong> by <strong>%s</strong> (%s).</p>'
                             '<ul>'
@@ -2932,9 +2943,9 @@ class DisciplineAppeal(models.Model):
                     )
                     if channel:
                         msg_body = Markup(_(
-                            '<p><strong>Disciplinary Appeal Decision Update (%s Level)</strong></p>'
+                            '<p><strong>Disciplinary Appeal Decision Update (%s)</strong></p>'
                             '<p>Dear %s,</p>'
-                            '<p>The %s level appeal (Ref: <strong>%s</strong>) by <strong>%s</strong> regarding case <strong>%s</strong> has been concluded by <strong>%s</strong> (%s).</p>'
+                            '<p>The %s (Ref: <strong>%s</strong>) by <strong>%s</strong> regarding case <strong>%s</strong> has been concluded by <strong>%s</strong> (%s).</p>'
                             '<ul>'
                             '<li><strong>Outcome:</strong> %s</li>'
                             '<li><strong>Enforced Sanction:</strong> %s</li>'

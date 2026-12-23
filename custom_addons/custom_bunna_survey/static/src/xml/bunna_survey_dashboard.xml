@@ -34,10 +34,10 @@
                 </div>
 
                 <!-- Filter Toolbar -->
-                <div class="bunna-filter-bar" t-if="state.data.permissions.is_survey_manager or state.data.permissions.is_feedback_manager">
+                <div class="bunna-filter-bar" t-if="state.data.permissions.is_survey_manager or state.data.permissions.is_feedback_manager or state.data.permissions.is_feedback_handler">
                     <div class="d-flex flex-wrap align-items-center gap-3">
                         <span class="bunna-filter-label"><i class="fa fa-filter me-1"/>Filters</span>
-                        <div t-if="state.data.permissions.is_survey_manager" class="d-flex align-items-center gap-2">
+                        <div t-if="state.data.permissions.is_survey_manager and state.activeTab === 'overview'" class="d-flex align-items-center gap-2">
                             <select class="form-select form-select-sm" t-on-change="onSurveyFilterChange">
                                 <option value="" t-att-selected="state.selectedSurveyId === ''">All Surveys</option>
                                 <t t-foreach="state.data.surveys_list" t-as="sv" t-key="sv.id">
@@ -48,12 +48,26 @@
                                 </t>
                             </select>
                         </div>
-                        <div class="d-flex align-items-center gap-2">
+                        <div t-if="state.activeTab === 'overview'" class="d-flex align-items-center gap-2">
                             <select class="form-select form-select-sm" t-on-change="onPeriodChange">
                                 <option value="all" t-att-selected="state.period === 'all'">All Time</option>
                                 <option value="30d" t-att-selected="state.period === '30d'">Last 30 Days</option>
                                 <option value="90d" t-att-selected="state.period === '90d'">Last 90 Days</option>
                             </select>
+                        </div>
+                        <div class="btn-group btn-group-sm ms-md-2" role="group">
+                            <button type="button"
+                                    t-attf-class="btn #{state.activeTab === 'overview' ? 'bg-bunna-maroon text-white' : 'btn-outline-secondary'}"
+                                    t-on-click="() => this.setActiveTab('overview')">
+                                <i class="fa fa-bar-chart me-1"/>Overview
+                            </button>
+                            <button type="button"
+                                    t-attf-class="btn #{state.activeTab === 'my_participation' ? 'bg-bunna-maroon text-white' : 'btn-outline-secondary'}"
+                                    t-on-click="() => this.setActiveTab('my_participation')">
+                                <i class="fa fa-user me-1"/>My Survey Participation
+                                <span class="badge bg-light text-dark ms-1"
+                                      t-out="(state.data.my_kpis and state.data.my_kpis.total_assigned) || 0"/>
+                            </button>
                         </div>
                     </div>
                     <div class="text-muted small">
@@ -64,7 +78,7 @@
 
             <div class="container-fluid px-4">
                 <!-- Survey & Assignment Analytics (Survey Managers) -->
-                <t t-if="state.data.permissions.is_survey_manager">
+                <t t-if="state.data.permissions.is_survey_manager and state.activeTab === 'overview'">
                     <div class="bunna-section-title">
                         <span class="bunna-section-dot"/>
                         <span>Survey Engagement &amp; Assignments</span>
@@ -196,7 +210,7 @@
                 </t>
 
                 <!-- Anonymous Feedback KPIs (placed right below Survey KPIs for quick executive view) -->
-                <t t-if="state.data.permissions.is_feedback_manager">
+                <t t-if="state.data.permissions.is_feedback_manager and state.activeTab === 'overview'">
                     <div class="bunna-section-title">
                         <span class="bunna-section-dot bunna-section-dot-terracotta"/>
                         <span>Anonymous Feedback Operations</span>
@@ -259,7 +273,7 @@
                 </t>
 
                 <!-- Survey Breakdown & Department Participation -->
-                <t t-if="state.data.permissions.is_survey_manager">
+                <t t-if="state.data.permissions.is_survey_manager and state.activeTab === 'overview'">
                     <div class="row g-3 mb-4">
                         <div class="col-lg-7">
                             <div class="bunna-panel">
@@ -358,7 +372,7 @@
                 </t>
 
                 <!-- Anonymous Feedback Breakdown & Queue (Feedback Manager) -->
-                <t t-if="state.data.permissions.is_feedback_manager">
+                <t t-if="state.data.permissions.is_feedback_manager and state.activeTab === 'overview'">
                     <div class="row g-3 mb-4">
                         <div class="col-lg-5">
                             <div class="bunna-panel">
@@ -440,8 +454,8 @@
                     </div>
                 </t>
 
-                <!-- Employee Personal Survey KPIs (always visible, also for creators/managers/other privileges) -->
-                <t>
+                <!-- Employee Personal Survey KPIs (direct for regular users; via My Survey Participation tab for privileged users) -->
+                <t t-if="(!state.data.permissions.is_survey_manager and !state.data.permissions.is_feedback_manager and !state.data.permissions.is_feedback_handler) or state.activeTab === 'my_participation'">
                     <div class="bunna-section-title">
                         <span class="bunna-section-dot bunna-section-dot-forest"/>
                         <span>My Survey Participation</span>
@@ -549,7 +563,7 @@
                 </t>
 
                 <!-- My Assigned Surveys (Visible to all employees with assignments) -->
-                <t t-if="state.data.my_surveys.length">
+                <t t-if="state.data.my_surveys.length and ((!state.data.permissions.is_survey_manager and !state.data.permissions.is_feedback_manager and !state.data.permissions.is_feedback_handler) or state.activeTab === 'my_participation')">
                     <div class="bunna-section-title">
                         <span class="bunna-section-dot bunna-section-dot-forest"/>
                         <span>My Assigned Surveys</span>

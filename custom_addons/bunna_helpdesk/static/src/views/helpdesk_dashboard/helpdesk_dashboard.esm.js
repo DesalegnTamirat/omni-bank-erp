@@ -1005,8 +1005,10 @@ export class HelpdeskDashboard extends Component {
                     domain.push("|");
                     domain.push("|");
                     domain.push("|");
+                    domain.push("|");
                     domain.push(["user_id", "=", this.state.userId]);
                     domain.push(["create_uid", "=", this.state.userId]);
+                    domain.push(["contact_center_agent_id.user_id", "=", this.state.userId]);
                     domain.push(["escalated_to_user_id", "=", this.state.userId]);
                     domain.push(["escalated_to_level_3_user_id", "=", this.state.userId]);
                     domain.push(["resolved_by_id", "=", this.state.userId]);
@@ -1032,7 +1034,9 @@ export class HelpdeskDashboard extends Component {
                 if (this.state.userId === -1) {
                     domain.push(["user_id", "=", false]);
                 } else if (this.state.userId > 0) {
+                    domain.push("|");
                     domain.push(["user_id", "=", this.state.userId]);
+                    domain.push(["contact_center_agent_id.user_id", "=", this.state.userId]);
                 }
             }
         }
@@ -1044,18 +1048,31 @@ export class HelpdeskDashboard extends Component {
         let domain = this._getBaseDomain();
         let title = "Helpdesk Tickets";
 
-        // New, In Progress, Escalated, Resolved, Closed and Total: use the exact
-        // domain the backend counted, so the badge number always equals the list.
+        // Use the exact domain the backend counted when present in drill_domains,
+        // so the badge number always equals the list that opens.
         const drillDomains = this.state.data && this.state.data.drill_domains;
         const countedDomain = drillDomains && drillDomains[filterType];
         if (countedDomain && countedDomain.length) {
             const statusTitles = {
                 total: "All Tickets",
-                new: "New Tickets",
-                in_progress: "In Progress Tickets",
+                reopen: "Reopened Tickets",
+                unassigned: "Unassigned Tickets",
                 escalated: "Escalated Cases (2nd Level)",
+                in_progress: "In Progress Tickets",
+                new: "New Tickets",
+                review: "Tickets Under Audit Review",
+                reviewed: "Audited & Reviewed Tickets",
                 resolved: "Resolved Tickets",
                 closed: "Closed Tickets",
+                rejected: "Rejected Tickets",
+                urgent: "Critical / Urgent Tickets",
+                very_high: "Very High Priority Tickets",
+                high: "High Priority Tickets",
+                urgent_unassigned: "Unassigned Critical / Urgent Tickets",
+                sla_failed: "SLA & OLA Breached Tickets",
+                sla_open_breached: "Open Breached Tickets",
+                sla_critical_breached: "Critical / Urgent Breached Tickets",
+                sla_unassigned_breached: "Unassigned Breached Tickets",
             };
             this.action.doAction({
                 type: "ir.actions.act_window",
@@ -1082,7 +1099,9 @@ export class HelpdeskDashboard extends Component {
                 title = "All Tickets";
                 break;
             case "reopen":
+                domain.push("|");
                 domain.push(["is_reopened", "=", true]);
+                domain.push(["stage_id.name", "ilike", "reopen"]);
                 title = "Reopened Tickets";
                 break;
             case "unassigned":
@@ -1151,7 +1170,9 @@ export class HelpdeskDashboard extends Component {
                 title = "Closed Tickets";
                 break;
             case "rejected":
-                domain.push(["stage_id.name", "in", ["Rejected", "Cancelled"]]);
+                domain.push("|");
+                domain.push(["is_rejected", "=", true]);
+                domain.push(["stage_id.name", "in", ["Rejected", "Cancelled", "Cancel", "Reject"]]);
                 title = "Rejected Tickets";
                 break;
             case "urgent":
@@ -1204,10 +1225,17 @@ export class HelpdeskDashboard extends Component {
                 break;
             case "work_unit":
                 if (param && typeof param === "object") {
-                    if (param.coach_id) {
+                    if (Array.isArray(param.domain) && param.domain.length) {
+                        domain = domain.concat(param.domain);
+                    } else if (param.coach_id) {
                         domain.push(["sub_service_provider_coach_id", "=", param.coach_id]);
                     } else if (param.ou_id) {
                         domain.push(["operating_unit_id", "=", param.ou_id]);
+                    } else if (param.key === "ou:default_cc") {
+                        domain.push(["sub_service_provider_coach_id", "=", false]);
+                        domain.push(["operating_unit_id", "=", false]);
+                        domain.push(["parent_operating_unit_id", "=", false]);
+                        domain.push(["directorate_operating_unit_id", "=", false]);
                     } else if (param.name) {
                         domain.push(["operating_unit_id.name", "=", param.name]);
                     }
@@ -1336,14 +1364,16 @@ export class HelpdeskDashboard extends Component {
     }
 
     openTicketsByAgent(userId, userName) {
-        let domain = [
-            "|", "|", "|", "|",
+        const domain = this._getBaseDomain();
+        domain.push(
+            "|", "|", "|", "|", "|",
             ["create_uid", "=", userId],
             ["user_id", "=", userId],
             ["resolved_by_id", "=", userId],
             ["review_submitted_by_id", "=", userId],
             ["reviewed_by_id", "=", userId],
-        ];
+            ["contact_center_agent_id.user_id", "=", userId],
+        );
         this.action.doAction({
             type: "ir.actions.act_window",
             name: `Tickets Handled / Reviewed by ${userName}`,

@@ -1,10 +1,45 @@
 # -*- coding: utf-8 -*-
-from odoo import models, fields, api
+from odoo import models, fields, api, _
+from odoo.addons.custom_recruitment.models.recruitment_manpower_dashboard_service import _build_dashboard_avatar_data_url
 
 
 class HrOnboardingDashboard(models.TransientModel):
     _name = "hr.onboarding.dashboard"
     _description = "Onboarding & Induction Dashboard"
+
+    @api.model
+    def get_logged_user_profile(self):
+        """Return logged-in user photo, name, role badge, and work unit for Onboarding Dashboard."""
+        user = self.env.user
+        emp = self.env["hr.employee"].sudo().search([("user_id", "=", user.id)], limit=1)
+        is_admin = bool(
+            self.env.su
+            or user._is_superuser()
+            or user.has_group("base.group_system")
+            or user.has_group("custom_onboarding_induction.group_onboarding_induction_manager")
+        )
+        is_officer = bool(is_admin or user.has_group("custom_onboarding_induction.group_onboarding_induction_officer"))
+        is_it = bool(user.has_group("custom_onboarding_induction.group_onboarding_induction_it"))
+        is_facility = bool(user.has_group("custom_onboarding_induction.group_onboarding_induction_facility"))
+
+        role_label = (
+            _("Onboarding Administrator") if is_admin else
+            _("HR Officer") if is_officer else
+            _("IT Provisioning Officer") if is_it else
+            _("Facility & Logistics Officer") if is_facility else
+            _("Employee (User)")
+        )
+        dept_name = (
+            (emp.default_operating_unit_id.name if emp and getattr(emp, "default_operating_unit_id", False) else False)
+            or (emp.department_id.name if emp and emp.department_id else False)
+            or _("Onboarding & Induction")
+        )
+        return {
+            "name": emp.name if emp else user.name,
+            "department": dept_name,
+            "role_label": role_label,
+            "avatar_url": _build_dashboard_avatar_data_url(self.env.cr, emp, user),
+        }
 
     # ── Onboarding Plan KPIs ─────────────────────────────────────────────────
     ob_total          = fields.Integer(string="Total Onboarding Plans",        compute="_compute_ob_stats")

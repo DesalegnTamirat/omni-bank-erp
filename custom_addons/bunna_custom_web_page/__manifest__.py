@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Bunna Custom Website Module',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'summary': 'Adds a dynamic frontend page and custom website menu.',
     'category': 'Website',
     'author': 'EAD Team',

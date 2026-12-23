@@ -13,6 +13,9 @@
                 <field name="plan_category_badge_html"/>
                 <field name="category"/>
                 <field name="state"/>
+                <field name="status_flag"/>
+                <field name="is_returned"/>
+                <field name="is_rejected"/>
                 <field name="org_unit_id"/>
                 <field name="cycle_id"/>
                 <field name="annual_total"/>
@@ -30,11 +33,14 @@
                                 <a type="object" name="action_open_plan_form" class="fw-bold text-primary fs-6 text-decoration-none">
                                     <field name="request_number"/>
                                 </a>
-                                <field name="state" widget="badge"
-                                       decoration-success="state == 'approved'"
-                                       decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested')"
-                                       decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')"
-                                       decoration-muted="state == 'draft'"/>
+                                <div class="d-flex align-items-center gap-1">
+                                    <field name="status_flag" widget="badge" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" invisible="not status_flag"/>
+                                    <field name="state" widget="badge"
+                                           decoration-success="state == 'approved'"
+                                           decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested')"
+                                           decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')"
+                                           decoration-muted="state == 'draft'"/>
+                                </div>
                             </div>
                             <!-- Operating Unit -->
                             <div class="fw-bold text-truncate text-dark mb-1" style="font-size: 0.92rem;">

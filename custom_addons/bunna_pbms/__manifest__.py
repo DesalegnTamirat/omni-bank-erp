@@ -84,6 +84,7 @@ Core capabilities:
             "bunna_pbms/static/src/js/pbms_form_helpers.js",
             "bunna_pbms/static/src/js/pbms_dashboard.js",
             "bunna_pbms/static/src/js/pbms_list_group_select.js",
+            "bunna_pbms/static/src/js/pbms_cog_import.js",
             "bunna_pbms/static/src/js/pbms_month_copy.js",
             "bunna_pbms/static/src/xml/**/*.xml",
             "bunna_pbms/static/src/scss/**/*.scss",

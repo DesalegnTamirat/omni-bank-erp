@@ -1,11 +1,47 @@
 # -*- coding: utf-8 -*-
-from odoo import models, api, fields
+from odoo import models, api, fields, _
+from odoo.addons.custom_recruitment.models.recruitment_manpower_dashboard_service import _build_dashboard_avatar_data_url
 from datetime import date, timedelta
 
 
 class AssessmentDashboard(models.Model):
     _name = "assessment.dashboard"
     _description = "Assessment Management Dashboard Data Aggregator"
+
+    @api.model
+    def _get_logged_user_profile(self):
+        user = self.env.user
+        emp = self.env["hr.employee"].sudo().search([("user_id", "=", user.id)], limit=1)
+        is_admin = bool(
+            self.env.su
+            or user._is_superuser()
+            or user.has_group("base.group_system")
+            or user.has_group("assessment_system.group_assessment_administrator")
+        )
+        is_manager = bool(is_admin or user.has_group("assessment_system.group_assessment_manager"))
+        is_officer = bool(is_manager or user.has_group("assessment_system.group_assessment_officer"))
+        is_wu_mgr = bool(is_officer or user.has_group("assessment_system.group_assessment_workunit_manager"))
+        is_panel = bool(is_wu_mgr or user.has_group("assessment_system.group_assessment_panel_member"))
+
+        role_label = (
+            _("Assessment Administrator") if is_admin else
+            _("HR Manager") if is_manager else
+            _("HR Officer") if is_officer else
+            _("Workunit Manager") if is_wu_mgr else
+            _("Panel Member") if is_panel else
+            _("Candidate / User")
+        )
+        dept_name = (
+            (emp.default_operating_unit_id.name if emp and getattr(emp, "default_operating_unit_id", False) else False)
+            or (emp.department_id.name if emp and emp.department_id else False)
+            or _("Assessment Management")
+        )
+        return {
+            "name": emp.name if emp else user.name,
+            "department": dept_name,
+            "role_label": role_label,
+            "avatar_url": _build_dashboard_avatar_data_url(self.env.cr, emp, user),
+        }
 
     @api.model
     def get_dashboard_data(self, date_from=None, date_to=None, assessment_type="all"):
@@ -153,4 +189,5 @@ class AssessmentDashboard(models.Model):
             },
             "my_action_evals": my_action_evals,
             "user_name": user.name,
+            "user_info": self._get_logged_user_profile(),
         }

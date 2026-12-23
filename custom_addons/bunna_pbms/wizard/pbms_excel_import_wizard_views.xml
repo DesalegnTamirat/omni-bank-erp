@@ -8,7 +8,7 @@
                 <div class="alert alert-info d-flex align-items-center justify-content-between p-3 mb-3" role="alert">
                     <div>
                         <i class="fa fa-info-circle me-2 fs-5"/>
-                        <span>Need the official format? Download a pre-formatted Excel template with your category's product/account codes.</span>
+                        <span>Upload a template or an edited <strong>Export to Excel</strong> file (.xlsx / .csv) to update existing lines or add new lines on non-approved plans.</span>
                     </div>
                     <button name="action_download_template" type="object" string="Download Template (.xlsx)"
                             icon="fa-download" class="btn btn-outline-primary btn-sm text-nowrap"/>

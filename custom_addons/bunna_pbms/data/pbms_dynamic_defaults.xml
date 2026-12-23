@@ -742,7 +742,7 @@
         <field name="org_level">ho</field>
         <field name="role_id" ref="role_committee"/>
         <field name="required_privilege_id" ref="priv_committee_approve"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">50</field>
     </record>
 
@@ -753,7 +753,7 @@
         <field name="org_level">ho</field>
         <field name="role_id" ref="role_ceo"/>
         <field name="required_privilege_id" ref="priv_ceo_approve"/>
-        <field name="can_edit_content">False</field>
+        <field name="can_edit_content">True</field>
         <field name="sequence">60</field>
     </record>
 

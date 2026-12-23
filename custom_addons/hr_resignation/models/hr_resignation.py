@@ -9,7 +9,6 @@ import logging
 _logger = logging.getLogger(__name__)
 _CBS_OD_LAST_WARN_TS = 0.0
 _CLEARANCE_DONE_STATES = ('cleared',)
-_SEPARATED_RESIGNATION_STATES = ('settled', 'completed')
 _APPROVED_RESIGNATION_STATES = (
     'approved', 'release_date_set', 'handover_completed',
     'clearance_in_progress', 'cleared', 'settled', 'completed',
@@ -631,8 +630,8 @@ class HrResignation(models.Model):
     @api.model
     def _is_borrower_separated(self, emp):
         """Return True when a guaranteed borrower qualifies as separated/resigned:
-        1. Employee has a resignation in settled/completed state (even if hr.version is still open before release date or certificate issuance), OR
-        2. Contract in hr.version is deactivated/closed (with approved resignation or no resignation record), OR
+        1. Employee has an approved resignation (any state in _APPROVED_RESIGNATION_STATES, including approved/handover/clearance/settled/completed), OR
+        2. Contract in hr.version is deactivated/closed with no resignation record, OR
         3. Legacy zero-version fallback when employee+user are archived.
         (hr.employee deactivation is optional.)
         """
@@ -643,14 +642,10 @@ class HrResignation(models.Model):
             ('employee_id', '=', emp_id),
             ('deleted_date', '=', False),
         ])
-        if any(r.state in _SEPARATED_RESIGNATION_STATES for r in resignations):
+        if any(r.state in _APPROVED_RESIGNATION_STATES for r in resignations):
             return True
 
-        contract_deactivated = self._is_contract_deactivated(emp)
-        has_approved_resignation = any(
-            r.state in _APPROVED_RESIGNATION_STATES for r in resignations
-        )
-        if contract_deactivated and (has_approved_resignation or not resignations):
+        if not resignations and self._is_contract_deactivated(emp):
             return True
 
         versions_exist = bool(
@@ -679,7 +674,7 @@ class HrResignation(models.Model):
         sep_res = self.env['hr.resignation'].sudo().search([
             ('employee_id', '=', emp_id),
             ('deleted_date', '=', False),
-            ('state', 'in', _SEPARATED_RESIGNATION_STATES),
+            ('state', 'in', _APPROVED_RESIGNATION_STATES),
         ], order='id desc', limit=1)
         if sep_res and sep_res.settlement_id:
             s = sep_res.settlement_id.sudo()
@@ -2734,7 +2729,7 @@ class HrResignation(models.Model):
         if not (is_pomd or is_auditor or is_hr):
             raise UserError(_('Only a POMD Officer, Auditor, or HR Manager (or authorized delegate) can waive the exit interview.'))
         for rec in self:
-            if rec.state not in ('approved', 'release_date_set', 'clearance_in_progress'):
+            if rec.state not in ('approved', 'handover_completed', 'release_date_set', 'clearance_in_progress'):
                 raise UserError(_('Please wait for HR Approval first before waiving exit interview.'))
             rec.exit_interview_waived = True
             rec.message_post(body=_("Exit Interview has been waived."))

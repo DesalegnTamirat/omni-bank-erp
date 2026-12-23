@@ -9,6 +9,7 @@
     <record id="survey.menu_surveys" model="ir.ui.menu">
         <field name="name">Surveys</field>
         <field name="action" ref="action_bunna_survey_dashboard"/>
+        <field name="group_ids" eval="[(6, 0, [ref('base.group_user'), ref('survey.group_survey_user')])]"/>
         <!-- Explicitly restore the stock icon (an earlier version overrode it; removing the
              field alone would leave the old value stored in the database) -->
         <field name="web_icon">survey,static/description/icon.png</field>

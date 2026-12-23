@@ -58,6 +58,15 @@ class PbmsDashboard(models.AbstractModel):
             "total": 0,
         }
 
+        user = self.env.user
+        is_ho_only = (
+            user.has_group("bunna_pbms.group_pbms_ho_reviewer")
+            and not user.has_group("bunna_pbms.group_pbms_district_reviewer")
+            and not user.has_group("bunna_pbms.group_pbms_manager")
+            and not self.env.is_admin()
+            and not user._pbms_is_sppmd_admin()
+        )
+
         if active_cycle_id and allowed_cats:
             try:
                 domain = [
@@ -67,43 +76,38 @@ class PbmsDashboard(models.AbstractModel):
                     ("is_consolidated_ho_plan", "=", False),
                     ("line_ids", "!=", False),
                 ]
-                user = self.env.user
-                is_ho_only = (
-                    user.has_group("bunna_pbms.group_pbms_ho_reviewer")
-                    and not user.has_group("bunna_pbms.group_pbms_district_reviewer")
-                    and not user.has_group("bunna_pbms.group_pbms_manager")
-                    and not self.env.is_admin()
-                    and not user._pbms_is_sppmd_admin()
-                )
                 if is_ho_only:
                     domain += [
                         "|",
                         "&",
                         ("category", "in", ("deposit", "customer_base", "fx", "digital_banking")),
+                        "|",
                         ("is_consolidated_district_plan", "=", True),
+                        "&",
+                        ("is_consolidated_district_plan", "=", False),
+                        ("org_unit_type", "=", "head_office"),
                         "&",
                         ("category", "not in", ("deposit", "customer_base", "fx", "digital_banking")),
                         "&",
                         ("is_consolidated_district_plan", "=", False),
                         "|",
                         ("org_unit_type", "=", "head_office"),
-                        ("state", "in", ("district_approved", "district_endorsed", "committee_review", "board_ceo_approval", "ho_reviewed", "approved")),
+                        ("state", "in", (
+                            "district_approved", "district_endorsed", "committee_review",
+                            "board_ceo_approval", "ho_reviewed", "ho_endorse", "cpco_endorse", "approved",
+                        )),
                     ]
                 else:
                     domain.append(("is_consolidated_district_plan", "=", False))
 
                 groups = self.env["pbms.planning.category"].with_context(
                     bypass_category_config_filter=True,
-                ).read_group(
+                )._read_group(
                     domain,
-                    ["category", "state"],
-                    ["category", "state"],
-                    lazy=False,
+                    groupby=["category", "state"],
+                    aggregates=["__count"],
                 )
-                for r in groups:
-                    cat = r.get("category")
-                    st = r.get("state")
-                    cnt = r.get("__count", 0)
+                for cat, st, cnt in groups:
                     if not cat or not st:
                         continue
                     per_category.setdefault(cat, {}).setdefault("all", {})[st] = cnt
@@ -114,11 +118,15 @@ class PbmsDashboard(models.AbstractModel):
                         pipeline_totals["submitted"] += cnt
                     elif st == "chief_review":
                         pipeline_totals["chief_review"] += cnt
-                    elif st in ("district_approved", "district_endorsed", "ho_reviewed", "people_solutions_review", "cpco_review", "committee_review"):
+                    elif st in (
+                        "district_approved", "district_endorsed", "ho_reviewed",
+                        "people_solutions_review", "cpco_review", "committee_review",
+                        "ceo_approval", "board_ceo_approval", "ho_endorse", "cpco_endorse", "hr_fulfillment",
+                    ):
                         pipeline_totals["ho_review"] += cnt
                     elif st == "approved":
                         pipeline_totals["approved"] += cnt
-                    elif st in ("returned", "rejected"):
+                    elif st in ("returned", "rejected", "rejection_recommended"):
                         pipeline_totals["returned"] += cnt
             except Exception as e:
                 _logger.warning("Error computing dashboard groups for user %s: %s", self.env.user.login, e)
@@ -145,4 +153,5 @@ class PbmsDashboard(models.AbstractModel):
             "submission": submission,
             "plan_types": plan_types,
             "pipeline_totals": pipeline_totals,
+            "is_ho_only": is_ho_only,
         }

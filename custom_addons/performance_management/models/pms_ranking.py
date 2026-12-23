@@ -23,9 +23,9 @@ class PmsRanking(models.Model):
     @api.constrains('score_from', 'score_to')
     def _check_score(self):
         for rec in self:
-            if rec.score_from > 100 or rec.score_from < 0:
-                raise ValidationError('Score From must be between 0 and 100')
-            if rec.score_to > 100 or rec.score_to < 0:
-                raise ValidationError('Score To must be between 0 and 100')
+            if rec.score_from < 0:
+                raise ValidationError("Score From can't be less than 0")
+            if rec.score_to < 0:
+                raise ValidationError("Score To can't be less than 0")
             if rec.score_from >= rec.score_to:
                 raise ValidationError('Score From must be less than Score To')

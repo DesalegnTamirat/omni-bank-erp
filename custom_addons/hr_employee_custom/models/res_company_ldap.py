@@ -1,6 +1,9 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 import logging
+import socket
+import time
+
 import ldap
 from ldap.filter import filter_format
 
@@ -9,6 +12,36 @@ from odoo.exceptions import AccessDenied
 from odoo.tools.misc import str2bool
 
 _logger = logging.getLogger(__name__)
+
+# ── Timeouts / circuit breaker ───────────────────────────────────────────────
+_LDAP_CONNECT_TIMEOUT = 3      # seconds to wait for TCP connect
+_LDAP_OP_TIMEOUT = 5           # seconds for bind / other operations
+_LDAP_SEARCH_TIMEOUT = 10      # was 60
+_LDAP_DOWN_SECONDS = 60        # skip a dead server for this long
+_LDAP_DOWN_UNTIL = {}          # (host, port) -> monotonic time (per worker process)
+
+
+def _ldap_key(conf):
+    return (conf['ldap_server'], conf['ldap_server_port'])
+
+
+def _ldap_is_down(conf):
+    return _LDAP_DOWN_UNTIL.get(_ldap_key(conf), 0) > time.monotonic()
+
+
+def _mark_ldap_down(conf):
+    _LDAP_DOWN_UNTIL[_ldap_key(conf)] = time.monotonic() + _LDAP_DOWN_SECONDS
+
+
+def _mark_ldap_up(conf):
+    _LDAP_DOWN_UNTIL.pop(_ldap_key(conf), None)
+
+
+def _trace(step, start):
+    """Log the duration of one step and return the start time of the next."""
+    now = time.monotonic()
+    _logger.info("LDAPTIME %s: %.0f ms", step, (now - start) * 1000)
+    return now
 
 
 class LDAPWrapper:
@@ -122,8 +155,23 @@ or
         """
         uri = f"ldap://{conf['ldap_server']}:{conf['ldap_server_port']}"
 
+        # OPT_NETWORK_TIMEOUT fails on Windows here, so check reachability ourselves
+        try:
+            socket.create_connection(
+                (conf['ldap_server'], conf['ldap_server_port']),
+                timeout=_LDAP_CONNECT_TIMEOUT,
+            ).close()
+        except OSError as e:
+            raise ldap.SERVER_DOWN({'desc': str(e)})
+
         connection = ldap.initialize(uri)
-        ldap_chase_ref_disabled = self.env['ir.config_parameter'].sudo().get_param('auth_ldap.disable_chase_ref')
+        connection.set_option(ldap.OPT_TIMEOUT, _LDAP_OP_TIMEOUT)
+        params = self.env['ir.config_parameter'].sudo()
+        ldap_chase_ref_disabled = params.get_param('auth_ldap.disable_chase_ref')
+        if not ldap_chase_ref_disabled:
+            # Create it only when missing, so a manually set value is kept
+            params.set_param('auth_ldap.disable_chase_ref', 'True')
+            ldap_chase_ref_disabled = 'True'
         if str2bool(ldap_chase_ref_disabled):
             connection.set_option(ldap.OPT_REFERRALS, ldap.OPT_OFF)
         if conf['ldap_tls']:
@@ -147,7 +195,23 @@ or
             dn, _ = entry = results[0]
         return dn, entry
 
+    def _skip_ldap_for_login(self, login):
+        """Local-only accounts (default: admin) never go to LDAP.
+        Configure with system parameter auth_ldap.skip_logins (comma separated)."""
+        raw = self.env['ir.config_parameter'].sudo().get_param('auth_ldap.skip_logins', 'admin')
+        skip = {x.strip().lower() for x in (raw or '').split(',') if x.strip()}
+        return (login or '').strip().lower() in skip
+
     def _authenticate(self, conf, login, password):
+        start = time.monotonic()
+        entry = False
+        try:
+            entry = self._authenticate_steps(conf, login, password)
+            return entry
+        finally:
+            _trace("TOTAL authenticate (%s)" % ("OK" if entry else "REFUSED"), start)
+
+    def _authenticate_steps(self, conf, login, password):
         """
         Authenticate a user against the specified LDAP server.
 
@@ -160,21 +224,40 @@ or
         :return: LDAP entry of authenticated user or False
         :rtype: dictionary of attributes
         """
+        _logger.info("LDAPTRACE 1 authenticate start login=%s server=%s", login, conf['ldap_server'])
         if not password:
+            _logger.info("LDAPTRACE REFUSED: empty password")
+            return False
+        if self._skip_ldap_for_login(login):
+            _logger.info("LDAPTRACE SKIPPED: local-only login")
+            return False
+        if _ldap_is_down(conf):
+            _logger.info('LDAP server %s is marked down, skipping authentication', conf['ldap_server'])
             return False
 
         dn, entry = self._get_entry(conf, login)
         if not dn:
+            _logger.info("LDAPTRACE REFUSED: user not found, not unique, or search failed")
             return False
+        _logger.info("LDAPTRACE 5 user found, checking password")
+        start = time.monotonic()
         try:
             conn = self._connect(conf)
             conn.simple_bind_s(dn, password)
             conn.unbind()
         except ldap.INVALID_CREDENTIALS:
+            _logger.info("LDAPTRACE REFUSED: wrong LDAP password")
+            return False
+        except (ldap.SERVER_DOWN, ldap.TIMEOUT) as e:
+            _mark_ldap_down(conf)
+            _logger.error('LDAP server unreachable, skipping it for %ss: %s', _LDAP_DOWN_SECONDS, e)
             return False
         except ldap.LDAPError as e:
             _logger.error('An LDAP exception occurred: %s', e)
             return False
+        finally:
+            _logger.info("LDAPTRACE 6 password step ended")
+            _trace("user password check", start)
         return entry
 
     def _query(self, conf, filter, retrieve_attributes=None):
@@ -199,17 +282,40 @@ or
         :rtype: list of tuples (dn, attrs)
         """
         results = []
+        if _ldap_is_down(conf):
+            _logger.info("LDAPTRACE SKIPPED: server marked down")
+            return results
+        start = step_start = time.monotonic()
+        step = "connect"
         try:
+            _logger.info("LDAPTRACE 2 connecting")
             conn = self._connect(conf)
+            step_start = _trace(step, step_start)
+            step = "service bind"
             ldap_password = conf['ldap_password'] or ''
             ldap_binddn = conf['ldap_binddn'] or ''
             conn.simple_bind_s(ldap_binddn, ldap_password)
-            results = conn.search_st(conf['ldap_base'], ldap.SCOPE_SUBTREE, filter, retrieve_attributes, timeout=60)
+            step_start = _trace(step, step_start)
+            step = "search"
+            results = conn.search_st(conf['ldap_base'], ldap.SCOPE_SUBTREE, filter,
+                                     retrieve_attributes, timeout=_LDAP_SEARCH_TIMEOUT)
+            step_start = _trace(step, step_start)
+            step = "unbind"
             conn.unbind()
+            _trace(step, step_start)
+            step = None
+            _logger.info("LDAPTRACE 4b search returned %s entries", len(results))
+            _mark_ldap_up(conf)
         except ldap.INVALID_CREDENTIALS:
             _logger.error('LDAP bind failed.')
+        except (ldap.SERVER_DOWN, ldap.TIMEOUT) as e:
+            _mark_ldap_down(conf)
+            _logger.error('LDAP server unreachable, skipping it for %ss: %s', _LDAP_DOWN_SECONDS, e)
         except ldap.LDAPError as e:
             _logger.error('An LDAP exception occurred: %s', e)
+        if step:
+            _trace(step + " FAILED", step_start)
+        _trace("TOTAL search", start)
         return results
 
     def _map_ldap_attributes(self, conf, login, ldap_entry):
@@ -272,6 +378,8 @@ or
 
     def _change_password(self, conf, login, old_passwd, new_passwd):
         changed = False
+        if _ldap_is_down(conf):
+            return False
         dn, entry = self._get_entry(conf, login)
         if not dn:
             return False
@@ -283,6 +391,9 @@ or
             conn.unbind()
         except ldap.INVALID_CREDENTIALS:
             pass
+        except (ldap.SERVER_DOWN, ldap.TIMEOUT) as e:
+            _mark_ldap_down(conf)
+            _logger.error('LDAP server unreachable: %s', e)
         except ldap.LDAPError as e:
             _logger.error('An LDAP exception occurred: %s', e)
         return changed

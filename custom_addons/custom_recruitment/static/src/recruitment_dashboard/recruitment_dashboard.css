@@ -209,4 +209,37 @@ button.btn-success,
     color: #ffffff !important;
 }
 
+/* ── Logged-in User Profile Hero Banner ── */
+.o_rd_hero_card {
+    background: #541718 !important;
+    background-color: #541718 !important;
+    border-radius: 12px !important;
+}
+
+.o_rd_avatar_lg,
+.o_rd_avatar_fallback {
+    width: 72px;
+    height: 72px;
+    min-width: 72px;
+    object-fit: cover;
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.o_rd_role_badge {
+    background-color: #c17540 !important;
+    color: #ffffff !important;
+    font-weight: 600;
+    font-size: 0.78rem;
+}
+
+.o_rd_hero_card .o_period_select,
+.o_rd_hero_card input[type="date"] {
+    background-color: #ffffff;
+    color: #1f2937;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    height: 34px;
+    font-size: 13px;
+    border-radius: 6px;
+}
+
 

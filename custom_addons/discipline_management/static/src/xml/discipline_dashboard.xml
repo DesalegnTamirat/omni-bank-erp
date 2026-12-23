@@ -293,7 +293,7 @@
                 </div>
 
                 <!-- Manager / Executive / Governance View Cards (When Managing Team / System) -->
-                <div t-else="" class="row g-3 mb-4">
+                <div t-if="!(state.is_employee_only or state.is_secretary)" class="row g-3 mb-4">
                     <div class="col-6 col-sm-4 col-md">
                         <div class="o_stat_card o_stat_total" t-on-click="openAllCases">
                             <div class="o_stat_label">TOTAL</div>

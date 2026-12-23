@@ -92,6 +92,15 @@
                                         <span>DELEGATED (CHECK-IN LOCKED)</span>
                                     </button>
                                 </t>
+                                <t t-elif="state.isWorkdayCompleted &amp;&amp; !state.checkedIn">
+                                    <button disabled="disabled"
+                                            class="btn o_smart_action_btn w-50 d-flex align-items-center justify-content-center gap-2 opacity-75"
+                                            style="background: #f0fdf4 !important; color: #166534 !important; border: 1px solid #bbf7d0 !important; cursor: not-allowed;"
+                                            title="Today's shift is already completed.">
+                                        <i class="fa fa-check-circle fa-lg text-success"/>
+                                        <span>SHIFT COMPLETED</span>
+                                    </button>
+                                </t>
                                 <t t-else="">
                                     <button t-on-click="onClickToggle"
                                             t-att-disabled="state.inProgress"
@@ -286,6 +295,18 @@
                                         <div class="h2 mb-1 fw-bold text-dark" t-esc="state.hoursToday"/>
                                         <div t-if="state.shiftInfo &amp;&amp; state.shiftInfo.is_on_leave" class="small mb-3 fw-bold" style="font-size: 0.8rem; color: #1d4ed8;">
                                             🌴 On Approved Time Off (Excused)
+                                        </div>
+                                        <div t-elif="state.shiftInfo &amp;&amp; state.shiftInfo.is_public_holiday" class="small mb-3 fw-bold" style="font-size: 0.8rem; color: #b45309;">
+                                            ☀️ Public Holiday
+                                        </div>
+                                        <div t-elif="state.shiftInfo &amp;&amp; state.shiftInfo.is_day_off" class="small mb-3 fw-bold" style="font-size: 0.8rem; color: #4b5563;">
+                                            ☕ Scheduled Day Off
+                                        </div>
+                                        <div t-elif="state.isWorkdayCompleted" class="small mb-3 fw-bold" style="font-size: 0.8rem; color: #166534;">
+                                            <i class="fa fa-check-circle me-1"/> Workday Completed
+                                        </div>
+                                        <div t-elif="state.hoursCompletedToday &gt; 0" class="small mb-3 fw-bold" style="font-size: 0.8rem; color: #0f766e;">
+                                            <i class="fa fa-clock-o me-1"/> Session completed • Ready for next session
                                         </div>
                                         <div t-else="" class="text-muted small mb-3" style="font-weight: 500; font-size: 0.8rem;">Ready to start your day</div>
 

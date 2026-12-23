@@ -1808,6 +1808,24 @@ class PbmsPlanCategoryLine(models.Model):
 
     )
 
+    plan_is_returned = fields.Boolean(
+
+        related="plan_id.is_returned", store=True, string="Returned Flag", index=True,
+
+    )
+
+    plan_is_rejected = fields.Boolean(
+
+        related="plan_id.is_rejected", store=True, string="Rejected Flag", index=True,
+
+    )
+
+    plan_status_flag = fields.Selection(
+
+        related="plan_id.status_flag", store=True, string="Flag", index=True,
+
+    )
+
     planner_id = fields.Many2one(
 
         "res.users", string="Planner", compute="_compute_line_workflow_stakeholders", store=True, index=True,
@@ -3323,13 +3341,13 @@ class PbmsPlanCategoryLine(models.Model):
 
     hc_m12 = fields.Float(string="Jun Headcount", default=0.0, digits=(16, 0))
 
-    q1 = fields.Float(string="QI Headcount", compute="_compute_manpower_quarters", store=True, readonly=False, digits=(16, 0))
+    q1 = fields.Float(string="QI Headcount", compute="_compute_manpower_q1", store=True, readonly=False, digits=(16, 0))
 
-    q2 = fields.Float(string="QII Headcount", compute="_compute_manpower_quarters", store=True, readonly=False, digits=(16, 0))
+    q2 = fields.Float(string="QII Headcount", compute="_compute_manpower_q2", store=True, readonly=False, digits=(16, 0))
 
-    q3 = fields.Float(string="QIII Headcount", compute="_compute_manpower_quarters", store=True, readonly=False, digits=(16, 0))
+    q3 = fields.Float(string="QIII Headcount", compute="_compute_manpower_q3", store=True, readonly=False, digits=(16, 0))
 
-    q4 = fields.Float(string="QIV Headcount", compute="_compute_manpower_quarters", store=True, readonly=False, digits=(16, 0))
+    q4 = fields.Float(string="QIV Headcount", compute="_compute_manpower_q4", store=True, readonly=False, digits=(16, 0))
 
     base_salary = fields.Float(compute="_compute_base_salary", store=True, readonly=False, digits=(16, 2))
 
@@ -3820,6 +3838,39 @@ class PbmsPlanCategoryLine(models.Model):
 
         return any(line.line_type in ("deposit",) or (line.line_type == "customer_base" and line.base_type == "dormant_reduction") for line in self)
 
+    def _pbms_is_planner_acting(self):
+        """Return True only when editing/creating a line as the planner in draft/returned
+        (or planner-owned info_requested) stage, NOT during reviewer/endorser stages."""
+        self.ensure_one()
+        if self.env.context.get("bypass_plan_lock") or self.env.context.get("pbms_target_cascade"):
+            return False
+        plan = self.plan_id
+        if not plan:
+            return True
+        state = plan.state
+        if not state or state in ("draft", "returned"):
+            return True
+        if state == "info_requested":
+            submitter = plan.submitted_by or plan.create_uid
+            if submitter and submitter.id == self.env.uid:
+                return True
+            user = self.env.user
+            is_reviewer = (
+                user._pbms_is_district_reviewer()
+                or user._pbms_is_ho_reviewer()
+                or user._pbms_is_respective_chief()
+                or user._pbms_is_deputy_chief()
+                or user._pbms_is_sppmd_approver()
+                or user._pbms_is_sppmd_admin()
+                or user._pbms_is_budget_hiring_committee()
+                or user._pbms_is_people_solutions()
+                or user._pbms_is_cpco()
+                or user._pbms_is_ceo()
+                or self.env.is_admin()
+            )
+            return not is_reviewer
+        return False
+
     @api.constrains(
 
         "line_type",
@@ -3858,59 +3909,13 @@ class PbmsPlanCategoryLine(models.Model):
             raw_label = category_labels.get(line.line_type, line.line_type)
             cat_label = f"{raw_label} ({item_desc})" if item_desc else raw_label
 
-            plan_state = line.plan_id.state if line.plan_id else False
+            # Non-negative validation for non-deposit consolidable categories across all stages;
 
-            is_draft = not plan_state or plan_state in ("draft", "returned", "info_requested")
-
-            if is_draft:
-
-                if line.line_type == "deposit":
-
-                    # Deposit allows positive and negative targets; zero-check is enforced on submit
-
-                    continue
-
-                if line.line_type == "customer_base" and line.base_type == "dormant_reduction":
-
-                    continue
-
-                # For customer_base, digital_banking, fx: reject negative numbers only during draft
-
-                for fname, month_label in self._FISCAL_MONTH_SEQUENCE:
-
-                    val = getattr(line, fname, 0.0) or 0.0
-
-                    if val < 0.0:
-
-                        raise ValidationError(_(
-
-                            "%(category)s — %(month)s: Monthly plan cannot be negative.",
-
-                            category=cat_label,
-
-                            month=month_label,
-
-                        ))
-
-                continue
+            # strict non-zero monthly targets are enforced for planners on submission.
 
             if line.line_type == "deposit":
 
-                for fname, month_label in self._FISCAL_MONTH_SEQUENCE:
-
-                    val = getattr(line, fname, 0.0) or 0.0
-
-                    if float_is_zero(val, precision_digits=2):
-
-                        raise ValidationError(_(
-
-                            "%(category)s - %(month)s: Monthly plan cannot be zero. Each month must have a positive or negative target.",
-
-                            category=cat_label,
-
-                            month=month_label,
-
-                        ))
+                # Deposit allows positive and negative targets; zero-check is enforced for planners on submit
 
                 continue
 
@@ -3922,11 +3927,11 @@ class PbmsPlanCategoryLine(models.Model):
 
                 val = getattr(line, fname, 0.0) or 0.0
 
-                if val <= 0:
+                if val < 0.0:
 
                     raise ValidationError(_(
 
-                        "%(category)s — %(month)s: Each month must have a value greater than zero.",
+                        "%(category)s — %(month)s: Monthly plan cannot be negative.",
 
                         category=cat_label,
 
@@ -4768,15 +4773,17 @@ class PbmsPlanCategoryLine(models.Model):
 
                 raise ValidationError(_("Workforce quantity must be a whole number (integer)."))
 
-            total_m = sum(getattr(line, m) or 0 for m in ("m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12"))
+            if line._pbms_is_planner_acting():
 
-            total_hc = sum(getattr(line, m) or 0 for m in HC_MONTH_FIELDS)
+                total_m = sum(getattr(line, m) or 0 for m in ("m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12"))
 
-            total_quarterly = (line.quarter1_total or 0) + (line.quarter2_total or 0) + (line.quarter3_total or 0) + (line.quarter4_total or 0) + (line.q1 or 0) + (line.q2 or 0) + (line.q3 or 0) + (line.q4 or 0)
+                total_hc = sum(getattr(line, m) or 0 for m in HC_MONTH_FIELDS)
 
-            if total_m <= 0 and total_hc <= 0 and total_quarterly <= 0 and (line.quantity or 0) <= 0:
+                total_quarterly = (line.quarter1_total or 0) + (line.quarter2_total or 0) + (line.quarter3_total or 0) + (line.quarter4_total or 0) + (line.q1 or 0) + (line.q2 or 0) + (line.q3 or 0) + (line.q4 or 0)
 
-                raise ValidationError(_("Total additional workforce request must be greater than zero."))
+                if total_m <= 0 and total_hc <= 0 and total_quarterly <= 0 and (line.quantity or 0) <= 0:
+
+                    raise ValidationError(_("Total additional workforce request must be greater than zero."))
 
     @api.constrains("fulfillment_promotion", "fulfillment_transfer", "fulfillment_lateral", "fulfillment_external", "annual_total", "quantity", "line_type")
 
@@ -5161,11 +5168,13 @@ class PbmsPlanCategoryLine(models.Model):
 
                     raise ValidationError(_("Fixed Asset unit price/cost cannot be negative."))
 
-            total = (line.fa_q1 or 0) + (line.fa_q2 or 0) + (line.fa_q3 or 0) + (line.fa_q4 or 0)
+            if line._pbms_is_planner_acting():
 
-            if total <= 0:
+                total = (line.fa_q1 or 0) + (line.fa_q2 or 0) + (line.fa_q3 or 0) + (line.fa_q4 or 0)
 
-                raise ValidationError(_("At least one quarter must have a quantity greater than zero for Fixed Asset lines."))
+                if total <= 0:
+
+                    raise ValidationError(_("At least one quarter must have a quantity greater than zero for Fixed Asset lines."))
 
     def _is_additional_position_type(self):
 
@@ -5556,168 +5565,142 @@ class PbmsPlanCategoryLine(models.Model):
         return res
 
     def _apply_manpower_quarter_rollups(self):
-
         """Roll Jul-Jun monthly headcount into fiscal quarters and annual totals."""
-
         if self.line_type != "manpower":
-
             return
-
         month_keys = ("m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12")
-
         for m in month_keys:
-
             val_m = getattr(self, m, 0) or 0
-
             val_hc = getattr(self, f"hc_{m}", 0) or 0
-
             if val_m != val_hc:
-
                 if val_m:
-
-                    setattr(self, f"hc_{m}", int(round(val_m)))
-
+                    new_hc = int(round(val_m))
+                    if val_hc != new_hc:
+                        setattr(self, f"hc_{m}", new_hc)
                 elif val_hc:
-
                     setattr(self, m, float(val_hc))
-
-                else:
-
-                    setattr(self, f"hc_{m}", 0)
-
-                    setattr(self, m, 0.0)
-
         values = {m: int(round(getattr(self, m, 0) or 0)) for m in month_keys}
-
-        q1_calc = sum(values[m] for m in ("m01", "m02", "m03"))
-
-        q2_calc = sum(values[m] for m in ("m04", "m05", "m06"))
-
-        q3_calc = sum(values[m] for m in ("m07", "m08", "m09"))
-
-        q4_calc = sum(values[m] for m in ("m10", "m11", "m12"))
-
-        self.q1 = int(round(q1_calc))
-
-        self.q2 = int(round(q2_calc))
-
-        self.q3 = int(round(q3_calc))
-
-        self.q4 = int(round(q4_calc))
-
-        self.quarter1_total = float(self.q1)
-
-        self.quarter2_total = float(self.q2)
-
-        self.quarter3_total = float(self.q3)
-
-        self.quarter4_total = float(self.q4)
-
-        self.annual_total = float(self.q1 + self.q2 + self.q3 + self.q4)
-
-        self.quantity = int(round(self.annual_total))
-
+        q1_val = int(round(values["m01"] + values["m02"] + values["m03"]))
+        q2_val = int(round(values["m04"] + values["m05"] + values["m06"]))
+        q3_val = int(round(values["m07"] + values["m08"] + values["m09"]))
+        q4_val = int(round(values["m10"] + values["m11"] + values["m12"]))
+        if (self.q1 or 0) != q1_val:
+            self.q1 = q1_val
+        if (self.q2 or 0) != q2_val:
+            self.q2 = q2_val
+        if (self.q3 or 0) != q3_val:
+            self.q3 = q3_val
+        if (self.q4 or 0) != q4_val:
+            self.q4 = q4_val
+        if (self.quarter1_total or 0.0) != float(q1_val):
+            self.quarter1_total = float(q1_val)
+        if (self.quarter2_total or 0.0) != float(q2_val):
+            self.quarter2_total = float(q2_val)
+        if (self.quarter3_total or 0.0) != float(q3_val):
+            self.quarter3_total = float(q3_val)
+        if (self.quarter4_total or 0.0) != float(q4_val):
+            self.quarter4_total = float(q4_val)
+        annual_val = float(q1_val + q2_val + q3_val + q4_val)
+        if (self.annual_total or 0.0) != annual_val:
+            self.annual_total = annual_val
+        qty_val = int(round(annual_val))
+        if (self.quantity or 0) != qty_val:
+            self.quantity = qty_val
         if not self.is_cascaded and (not self.plan_id or self.plan_id.state in ("draft", "returned", "info_requested")):
+            if (self.proposed_annual_total or 0.0) != annual_val:
+                self.proposed_annual_total = annual_val
 
-            self.proposed_annual_total = self.annual_total
-
-    @api.depends(
-
-        "m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12",
-
-        "quarter1_total", "quarter2_total", "quarter3_total", "quarter4_total",
-
-        *HC_MONTH_FIELDS
-
-    )
-
-    def _compute_manpower_quarters(self):
-
+    def _compute_manpower_quarter_sum(self, q_field, month_pairs):
         for line in self:
+            if line.line_type != "manpower":
+                setattr(line, q_field, 0)
+                continue
+            total = 0
+            for m_name, hc_name in month_pairs:
+                val_m = getattr(line, m_name, 0) or 0
+                val_hc = getattr(line, hc_name, 0) or 0
+                total += int(round(val_m if val_m else val_hc))
+            setattr(line, q_field, total)
 
-            if line.line_type == "manpower":
+    @api.depends("line_type", "m01", "m02", "m03", "hc_m01", "hc_m02", "hc_m03")
+    def _compute_manpower_q1(self):
+        self._compute_manpower_quarter_sum("q1", (("m01", "hc_m01"), ("m02", "hc_m02"), ("m03", "hc_m03")))
 
-                line._apply_manpower_quarter_rollups()
+    @api.depends("line_type", "m04", "m05", "m06", "hc_m04", "hc_m05", "hc_m06")
+    def _compute_manpower_q2(self):
+        self._compute_manpower_quarter_sum("q2", (("m04", "hc_m04"), ("m05", "hc_m05"), ("m06", "hc_m06")))
+
+    @api.depends("line_type", "m07", "m08", "m09", "hc_m07", "hc_m08", "hc_m09")
+    def _compute_manpower_q3(self):
+        self._compute_manpower_quarter_sum("q3", (("m07", "hc_m07"), ("m08", "hc_m08"), ("m09", "hc_m09")))
+
+    @api.depends("line_type", "m10", "m11", "m12", "hc_m10", "hc_m11", "hc_m12")
+    def _compute_manpower_q4(self):
+        self._compute_manpower_quarter_sum("q4", (("m10", "hc_m10"), ("m11", "hc_m11"), ("m12", "hc_m12")))
 
     @api.onchange(
-
         "m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12",
-
-        "quarter1_total", "quarter2_total", "quarter3_total", "quarter4_total",
-
-        *HC_MONTH_FIELDS
-
+        *HC_MONTH_FIELDS,
     )
-
     def _onchange_hc_months(self):
-
+        is_reviewer = None
         for line in self:
-
             if line.line_type == "manpower":
-
                 line._apply_manpower_quarter_rollups()
-
                 line._compute_quarter_costs()
-
                 line._compute_annual_total_cost()
-
                 plan_state = line.plan_id.state if line.plan_id else self.env.context.get("default_state")
-
-                if plan_state in ("committee_review", "ceo_approval") or (
-
-                    self.env.user._pbms_is_budget_hiring_committee() or self.env.user._pbms_is_ceo() or self.env.is_admin()
-
-                ):
-
+                if plan_state in ("committee_review", "ceo_approval"):
                     line._auto_balance_manpower_sourcing()
+                else:
+                    if is_reviewer is None:
+                        is_reviewer = (
+                            self.env.user._pbms_is_budget_hiring_committee()
+                            or self.env.user._pbms_is_ceo()
+                            or self.env.is_admin()
+                        )
+                    if is_reviewer:
+                        line._auto_balance_manpower_sourcing()
 
     @api.onchange("q1")
-
     def _onchange_q1(self):
-
-        if self.q1 and not (self.m01 or self.m02 or self.m03 or self.hc_m01 or self.hc_m02 or self.hc_m03):
-
-            self.m03 = self.q1
-
-            self.hc_m03 = self.q1
-
-        self._apply_manpower_quarter_rollups()
+        for line in self:
+            if line.line_type != "manpower":
+                continue
+            if line.q1 and not (line.m01 or line.m02 or line.m03 or line.hc_m01 or line.hc_m02 or line.hc_m03):
+                line.m03 = line.q1
+                line.hc_m03 = line.q1
+            line._apply_manpower_quarter_rollups()
 
     @api.onchange("q2")
-
     def _onchange_q2(self):
-
-        if self.q2 and not (self.m04 or self.m05 or self.m06 or self.hc_m04 or self.hc_m05 or self.hc_m06):
-
-            self.m06 = self.q2
-
-            self.hc_m06 = self.q2
-
-        self._apply_manpower_quarter_rollups()
+        for line in self:
+            if line.line_type != "manpower":
+                continue
+            if line.q2 and not (line.m04 or line.m05 or line.m06 or line.hc_m04 or line.hc_m05 or line.hc_m06):
+                line.m06 = line.q2
+                line.hc_m06 = line.q2
+            line._apply_manpower_quarter_rollups()
 
     @api.onchange("q3")
-
     def _onchange_q3(self):
-
-        if self.q3 and not (self.m07 or self.m08 or self.m09 or self.hc_m07 or self.hc_m08 or self.hc_m09):
-
-            self.m09 = self.q3
-
-            self.hc_m09 = self.q3
-
-        self._apply_manpower_quarter_rollups()
+        for line in self:
+            if line.line_type != "manpower":
+                continue
+            if line.q3 and not (line.m07 or line.m08 or line.m09 or line.hc_m07 or line.hc_m08 or line.hc_m09):
+                line.m09 = line.q3
+                line.hc_m09 = line.q3
+            line._apply_manpower_quarter_rollups()
 
     @api.onchange("q4")
-
     def _onchange_q4(self):
-
-        if self.q4 and not (self.m10 or self.m11 or self.m12 or self.hc_m10 or self.hc_m11 or self.hc_m12):
-
-            self.m12 = self.q4
-
-            self.hc_m12 = self.q4
-
-        self._apply_manpower_quarter_rollups()
+        for line in self:
+            if line.line_type != "manpower":
+                continue
+            if line.q4 and not (line.m10 or line.m11 or line.m12 or line.hc_m10 or line.hc_m11 or line.hc_m12):
+                line.m12 = line.q4
+                line.hc_m12 = line.q4
+            line._apply_manpower_quarter_rollups()
 
     @api.depends(
 
@@ -5792,105 +5775,105 @@ class PbmsPlanCategoryLine(models.Model):
                     line.fa_approved_total_cost = line.fa_annual_total_cost
 
     @api.depends("job_id", "plan_id.org_unit_id", "line_type", "plan_id.state")
-
     def _compute_workforce_establishment(self):
+        manpower_lines = [
+            l for l in self
+            if l.line_type == "manpower" and l.job_id and l.plan_id and l.plan_id.org_unit_id
+        ]
+        if not manpower_lines:
+            for line in self:
+                line.existing_establishment = 0
+                line.active_staff_count = 0
+                line.vacant_count = 0
+            return
 
         has_ou_job_pos = "operating.unit.job.position" in self.env
-
         has_employee = "hr.employee" in self.env
 
         pos_by_key = {}
         if has_ou_job_pos:
-            job_ids = [l.job_id.id for l in self if l.line_type == "manpower" and l.job_id]
-            ou_ids = [l.plan_id.org_unit_id.id for l in self if l.line_type == "manpower" and l.plan_id and l.plan_id.org_unit_id]
-            if job_ids and ou_ids:
-                all_pos = self.env["operating.unit.job.position"].search([
-                    ("job_position_id", "in", list(set(job_ids))),
-                    ("operating_unit_id", "in", list(set(ou_ids))),
-                ])
-                for p in all_pos:
-                    key = (p.job_position_id.id, p.operating_unit_id.id)
-                    if key not in pos_by_key:
-                        pos_by_key[key] = p
+            job_ids = list({l.job_id.id for l in manpower_lines})
+            ou_ids = list({l.plan_id.org_unit_id.id for l in manpower_lines})
+            all_pos = self.env["operating.unit.job.position"].search([
+                ("job_position_id", "in", job_ids),
+                ("operating_unit_id", "in", ou_ids),
+            ])
+            for p in all_pos:
+                key = (p.job_position_id.id, p.operating_unit_id.id)
+                if key not in pos_by_key:
+                    pos_by_key[key] = p
+
+        fallback_lines = [l for l in manpower_lines if (l.job_id.id, l.plan_id.org_unit_id.id) not in pos_by_key]
+        hv_counts = {}
+        emp_counts = {}
+        if fallback_lines:
+            fb_job_ids = list({l.job_id.id for l in fallback_lines})
+            fb_ou_ids = list({l.plan_id.org_unit_id.id for l in fallback_lines})
+            if "hr.version" in self.env:
+                HrVersion = self.env["hr.version"]
+                hv_groups = HrVersion._read_group(
+                    [
+                        ("state", "in", ["open", "probation"]),
+                        ("operating_unit_id", "in", fb_ou_ids),
+                        ("employee_id.active", "=", True),
+                        ("employee_id.job_position", "in", fb_job_ids),
+                        ("employee_id.default_operating_unit_id", "in", fb_ou_ids),
+                    ],
+                    groupby=["operating_unit_id", "employee_id.job_position", "employee_id.default_operating_unit_id"],
+                    aggregates=["__count"],
+                )
+                for ou, job, emp_ou, cnt in hv_groups:
+                    if ou and job and emp_ou and ou.id == emp_ou.id:
+                        hv_counts[(job.id, ou.id)] = hv_counts.get((job.id, ou.id), 0) + cnt
+
+            rem_lines = [l for l in fallback_lines if not hv_counts.get((l.job_id.id, l.plan_id.org_unit_id.id))]
+            if rem_lines and has_employee:
+                Employee = self.env["hr.employee"]
+                rem_job_ids = list({l.job_id.id for l in rem_lines})
+                rem_ou_ids = list({l.plan_id.org_unit_id.id for l in rem_lines})
+                job_fld = "job_position" if "job_position" in Employee._fields else ("job_id" if "job_id" in Employee._fields else False)
+                has_ou_m2m = "operating_unit_ids" in Employee._fields
+                if job_fld:
+                    dom = [("active", "=", True), (job_fld, "in", rem_job_ids)]
+                    read_flds = [job_fld]
+                    if has_ou_m2m:
+                        dom.append(("operating_unit_ids", "in", rem_ou_ids))
+                        read_flds.append("operating_unit_ids")
+                    emp_rows = Employee.search_read(dom, read_flds)
+                    for er in emp_rows:
+                        raw_j = er.get(job_fld)
+                        j_id = raw_j[0] if isinstance(raw_j, (list, tuple)) and raw_j else raw_j
+                        if not j_id:
+                            continue
+                        if has_ou_m2m:
+                            for o_id in (er.get("operating_unit_ids") or ()):
+                                if o_id in rem_ou_ids:
+                                    emp_counts[(j_id, o_id)] = emp_counts.get((j_id, o_id), 0) + 1
+                        else:
+                            for o_id in rem_ou_ids:
+                                emp_counts[(j_id, o_id)] = emp_counts.get((j_id, o_id), 0) + 1
 
         for line in self:
-
             if line.line_type == "manpower" and line.job_id and line.plan_id and line.plan_id.org_unit_id:
-
-                pos = pos_by_key.get((line.job_id.id, line.plan_id.org_unit_id.id), False)
-
+                key = (line.job_id.id, line.plan_id.org_unit_id.id)
+                pos = pos_by_key.get(key, False)
                 if pos:
-
                     if hasattr(pos, "_compute_baseline_count") and not pos.baseline_count:
-
                         pos._compute_baseline_count()
-
                     b_count = getattr(pos, "baseline_count", 0) or 0
-
                     if not b_count:
-
                         b_count = getattr(pos, "total_headcount", 0) or getattr(pos, "approved_plan_count", 0) or 0
-
                     line.existing_establishment = b_count
-
                     line.active_staff_count = getattr(pos, "active_employee_count", 0) or 0
-
                     line.vacant_count = getattr(pos, "vacant_position_count", 0) or 0
-
                 else:
-
-                    emp_count = 0
-
-                    if "hr.version" in self.env:
-
-                        HrVersion = self.env["hr.version"]
-
-                        emp_count = HrVersion.search_count([
-
-                            ("state", "in", ["open", "probation"]),
-
-                            ("operating_unit_id", "=", line.plan_id.org_unit_id.id),
-
-                            ("employee_id.active", "=", True),
-
-                            ("employee_id.job_position", "=", line.job_id.id),
-
-                            ("employee_id.default_operating_unit_id", "=", line.plan_id.org_unit_id.id),
-
-                        ])
-
-                    if not emp_count and has_employee:
-
-                        Employee = self.env["hr.employee"]
-
-                        domain = [("active", "=", True)]
-
-                        if "job_position" in Employee._fields:
-
-                            domain.append(("job_position", "=", line.job_id.id))
-
-                        elif "job_id" in Employee._fields:
-
-                            domain.append(("job_id", "=", line.job_id.id))
-
-                        if "operating_unit_ids" in Employee._fields:
-
-                            domain.append(("operating_unit_ids", "in", [line.plan_id.org_unit_id.id]))
-
-                        emp_count = Employee.search_count(domain)
-
+                    emp_count = hv_counts.get(key, 0) or emp_counts.get(key, 0)
                     line.existing_establishment = emp_count
-
                     line.active_staff_count = emp_count
-
                     line.vacant_count = 0
-
             else:
-
                 line.existing_establishment = 0
-
                 line.active_staff_count = 0
-
                 line.vacant_count = 0
 
     @api.depends("existing_establishment", "quantity", "line_type", "plan_id.state")
@@ -5989,6 +5972,20 @@ class PbmsPlanCategoryLine(models.Model):
 
     @api.depends("line_type", "job_id", "job_grade_id", "position_type", "new_job_grade_id")
     def _compute_monthly_allowance(self):
+        if not any(
+            l.line_type == "manpower" and (l.job_id or l.job_grade_id or l.new_job_grade_id)
+            for l in self
+        ):
+            for line in self:
+                if line.line_type != "manpower":
+                    line.monthly_allowance = 0.0
+                    line.allowance_breakdown = ""
+                else:
+                    if not line.monthly_allowance:
+                        line.monthly_allowance = 0.0
+                    line.allowance_breakdown = line.allowance_breakdown or ""
+            return
+
         has_rule = "hr.salary.rule" in self.env
         has_grade_rule = "grade.salary.rule" in self.env
         has_pos_rule = "position.salary.rule" in self.env
@@ -6107,17 +6104,9 @@ class PbmsPlanCategoryLine(models.Model):
             line.unit_cost = monthly_total * 12.0
 
     @api.depends(
-
         "unit_cost", "quarter1_total", "quarter2_total", "quarter3_total", "quarter4_total",
-
         "q1", "q2", "q3", "q4",
-
-        "m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12",
-
-        "quantity", *HC_MONTH_FIELDS,
-
     )
-
     def _compute_quarter_costs(self):
 
         for line in self:
@@ -6141,17 +6130,8 @@ class PbmsPlanCategoryLine(models.Model):
             line.q4_cost = q4_qty * unit
 
     @api.depends(
-
-        "q1_cost", "q2_cost", "q3_cost", "q4_cost", "unit_cost", "quantity",
-
-        "quarter1_total", "quarter2_total", "quarter3_total", "quarter4_total",
-
-        "m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12",
-
-        *HC_MONTH_FIELDS,
-
+        "line_type", "q1_cost", "q2_cost", "q3_cost", "q4_cost", "unit_cost", "quantity",
     )
-
     def _compute_annual_total_cost(self):
 
         for line in self:
@@ -6469,19 +6449,11 @@ class PbmsPlanCategoryLine(models.Model):
                 line.annual_total = line.fa_annual_total_cost or 0.0
 
             elif line.line_type == "manpower":
-
-                line.quarter1_total = (line.m01 or 0.0) + (line.m02 or 0.0) + (line.m03 or 0.0)
-
-                line.quarter2_total = (line.m04 or 0.0) + (line.m05 or 0.0) + (line.m06 or 0.0)
-
-                line.quarter3_total = (line.m07 or 0.0) + (line.m08 or 0.0) + (line.m09 or 0.0)
-
-                line.quarter4_total = (line.m10 or 0.0) + (line.m11 or 0.0) + (line.m12 or 0.0)
-
                 line.annual_total = (
-
-                    line.quarter1_total + line.quarter2_total + line.quarter3_total + line.quarter4_total
-
+                    (line.m01 or 0.0) + (line.m02 or 0.0) + (line.m03 or 0.0)
+                    + (line.m04 or 0.0) + (line.m05 or 0.0) + (line.m06 or 0.0)
+                    + (line.m07 or 0.0) + (line.m08 or 0.0) + (line.m09 or 0.0)
+                    + (line.m10 or 0.0) + (line.m11 or 0.0) + (line.m12 or 0.0)
                 )
 
             elif line.line_type == "initiative_budget":
@@ -7415,46 +7387,32 @@ class PbmsPlanCategoryLine(models.Model):
 
     def _pbms_check_parent_plan_editable(self):
         if (
-            self.env.is_admin()
-            or self.env.user._pbms_is_sppmd_admin()
-            or self.env.su
+            self.env.su
             or self.env.context.get("pbms_target_cascade")
             or self.env.context.get("bypass_plan_lock")
         ):
             return
         for line in self:
             if line.plan_id:
-                if line.plan_id.state in ("approved", "rejected", "closed"):
+                if line.plan_id.state in ("approved", "rejected", "closed") or (
+                    line.plan_id.category == "manpower"
+                    and line.plan_id.state in ("ho_endorse", "cpco_endorse")
+                ):
                     raise AccessError(_(
-                        "You do not have permission to edit this plan at its current workflow stage."
+                        "This record is already final approved or closed and cannot be modified."
                     ))
-                is_authorized_review_edit = (
-                    (line.line_type == "manpower" and line.plan_id.state == "people_solutions_review" and self.env.user._pbms_is_people_solutions())
-                    or (line.line_type in ("manpower", "fixed_asset", "initiative_budget", "general_expense") and line.plan_id.state == "committee_review" and self.env.user._pbms_is_budget_hiring_committee())
-                    or (line.line_type == "manpower" and line.plan_id.state in ("ceo_approval", "board_ceo_approval") and (self.env.user._pbms_is_ceo() or self.env.user._pbms_is_sppmd_admin()))
-                )
-                if is_authorized_review_edit:
+                if self.env.is_admin() or self.env.user._pbms_is_sppmd_admin():
                     continue
-
-                if line.plan_id.cycle_id and line.plan_id.cycle_id.state != "open":
-
-                    cycle_label = dict(line.plan_id.cycle_id._fields["state"].selection).get(line.plan_id.cycle_id.state, line.plan_id.cycle_id.state)
-
-                    raise AccessError(_(
-
-                        "Planning cycle '%s' is currently '%s' and is not open for unit input. "
-
-                        "You cannot modify plan data until the cycle is officially opened by SPPMD."
-
-                    ) % (line.plan_id.cycle_id.name, cycle_label))
-
                 if not line.plan_id._pbms_can_edit_plan_content():
-
                     raise AccessError(_(
-
                         "You do not have permission to edit this plan at its current workflow stage."
-
                     ))
+                if line.plan_id.state in PBMS_BRANCH_EDITABLE_STATES and line.plan_id.cycle_id and line.plan_id.cycle_id.state != "open":
+                    cycle_label = dict(line.plan_id.cycle_id._fields["state"].selection).get(line.plan_id.cycle_id.state, line.plan_id.cycle_id.state)
+                    raise AccessError(_(
+                        "Planning cycle '%s' is currently '%s' and is not open for unit input. "
+                        "You cannot modify plan data until the cycle is officially opened by SPPMD."
+                    ) % (line.plan_id.cycle_id.name, cycle_label))
 
     @api.model
 
@@ -7794,7 +7752,7 @@ class PbmsPlanCategoryLine(models.Model):
                             "Reviewers and Chiefs cannot add new lines to subordinate operating unit plans. "
                             "You can only add lines to your own operating unit's editable plan."
                         ))
-                if plan.cycle_id and plan.cycle_id.state != "open":
+                if plan.state in PBMS_BRANCH_EDITABLE_STATES and plan.cycle_id and plan.cycle_id.state != "open":
                     cycle_label = dict(plan.cycle_id._fields["state"].selection).get(plan.cycle_id.state, plan.cycle_id.state)
                     raise AccessError(_(
                         "Planning cycle '%s' is currently '%s' and is not open for unit input. "
@@ -8165,7 +8123,8 @@ class PbmsPlanCategoryLine(models.Model):
                         "You can only edit lines submitted by the operating unit, or manage lines for your own operating unit's plan."
                     ))
 
-        self._pbms_check_parent_plan_editable()
+        if not is_bypass:
+            self._pbms_check_parent_plan_editable()
 
         parent_plans = self.mapped("plan_id")
 
@@ -8829,16 +8788,103 @@ class PbmsPlanCategoryLine(models.Model):
         return action
 
     def action_bulk_open_import_wizard(self):
-
         """Open Import from Excel wizard for selected plan."""
-
-        plans = self.mapped("plan_id")
-
+        records = self or self.browse(self.env.context.get("active_ids", []))
+        plans = records.mapped("plan_id")
         if not plans:
-
             raise UserError(_("No plan associated with selected lines."))
+        line_types = [t for t in records.mapped("line_type") if t]
+        target_cat = line_types[0] if len(set(line_types)) == 1 else False
+        editable = plans.filtered(
+            lambda p: p.state not in ("approved", "rejected", "closed")
+            and not (p.category == "manpower" and p.state in ("ho_endorse", "cpco_endorse"))
+        )
+        target = editable[:1] or plans[0]
+        ctx = dict(self.env.context)
+        if target_cat:
+            ctx["target_category"] = target_cat
+            ctx["default_format_type"] = target_cat
+        return target.with_context(ctx).action_open_import_wizard()
 
-        return plans[0].action_open_import_wizard()
+    @api.model
+    def _pbms_cog_import_candidate_plans(self, domain=None):
+        groups = self.formatted_read_group(domain or [], groupby=["plan_id"])
+        plan_ids = []
+        for g in groups:
+            pid = g.get("plan_id")
+            if isinstance(pid, (list, tuple)) and pid:
+                plan_ids.append(pid[0])
+            elif isinstance(pid, int):
+                plan_ids.append(pid)
+        Plan = self.env["pbms.planning.category"]
+        if plan_ids:
+            return Plan.browse(plan_ids).exists()
+        ctx_cat = (
+            self.env.context.get("default_line_type")
+            or self.env.context.get("default_category")
+            or self.env.context.get("target_category")
+        )
+        open_cycle = self.env["pbms.planning.cycle"].search([("state", "=", "open")], limit=1)
+        if not open_cycle:
+            return Plan
+        p_dom = [("cycle_id", "=", open_cycle.id), ("active", "=", True)]
+        if ctx_cat:
+            p_dom.append(("category", "=", ctx_cat))
+        return Plan.search(p_dom, limit=30)
+
+    @api.model
+    def pbms_cog_can_import_excel(self, domain=None):
+        plans = self._pbms_cog_import_candidate_plans(domain)
+        if plans.filtered(lambda p: p.can_import_excel):
+            return True
+        if plans:
+            return False
+        domain_str = str(domain or [])
+        if any(s in domain_str for s in ("'approved'", '"approved"', "'rejected'", '"rejected"', "'ho_endorse'", '"ho_endorse"', "'cpco_endorse'", '"cpco_endorse"')):
+            return False
+        open_cycle = self.env["pbms.planning.cycle"].search([("state", "=", "open")], limit=1)
+        return bool(open_cycle and self.env.user.default_operating_unit_id)
+
+    @api.model
+    def action_cog_open_import_wizard(self, domain=None):
+        plans = self._pbms_cog_import_candidate_plans(domain)
+        editable = plans.filtered(lambda p: p.can_import_excel)
+        ctx_cat = (
+            self.env.context.get("default_line_type")
+            or self.env.context.get("default_category")
+            or self.env.context.get("target_category")
+            or self.env.context.get("active_category")
+            or self.env.context.get("active_tab_category")
+        )
+        if editable:
+            selected = editable.filtered(lambda p: p.state in ("draft", "returned", "info_requested"))[:1] or editable[:1]
+            cat_val = ctx_cat or selected.category or "deposit"
+            return selected.with_context(
+                target_category=cat_val,
+                default_format_type=cat_val,
+            ).action_open_import_wizard()
+        if plans:
+            raise UserError(_("All matching plans are already final approved or closed and cannot be modified via Excel import."))
+        open_cycle = self.env["pbms.planning.cycle"].search([("state", "=", "open")], limit=1)
+        if not open_cycle or not self.env.user.default_operating_unit_id:
+            raise UserError(_("No editable plan or open planning cycle is available for Excel import."))
+        cat_val = ctx_cat or "deposit"
+        return {
+            "name": _("Import from Excel"),
+            "type": "ir.actions.act_window",
+            "res_model": "pbms.excel.import.wizard",
+            "view_mode": "form",
+            "views": [[False, "form"]],
+            "target": "new",
+            "context": {
+                "default_cycle_id": open_cycle.id,
+                "default_org_unit_id": self.env.user.default_operating_unit_id.id,
+                "default_format_type": cat_val,
+                "target_category": cat_val,
+                "active_category": cat_val,
+                "active_tab_category": cat_val,
+            },
+        }
 
     def action_bulk_export_excel(self):
 
@@ -8878,7 +8924,11 @@ class PbmsPlanCategoryLine(models.Model):
 
             raise UserError(_("Target cascading is only applicable to Deposit Mobilization, Customer Base, FX Mobilization, and Digital Banking plans."))
 
-        ho_plan = plans.filtered(lambda p: p.org_unit_type == "head_office" or p.is_head_office_unit)[:1]
+        ho_plan = plans.filtered(lambda p: p.is_consolidated_ho_plan)[:1]
+
+        if not ho_plan and any(p._is_ho_workunit_plan() for p in plans):
+
+            raise UserError(_("Plans from Head Office work units do not require target cascading."))
 
         if not ho_plan:
 
@@ -9682,6 +9732,12 @@ class PbmsPlanCategoryLine(models.Model):
 
                         "plan_state": p.state,
 
+                        "plan_is_returned": bool(p.is_returned),
+
+                        "plan_is_rejected": bool(p.is_rejected),
+
+                        "plan_status_flag": p.status_flag or False,
+
                         "plan_cat": p.category,
 
                         "plan_can_use_reviewer_actions": bool(p.can_use_reviewer_actions),
@@ -9808,6 +9864,58 @@ class PbmsPlanningCategory(models.Model):
 
             CREATE INDEX IF NOT EXISTS pbms_plan_cat_grp_act_dist_idx
             ON pbms_planning_category (district_id, category, org_unit_id, id) WHERE active = true;
+
+            -- Backfill Returned / Rejected flags for existing planning records and lines
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'pbms_planning_category' AND column_name = 'status_flag'
+                ) THEN
+                    UPDATE pbms_planning_category
+                    SET is_returned = TRUE
+                    WHERE state = 'returned' AND is_returned IS NOT TRUE;
+
+                    UPDATE pbms_planning_category
+                    SET is_rejected = (state = 'rejected')
+                    WHERE is_rejected IS DISTINCT FROM (state = 'rejected');
+
+                    UPDATE pbms_planning_category
+                    SET status_flag = CASE
+                        WHEN state = 'rejected' OR is_rejected IS TRUE THEN 'rejected'
+                        WHEN state = 'returned' OR is_returned IS TRUE THEN 'returned'
+                        ELSE NULL
+                    END
+                    WHERE status_flag IS DISTINCT FROM (
+                        CASE
+                            WHEN state = 'rejected' OR is_rejected IS TRUE THEN 'rejected'
+                            WHEN state = 'returned' OR is_returned IS TRUE THEN 'returned'
+                            ELSE NULL
+                        END
+                    );
+                END IF;
+
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'pbms_planning_category' AND column_name = 'status_flag'
+                ) AND EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'pbms_plan_category_line' AND column_name = 'plan_status_flag'
+                ) THEN
+                    UPDATE pbms_plan_category_line l
+                    SET
+                        plan_is_returned = COALESCE(p.is_returned, FALSE),
+                        plan_is_rejected = COALESCE(p.is_rejected, FALSE),
+                        plan_status_flag = p.status_flag
+                    FROM pbms_planning_category p
+                    WHERE l.plan_id = p.id
+                      AND (
+                          l.plan_is_returned IS DISTINCT FROM COALESCE(p.is_returned, FALSE)
+                          OR l.plan_is_rejected IS DISTINCT FROM COALESCE(p.is_rejected, FALSE)
+                          OR l.plan_status_flag IS DISTINCT FROM p.status_flag
+                      );
+                END IF;
+            END $$;
 
             CREATE INDEX IF NOT EXISTS pbms_plan_cat_grp_act_sol_idx
             ON pbms_planning_category (sol_id, category, org_unit_id, id) WHERE active = true;
@@ -10268,6 +10376,8 @@ class PbmsPlanningCategory(models.Model):
 
     can_edit_manpower = fields.Boolean(compute="_compute_access_flags", compute_sudo=False)
 
+    can_import_excel = fields.Boolean(compute="_compute_access_flags", compute_sudo=False)
+
     PBMS_PLAN_ACCESS_FLAG_FIELDS = (
         "can_edit_content", "can_delete_plan", "can_submit_plan",
         "can_district_review", "can_ho_review", "can_sppmd_review",
@@ -10277,6 +10387,7 @@ class PbmsPlanningCategory(models.Model):
         "can_view_sourcing_fields", "can_edit_sourcing_fields", "can_add_lines",
         "can_add_expense_lines", "can_edit_expense", "can_add_fixed_asset_lines",
         "can_edit_fixed_asset", "can_add_manpower_lines", "can_edit_manpower",
+        "can_import_excel",
     )
 
     @api.depends("state", "org_unit_id", "org_unit_id.parent_unit", "org_unit_type", "category", "cycle_id", "cycle_id.state")
@@ -10698,6 +10809,18 @@ class PbmsPlanningCategory(models.Model):
                 mp_plan = sibling_plans_map.get((rec.org_unit_id.id, rec.cycle_id.id, "manpower")) if (rec.org_unit_id and rec.cycle_id) else False
 
                 rec.can_add_manpower_lines, rec.can_edit_manpower = _sibling_flags(mp_plan)
+
+            is_req_rec = bool(rec.is_planning_request or self.env.context.get("is_planning_request"))
+            rec_not_final = (
+                rec.state not in ("approved", "rejected", "closed")
+                and not (rec.category == "manpower" and rec.state in ("ho_endorse", "cpco_endorse"))
+                and not rec.is_consolidated_ho_plan
+            )
+            has_editable_sibling = bool(is_req_rec and (rec.can_edit_expense or rec.can_edit_fixed_asset or rec.can_edit_manpower))
+            rec.can_import_excel = bool(
+                (rec_not_final and (rec.can_edit_content or rec.can_submit_plan or rec.can_edit_sourcing_fields or is_admin))
+                or has_editable_sibling
+            )
 
     @api.depends("org_unit_id", "org_unit_id.work_unit_type", "category", "org_unit_type", "is_planning_request")
 
@@ -14981,7 +15104,7 @@ class PbmsPlanningCategory(models.Model):
 
                 continue
 
-            if rec.org_unit_type == "head_office" and rec.category != "manpower" and rec.state == "approved":
+            if rec.is_consolidated_ho_plan and rec.category != "manpower" and rec.state == "approved":
 
                 has_dist = Line.search_count([
 
@@ -16897,7 +17020,10 @@ class PbmsPlanningCategory(models.Model):
 
                         ))
 
-        res = super().unlink()
+        if is_admin:
+            res = super(PbmsPlanningCategory, self.with_context(bypass_plan_lock=True)).unlink()
+        else:
+            res = super().unlink()
 
         return res
 
@@ -17423,73 +17549,46 @@ class PbmsPlanningCategory(models.Model):
         if org_unit and cycle:
 
             Config = self.env.get("pbms.planning.config")
-
-            target_categories = [c for c in ITEMIZED_CATEGORIES if (Config is None or Config.is_category_enabled(c, org_unit))]
-
+            raw_enabled_cats = {c for c in ITEMIZED_CATEGORIES if (Config is None or Config.is_category_enabled(c, org_unit))}
+            target_categories = [c for c in ITEMIZED_CATEGORIES if c in raw_enabled_cats]
             if not target_categories:
-
                 target_categories = ["general_expense", "manpower", "fixed_asset"]
-
             default_cat = target_categories[0]
 
             existing_plans = self.sudo().search([
-
                 ("org_unit_id", "=", org_unit.id),
-
                 ("cycle_id", "=", cycle.id),
-
                 ("is_consolidated_ho_plan", "=", False),
-
                 ("is_consolidated_district_plan", "=", False),
-
                 ("active", "=", True),
-
             ], order="id asc")
 
             # Clean up / archive any active plans that belong to a disabled category
-
             MOBILIZATION_CATS = {"deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding"}
-
+            removed_plan_ids = set()
             for ep in existing_plans:
-
                 unit_type = ep.org_unit_type or (ep.org_unit_id.work_unit_type if ep.org_unit_id else False)
-
                 is_dist_or_ho = unit_type in ("district_office", "head_office", "regional_office")
-
-                # District/HO overview plans for mobilization categories are valid consolidation plans and must not be archived
-
                 if is_dist_or_ho and ep.category in MOBILIZATION_CATS:
-
                     continue
-
-                # Never archive plans that are already submitted, endorsed, or approved
-
                 if ep.state not in ("draft", "returned", "info_requested"):
-
                     continue
-
-                is_disabled = (Config is not None and not Config.is_category_enabled(ep.category, org_unit))
+                is_disabled = Config is not None and (
+                    ep.category not in raw_enabled_cats if ep.category in ITEMIZED_CATEGORIES
+                    else not Config.is_category_enabled(ep.category, org_unit)
+                )
                 if is_disabled:
                     has_ep_data = bool(ep.line_ids) or any(getattr(ep, m, 0.0) for m in MONTH_FIELDS) or ((getattr(ep, "annual_total", 0.0) or 0.0) > 0.0)
                     if not has_ep_data:
+                        ep_id = ep.id
                         try:
                             ep.sudo().with_context(bypass_plan_lock=True).unlink()
+                            removed_plan_ids.add(ep_id)
                         except Exception:
                             ep.sudo().with_context(bypass_plan_lock=True).write({"active": False})
+                            removed_plan_ids.add(ep_id)
 
-            all_unit_plans = self.sudo().search([
-
-                ("org_unit_id", "=", org_unit.id),
-
-                ("cycle_id", "=", cycle.id),
-
-                ("is_consolidated_ho_plan", "=", False),
-
-                ("is_consolidated_district_plan", "=", False),
-
-                ("active", "=", True),
-
-            ], order="id asc")
+            all_unit_plans = existing_plans.filtered(lambda p: p.id not in removed_plan_ids) if removed_plan_ids else existing_plans
 
             # Re-fetch active plans that are actually enabled in configuration
 
@@ -17614,23 +17713,15 @@ class PbmsPlanningCategory(models.Model):
                     is_dist_or_ho_open = unit_type_open in ("district_office", "head_office", "regional_office")
                     mob_cats_open = {"deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding"}
 
-                    other_drafts = self.sudo().search([
-
-                        ("org_unit_id", "=", org_unit.id),
-
-                        ("cycle_id", "=", cycle.id),
-
-                        ("is_consolidated_district_plan", "=", bool(plan.is_consolidated_district_plan)),
-
-                        ("is_consolidated_ho_plan", "=", bool(plan.is_consolidated_ho_plan)),
-
-                        ("state", "=", "draft"),
-
-                        ("active", "=", True),
-
-                        ("id", "!=", rec_real_id),
-
-                    ])
+                    other_drafts = all_unit_plans.filtered(
+                        lambda p: (
+                            p.state == "draft"
+                            and p.active
+                            and p.id != rec_real_id
+                            and bool(p.is_consolidated_district_plan) == bool(plan.is_consolidated_district_plan)
+                            and bool(p.is_consolidated_ho_plan) == bool(plan.is_consolidated_ho_plan)
+                        )
+                    )
 
                     for od in other_drafts:
 
@@ -17827,6 +17918,115 @@ class PbmsPlanningCategory(models.Model):
                 donor_map[key] = donor
         return donor_map
 
+    def _pbms_populate_sibling_summaries(self, rec, target_dict, sibling_by_cat, req_fields_by_cat, lines_by_cat=None, load="_classic_read"):
+        """Populate sibling category summary fields cleanly in batches without redundant per-category SQL."""
+        s_plans_to_read = self.browse()
+        cats_with_s_plan = []
+        missing_cats = []
+        batch_read_fields = set()
+
+        for cat, req_s_fields in req_fields_by_cat.items():
+            if rec.category == cat and any(target_dict.get(f) for f in req_s_fields):
+                continue
+            s_plan = sibling_by_cat.get(cat)
+            if s_plan and s_plan.id != rec.id:
+                s_plans_to_read |= s_plan
+                cats_with_s_plan.append((s_plan, req_s_fields))
+                batch_read_fields.update(req_s_fields)
+            elif not s_plan:
+                missing_cats.append((cat, req_s_fields))
+
+        if s_plans_to_read and batch_read_fields:
+            s_rows = super(PbmsPlanningCategory, s_plans_to_read).read(list(batch_read_fields), load=load)
+            s_by_id = {row["id"]: row for row in s_rows if row.get("id")}
+            for s_plan, req_s_fields in cats_with_s_plan:
+                s_read = s_by_id.get(s_plan.id)
+                if s_read:
+                    for f in req_s_fields:
+                        if s_read.get(f) is not None:
+                            target_dict[f] = s_read[f]
+
+        if not missing_cats:
+            return
+
+        Line = self.env["pbms.plan.category.line"]
+        lines_map = dict(lines_by_cat or {})
+        cats_to_query = [cat for cat, _req in missing_cats if cat not in lines_map]
+        if cats_to_query:
+            extra_lines = Line.search([
+                ("plan_id.org_unit_id", "=", rec.org_unit_id.id),
+                ("plan_id.cycle_id", "=", rec.cycle_id.id),
+                ("plan_id.is_consolidated_district_plan", "=", bool(rec.is_consolidated_district_plan)),
+                ("plan_id.is_consolidated_ho_plan", "=", bool(rec.is_consolidated_ho_plan)),
+                ("plan_id.active", "=", True),
+                ("line_type", "in", cats_to_query),
+            ])
+            grouped_ids = {c: [] for c in cats_to_query}
+            for l in extra_lines:
+                if l.line_type in grouped_ids:
+                    grouped_ids[l.line_type].append(l.id)
+            for c, ids_list in grouped_ids.items():
+                lines_map[c] = Line.browse(ids_list)
+
+        for cat, req_s_fields in missing_cats:
+            s_lines = lines_map.get(cat)
+            if not s_lines:
+                continue
+            if cat in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding", "general_expense"):
+                pfx = "expense" if cat == "general_expense" else cat
+                if f"{pfx}_line_count" in req_s_fields:
+                    target_dict[f"{pfx}_line_count"] = len(s_lines)
+                if f"{pfx}_annual_total" in req_s_fields:
+                    target_dict[f"{pfx}_annual_total"] = sum(s_lines.mapped("annual_total"))
+                if f"{pfx}_proposed_total" in req_s_fields:
+                    target_dict[f"{pfx}_proposed_total"] = sum(s_lines.mapped("proposed_annual_total")) or sum(s_lines.mapped("annual_total"))
+                if f"{pfx}_approved_total" in req_s_fields:
+                    target_dict[f"{pfx}_approved_total"] = sum(s_lines.mapped("approved_annual_total"))
+                if f"{pfx}_q1_total" in req_s_fields:
+                    target_dict[f"{pfx}_q1_total"] = sum(s_lines.mapped("quarter1_total"))
+                if f"{pfx}_q2_total" in req_s_fields:
+                    target_dict[f"{pfx}_q2_total"] = sum(s_lines.mapped("quarter2_total"))
+                if f"{pfx}_q3_total" in req_s_fields:
+                    target_dict[f"{pfx}_q3_total"] = sum(s_lines.mapped("quarter3_total"))
+                if f"{pfx}_q4_total" in req_s_fields:
+                    target_dict[f"{pfx}_q4_total"] = sum(s_lines.mapped("quarter4_total"))
+            elif cat == "fixed_asset":
+                if "fixed_asset_line_count" in req_s_fields:
+                    target_dict["fixed_asset_line_count"] = len(s_lines)
+                if "fixed_asset_total_quantity" in req_s_fields:
+                    target_dict["fixed_asset_total_quantity"] = sum(s_lines.mapped("quantity"))
+                if "total_fixed_asset_cost" in req_s_fields:
+                    target_dict["total_fixed_asset_cost"] = sum(s_lines.mapped("fa_annual_total_cost"))
+                if "fa_q1_total_cost" in req_s_fields:
+                    target_dict["fa_q1_total_cost"] = sum(s_lines.mapped("fa_q1_cost"))
+                if "fa_q2_total_cost" in req_s_fields:
+                    target_dict["fa_q2_total_cost"] = sum(s_lines.mapped("fa_q2_cost"))
+                if "fa_q3_total_cost" in req_s_fields:
+                    target_dict["fa_q3_total_cost"] = sum(s_lines.mapped("fa_q3_cost"))
+                if "fa_q4_total_cost" in req_s_fields:
+                    target_dict["fa_q4_total_cost"] = sum(s_lines.mapped("fa_q4_cost"))
+                if "fa_q1" in req_s_fields:
+                    target_dict["fa_q1"] = int(sum(s_lines.mapped("fa_q1")) or 0)
+                if "fa_q2" in req_s_fields:
+                    target_dict["fa_q2"] = int(sum(s_lines.mapped("fa_q2")) or 0)
+                if "fa_q3" in req_s_fields:
+                    target_dict["fa_q3"] = int(sum(s_lines.mapped("fa_q3")) or 0)
+                if "fa_q4" in req_s_fields:
+                    target_dict["fa_q4"] = int(sum(s_lines.mapped("fa_q4")) or 0)
+            elif cat == "manpower":
+                if "manpower_line_count" in req_s_fields:
+                    target_dict["manpower_line_count"] = len(s_lines)
+                if "manpower_total_headcount" in req_s_fields:
+                    target_dict["manpower_total_headcount"] = int(sum(s_lines.mapped("quantity")) or sum(s_lines.mapped("annual_total")) or 0)
+                if "q1_total_cost" in req_s_fields:
+                    target_dict["q1_total_cost"] = sum(s_lines.mapped("q1_cost"))
+                if "q2_total_cost" in req_s_fields:
+                    target_dict["q2_total_cost"] = sum(s_lines.mapped("q2_cost"))
+                if "q3_total_cost" in req_s_fields:
+                    target_dict["q3_total_cost"] = sum(s_lines.mapped("q3_cost"))
+                if "q4_total_cost" in req_s_fields:
+                    target_dict["q4_total_cost"] = sum(s_lines.mapped("q4_cost"))
+
     def read(self, fields=None, load="_classic_read"):
         """Fast read without synchronous database mutation."""
 
@@ -17928,46 +18128,31 @@ class PbmsPlanningCategory(models.Model):
 
                 ]
 
+                lines_by_cat_recs = {}
                 if target_fnames:
-
                     target_cats = [cat_field_map[f] for f in target_fnames]
-
                     try:
-
-                        all_sibling_lines = self.env["pbms.plan.category.line"].search([
-
+                        Line = self.env["pbms.plan.category.line"]
+                        all_sibling_lines = Line.search([
                             ("plan_id.org_unit_id", "=", rec.org_unit_id.id),
-
                             ("plan_id.cycle_id", "=", rec.cycle_id.id),
-
                             ("plan_id.is_consolidated_district_plan", "=", bool(rec.is_consolidated_district_plan)),
-
                             ("plan_id.is_consolidated_ho_plan", "=", bool(rec.is_consolidated_ho_plan)),
-
                             ("plan_id.active", "=", True),
-
                             ("line_type", "in", target_cats),
-
                         ])
-
+                        lines_id_by_cat = {c: [] for c in target_cats}
+                        for l in all_sibling_lines:
+                            if l.line_type in lines_id_by_cat:
+                                lines_id_by_cat[l.line_type].append(l.id)
+                        for c, ids_list in lines_id_by_cat.items():
+                            lines_by_cat_recs[c] = Line.browse(ids_list)
                         if all_sibling_lines:
-
-                            lines_by_cat = {}
-
-                            for l in all_sibling_lines:
-
-                                lines_by_cat.setdefault(l.line_type, []).append(l.id)
-
                             for fname in target_fnames:
-
-                                cat_ids = lines_by_cat.get(cat_field_map[fname])
-
+                                cat_ids = lines_id_by_cat.get(cat_field_map[fname])
                                 if cat_ids:
-
                                     r_dict[fname] = cat_ids
-
                     except Exception as err:
-
                         _logger.debug("PBMS planning helper fallback: %s", err)
 
                 if check_existing_emp and (is_req or not rec.category or rec.category == "manpower") and "existing_employee_line_ids" in r_dict and not r_dict["existing_employee_line_ids"]:
@@ -18023,179 +18208,26 @@ class PbmsPlanningCategory(models.Model):
                         _logger.debug("PBMS planning helper fallback: %s", err)
 
                 if check_summary and (is_req or not rec.category):
-
                     try:
-
                         sibling_plans = self.sudo().search([
-
                             ("org_unit_id", "=", rec.org_unit_id.id),
-
                             ("cycle_id", "=", rec.cycle_id.id),
-
                             ("is_consolidated_district_plan", "=", bool(rec.is_consolidated_district_plan)),
-
                             ("is_consolidated_ho_plan", "=", bool(rec.is_consolidated_ho_plan)),
-
                             ("active", "=", True),
-
                         ])
-
                         sibling_by_cat = {s.category: s for s in sibling_plans}
-
+                        req_fields_by_cat = {}
                         for cat, s_fields in self.CATEGORY_SUMMARY_FIELD_MAP.items():
-
                             req_s_fields = [f for f in s_fields if (fields is None or f in fields)]
-
-                            if not req_s_fields:
-
-                                continue
-
-                            if rec.category == cat and any(r_dict.get(f) for f in req_s_fields):
-
-                                continue
-
-                            s_plan = sibling_by_cat.get(cat)
-
-                            if s_plan and s_plan.id != rec.id:
-
-                                s_read = s_plan.read(req_s_fields, load=load)[0]
-
-                                for f in req_s_fields:
-
-                                    if s_read.get(f) is not None:
-
-                                        r_dict[f] = s_read[f]
-
-                            elif not s_plan:
-
-                                s_lines = self.env["pbms.plan.category.line"].search([
-
-                                    ("plan_id.org_unit_id", "=", rec.org_unit_id.id),
-
-                                    ("plan_id.cycle_id", "=", rec.cycle_id.id),
-
-                                    ("plan_id.is_consolidated_district_plan", "=", bool(rec.is_consolidated_district_plan)),
-
-                                    ("plan_id.is_consolidated_ho_plan", "=", bool(rec.is_consolidated_ho_plan)),
-
-                                    ("plan_id.active", "=", True),
-
-                                    ("line_type", "=", cat),
-
-                                ])
-
-                                if s_lines:
-
-                                    if cat in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding", "general_expense"):
-
-                                        pfx = "expense" if cat == "general_expense" else cat
-
-                                        if f"{pfx}_line_count" in req_s_fields:
-
-                                            r_dict[f"{pfx}_line_count"] = len(s_lines)
-
-                                        if f"{pfx}_annual_total" in req_s_fields:
-
-                                            r_dict[f"{pfx}_annual_total"] = sum(s_lines.mapped("annual_total"))
-
-                                        if f"{pfx}_proposed_total" in req_s_fields:
-
-                                            r_dict[f"{pfx}_proposed_total"] = sum(s_lines.mapped("proposed_annual_total")) or sum(s_lines.mapped("annual_total"))
-
-                                        if f"{pfx}_approved_total" in req_s_fields:
-
-                                            r_dict[f"{pfx}_approved_total"] = sum(s_lines.mapped("approved_annual_total"))
-
-                                        if f"{pfx}_q1_total" in req_s_fields:
-
-                                            r_dict[f"{pfx}_q1_total"] = sum(s_lines.mapped("quarter1_total"))
-
-                                        if f"{pfx}_q2_total" in req_s_fields:
-
-                                            r_dict[f"{pfx}_q2_total"] = sum(s_lines.mapped("quarter2_total"))
-
-                                        if f"{pfx}_q3_total" in req_s_fields:
-
-                                            r_dict[f"{pfx}_q3_total"] = sum(s_lines.mapped("quarter3_total"))
-
-                                        if f"{pfx}_q4_total" in req_s_fields:
-
-                                            r_dict[f"{pfx}_q4_total"] = sum(s_lines.mapped("quarter4_total"))
-
-                                    elif cat == "fixed_asset":
-
-                                        if "fixed_asset_line_count" in req_s_fields:
-
-                                            r_dict["fixed_asset_line_count"] = len(s_lines)
-
-                                        if "fixed_asset_total_quantity" in req_s_fields:
-
-                                            r_dict["fixed_asset_total_quantity"] = sum(s_lines.mapped("quantity"))
-
-                                        if "total_fixed_asset_cost" in req_s_fields:
-
-                                            r_dict["total_fixed_asset_cost"] = sum(s_lines.mapped("fa_annual_total_cost"))
-
-                                        if "fa_q1_total_cost" in req_s_fields:
-
-                                            r_dict["fa_q1_total_cost"] = sum(s_lines.mapped("fa_q1_cost"))
-
-                                        if "fa_q2_total_cost" in req_s_fields:
-
-                                            r_dict["fa_q2_total_cost"] = sum(s_lines.mapped("fa_q2_cost"))
-
-                                        if "fa_q3_total_cost" in req_s_fields:
-
-                                            r_dict["fa_q3_total_cost"] = sum(s_lines.mapped("fa_q3_cost"))
-
-                                        if "fa_q4_total_cost" in req_s_fields:
-
-                                            r_dict["fa_q4_total_cost"] = sum(s_lines.mapped("fa_q4_cost"))
-
-                                        if "fa_q1" in req_s_fields:
-
-                                            r_dict["fa_q1"] = int(sum(s_lines.mapped("fa_q1")) or 0)
-
-                                        if "fa_q2" in req_s_fields:
-
-                                            r_dict["fa_q2"] = int(sum(s_lines.mapped("fa_q2")) or 0)
-
-                                        if "fa_q3" in req_s_fields:
-
-                                            r_dict["fa_q3"] = int(sum(s_lines.mapped("fa_q3")) or 0)
-
-                                        if "fa_q4" in req_s_fields:
-
-                                            r_dict["fa_q4"] = int(sum(s_lines.mapped("fa_q4")) or 0)
-
-                                    elif cat == "manpower":
-
-                                        if "manpower_line_count" in req_s_fields:
-
-                                            r_dict["manpower_line_count"] = len(s_lines)
-
-                                        if "manpower_total_headcount" in req_s_fields:
-
-                                            r_dict["manpower_total_headcount"] = int(sum(s_lines.mapped("quantity")) or sum(s_lines.mapped("annual_total")) or 0)
-
-                                        if "q1_total_cost" in req_s_fields:
-
-                                            r_dict["q1_total_cost"] = sum(s_lines.mapped("q1_cost"))
-
-                                        if "q2_total_cost" in req_s_fields:
-
-                                            r_dict["q2_total_cost"] = sum(s_lines.mapped("q2_cost"))
-
-                                        if "q3_total_cost" in req_s_fields:
-
-                                            r_dict["q3_total_cost"] = sum(s_lines.mapped("q3_cost"))
-
-                                        if "q4_total_cost" in req_s_fields:
-
-                                            r_dict["q4_total_cost"] = sum(s_lines.mapped("q4_cost"))
-
+                            if req_s_fields:
+                                req_fields_by_cat[cat] = req_s_fields
+                        if req_fields_by_cat:
+                            self._pbms_populate_sibling_summaries(
+                                rec, r_dict, sibling_by_cat, req_fields_by_cat,
+                                lines_by_cat=lines_by_cat_recs, load=load,
+                            )
                     except Exception as err:
-
                         _logger.debug("PBMS planning helper fallback: %s", err)
 
         return res
@@ -18302,68 +18334,47 @@ class PbmsPlanningCategory(models.Model):
                     _logger.debug("PBMS planning helper fallback: %s", err)
 
             target_fnames = [
-
                 f for f in requested_cat_fields
-
-                if (is_req or not rec.category or cat_field_map[f] == rec.category) and not rec[f]
-
+                if (is_req or not rec.category or cat_field_map[f] == rec.category) and not values.get(f)
             ]
 
+            lines_by_cat_recs = {}
             if target_fnames:
-
                 target_cats = [cat_field_map[f] for f in target_fnames]
-
                 try:
-
-                    all_sibling_lines = self.env["pbms.plan.category.line"].search([
-
+                    Line = self.env["pbms.plan.category.line"]
+                    all_sibling_lines = Line.search([
                         ("plan_id.org_unit_id", "=", rec.org_unit_id.id),
-
                         ("plan_id.cycle_id", "=", rec.cycle_id.id),
-
                         ("plan_id.is_consolidated_district_plan", "=", bool(rec.is_consolidated_district_plan)),
-
                         ("plan_id.is_consolidated_ho_plan", "=", bool(rec.is_consolidated_ho_plan)),
-
                         ("plan_id.active", "=", True),
-
                         ("line_type", "in", target_cats),
-
                     ])
-
+                    lines_id_by_cat = {c: [] for c in target_cats}
+                    for l in all_sibling_lines:
+                        if l.line_type in lines_id_by_cat:
+                            lines_id_by_cat[l.line_type].append(l.id)
+                    for c, ids_list in lines_id_by_cat.items():
+                        lines_by_cat_recs[c] = Line.browse(ids_list)
                     if all_sibling_lines:
-
                         for fname in target_fnames:
-
                             cat = cat_field_map[fname]
-
-                            sibling_lines = all_sibling_lines.filtered(lambda l, c=cat: l.line_type == c)
-
+                            sibling_lines = lines_by_cat_recs.get(cat)
                             if sibling_lines:
-
                                 field_spec = specification.get(fname) or {}
-
                                 if "context" in field_spec:
-
                                     sibling_lines = sibling_lines.with_context(**field_spec["context"])
-
                                 if "fields" in field_spec:
-
                                     limit = field_spec.get("limit")
-
                                     lines_to_read = sibling_lines[:limit] if limit is not None else sibling_lines
-
                                     values[fname] = lines_to_read.web_read(field_spec["fields"])
-
                                 else:
-
                                     values[fname] = sibling_lines.ids
-
                 except Exception as err:
-
                     _logger.debug("PBMS planning helper fallback: %s", err)
 
-            if check_existing_emp and (is_req or not rec.category or rec.category == "manpower") and not rec.existing_employee_line_ids:
+            if check_existing_emp and (is_req or not rec.category or rec.category == "manpower") and not values.get("existing_employee_line_ids"):
 
                 try:
 
@@ -18401,7 +18412,7 @@ class PbmsPlanningCategory(models.Model):
 
                     _logger.debug("PBMS planning helper fallback: %s", err)
 
-            if check_existing_summary and (is_req or not rec.category or rec.category == "manpower") and not rec.existing_manpower_summary_ids:
+            if check_existing_summary and (is_req or not rec.category or rec.category == "manpower") and not values.get("existing_manpower_summary_ids"):
 
                 try:
 
@@ -18440,179 +18451,26 @@ class PbmsPlanningCategory(models.Model):
                     _logger.debug("PBMS planning helper fallback: %s", err)
 
             if check_summary and (is_req or not rec.category):
-
                 try:
-
                     sibling_plans = self.sudo().search([
-
                         ("org_unit_id", "=", rec.org_unit_id.id),
-
                         ("cycle_id", "=", rec.cycle_id.id),
-
                         ("is_consolidated_district_plan", "=", bool(rec.is_consolidated_district_plan)),
-
                         ("is_consolidated_ho_plan", "=", bool(rec.is_consolidated_ho_plan)),
-
                         ("active", "=", True),
-
                     ])
-
                     sibling_by_cat = {s.category: s for s in sibling_plans}
-
+                    req_fields_by_cat = {}
                     for cat, s_fields in self.CATEGORY_SUMMARY_FIELD_MAP.items():
-
                         req_s_fields = [f for f in s_fields if f in specification]
-
-                        if not req_s_fields:
-
-                            continue
-
-                        if rec.category == cat and any(values.get(f) for f in req_s_fields):
-
-                            continue
-
-                        s_plan = sibling_by_cat.get(cat)
-
-                        if s_plan and s_plan.id != rec.id:
-
-                            s_vals = s_plan.read(req_s_fields)[0]
-
-                            for f in req_s_fields:
-
-                                if s_vals.get(f) is not None:
-
-                                    values[f] = s_vals[f]
-
-                        elif not s_plan:
-
-                            s_lines = self.env["pbms.plan.category.line"].search([
-
-                                ("plan_id.org_unit_id", "=", rec.org_unit_id.id),
-
-                                ("plan_id.cycle_id", "=", rec.cycle_id.id),
-
-                                ("plan_id.is_consolidated_district_plan", "=", bool(rec.is_consolidated_district_plan)),
-
-                                ("plan_id.is_consolidated_ho_plan", "=", bool(rec.is_consolidated_ho_plan)),
-
-                                ("plan_id.active", "=", True),
-
-                                ("line_type", "=", cat),
-
-                            ])
-
-                            if s_lines:
-
-                                if cat in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding", "general_expense"):
-
-                                    pfx = "expense" if cat == "general_expense" else cat
-
-                                    if f"{pfx}_line_count" in req_s_fields:
-
-                                        values[f"{pfx}_line_count"] = len(s_lines)
-
-                                    if f"{pfx}_annual_total" in req_s_fields:
-
-                                        values[f"{pfx}_annual_total"] = sum(s_lines.mapped("annual_total"))
-
-                                    if f"{pfx}_proposed_total" in req_s_fields:
-
-                                        values[f"{pfx}_proposed_total"] = sum(s_lines.mapped("proposed_annual_total")) or sum(s_lines.mapped("annual_total"))
-
-                                    if f"{pfx}_approved_total" in req_s_fields:
-
-                                        values[f"{pfx}_approved_total"] = sum(s_lines.mapped("approved_annual_total"))
-
-                                    if f"{pfx}_q1_total" in req_s_fields:
-
-                                        values[f"{pfx}_q1_total"] = sum(s_lines.mapped("quarter1_total"))
-
-                                    if f"{pfx}_q2_total" in req_s_fields:
-
-                                        values[f"{pfx}_q2_total"] = sum(s_lines.mapped("quarter2_total"))
-
-                                    if f"{pfx}_q3_total" in req_s_fields:
-
-                                        values[f"{pfx}_q3_total"] = sum(s_lines.mapped("quarter3_total"))
-
-                                    if f"{pfx}_q4_total" in req_s_fields:
-
-                                        values[f"{pfx}_q4_total"] = sum(s_lines.mapped("quarter4_total"))
-
-                                elif cat == "fixed_asset":
-
-                                    if "fixed_asset_line_count" in req_s_fields:
-
-                                        values["fixed_asset_line_count"] = len(s_lines)
-
-                                    if "fixed_asset_total_quantity" in req_s_fields:
-
-                                        values["fixed_asset_total_quantity"] = sum(s_lines.mapped("quantity"))
-
-                                    if "total_fixed_asset_cost" in req_s_fields:
-
-                                        values["total_fixed_asset_cost"] = sum(s_lines.mapped("fa_annual_total_cost"))
-
-                                    if "fa_q1_total_cost" in req_s_fields:
-
-                                        values["fa_q1_total_cost"] = sum(s_lines.mapped("fa_q1_cost"))
-
-                                    if "fa_q2_total_cost" in req_s_fields:
-
-                                        values["fa_q2_total_cost"] = sum(s_lines.mapped("fa_q2_cost"))
-
-                                    if "fa_q3_total_cost" in req_s_fields:
-
-                                        values["fa_q3_total_cost"] = sum(s_lines.mapped("fa_q3_cost"))
-
-                                    if "fa_q4_total_cost" in req_s_fields:
-
-                                        values["fa_q4_total_cost"] = sum(s_lines.mapped("fa_q4_cost"))
-
-                                    if "fa_q1" in req_s_fields:
-
-                                        values["fa_q1"] = int(sum(s_lines.mapped("fa_q1")) or 0)
-
-                                    if "fa_q2" in req_s_fields:
-
-                                        values["fa_q2"] = int(sum(s_lines.mapped("fa_q2")) or 0)
-
-                                    if "fa_q3" in req_s_fields:
-
-                                        values["fa_q3"] = int(sum(s_lines.mapped("fa_q3")) or 0)
-
-                                    if "fa_q4" in req_s_fields:
-
-                                        values["fa_q4"] = int(sum(s_lines.mapped("fa_q4")) or 0)
-
-                                elif cat == "manpower":
-
-                                    if "manpower_line_count" in req_s_fields:
-
-                                        values["manpower_line_count"] = len(s_lines)
-
-                                    if "manpower_total_headcount" in req_s_fields:
-
-                                        values["manpower_total_headcount"] = int(sum(s_lines.mapped("quantity")) or sum(s_lines.mapped("annual_total")) or 0)
-
-                                    if "q1_total_cost" in req_s_fields:
-
-                                        values["q1_total_cost"] = sum(s_lines.mapped("q1_cost"))
-
-                                    if "q2_total_cost" in req_s_fields:
-
-                                        values["q2_total_cost"] = sum(s_lines.mapped("q2_cost"))
-
-                                    if "q3_total_cost" in req_s_fields:
-
-                                        values["q3_total_cost"] = sum(s_lines.mapped("q3_cost"))
-
-                                    if "q4_total_cost" in req_s_fields:
-
-                                        values["q4_total_cost"] = sum(s_lines.mapped("q4_cost"))
-
+                        if req_s_fields:
+                            req_fields_by_cat[cat] = req_s_fields
+                    if req_fields_by_cat:
+                        self._pbms_populate_sibling_summaries(
+                            rec, values, sibling_by_cat, req_fields_by_cat,
+                            lines_by_cat=lines_by_cat_recs,
+                        )
                 except Exception as err:
-
                     _logger.debug("PBMS planning helper fallback: %s", err)
 
         return values_list
@@ -18677,6 +18535,61 @@ class PbmsPlanningCategory(models.Model):
 
         }
 
+    @api.model
+    def pbms_cog_can_import_excel(self, domain=None):
+        plans = self.search(domain or [], limit=30)
+        if plans.filtered(lambda p: p.can_import_excel):
+            return True
+        if plans:
+            return False
+        domain_str = str(domain or [])
+        if any(s in domain_str for s in ("'approved'", '"approved"', "'rejected'", '"rejected"', "'ho_endorse'", '"ho_endorse"', "'cpco_endorse'", '"cpco_endorse"')):
+            return False
+        open_cycle = self.env["pbms.planning.cycle"].search([("state", "=", "open")], limit=1)
+        return bool(open_cycle and self.env.user.default_operating_unit_id)
+
+    @api.model
+    def action_cog_open_import_wizard(self, domain=None):
+        plans = self.search(domain or [], limit=30)
+        editable = plans.filtered(lambda p: p.can_import_excel)
+        ctx_cat = (
+            self.env.context.get("target_category")
+            or self.env.context.get("active_category")
+            or self.env.context.get("active_tab_category")
+            or self.env.context.get("default_format_type")
+            or self.env.context.get("default_category")
+            or self.env.context.get("default_line_type")
+        )
+        if editable:
+            selected = editable.filtered(lambda p: p.state in ("draft", "returned", "info_requested"))[:1] or editable[:1]
+            cat_val = ctx_cat or selected.category or "deposit"
+            return selected.with_context(
+                target_category=cat_val,
+                default_format_type=cat_val,
+            ).action_open_import_wizard()
+        if plans:
+            raise UserError(_("All matching plans are already final approved or closed and cannot be modified via Excel import."))
+        open_cycle = self.env["pbms.planning.cycle"].search([("state", "=", "open")], limit=1)
+        if not open_cycle or not self.env.user.default_operating_unit_id:
+            raise UserError(_("No editable plan or open planning cycle is available for Excel import."))
+        cat_val = ctx_cat or "deposit"
+        return {
+            "name": _("Import from Excel"),
+            "type": "ir.actions.act_window",
+            "res_model": "pbms.excel.import.wizard",
+            "view_mode": "form",
+            "views": [[False, "form"]],
+            "target": "new",
+            "context": {
+                "default_cycle_id": open_cycle.id,
+                "default_org_unit_id": self.env.user.default_operating_unit_id.id,
+                "default_format_type": cat_val,
+                "target_category": cat_val,
+                "active_category": cat_val,
+                "active_tab_category": cat_val,
+            },
+        }
+
     def action_open_import_wizard(self):
 
         """Open the Excel import wizard pre-filled with this plan card's details and currently active tab category."""
@@ -18712,6 +18625,8 @@ class PbmsPlanningCategory(models.Model):
             "res_model": "pbms.excel.import.wizard",
 
             "view_mode": "form",
+
+            "views": [[False, "form"]],
 
             "target": "new",
 
@@ -19121,160 +19036,106 @@ class PbmsPlanningCategory(models.Model):
                 ws.write(4, 0, "BB-APF-27", fmt_form_code)
 
                 headers = [
-
                     "SOL ID", "Work Unit Name", "Parent Workunit", "Broad Category", "Nature of the Request",
-
                     "Fixed Asset Category*", "Item Description*", "Users Position or Purpose of the Item",
-
-                    "Proposed Plan", "Qty", "Estimated Unit Price", "Estimated Total Price"
-
+                    "Proposed Quantity", "Endorser Quantity",
                 ]
-
                 if is_approved_fa:
-
-                    headers += ["Approved Qty", "Approved Total Price"]
+                    headers += ["Approved Qty", "Estimated Unit Price", "Estimated Total Price", "Approved Total Price"]
+                else:
+                    headers += ["Estimated Unit Price", "Estimated Total Price"]
 
                 for ci, h in enumerate(headers):
-
                     ws.write(5, ci, h, fmt_th)
 
                 row_cur = 6
-
                 seen_line_ids = set()
-
                 for p in cat_plans:
-
                     lines = p._get_category_lines("fixed_asset") or p.fixed_asset_line_ids or p.line_ids.filtered(lambda l: l.line_type == "fixed_asset")
-
                     for l in lines:
-
                         if l.id in seen_line_ids:
-
                             continue
-
                         seen_line_ids.add(l.id)
-
                         sol_id, unit_name, district_name, broad_cat = get_meta(l, p)
-
                         nat = "New" if (l.nature or "new") == "new" else "Replacement"
-
                         cat_name = l.category_id.name or ""
-
                         item_desc = l.item_description or ""
-
                         purpose_str = l.purpose.name if l.purpose else (l.other_justification or "")
-
                         proposed_qty = int(round(l.proposed_plan or l.quantity or 0))
-
                         qty = int(round(l.quantity or (l.fa_q1 or 0) + (l.fa_q2 or 0) + (l.fa_q3 or 0) + (l.fa_q4 or 0)))
-
                         unit_price = l.estimated_unit_price or 0.0
-
                         tot_price = l.fa_annual_total_cost or (qty * unit_price)
 
                         ws.write(row_cur, 0, sol_id, fmt_cell_int)
-
                         ws.write(row_cur, 1, unit_name, fmt_cell_text)
-
                         ws.write(row_cur, 2, district_name, fmt_cell_text)
-
                         ws.write(row_cur, 3, broad_cat, fmt_cell_text)
-
                         ws.write(row_cur, 4, nat, fmt_cell_text)
-
                         ws.write(row_cur, 5, cat_name, fmt_cell_text)
-
                         ws.write(row_cur, 6, item_desc, fmt_cell_text)
-
                         ws.write(row_cur, 7, purpose_str, fmt_cell_text)
-
                         ws.write(row_cur, 8, proposed_qty, fmt_cell_int)
-
                         ws.write(row_cur, 9, qty, fmt_cell_int)
 
-                        ws.write(row_cur, 10, unit_price, fmt_cell_num_no_dec)
-
-                        ws.write(row_cur, 11, tot_price, fmt_cell_num_no_dec)
-
                         if is_approved_fa:
-
-                            appr_qty = int(round(l.approved_annual_total or 0))
-
-                            appr_price = float(l.approved_annual_total or 0.0) * unit_price
-
-                            ws.write(row_cur, 12, appr_qty, fmt_cell_int)
-
+                            is_line_approved = bool(l.plan_id and l.plan_id.state == "approved")
+                            appr_qty = int(round(l.approved_quantity or 0)) if is_line_approved else 0
+                            appr_price = (float(l.fa_approved_total_cost) if l.fa_approved_total_cost else (float(appr_qty) * unit_price)) if (is_line_approved and appr_qty) else 0.0
+                            ws.write(row_cur, 10, appr_qty, fmt_cell_int)
+                            ws.write(row_cur, 11, unit_price, fmt_cell_num_no_dec)
+                            ws.write(row_cur, 12, tot_price, fmt_cell_num_no_dec)
                             ws.write(row_cur, 13, appr_price, fmt_cell_num_no_dec)
+                        else:
+                            ws.write(row_cur, 10, unit_price, fmt_cell_num_no_dec)
+                            ws.write(row_cur, 11, tot_price, fmt_cell_num_no_dec)
 
                         row_cur += 1
 
                 ws.write(row_cur, 0, "TOTAL", fmt_tot_label)
-
                 for ci in range(1, 8):
-
                     ws.write(row_cur, ci, "", fmt_tot_label)
 
                 if row_cur > 6:
-
                     ws.write_formula(row_cur, 8, f"=SUM(I7:I{row_cur})", fmt_tot_int)
-
                     ws.write_formula(row_cur, 9, f"=SUM(J7:J{row_cur})", fmt_tot_int)
-
-                    ws.write(row_cur, 10, "", fmt_tot_label)
-
-                    ws.write_formula(row_cur, 11, f"=SUM(L7:L{row_cur})", fmt_tot_num)
-
                     if is_approved_fa:
-
-                        ws.write_formula(row_cur, 12, f"=SUM(M7:M{row_cur})", fmt_tot_int)
-
+                        ws.write_formula(row_cur, 10, f"=SUM(K7:K{row_cur})", fmt_tot_int)
+                        ws.write(row_cur, 11, "", fmt_tot_label)
+                        ws.write_formula(row_cur, 12, f"=SUM(M7:M{row_cur})", fmt_tot_num)
                         ws.write_formula(row_cur, 13, f"=SUM(N7:N{row_cur})", fmt_tot_num)
-
+                    else:
+                        ws.write(row_cur, 10, "", fmt_tot_label)
+                        ws.write_formula(row_cur, 11, f"=SUM(L7:L{row_cur})", fmt_tot_num)
                 else:
-
                     ws.write(row_cur, 8, 0, fmt_tot_int)
-
                     ws.write(row_cur, 9, 0, fmt_tot_int)
-
-                    ws.write(row_cur, 10, "", fmt_tot_label)
-
-                    ws.write(row_cur, 11, 0.0, fmt_tot_num)
-
                     if is_approved_fa:
-
-                        ws.write(row_cur, 12, 0, fmt_tot_int)
-
+                        ws.write(row_cur, 10, 0, fmt_tot_int)
+                        ws.write(row_cur, 11, "", fmt_tot_label)
+                        ws.write(row_cur, 12, 0.0, fmt_tot_num)
                         ws.write(row_cur, 13, 0.0, fmt_tot_num)
+                    else:
+                        ws.write(row_cur, 10, "", fmt_tot_label)
+                        ws.write(row_cur, 11, 0.0, fmt_tot_num)
 
                 ws.set_column(0, 0, 10)
-
                 ws.set_column(1, 1, 26)
-
                 ws.set_column(2, 2, 18)
-
                 ws.set_column(3, 3, 16)
-
                 ws.set_column(4, 4, 20)
-
                 ws.set_column(5, 5, 26)
-
                 ws.set_column(6, 6, 28)
-
                 ws.set_column(7, 7, 30)
-
-                ws.set_column(8, 8, 14)
-
-                ws.set_column(9, 9, 10)
-
-                ws.set_column(10, 10, 18)
-
-                ws.set_column(11, 11, 20)
-
+                ws.set_column(8, 8, 16)
+                ws.set_column(9, 9, 16)
                 if is_approved_fa:
-
-                    ws.set_column(12, 12, 14)
-
+                    ws.set_column(10, 10, 14)
+                    ws.set_column(11, 11, 18)
+                    ws.set_column(12, 12, 20)
                     ws.set_column(13, 13, 20)
+                else:
+                    ws.set_column(10, 10, 18)
+                    ws.set_column(11, 11, 20)
 
             elif cat == "general_expense":
 
@@ -21114,65 +20975,11 @@ class PbmsPlanningCategory(models.Model):
 
                 lines = plan.line_ids.filtered(lambda l: l.line_type == plan.category)
 
-            is_draft = not plan.state or plan.state in ("draft", "returned", "info_requested")
+            # Non-negative validation for non-deposit consolidable categories across all stages;
 
-            if is_draft:
-
-                # In draft mode, unfilled months (0.0) are allowed during cell-by-cell data entry.
-
-                # Non-zero validation across all 12 months is enforced on submission (action_submit).
-
-                if plan.category == "deposit":
-
-                    continue
-
-                if lines:
-
-                    for line in lines:
-
-                        if plan.category == "customer_base" and getattr(line, "base_type", False) == "dormant_reduction":
-
-                            continue
-
-                        for fname, m_label in MONTH_SEQUENCE:
-
-                            val = getattr(line, fname, 0.0) or 0.0
-
-                            if val < 0.0:
-
-                                raise ValidationError(_(
-
-                                    "%(category)s — %(month)s: Monthly plan cannot be negative.",
-
-                                    category=cat_label,
-
-                                    month=m_label,
-
-                                ))
-
-                continue
+            # strict non-zero monthly targets are enforced for planners on submission.
 
             if plan.category == "deposit":
-
-                if lines:
-
-                    for line in lines:
-
-                        for fname, m_label in MONTH_SEQUENCE:
-
-                            val = getattr(line, fname, 0.0) or 0.0
-
-                            if float_is_zero(val, precision_digits=2):
-
-                                raise ValidationError(_(
-
-                                    "%(category)s - %(month)s: Monthly plan cannot be zero. Each month must have a positive or negative target.",
-
-                                    category=cat_label,
-
-                                    month=m_label,
-
-                                ))
 
                 continue
 
@@ -21188,11 +20995,11 @@ class PbmsPlanningCategory(models.Model):
 
                         val = getattr(line, fname, 0.0) or 0.0
 
-                        if val <= 0.0:
+                        if val < 0.0:
 
                             raise ValidationError(_(
 
-                                "%(category)s — %(month)s: Each month must have a value greater than zero.",
+                                "%(category)s — %(month)s: Monthly plan cannot be negative.",
 
                                 category=cat_label,
 
@@ -22021,6 +21828,12 @@ class PbmsPlanningCategory(models.Model):
 
             ("org_unit_id", "!=", district.id),
 
+            ("org_unit_type", "!=", "head_office"),
+
+            ("is_head_office_unit", "=", False),
+
+            ("is_consolidated_ho_plan", "=", False),
+
             ("active", "=", True),
 
             ("state", "in", (
@@ -22650,13 +22463,21 @@ class PbmsPlanningCategory(models.Model):
 
         # Fetch all active non-HO plans across the bank for THIS category
 
-        # Only district overview plans that have been endorsed to Head Office or already approved are consolidated
+        # Only district overview plans (or non-HO branches) that have been endorsed to Head Office or already approved are consolidated.
+
+        # Plans coming from Head Office work units do NOT generate or participate in consolidation.
 
         source_plans = self.search([
 
             ("cycle_id", "=", cycle_id.id),
 
             ("org_unit_id", "!=", ho_unit.id),
+
+            ("org_unit_type", "!=", "head_office"),
+
+            ("is_head_office_unit", "=", False),
+
+            ("is_consolidated_ho_plan", "=", False),
 
             ("category", "=", target_cat),
 
@@ -22672,7 +22493,7 @@ class PbmsPlanningCategory(models.Model):
 
         dist_plans = source_plans.filtered(lambda p: p.org_unit_type == "district_office")
 
-        branch_plans = source_plans.filtered(lambda p: p.org_unit_type not in ("district_office", "head_office"))
+        branch_plans = source_plans.filtered(lambda p: p.org_unit_type not in ("district_office", "head_office") and not p.is_head_office_unit)
 
         def get_source_lines(line_type):
 
@@ -22702,7 +22523,7 @@ class PbmsPlanningCategory(models.Model):
 
             return self.env["pbms.plan.category.line"].search([
 
-                ("plan_id", "in", source_plans.ids),
+                ("plan_id", "in", (dist_plans | branch_plans).ids),
 
                 ("line_type", "=", line_type),
 
@@ -23965,7 +23786,11 @@ class PbmsPlanningCategory(models.Model):
 
             raise UserError(_("Target cascading is only applicable to Deposit Mobilization, Customer Base, FX Mobilization, and Digital Banking plans."))
 
-        ho_plan = records.filtered(lambda p: p.org_unit_type == "head_office" or p.is_head_office_unit)[:1]
+        ho_plan = records.filtered(lambda p: p.is_consolidated_ho_plan)[:1]
+
+        if not ho_plan and any(p._is_ho_workunit_plan() for p in records):
+
+            raise UserError(_("Plans from Head Office work units do not require target cascading."))
 
         if not ho_plan:
 
@@ -24338,6 +24163,11 @@ class OperatingUnitPbmsPlanActions(models.Model):
 
     )
 
+    pbms_can_unit_import_excel = fields.Boolean(
+        compute="_compute_pbms_unit_button_flags",
+        compute_sudo=False,
+    )
+
     pbms_can_unit_cascade_ho = fields.Boolean(
 
         compute="_compute_pbms_unit_button_flags",
@@ -24451,6 +24281,7 @@ class OperatingUnitPbmsPlanActions(models.Model):
                 unit.pbms_can_unit_approve = False
                 unit.pbms_can_unit_reviewer_actions = False
                 unit.pbms_can_unit_reset = False
+                unit.pbms_can_unit_import_excel = False
                 unit.pbms_can_unit_cascade_ho = False
                 unit.pbms_can_unit_cascade_district = False
                 unit.pbms_is_unit_targets_cascaded = False
@@ -24481,6 +24312,7 @@ class OperatingUnitPbmsPlanActions(models.Model):
                 unit.pbms_can_unit_approve = False
                 unit.pbms_can_unit_reviewer_actions = False
                 unit.pbms_can_unit_reset = False
+                unit.pbms_can_unit_import_excel = False
 
                 # Head Office operating unit plans do not cascade or consolidate
                 unit.pbms_can_unit_consolidate_ho = False
@@ -24493,7 +24325,7 @@ class OperatingUnitPbmsPlanActions(models.Model):
                     # Head Office Bank-Wide Consolidated Plan:
                     # Cascade button is enabled after approval if not yet cascaded
                     for p in plans:
-                        if p.category not in ("deposit", "customer_base", "fx", "digital_banking"):
+                        if not p.is_consolidated_ho_plan or p.category not in ("deposit", "customer_base", "fx", "digital_banking"):
                             continue
                         if p.is_targets_cascaded:
                             is_cascaded = True
@@ -24524,6 +24356,15 @@ class OperatingUnitPbmsPlanActions(models.Model):
             unit.pbms_can_unit_submit = can_submit
             unit.pbms_can_unit_refresh_workforce = bool(
                 can_submit and any(p.category == "manpower" for p in plans)
+            )
+            unit.pbms_can_unit_import_excel = bool(
+                any(
+                    not p.is_consolidated_ho_plan
+                    and p.state not in ("approved", "rejected", "closed")
+                    and not (p.category == "manpower" and p.state in ("ho_endorse", "cpco_endorse"))
+                    and (p._pbms_can_edit_plan_content() or p._pbms_can_submit_plan() or p.can_edit_sourcing_fields or is_admin)
+                    for p in plans
+                )
             )
 
             # 2. Consolidate Branch Plans (for District Office mobilization plans before endorsement/approval)
@@ -24650,7 +24491,7 @@ class OperatingUnitPbmsPlanActions(models.Model):
             is_cascaded = False
             if is_consolidation_unit:
                 for p in plans:
-                    if p.category not in ("deposit", "customer_base", "fx", "digital_banking"):
+                    if not p.is_consolidated_ho_plan or p.category not in ("deposit", "customer_base", "fx", "digital_banking"):
                         continue
                     if p.is_targets_cascaded:
                         is_cascaded = True
@@ -24700,7 +24541,10 @@ class OperatingUnitPbmsPlanActions(models.Model):
         """Consolidate district plans into this Head Office unit's overview plan."""
         plans = self._pbms_get_unit_plans().filtered(
             lambda p: p.category in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding")
+            and (p.is_consolidated_ho_plan or not p._is_ho_workunit_plan())
         )
+        if not plans and self.work_unit_type == "head_office":
+            raise UserError(_("Planning categories from Head Office work units do not generate consolidation."))
         if not plans:
             cat = self.env.context.get("default_category") or self.env.context.get("category") or "deposit"
             cycle = self.env["pbms.planning.cycle"].search([("state", "=", "open")], limit=1)
@@ -24773,43 +24617,43 @@ class OperatingUnitPbmsPlanActions(models.Model):
 
             raise UserError(_("No plan found for operating unit '%s'.") % (self.name or self.display_name))
 
-        return plans[0].action_export_excel()
+        return plans.action_export_excel()
 
     def action_pbms_unit_import_excel(self):
 
         target_cat = (
-
             self.env.context.get("default_line_type")
-
             or self.env.context.get("target_category")
-
             or self.env.context.get("active_category")
-
             or self.env.context.get("active_tab_category")
-
             or self.env.context.get("default_category")
-
         )
-
         all_unit_plans = self._pbms_get_unit_plans()
-
-        editable_plans = all_unit_plans.filtered(lambda p: p.state in ("draft", "returned", "info_requested")) or all_unit_plans
-
-        if not editable_plans:
-
-            raise UserError(_("No plan found for operating unit '%s'.") % (self.name or self.display_name))
-
-        selected_plan = editable_plans[0]
-
         if target_cat:
+            matching_cat = all_unit_plans.filtered(lambda p: p.category == target_cat)
+            if matching_cat:
+                all_unit_plans = matching_cat
 
-            matching = editable_plans.filtered(lambda p: p.category == target_cat)
+        editable_plans = all_unit_plans.filtered(
+            lambda p: (
+                not p.is_consolidated_ho_plan
+                and p.state not in ("approved", "rejected", "closed")
+                and not (p.category == "manpower" and p.state in ("ho_endorse", "cpco_endorse"))
+                and (p._pbms_can_edit_plan_content() or p._pbms_can_submit_plan() or p.can_edit_sourcing_fields)
+            )
+        )
+        if not editable_plans:
+            if all_unit_plans and all(
+                p.state in ("approved", "rejected", "closed")
+                or (p.category == "manpower" and p.state in ("ho_endorse", "cpco_endorse"))
+                for p in all_unit_plans
+            ):
+                raise UserError(_("This plan is already final approved or closed and cannot be modified by Excel import."))
+            raise AccessError(_("You do not have permission to import or update values for '%s' at its current workflow stage.") % (self.name or self.display_name))
 
-            if matching:
-
-                selected_plan = matching[0]
-
-        return selected_plan.with_context(target_category=target_cat, default_format_type=target_cat).action_open_import_wizard()
+        selected_plan = editable_plans.filtered(lambda p: p.state in ("draft", "returned", "info_requested"))[:1] or editable_plans[0]
+        ctx_cat = target_cat or selected_plan.category or "deposit"
+        return selected_plan.with_context(target_category=ctx_cat, default_format_type=ctx_cat).action_open_import_wizard()
 
     def action_pbms_unit_refresh_workforce(self):
 
@@ -24835,7 +24679,11 @@ class OperatingUnitPbmsPlanActions(models.Model):
 
             raise UserError(_("No approved consolidation plan found for '%s'.") % (self.name or self.display_name))
 
-        target = plans.filtered(lambda p: p.org_unit_type == "head_office" or p.is_head_office_unit)[:1]
+        target = plans.filtered(lambda p: p.is_consolidated_ho_plan)[:1]
+
+        if not target and (self.work_unit_type == "head_office" or any(p._is_ho_workunit_plan() for p in plans)):
+
+            raise UserError(_("Plans from Head Office work units do not require target cascading."))
 
         if not target:
 

@@ -1051,9 +1051,14 @@ class DisciplineCaseWorkflow(models.Model):
     def action_resend_official_email(self):
         """Manually re-dispatch the official branded email notice and PDF attachment."""
         self.ensure_one()
-        pdf_report = 'discipline_management.action_report_disciplinary_warning_letter'
+        if self.is_exonerated_case:
+            pdf_report = 'discipline_management.action_report_exoneration_certificate'
+            event_type = 'exonerate'
+        else:
+            pdf_report = 'discipline_management.action_report_disciplinary_warning_letter'
+            event_type = 'dismissal' if self.punishment_type == 'dismissal' else 'enforce'
         success = self._send_discipline_official_email(
-            event_type='dismissal' if self.punishment_type == 'dismissal' else 'enforce',
+            event_type=event_type,
             recipient_employee=self.employee_id,
             cc_employees=[self.coach_id, self.director_id.employee_id if self.director_id else False],
             pdf_report_xmlid=pdf_report,
@@ -1492,14 +1497,25 @@ class DisciplineCaseWorkflow(models.Model):
                 rec.message_post(body=_('System user access for user %s disabled due to dismissal.') % emp.user_id.name)
 
             # Archive employment version/contract (hr_version) for dismissed employee
-            if 'hr.version' in self.env:
-                active_versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp.id), ('active', '=', True)])
-                if active_versions:
-                    active_versions.with_context(force_archive_version=True).write({'active': False})
-                self.env.cr.execute("UPDATE hr_version SET active = FALSE WHERE employee_id = %s", (emp.id,))
+            if rec._archive_employee_hr_versions(emp):
                 rec.message_post(body=_('Employment version/contract (hr_version) archived following dismissal for %s.') % emp.name)
 
             rec._on_employee_dismissed(emp)
+
+    @api.model
+    def _archive_employee_hr_versions(self, emp):
+        """Archive active hr.version records for an employee without inheriting hr.version."""
+        if not emp or 'hr.version' not in self.env:
+            return False
+        active_versions = self.env['hr.version'].sudo().with_context(active_test=False).search([
+            ('employee_id', '=', emp.id),
+            ('active', '=', True),
+        ])
+        if active_versions:
+            self.env.cr.execute("UPDATE hr_version SET active = FALSE WHERE id IN %s", (tuple(active_versions.ids),))
+            active_versions.invalidate_recordset(['active'])
+            return True
+        return False
 
     def _on_employee_dismissed(self, employee):
         """Extensible event hook for separation management module integration."""
@@ -1731,8 +1747,6 @@ class DisciplineCaseWorkflow(models.Model):
             active_suspensions = rec.suspension_ids.sudo().filtered(
                 lambda s: s.state in ('active', 'extended', 'pending_approval', 'referred_bod', 'converted_dismissal')
             )
-            if not active_suspensions:
-                continue
             for susp in active_suspensions:
                 if outcome == 'dismissal':
                     susp.write({
@@ -1746,6 +1760,18 @@ class DisciplineCaseWorkflow(models.Model):
                     susp.sudo().with_context(force_reinstate=True).action_revoke_exonerated()
                 elif outcome == 'reinstate':
                     susp.sudo().with_context(force_reinstate=True).action_reinstate_employee()
+            if outcome in ('exonerate', 'reinstate') and rec.employee_id:
+                emp_sudo = rec.employee_id.sudo().with_context(active_test=False)
+                if emp_sudo.is_suspended:
+                    other_active = self.env['discipline.suspension'].sudo().search_count([
+                        ('employee_id', '=', emp_sudo.id),
+                        ('state', 'in', ('active', 'extended')),
+                    ])
+                    if not other_active:
+                        emp_sudo.with_context(no_leave_resource_calendar_update=True, active_test=False).write({
+                            'is_suspended': False,
+                            'suspension_type': False,
+                        })
 
     def action_audit_submit_to_ceo(self):
         """Internal Audit Directorate submits audit-initiated case directly to CEO."""

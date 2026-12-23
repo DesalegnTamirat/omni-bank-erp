@@ -10,7 +10,7 @@ class ResConfigSettings(models.TransientModel):
     # ----------------------------------------------------------
     enable_checkin_restriction = fields.Boolean(
         string='Enable Check-in Time Restriction',
-        default=True,
+        default=False,
         config_parameter="hr_attendance.enable_checkin_restriction",
         help="Enforce morning check-in time window. When OFF, employees can check in at any time."
     )
@@ -34,7 +34,7 @@ class ResConfigSettings(models.TransientModel):
     )
     enable_lunch_break = fields.Boolean(
         string='Enable Lunch Break',
-        default=False,
+        default=True,
         config_parameter="hr_attendance.enable_lunch_break",
         help="Enable the lunch break flow: Check-In → Lunch-Out → Back from Lunch → Check-Out."
     )
@@ -151,25 +151,25 @@ class ResConfigSettings(models.TransientModel):
     )
     enable_checkin_grace = fields.Boolean(
         string='Enable Check-in Grace Period',
-        default=True,
+        default=False,
         config_parameter="hr_attendance.enable_checkin_grace",
         help="When enabled, arrivals within the grace period are recorded as Normal check-in with no penalties."
     )
     checkin_grace_period = fields.Float(
         string='Check-in Grace Period (Hours)',
-        default=0.25,
+        default=0.0,
         config_parameter="hr_attendance.checkin_grace_period",
         help="Grace period in hours after shift start where check-in is considered Normal (e.g., 0.25 for 15 minutes)"
     )
     dead_time = fields.Float(
         string='Late Tolerance Window (Dead Time)',
-        default=0.33,
+        default=0.0,
         config_parameter="hr_attendance.dead_time",
         help="Tolerance in hours after the grace period where late check-in is allowed before being blocked (e.g., 0.33 for 20 min)"
     )
     checkin_buffer = fields.Float(
         string='Check-in Buffer (Hours)',
-        default=0.50,
+        default=1.00,
         config_parameter="hr_attendance.checkin_buffer",
         help="Allowed early check-in buffer before shift start (e.g., 0.50 = 30 minutes)"
     )
@@ -265,7 +265,7 @@ class ResConfigSettings(models.TransientModel):
 
         res.update(
             # Feature toggles
-            enable_checkin_restriction=_get_bool('hr_attendance.enable_checkin_restriction', True),
+            enable_checkin_restriction=_get_bool('hr_attendance.enable_checkin_restriction', False),
             enable_checkout_restriction=_get_bool('hr_attendance.enable_checkout_restriction', True),
             enable_saturday_halfday=_get_bool('hr_attendance.enable_saturday_halfday', True),
             enable_lunch_break=_get_bool('hr_attendance.enable_lunch_break', False),

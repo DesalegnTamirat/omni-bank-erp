@@ -79,7 +79,7 @@
         <field name="name">pbms.planning.category.list</field>
         <field name="model">pbms.planning.category</field>
         <field name="arch" type="xml">
-            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'people_solutions_review', 'cpco_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
+            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="is_returned or is_rejected or state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'people_solutions_review', 'cpco_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
                 <header>
                     <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 </header>
@@ -117,6 +117,10 @@
                 <field name="fa_q4" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIV Total" string="QIV" optional="show" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') != 'fixed_asset'" readonly="not can_edit_content"/>
                 <field name="fixed_asset_total_quantity" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Requested Quantity" sum="Total Requested Qty" optional="hide" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') and context.get('default_category') != 'fixed_asset'" readonly="not can_edit_content"/>
                 <field name="fixed_asset_approved_quantity" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Approved Quantity" sum="Total Approved Qty" optional="hide" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') and context.get('default_category') != 'fixed_asset'" readonly="1"/>
+                <field name="fa_q1_total_cost" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="QI Total" sum="QI Total" optional="show" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') != 'fixed_asset'" readonly="1"/>
+                <field name="fa_q2_total_cost" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="QII Total" sum="QII Total" optional="show" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') != 'fixed_asset'" readonly="1"/>
+                <field name="fa_q3_total_cost" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="QIII Total" sum="QIII Total" optional="show" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') != 'fixed_asset'" readonly="1"/>
+                <field name="fa_q4_total_cost" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="QIV Total" sum="QIV Total" optional="show" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') != 'fixed_asset'" readonly="1"/>
                 <field name="total_estimated_amount" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="Estimated Cost" sum="Total Estimated Cost" optional="hide" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') and context.get('default_category') != 'fixed_asset'" readonly="1"/>
                 <field name="fixed_asset_approved_total" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="Approved Cost" sum="Total Approved Cost" optional="hide" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') and context.get('default_category') != 'fixed_asset'" readonly="1"/>
                 <field name="fixed_asset_line_count" widget="integer" digits="[16, 0]" string="Asset Items Count" sum="Total Asset Items" optional="hide" invisible="category != 'fixed_asset'" column_invisible="context.get('default_category') and context.get('default_category') != 'fixed_asset'" readonly="1"/>
@@ -155,6 +159,9 @@
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="line_count" widget="integer" digits="[16, 0]" optional="show" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'people_solutions_review', 'cpco_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                <field name="status_flag" widget="badge" string="Flag" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="is_returned" column_invisible="1"/>
+                <field name="is_rejected" column_invisible="1"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_ho_wizard)d" type="action" string="Cascade Targets to Districts" icon="fa-share-alt" class="btn-primary btn-sm" invisible="1" context="{'default_plan_id': id, 'default_cascade_level': 'ho_to_district'}" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-success btn-sm" title="Targets have already been cascaded to districts to prevent double cascade." invisible="1" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_district_wizard)d" type="action" string="Cascade Targets to Branches" icon="fa-share-alt" class="btn-primary btn-sm" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or is_targets_cascaded or not has_cascaded_targets" context="{'default_plan_id': id, 'default_cascade_level': 'district_to_branch'}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
@@ -181,7 +188,7 @@
                 <field name="ho_review_date" string="HO Review Date" optional="hide"/>
                 <field name="approver_id" string="SPPMD Approver" optional="hide" widget="many2one_avatar_user"/>
                 <field name="approval_date" string="Approval Date" optional="hide"/>
-                <field name="return_reason" string="Return Reason" optional="hide" readonly="1"/>
+                <field name="return_reason" string="Return / Rejection Reason" optional="hide" readonly="1"/>
                 <field name="cpco_reviewer_id" string="CPCO Reviewer" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_submission_date" string="CPCO Submission Date" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_endorser_id" string="CPCO Endorser" invisible="category != 'manpower'" optional="hide"/>
@@ -262,10 +269,9 @@
                 <button name="%(bunna_pbms.action_pbms_reject_wizard)d" type="action" string="Reject" icon="fa-ban" class="btn-pbms-reject btn-sm" invisible="state in ('draft', 'returned', 'approved', 'rejected', 'closed', 'rejection_recommended') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_attached_branch_plans" type="object" string="Branch Plans" icon="fa-building-o" class="btn-pbms-open btn-sm" title="View branch plans attached to this district" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_district_overview_plans" type="object" string="District Plans" icon="fa-sitemap" class="btn-pbms-open btn-sm" title="View district overview plans" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer"/>
-                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
-                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_refresh_existing_manpower" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn-pbms-import btn-sm" title="Re-sync existing workforce from HR" invisible="category != 'manpower' or state not in ('draft', 'returned', 'info_requested')"/>
-                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <field name="can_import_excel" column_invisible="1"/>
+                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="not can_import_excel"/>
                 <button name="action_export_excel" type="object" string="Export" icon="fa-file-excel-o" class="btn-pbms-export btn-sm"/>
                 <button name="action_open_plan_form" type="object" string="Open" icon="fa-external-link" class="btn-pbms-open btn-sm" title="Open Form View"/>
             </list>
@@ -279,7 +285,7 @@
         <field name="name">pbms.planning.category.list.fixed_asset</field>
         <field name="model">pbms.planning.category</field>
         <field name="arch" type="xml">
-            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
+            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="is_returned or is_rejected or state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
                 <header>
                     <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 </header>
@@ -296,10 +302,17 @@
                 <field name="fa_q4" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIV Total" string="QIV" optional="show" readonly="not can_edit_content"/>
                 <field name="fixed_asset_total_quantity" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Requested Quantity" sum="Total Requested Qty" optional="show" readonly="not can_edit_content"/>
                 <field name="fixed_asset_approved_quantity" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Approved Quantity" sum="Total Approved Qty" optional="show" readonly="1"/>
+                <field name="fa_q1_total_cost" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="QI Total" sum="QI Total" optional="show" readonly="1"/>
+                <field name="fa_q2_total_cost" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="QII Total" sum="QII Total" optional="show" readonly="1"/>
+                <field name="fa_q3_total_cost" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="QIII Total" sum="QIII Total" optional="show" readonly="1"/>
+                <field name="fa_q4_total_cost" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="QIV Total" sum="QIV Total" optional="show" readonly="1"/>
                 <field name="total_estimated_amount" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="Estimated Cost" sum="Total Estimated Cost" optional="show" readonly="1"/>
                 <field name="fixed_asset_approved_total" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="Approved Cost" sum="Total Approved Cost" optional="show" readonly="1"/>
                 <field name="fixed_asset_line_count" widget="integer" digits="[16, 0]" string="Asset Items Count" sum="Total Asset Items" optional="show" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                <field name="status_flag" widget="badge" string="Flag" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="is_returned" column_invisible="1"/>
+                <field name="is_rejected" column_invisible="1"/>
                 <field name="currency_id" column_invisible="1"/>
                 <field name="can_edit_content" column_invisible="1"/>
                 <field name="can_edit_sourcing_fields" column_invisible="1"/>
@@ -333,7 +346,7 @@
                 <field name="ho_review_date" string="HO Review Date" optional="hide"/>
                 <field name="approver_id" string="SPPMD Approver" optional="hide" widget="many2one_avatar_user"/>
                 <field name="approval_date" string="Approval Date" optional="hide"/>
-                <field name="return_reason" string="Return Reason" optional="hide" readonly="1"/>
+                <field name="return_reason" string="Return / Rejection Reason" optional="hide" readonly="1"/>
                 <field name="deposit_measurement_type" string="Deposit Measurement Basis" invisible="category != 'deposit'" optional="hide"/>
                 <field name="deposit_line_count" string="Deposit Lines" invisible="category != 'deposit'" optional="hide"/>
                 <field name="deposit_proposed_total" string="Deposit Proposed Plan" invisible="category != 'deposit'" optional="hide" options="{'no_symbol': True}"/>
@@ -413,10 +426,9 @@
                 <button name="%(bunna_pbms.action_pbms_reject_wizard)d" type="action" string="Reject" icon="fa-ban" class="btn-pbms-reject btn-sm" invisible="state in ('draft', 'returned', 'approved', 'rejected', 'closed', 'rejection_recommended') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_attached_branch_plans" type="object" string="Branch Plans" icon="fa-building-o" class="btn-pbms-open btn-sm" title="View branch plans attached to this district" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_district_overview_plans" type="object" string="District Plans" icon="fa-sitemap" class="btn-pbms-open btn-sm" title="View district overview plans" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer"/>
-                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
-                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_refresh_existing_manpower" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn-pbms-import btn-sm" title="Re-sync existing workforce from HR" invisible="category != 'manpower' or state not in ('draft', 'returned', 'info_requested')"/>
-                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <field name="can_import_excel" column_invisible="1"/>
+                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="not can_import_excel"/>
                 <button name="action_export_excel" type="object" string="Export" icon="fa-file-excel-o" class="btn-pbms-export btn-sm"/>
                 <button name="action_open_plan_form" type="object" string="Open" icon="fa-external-link" class="btn-pbms-open btn-sm" title="Open Form View"/>
             </list>
@@ -430,7 +442,7 @@
         <field name="name">pbms.planning.category.list.manpower</field>
         <field name="model">pbms.planning.category</field>
         <field name="arch" type="xml">
-            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'people_solutions_review', 'cpco_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
+            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="is_returned or is_rejected or state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'people_solutions_review', 'cpco_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
                 <header>
                     <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 </header>
@@ -481,6 +493,9 @@
 
                 <field name="manpower_line_count" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Positions Planned" sum="Total Positions" optional="hide" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'people_solutions_review', 'cpco_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                <field name="status_flag" widget="badge" string="Flag" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="is_returned" column_invisible="1"/>
+                <field name="is_rejected" column_invisible="1"/>
                 <field name="people_solutions_comment" string="People Solutions Comment" optional="hide" invisible="category != 'manpower'" groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" readonly="not can_people_solutions_review"/>
                 <field name="currency_id" column_invisible="1"/>
                 <field name="can_edit_content" column_invisible="1"/>
@@ -516,7 +531,7 @@
                 <field name="ho_review_date" string="HO Review Date" optional="hide"/>
                 <field name="approver_id" string="SPPMD Approver" optional="hide" widget="many2one_avatar_user"/>
                 <field name="approval_date" string="Approval Date" optional="hide"/>
-                <field name="return_reason" string="Return Reason" optional="hide" readonly="1"/>
+                <field name="return_reason" string="Return / Rejection Reason" optional="hide" readonly="1"/>
                 <field name="cpco_reviewer_id" string="CPCO Reviewer" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_submission_date" string="CPCO Submission Date" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_endorser_id" string="CPCO Endorser" invisible="category != 'manpower'" optional="hide"/>
@@ -594,10 +609,9 @@
                 <button name="%(bunna_pbms.action_pbms_reject_wizard)d" type="action" string="Reject" icon="fa-ban" class="btn-pbms-reject btn-sm" invisible="state in ('draft', 'returned', 'approved', 'rejected', 'closed', 'rejection_recommended') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_attached_branch_plans" type="object" string="Branch Plans" icon="fa-building-o" class="btn-pbms-open btn-sm" title="View branch plans attached to this district" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_district_overview_plans" type="object" string="District Plans" icon="fa-sitemap" class="btn-pbms-open btn-sm" title="View district overview plans" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer"/>
-                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
-                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_refresh_existing_manpower" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn-pbms-import btn-sm" title="Re-sync existing workforce from HR" invisible="category != 'manpower' or state not in ('draft', 'returned', 'info_requested')"/>
-                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <field name="can_import_excel" column_invisible="1"/>
+                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="not can_import_excel"/>
                 <button name="action_export_excel" type="object" string="Export" icon="fa-file-excel-o" class="btn-pbms-export btn-sm"/>
                 <button name="action_open_plan_form" type="object" string="Open" icon="fa-external-link" class="btn-pbms-open btn-sm" title="Open Form View"/>
             </list>
@@ -611,7 +625,7 @@
         <field name="name">pbms.planning.category.list.expense</field>
         <field name="model">pbms.planning.category</field>
         <field name="arch" type="xml">
-            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
+            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="is_returned or is_rejected or state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
                 <header>
                     <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 </header>
@@ -630,6 +644,9 @@
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="expense_line_count" widget="integer" digits="[16, 0]" string="Expense Lines" sum="Total Expense Lines" optional="show" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                <field name="status_flag" widget="badge" string="Flag" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="is_returned" column_invisible="1"/>
+                <field name="is_rejected" column_invisible="1"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_ho_wizard)d" type="action" string="Cascade Targets to Districts" icon="fa-share-alt" class="btn-primary btn-sm" invisible="1" context="{'default_plan_id': id, 'default_cascade_level': 'ho_to_district'}" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-success btn-sm" title="Targets have already been cascaded to districts to prevent double cascade." invisible="1" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_district_wizard)d" type="action" string="Cascade Targets to Branches" icon="fa-share-alt" class="btn-primary btn-sm" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or is_targets_cascaded or not has_cascaded_targets" context="{'default_plan_id': id, 'default_cascade_level': 'district_to_branch'}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
@@ -667,7 +684,7 @@
                 <field name="ho_review_date" string="HO Review Date" optional="hide"/>
                 <field name="approver_id" string="SPPMD Approver" optional="hide" widget="many2one_avatar_user"/>
                 <field name="approval_date" string="Approval Date" optional="hide"/>
-                <field name="return_reason" string="Return Reason" optional="hide" readonly="1"/>
+                <field name="return_reason" string="Return / Rejection Reason" optional="hide" readonly="1"/>
                 <field name="cpco_reviewer_id" string="CPCO Reviewer" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_submission_date" string="CPCO Submission Date" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_endorser_id" string="CPCO Endorser" invisible="category != 'manpower'" optional="hide"/>
@@ -751,10 +768,9 @@
                 <button name="%(bunna_pbms.action_pbms_reject_wizard)d" type="action" string="Reject" icon="fa-ban" class="btn-pbms-reject btn-sm" invisible="state in ('draft', 'returned', 'approved', 'rejected', 'closed', 'rejection_recommended') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_attached_branch_plans" type="object" string="Branch Plans" icon="fa-building-o" class="btn-pbms-open btn-sm" title="View branch plans attached to this district" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_district_overview_plans" type="object" string="District Plans" icon="fa-sitemap" class="btn-pbms-open btn-sm" title="View district overview plans" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer"/>
-                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
-                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_refresh_existing_manpower" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn-pbms-import btn-sm" title="Re-sync existing workforce from HR" invisible="category != 'manpower' or state not in ('draft', 'returned', 'info_requested')"/>
-                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <field name="can_import_excel" column_invisible="1"/>
+                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="not can_import_excel"/>
                 <button name="action_export_excel" type="object" string="Export" icon="fa-file-excel-o" class="btn-pbms-export btn-sm"/>
                 <button name="action_open_plan_form" type="object" string="Open" icon="fa-external-link" class="btn-pbms-open btn-sm" title="Open Form View"/>
             </list>
@@ -768,7 +784,7 @@
         <field name="name">pbms.planning.category.list.retail</field>
         <field name="model">pbms.planning.category</field>
         <field name="arch" type="xml">
-            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
+            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="is_returned or is_rejected or state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
                 <header>
                     <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 </header>
@@ -807,6 +823,9 @@
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="line_count" widget="integer" digits="[16, 0]" string="Target Lines" sum="Total Lines" optional="hide" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                <field name="status_flag" widget="badge" string="Flag" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="is_returned" column_invisible="1"/>
+                <field name="is_rejected" column_invisible="1"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_ho_wizard)d" type="action" string="Cascade Targets to Districts" icon="fa-share-alt" class="btn-primary btn-sm" invisible="1" context="{'default_plan_id': id, 'default_cascade_level': 'ho_to_district'}" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-success btn-sm" title="Targets have already been cascaded to districts to prevent double cascade." invisible="1" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_district_wizard)d" type="action" string="Cascade Targets to Branches" icon="fa-share-alt" class="btn-primary btn-sm" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or is_targets_cascaded or not has_cascaded_targets" context="{'default_plan_id': id, 'default_cascade_level': 'district_to_branch'}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
@@ -844,7 +863,7 @@
                 <field name="ho_review_date" string="HO Review Date" optional="hide"/>
                 <field name="approver_id" string="SPPMD Approver" optional="hide" widget="many2one_avatar_user"/>
                 <field name="approval_date" string="Approval Date" optional="hide"/>
-                <field name="return_reason" string="Return Reason" optional="hide" readonly="1"/>
+                <field name="return_reason" string="Return / Rejection Reason" optional="hide" readonly="1"/>
                 <field name="cpco_reviewer_id" string="CPCO Reviewer" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_submission_date" string="CPCO Submission Date" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_endorser_id" string="CPCO Endorser" invisible="category != 'manpower'" optional="hide"/>
@@ -932,10 +951,9 @@
                 <button name="%(bunna_pbms.action_pbms_reject_wizard)d" type="action" string="Reject" icon="fa-ban" class="btn-pbms-reject btn-sm" invisible="state in ('draft', 'returned', 'approved', 'rejected', 'closed', 'rejection_recommended') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_attached_branch_plans" type="object" string="Branch Plans" icon="fa-building-o" class="btn-pbms-open btn-sm" title="View branch plans attached to this district" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_district_overview_plans" type="object" string="District Plans" icon="fa-sitemap" class="btn-pbms-open btn-sm" title="View district overview plans" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer"/>
-                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
-                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_refresh_existing_manpower" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn-pbms-import btn-sm" title="Re-sync existing workforce from HR" invisible="category != 'manpower' or state not in ('draft', 'returned', 'info_requested')"/>
-                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <field name="can_import_excel" column_invisible="1"/>
+                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="not can_import_excel"/>
                 <button name="action_export_excel" type="object" string="Export" icon="fa-file-excel-o" class="btn-pbms-export btn-sm"/>
                 <button name="action_open_plan_form" type="object" string="Open" icon="fa-external-link" class="btn-pbms-open btn-sm" title="Open Form View"/>
             </list>
@@ -947,7 +965,7 @@
         <field name="name">pbms.planning.category.list.retail.no.sum</field>
         <field name="model">pbms.planning.category</field>
         <field name="arch" type="xml">
-            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
+            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="is_returned or is_rejected or state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
                 <header>
                     <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 </header>
@@ -986,6 +1004,9 @@
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="line_count" widget="integer" digits="[16, 0]" string="Target Lines" optional="hide" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                <field name="status_flag" widget="badge" string="Flag" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="is_returned" column_invisible="1"/>
+                <field name="is_rejected" column_invisible="1"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_ho_wizard)d" type="action" string="Cascade Targets to Districts" icon="fa-share-alt" class="btn-primary btn-sm" invisible="1" context="{'default_plan_id': id, 'default_cascade_level': 'ho_to_district'}" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-success btn-sm" title="Targets have already been cascaded to districts to prevent double cascade." invisible="1" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_district_wizard)d" type="action" string="Cascade Targets to Branches" icon="fa-share-alt" class="btn-primary btn-sm" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or is_targets_cascaded or not has_cascaded_targets" context="{'default_plan_id': id, 'default_cascade_level': 'district_to_branch'}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
@@ -1022,7 +1043,7 @@
                 <field name="ho_review_date" string="HO Review Date" optional="hide"/>
                 <field name="approver_id" string="SPPMD Approver" optional="hide" widget="many2one_avatar_user"/>
                 <field name="approval_date" string="Approval Date" optional="hide"/>
-                <field name="return_reason" string="Return Reason" optional="hide" readonly="1"/>
+                <field name="return_reason" string="Return / Rejection Reason" optional="hide" readonly="1"/>
                 <field name="cpco_reviewer_id" string="CPCO Reviewer" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_submission_date" string="CPCO Submission Date" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_endorser_id" string="CPCO Endorser" invisible="category != 'manpower'" optional="hide"/>
@@ -1109,10 +1130,9 @@
                 <button name="%(bunna_pbms.action_pbms_reject_wizard)d" type="action" string="Reject" icon="fa-ban" class="btn-pbms-reject btn-sm" invisible="state in ('draft', 'returned', 'approved', 'rejected', 'closed', 'rejection_recommended') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_attached_branch_plans" type="object" string="Branch Plans" icon="fa-building-o" class="btn-pbms-open btn-sm" title="View branch plans attached to this district" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_district_overview_plans" type="object" string="District Plans" icon="fa-sitemap" class="btn-pbms-open btn-sm" title="View district overview plans" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer"/>
-                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
-                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_refresh_existing_manpower" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn-pbms-import btn-sm" title="Re-sync existing workforce from HR" invisible="category != 'manpower' or state not in ('draft', 'returned', 'info_requested')"/>
-                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <field name="can_import_excel" column_invisible="1"/>
+                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="not can_import_excel"/>
                 <button name="action_export_excel" type="object" string="Export" icon="fa-file-excel-o" class="btn-pbms-export btn-sm"/>
                 <button name="action_open_plan_form" type="object" string="Open" icon="fa-external-link" class="btn-pbms-open btn-sm" title="Open Form View"/>
             </list>
@@ -1126,7 +1146,7 @@
         <field name="name">pbms.planning.category.list.fx</field>
         <field name="model">pbms.planning.category</field>
         <field name="arch" type="xml">
-            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
+            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="is_returned or is_rejected or state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
                 <header>
                     <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 </header>
@@ -1165,6 +1185,9 @@
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="line_count" widget="integer" digits="[16, 0]" string="Target Lines" sum="Total Lines" optional="hide" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                <field name="status_flag" widget="badge" string="Flag" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="is_returned" column_invisible="1"/>
+                <field name="is_rejected" column_invisible="1"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_ho_wizard)d" type="action" string="Cascade Targets to Districts" icon="fa-share-alt" class="btn-primary btn-sm" invisible="1" context="{'default_plan_id': id, 'default_cascade_level': 'ho_to_district'}" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-success btn-sm" title="Targets have already been cascaded to districts to prevent double cascade." invisible="1" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_district_wizard)d" type="action" string="Cascade Targets to Branches" icon="fa-share-alt" class="btn-primary btn-sm" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or is_targets_cascaded or not has_cascaded_targets" context="{'default_plan_id': id, 'default_cascade_level': 'district_to_branch'}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
@@ -1202,7 +1225,7 @@
                 <field name="ho_review_date" string="HO Review Date" optional="hide"/>
                 <field name="approver_id" string="SPPMD Approver" optional="hide" widget="many2one_avatar_user"/>
                 <field name="approval_date" string="Approval Date" optional="hide"/>
-                <field name="return_reason" string="Return Reason" optional="hide" readonly="1"/>
+                <field name="return_reason" string="Return / Rejection Reason" optional="hide" readonly="1"/>
                 <field name="cpco_reviewer_id" string="CPCO Reviewer" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_submission_date" string="CPCO Submission Date" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_endorser_id" string="CPCO Endorser" invisible="category != 'manpower'" optional="hide"/>
@@ -1288,10 +1311,9 @@
                 <button name="%(bunna_pbms.action_pbms_reject_wizard)d" type="action" string="Reject" icon="fa-ban" class="btn-pbms-reject btn-sm" invisible="state in ('draft', 'returned', 'approved', 'rejected', 'closed', 'rejection_recommended') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_attached_branch_plans" type="object" string="Branch Plans" icon="fa-building-o" class="btn-pbms-open btn-sm" title="View branch plans attached to this district" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_district_overview_plans" type="object" string="District Plans" icon="fa-sitemap" class="btn-pbms-open btn-sm" title="View district overview plans" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer"/>
-                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
-                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_refresh_existing_manpower" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn-pbms-import btn-sm" title="Re-sync existing workforce from HR" invisible="category != 'manpower' or state not in ('draft', 'returned', 'info_requested')"/>
-                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <field name="can_import_excel" column_invisible="1"/>
+                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="not can_import_excel"/>
                 <button name="action_export_excel" type="object" string="Export" icon="fa-file-excel-o" class="btn-pbms-export btn-sm"/>
                 <button name="action_open_plan_form" type="object" string="Open" icon="fa-external-link" class="btn-pbms-open btn-sm" title="Open Form View"/>
             </list>
@@ -1305,7 +1327,7 @@
         <field name="name">pbms.planning.category.list.digital</field>
         <field name="model">pbms.planning.category</field>
         <field name="arch" type="xml">
-            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
+            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="is_returned or is_rejected or state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
                 <header>
                     <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 </header>
@@ -1342,6 +1364,9 @@
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="line_count" widget="integer" digits="[16, 0]" string="Target Lines" optional="hide" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                <field name="status_flag" widget="badge" string="Flag" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="is_returned" column_invisible="1"/>
+                <field name="is_rejected" column_invisible="1"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_ho_wizard)d" type="action" string="Cascade Targets to Districts" icon="fa-share-alt" class="btn-primary btn-sm" invisible="1" context="{'default_plan_id': id, 'default_cascade_level': 'ho_to_district'}" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-success btn-sm" title="Targets have already been cascaded to districts to prevent double cascade." invisible="1" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_district_wizard)d" type="action" string="Cascade Targets to Branches" icon="fa-share-alt" class="btn-primary btn-sm" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or is_targets_cascaded or not has_cascaded_targets" context="{'default_plan_id': id, 'default_cascade_level': 'district_to_branch'}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
@@ -1379,7 +1404,7 @@
                 <field name="ho_review_date" string="HO Review Date" optional="hide"/>
                 <field name="approver_id" string="SPPMD Approver" optional="hide" widget="many2one_avatar_user"/>
                 <field name="approval_date" string="Approval Date" optional="hide"/>
-                <field name="return_reason" string="Return Reason" optional="hide" readonly="1"/>
+                <field name="return_reason" string="Return / Rejection Reason" optional="hide" readonly="1"/>
                 <field name="cpco_reviewer_id" string="CPCO Reviewer" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_submission_date" string="CPCO Submission Date" invisible="category != 'manpower'" optional="hide"/>
                 <field name="cpco_endorser_id" string="CPCO Endorser" invisible="category != 'manpower'" optional="hide"/>
@@ -1465,10 +1490,9 @@
                 <button name="%(bunna_pbms.action_pbms_reject_wizard)d" type="action" string="Reject" icon="fa-ban" class="btn-pbms-reject btn-sm" invisible="state in ('draft', 'returned', 'approved', 'rejected', 'closed', 'rejection_recommended') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_attached_branch_plans" type="object" string="Branch Plans" icon="fa-building-o" class="btn-pbms-open btn-sm" title="View branch plans attached to this district" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
                 <button name="action_view_district_overview_plans" type="object" string="District Plans" icon="fa-sitemap" class="btn-pbms-open btn-sm" title="View district overview plans" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer"/>
-                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
-                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
                 <button name="action_refresh_existing_manpower" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn-pbms-import btn-sm" title="Re-sync existing workforce from HR" invisible="category != 'manpower' or state not in ('draft', 'returned', 'info_requested')"/>
-                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <field name="can_import_excel" column_invisible="1"/>
+                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="not can_import_excel"/>
                 <button name="action_export_excel" type="object" string="Export" icon="fa-file-excel-o" class="btn-pbms-export btn-sm"/>
                 <button name="action_open_plan_form" type="object" string="Open" icon="fa-external-link" class="btn-pbms-open btn-sm" title="Open Form View"/>
             </list>
@@ -1485,6 +1509,9 @@
                 <field name="plan_category_badge_html"/>
                 <field name="category"/>
                 <field name="state"/>
+                <field name="status_flag"/>
+                <field name="is_returned"/>
+                <field name="is_rejected"/>
                 <field name="org_unit_id"/>
                 <field name="cycle_id"/>
                 <field name="annual_total"/>
@@ -1501,7 +1528,10 @@
                                 <a type="object" name="action_open_plan_form" class="fw-bold text-primary fs-6 text-decoration-none">
                                     <field name="request_number"/>
                                 </a>
-                                <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                                <div class="d-flex align-items-center gap-1">
+                                    <field name="status_flag" widget="badge" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" invisible="not status_flag"/>
+                                    <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                                </div>
                             </div>
                             <!-- Operating Unit -->
                             <div class="fw-bold text-truncate text-dark mb-1" style="font-size: 0.92rem;">
@@ -1582,7 +1612,9 @@
                 <filter string="CEO Approval" name="filter_ceo_approval" domain="[('state', '=', 'ceo_approval')]"/>
                 <filter string="HO Endorsement" name="filter_ho_endorse" domain="[('state', '=', 'ho_endorse')]"/>
                 <filter string="CPCO Endorsement" name="filter_cpco_endorse" domain="[('state', '=', 'cpco_endorse')]"/>
-                <filter string="Draft / Returned" name="filter_draft_returned" domain="[('state', 'in', ('draft', 'returned'))]"/>
+                <filter string="Draft / Returned" name="filter_draft_returned" domain="['|', ('is_returned', '=', True), ('state', 'in', ('draft', 'returned'))]"/>
+                <filter string="Returned" name="filter_returned" domain="['|', ('is_returned', '=', True), ('state', '=', 'returned')]"/>
+                <filter string="Rejected" name="filter_rejected" domain="['|', ('is_rejected', '=', True), ('state', '=', 'rejected')]"/>
                 <filter string="My Work Unit Plans" name="filter_my_unit" domain="[('is_my_unit', '=', True)]"/>
                 <separator/>
                 <filter string="District Consolidated Plans" name="filter_district_consolidated" domain="[('org_unit_type', '=', 'district_office'), ('category', 'in', ('deposit', 'customer_base', 'fx', 'digital_banking'))]"/>
@@ -1603,6 +1635,7 @@
                 <filter string="Work Unit Type" name="group_wut" context="{'group_by': 'org_unit_type'}"/>
                 <filter string="Parent Workunit" name="group_district" context="{'group_by': 'parent_unit_id'}"/>
                 <filter string="State" name="group_state" context="{'group_by': 'state'}"/>
+                <filter string="Flag" name="group_status_flag" context="{'group_by': 'status_flag'}"/>
                 <filter string="FY(the Planning year)" name="group_cycle" context="{'group_by': 'cycle_id'}"/>
             </search>
         </field>
@@ -1910,14 +1943,18 @@
                 <field name="annual_total" sum="Annual Total" string="Annual Total" class="fw-bold text-primary" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
                 <field name="quantity" sum="Total Requested Plan" string="Requested Plan" class="fw-bold text-primary" invisible="line_type not in ('manpower', 'fixed_asset')" optional="show" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}"/>
                 <field name="proposed_annual_total" sum="Total Proposed" string="Proposed Plan" class="fw-bold" invisible="line_type in ('manpower', 'fixed_asset')" optional="show" options="{'no_symbol': True}"/>
-                <field name="proposed_plan" sum="Total Proposed Plan" string="Proposed Plan" class="fw-bold text-info" invisible="line_type not in ('manpower', 'fixed_asset')" optional="show" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}"/>
+                <field name="proposed_plan" sum="Total Proposed Plan" string="Proposed Plan" class="fw-bold text-info" invisible="line_type != 'manpower'" optional="show" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}"/>
+                <field name="proposed_plan" sum="Total Proposed Quantity" string="Proposed Quantity" class="fw-bold text-info" invisible="line_type != 'fixed_asset'" optional="show" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}"/>
                 <field name="approved_annual_total" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" invisible="line_type in ('manpower', 'fixed_asset')" optional="show" options="{'no_symbol': True}"/>
                 <field name="display_approved_annual_total" sum="Total Approved Plan" string="Approved Plan" readonly="1" class="fw-bold text-success" invisible="line_type != 'manpower'" optional="show" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}"/>
                 <field name="approved_quantity" sum="Total Approved Items" string="Approved Plan" readonly="1" class="fw-bold text-success" invisible="line_type != 'fixed_asset'" optional="show" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}"/>
                 <field name="variance_amount" sum="Total Variance" string="Variance (+/-)" class="fw-bold" invisible="line_type in ('manpower', 'fixed_asset')" optional="show" options="{'no_symbol': True}"/>
                 <field name="variance_percentage" string="Var %" invisible="line_type in ('manpower', 'fixed_asset')" optional="show"/>
                 <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_is_returned or plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
                 <field name="plan_people_solutions_comment" string="People Solutions Comment" optional="show" readonly="not plan_can_people_solutions_review"/>
                 <field name="plan_cpco_attachment_ids" string="CPCO Attachments" optional="show" widget="many2many_binary" groups="bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_manager" readonly="plan_state != 'cpco_review' or not plan_can_cpco_review" options="{'accepted_file_extensions': '.pdf,.doc,.docx,.csv,.xlsx'}"/>
 
@@ -1940,7 +1977,7 @@
                 <field name="fa_q2" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QII Total" string="QII" invisible="line_type != 'fixed_asset'" optional="hide"/>
                 <field name="fa_q3" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIII Total" string="QIII" invisible="line_type != 'fixed_asset'" optional="hide"/>
                 <field name="fa_q4" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIV Total" string="QIV" invisible="line_type != 'fixed_asset'" optional="hide"/>
-                <field name="quantity" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Qty" string="Qty" invisible="line_type != 'fixed_asset'"/>
+                <field name="quantity" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Endorser Quantity" string="Endorser Quantity" invisible="line_type != 'fixed_asset'"/>
                 <field name="estimated_unit_price" string="Estimated Unit Price" widget="float" digits="[16, 2]" options="{'no_symbol': True}" invisible="line_type != 'fixed_asset'"/>
                 <field name="fa_annual_total_cost" string="Estimated Total Price" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Estimated Total Price" invisible="line_type != 'fixed_asset'"/>
 
@@ -1984,7 +2021,10 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" options="{'no_open': True}"/>
                 <field name="annual_total" sum="Annual Total" string="Annual Total" class="fw-bold text-primary" optional="show" options="{'no_symbol': True}"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                 <!-- Category-specific descriptive fields, selectable from the list column chooser. -->
                 <field name="cycle_id" string="Planning Year" optional="hide"/>
                 <field name="broad_category" string="Unit Category" optional="hide"/>
@@ -2120,7 +2160,10 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" options="{'no_open': True}"/>
                 <field name="annual_total" string="Annual Total" class="fw-bold text-primary" optional="show" options="{'no_symbol': True}"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                 <field name="cycle_id" string="Planning Year" optional="hide"/>
                 <field name="broad_category" string="Unit Category" optional="hide"/>
                 <field name="deposit_type_id" string="Deposit Type" optional="hide" invisible="line_type != 'deposit'"/>
@@ -2438,7 +2481,10 @@
                 <field name="variance_amount" string="Variance (+/-)" sum="Total Variance" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
 
                 <groupby name="source_unit_id">
                     <field name="pbms_group_line_type" invisible="1"/>
@@ -2467,7 +2513,6 @@
                     <field name="pbms_can_unit_cascade_district" invisible="1"/>
                     <field name="pbms_is_unit_targets_cascaded" invisible="1"/>
                     <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
-                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve_workforce" type="object" string="Approve &amp; Escalate" icon="fa-arrow-circle-right" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve_workforce" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_endorse" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
@@ -2541,7 +2586,10 @@
                 <field name="variance_amount" string="Variance (+/-)" widget="integer" optional="show" class="fw-bold" readonly="1"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
 
                 <groupby name="source_unit_id">
                     <field name="pbms_group_line_type" invisible="1"/>
@@ -2570,7 +2618,6 @@
                     <field name="pbms_can_unit_cascade_district" invisible="1"/>
                     <field name="pbms_is_unit_targets_cascaded" invisible="1"/>
                     <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
-                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve_workforce" type="object" string="Approve &amp; Escalate" icon="fa-arrow-circle-right" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve_workforce" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_endorse" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
@@ -2641,7 +2688,10 @@
                 <field name="variance_amount" string="Variance (+/-)" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
 
                 <groupby name="source_unit_id">
                     <field name="pbms_group_line_type" invisible="1"/>
@@ -2670,7 +2720,6 @@
                     <field name="pbms_can_unit_cascade_district" invisible="1"/>
                     <field name="pbms_is_unit_targets_cascaded" invisible="1"/>
                     <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
-                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve_workforce" type="object" string="Approve &amp; Escalate" icon="fa-arrow-circle-right" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve_workforce" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_endorse" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
@@ -2896,7 +2945,10 @@
                 <field groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_operations,bunna_pbms.group_pbms_manager" name="fulfillment_total" string="Total Sourced" sum="Sum Sourced" class="fw-bold" optional="show" readonly="1" widget="integer"/>
                 <field groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_operations,bunna_pbms.group_pbms_manager" name="fulfillment_balance" string="Sourcing Balance" optional="hide" readonly="1" widget="integer"/>
                 <field name="annual_total_cost" string="Annual Total Cost" sum="Total Cost" class="fw-bold" optional="show" readonly="1" widget="float" digits="[16, 2]" options="{'no_symbol': True}"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_is_returned or plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
                 <field name="plan_people_solutions_comment" string="People Solutions Comment" optional="show" readonly="not plan_can_people_solutions_review"/>
                 <field name="plan_review_comment" string="Review Comment" optional="show" groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_manager" readonly="plan_state != 'people_solutions_review' or not plan_can_people_solutions_review"/>
                 <field name="plan_cpco_attachment_ids" string="CPCO Attachments" optional="show" widget="many2many_binary" groups="bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_manager" readonly="plan_state != 'cpco_review' or not plan_can_cpco_review" options="{'accepted_file_extensions': '.pdf,.doc,.docx,.csv,.xlsx'}"/>
@@ -2920,7 +2972,6 @@
                     <field name="pbms_can_unit_reset" invisible="1"/>
                     <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_refresh_workforce" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_refresh_workforce"/>
-                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve_workforce" type="object" string="Approve &amp; Escalate" icon="fa-arrow-circle-right" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve_workforce" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_approve" type="object" string="Chief Approve &amp; Escalate" icon="fa-check-circle" class="btn btn-sm btn-pbms-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_chief_approve" groups="bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
@@ -2988,7 +3039,10 @@
                 <field name="variance_amount" string="Variance (+/-)" sum="Total Variance" widget="float" digits="[16, 2]" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_is_returned or plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
                 <groupby name="source_unit_id">
                     <field name="pbms_group_line_type" invisible="1"/>
                     <field name="pbms_has_unit_plan" invisible="1"/>
@@ -3004,7 +3058,6 @@
                     <field name="pbms_can_unit_reviewer_actions" invisible="1"/>
                     <field name="pbms_can_unit_reset" invisible="1"/>
                     <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
-                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve_workforce" type="object" string="Approve &amp; Escalate" icon="fa-arrow-circle-right" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve_workforce" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_endorse" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
@@ -3053,13 +3106,20 @@
                 <field name="fa_q2" string="QII" sum="QII Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
                 <field name="fa_q3" string="QIII" sum="QIII Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
                 <field name="fa_q4" string="QIV" sum="QIV Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="proposed_plan" string="Proposed Plan" sum="Total Proposed" widget="integer" class="fw-bold text-info" optional="show" readonly="1"/>
-                <field name="quantity" string="Qty" sum="Qty" widget="integer" class="fw-bold" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="proposed_plan" string="Proposed Quantity" sum="Total Proposed" widget="integer" class="fw-bold text-info" optional="show" readonly="1"/>
+                <field name="quantity" string="Endorser Quantity" sum="Endorser Quantity" widget="integer" class="fw-bold" optional="show" readonly="not plan_can_edit_content"/>
                 <field name="approved_quantity" string="Approved Qty" sum="Total Approved Qty" widget="integer" optional="show" class="fw-bold text-success" readonly="not plan_can_edit_content"/>
                 <field name="estimated_unit_price" string="Estimated Unit Price" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="fa_q1_cost" string="QI Total" sum="QI Total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="1"/>
+                <field name="fa_q2_cost" string="QII Total" sum="QII Total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="1"/>
+                <field name="fa_q3_cost" string="QIII Total" sum="QIII Total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="1"/>
+                <field name="fa_q4_cost" string="QIV Total" sum="QIV Total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="1"/>
                 <field name="fa_annual_total_cost" string="Estimated Total Price" sum="Estimated Total Price" class="fw-bold" optional="show" readonly="1" widget="float" digits="[16, 2]" options="{'no_symbol': True}"/>
                 <field name="fa_approved_total_cost" string="Approved Total Cost" sum="Total Approved Cost" class="fw-bold text-success" optional="show" readonly="1" options="{'no_symbol': True}"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_is_returned or plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
                 <groupby name="source_unit_id">
                     <field name="pbms_group_line_type" invisible="1"/>
                     <field name="pbms_has_unit_plan" invisible="1"/>
@@ -3075,7 +3135,6 @@
                     <field name="pbms_can_unit_reviewer_actions" invisible="1"/>
                     <field name="pbms_can_unit_reset" invisible="1"/>
                     <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
-                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve_workforce" type="object" string="Approve &amp; Escalate" icon="fa-arrow-circle-right" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve_workforce" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_endorse" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
@@ -3214,7 +3273,10 @@
                 <field name="variance_amount" string="Variance (+/-)" sum="Total Variance" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_is_returned or plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
                 <groupby name="source_unit_id">
                     <field name="pbms_group_line_type" invisible="1"/>
                     <field name="pbms_has_unit_plan" invisible="1"/>
@@ -3227,7 +3289,6 @@
                     <field name="pbms_can_unit_reviewer_actions" invisible="1"/>
                     <field name="pbms_can_unit_reset" invisible="1"/>
                     <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
-                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" class="btn btn-sm btn-pbms-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_endorse" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_approve" type="object" string="Endorse" icon="fa-check-circle" class="btn btn-sm btn-pbms-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_chief_endorse" groups="bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
@@ -3305,7 +3366,10 @@
                 <field name="variance_amount" string="Variance (+/-)" sum="Total Variance" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_is_returned or plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
                 <groupby name="source_unit_id">
                     <field name="pbms_group_line_type" invisible="1"/>
                     <field name="pbms_has_unit_plan" invisible="1"/>
@@ -3320,7 +3384,6 @@
                     <field name="pbms_can_unit_reviewer_actions" invisible="1"/>
                     <field name="pbms_can_unit_reset" invisible="1"/>
                     <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
-                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" class="btn btn-sm btn-pbms-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_endorse" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_approve" type="object" string="Endorse" icon="fa-check-circle" class="btn btn-sm btn-pbms-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_chief_endorse" groups="bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
@@ -3435,7 +3498,10 @@
                 <field name="variance_amount" string="Variance (+/-)" sum="Total Variance" widget="integer" optional="show" class="fw-bold" readonly="1" invisible="line_type in ('manpower', 'fixed_asset')"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1" invisible="line_type in ('manpower', 'fixed_asset')"/>
                 <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-success="plan_state == 'approved'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_is_returned or plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
                 <groupby name="source_unit_id">
                     <field name="pbms_group_line_type" invisible="1"/>
                     <field name="pbms_has_unit_plan" invisible="1"/>
@@ -3464,7 +3530,6 @@
                     <field name="pbms_is_unit_targets_cascaded" invisible="1"/>
                     <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_refresh_workforce" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_refresh_workforce"/>
-                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" class="btn btn-sm btn-pbms-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_endorse" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                     <button name="action_pbms_unit_district_approve_workforce" type="object" string="Approve &amp; Escalate" icon="fa-arrow-circle-right" class="btn btn-sm btn-pbms-district-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve_workforce" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
@@ -3554,7 +3619,10 @@
                 <field groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_operations,bunna_pbms.group_pbms_manager" name="fulfillment_external" string="External Vacancy" sum="Total External" class="text-danger fw-bold" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" invisible="line_type != 'manpower'" optional="show" readonly="not plan_can_edit_sourcing_fields"/>
                 <field groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_operations,bunna_pbms.group_pbms_manager" name="fulfillment_total" string="Total Sourced" sum="Sum Sourced" class="fw-bold" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" invisible="line_type != 'manpower'" optional="show"/>
                 <field groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_operations,bunna_pbms.group_pbms_manager" name="fulfillment_balance" string="Sourcing Balance" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" invisible="line_type != 'manpower'" optional="hide"/>
-                <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-success="plan_state == 'approved'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_is_returned or plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')"/>
+                <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="show" readonly="1"/>
+                <field name="plan_is_returned" column_invisible="1"/>
+                <field name="plan_is_rejected" column_invisible="1"/>
                 <groupby name="source_unit_id">
                     <field name="pbms_group_line_type" invisible="1"/>
                     <field name="pbms_has_unit_plan" invisible="1"/>
@@ -3742,7 +3810,7 @@ action = model.action_planning_categories_menu()
                         </group>
                         <group>
                             <field name="purpose" string="Position / Purpose of Item" domain="[('id', 'in', available_job_ids)]" options="{'no_create': True, 'no_open': True}"/>
-                            <field name="proposed_plan" string="Proposed Plan" readonly="1"/>
+                            <field name="proposed_plan" string="Proposed Quantity" readonly="1"/>
                             <field name="estimated_unit_price" widget="monetary" options="{'no_symbol': True}"/>
                         </group>
                     </group>
@@ -3907,7 +3975,7 @@ action = model.action_planning_categories_menu()
                     <button name="action_reset_to_draft" type="object" string="Reset to Draft" icon="fa-undo" invisible="not can_reset_to_draft" class="btn-secondary"/>
 
                     <button name="action_export_excel" type="object" string="Export to Excel" icon="fa-file-excel-o" class="btn btn-outline-secondary"/>
-                    <button name="action_open_import_wizard" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-outline-secondary" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open or (id and not can_submit_plan)"/>
+                    <button name="action_open_import_wizard" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-outline-secondary" invisible="not can_import_excel"/>
 
                     <!-- District Reviewer Action Buttons (Visible ONLY while pending district review - disappear after endorse) -->
                     <button name="action_district_approve" type="object" string="District Approve" icon="fa-check-circle" invisible="category == 'manpower' or is_district_unit or is_head_office_unit or state not in ('submitted', 'info_requested') or not can_district_review" class="btn-success" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
@@ -3993,7 +4061,20 @@ action = model.action_planning_categories_menu()
                     <field name="state" widget="statusbar" invisible="category != 'manpower'" statusbar_visible="draft,submitted,district_approved,chief_review,people_solutions_review,cpco_review,committee_review,ceo_approval,approved"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" type="object" name="action_view_attached_branch_plans" icon="fa-building-o" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager">
+                            <field name="branch_plan_count" widget="statinfo" string="Branch Plans"/>
+                        </button>
+                        <button class="oe_stat_button" type="object" name="action_view_district_overview_plans" icon="fa-sitemap" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer">
+                            <field name="district_plan_count" widget="statinfo" string="District Plans"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Returned" bg_color="text-bg-warning" invisible="not is_returned or is_rejected"/>
+                    <widget name="web_ribbon" title="Rejected" bg_color="text-bg-danger" invisible="not is_rejected"/>
+                    <field name="is_returned" invisible="1"/>
+                    <field name="is_rejected" invisible="1"/>
                     <field name="is_cycle_open" invisible="1"/>
+                    <field name="can_import_excel" invisible="1"/>
                     <field name="cycle_state" invisible="1"/>
                     <field name="is_targets_cascaded" invisible="1"/>
                     <field name="is_district_unit" invisible="1"/>
@@ -4013,13 +4094,19 @@ action = model.action_planning_categories_menu()
                             </span>
                         </div>
                     </div>
-                    <div class="oe_button_box" name="button_box">
-                        <button class="oe_stat_button" type="object" name="action_view_attached_branch_plans" icon="fa-building-o" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager">
-                            <field name="branch_plan_count" widget="statinfo" string="Branch Plans"/>
-                        </button>
-                        <button class="oe_stat_button" type="object" name="action_view_district_overview_plans" icon="fa-sitemap" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer">
-                            <field name="district_plan_count" widget="statinfo" string="District Plans"/>
-                        </button>
+                    <div class="alert alert-warning d-flex align-items-center mb-3" role="alert" invisible="not is_returned or is_rejected">
+                        <i class="fa fa-undo fa-2x me-3 text-warning" title="Returned"/>
+                        <div>
+                            <h5 class="mb-1 fw-bold">Returned</h5>
+                            <span>This plan has been returned for revision. Please review the Return / Rejection Reason below before updating and resubmitting.</span>
+                        </div>
+                    </div>
+                    <div class="alert alert-danger d-flex align-items-center mb-3" role="alert" invisible="not is_rejected">
+                        <i class="fa fa-ban fa-2x me-3 text-danger" title="Rejected"/>
+                        <div>
+                            <h5 class="mb-1 fw-bold">Rejected</h5>
+                            <span>This plan has been rejected. See the Return / Rejection Reason below for details.</span>
+                        </div>
                     </div>
 
                     <!-- Title with Request Number -->
@@ -4028,6 +4115,7 @@ action = model.action_planning_categories_menu()
                             <span class="badge bg-light text-primary border border-primary-subtle fs-6 px-3 py-1 fw-bold shadow-sm">
                                 <i class="fa fa-hashtag me-1 text-primary" title="Request No."/> <field name="request_number" readonly="1" class="text-primary fw-bold"/>
                             </span>
+                            <field name="status_flag" widget="badge" decoration-warning="status_flag == 'returned'" decoration-danger="status_flag == 'rejected'" invisible="not status_flag" readonly="1" class="fs-6 px-3 py-1 fw-bold"/>
                         </div>
                         <h1><field name="display_name" readonly="1"/></h1>
                     </div>
@@ -4043,7 +4131,7 @@ action = model.action_planning_categories_menu()
                         </group>
                         <group>
                             <field name="currency_id" groups="base.group_multi_currency" invisible="1"/>
-                            <field name="return_reason" invisible="state != 'returned'" readonly="1"/>
+                            <field name="return_reason" string="Return / Rejection Reason" invisible="(not is_returned and not is_rejected and state != 'returned') or not return_reason" readonly="1"/>
                             <field name="active" widget="boolean_toggle" string="Active" readonly="not can_edit_content"/>
                         </group>
                     </group>
@@ -4151,10 +4239,6 @@ action = model.action_planning_categories_menu()
                         <!-- DEPOSIT MOBILIZATION PAGE                -->
                         <!-- ======================================== -->
                         <page string="Deposit Mobilization" name="page_deposit" invisible="not enable_deposit">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'deposit'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'deposit'}"/>
-                            </div>
                             <group>
                                 <group string="Plan Overview">
                                     <field name="deposit_line_count" string="Product Lines"/>
@@ -4240,7 +4324,10 @@ action = model.action_planning_categories_menu()
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                     <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
@@ -4250,10 +4337,6 @@ action = model.action_planning_categories_menu()
                         <!-- CUSTOMER BASE PAGE                      -->
                         <!-- ======================================== -->
                         <page string="Customer Base" name="page_customer_base" invisible="not enable_customer_base">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'customer_base'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'customer_base'}"/>
-                            </div>
                             <group>
                                 <group string="Plan Overview">
                                     <field name="customer_base_line_count" string="Customer Base Lines"/>
@@ -4340,7 +4423,10 @@ action = model.action_planning_categories_menu()
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                     <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
@@ -4350,10 +4436,6 @@ action = model.action_planning_categories_menu()
                         <!-- FX MOBILIZATION PAGE                     -->
                         <!-- ======================================== -->
                         <page string="FX Mobilization" name="page_fx" invisible="not enable_fx">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'fx'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'fx'}"/>
-                            </div>
                             <group>
                                 <group string="Plan Overview">
                                     <field name="fx_line_count" string="FX Source Lines"/>
@@ -4440,7 +4522,10 @@ action = model.action_planning_categories_menu()
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                 </list>
 
                             </field>
@@ -4450,10 +4535,6 @@ action = model.action_planning_categories_menu()
                         <!-- DIGITAL BANKING PAGE                    -->
                         <!-- ======================================== -->
                         <page string="Digital Banking" name="page_digital_banking" invisible="not enable_digital_banking">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'digital_banking'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'digital_banking'}"/>
-                            </div>
                             <group>
                                 <group string="Plan Overview">
                                     <field name="digital_banking_line_count" string="Channel Lines"/>
@@ -4539,7 +4620,10 @@ action = model.action_planning_categories_menu()
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                     <field name="currency_id" column_invisible="1"/>
                                 </list>
 
@@ -4551,10 +4635,6 @@ action = model.action_planning_categories_menu()
                         <!-- LOAN DISBURSEMENT & COLLECTION PAGE      -->
                         <!-- ======================================== -->
                         <page string="Loan Disbursement &amp; Collection" name="page_loan_disbursement" invisible="not enable_loan_disbursement_collection">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'loan_disbursement_collection'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'loan_disbursement_collection'}"/>
-                            </div>
                             <group>
                                 <group string="Plan Overview">
                                     <field name="loan_disbursement_line_count" string="Product Lines"/>
@@ -4613,7 +4693,10 @@ action = model.action_planning_categories_menu()
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                     <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
@@ -4623,10 +4706,6 @@ action = model.action_planning_categories_menu()
                         <!-- LOAN & ADVANCES OUTSTANDING PAGE         -->
                         <!-- ======================================== -->
                         <page string="Loan &amp; Advances Outstanding" name="page_loan_outstanding" invisible="not enable_loan_outstanding">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'loan_outstanding'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'loan_outstanding'}"/>
-                            </div>
                             <group>
                                 <group string="Plan Overview">
                                     <field name="loan_outstanding_line_count" string="Product Lines"/>
@@ -4686,7 +4765,10 @@ action = model.action_planning_categories_menu()
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                     <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
@@ -4696,10 +4778,6 @@ action = model.action_planning_categories_menu()
                         <!-- GENERAL EXPENSE PAGE                    -->
                         <!-- ======================================== -->
                         <page string="General Expense" name="page_expense" invisible="not enable_expense">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'general_expense'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'general_expense'}"/>
-                            </div>
                             <group>
                                 <group string="Plan Overview">
                                     <field name="expense_line_count" string="Expense Account Lines"/>
@@ -4758,7 +4836,10 @@ action = model.action_planning_categories_menu()
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                 </list>
 
                             </field>
@@ -4769,10 +4850,6 @@ action = model.action_planning_categories_menu()
                         <!-- MANPOWER PLANNING PAGE                   -->
                         <!-- ======================================== -->
                         <page string="WorkForce Planning" name="page_manpower" invisible="not enable_manpower">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'manpower'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'manpower'}"/>
-                            </div>
                             <notebook class="o_pbms_notebook o_pbms_sub_notebook">
                                 <!-- ======================================== -->
                                 <!-- 1. MANPOWER REQUEST (CHILD TAB)          -->
@@ -4901,7 +4978,10 @@ action = model.action_planning_categories_menu()
                                             <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                             <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                             <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                            <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                            <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                         </list>
 
                                     </field>
@@ -4988,10 +5068,6 @@ action = model.action_planning_categories_menu()
                         <!-- FIXED ASSET REQUIREMENT PAGE            -->
                         <!-- ======================================== -->
                         <page string="Fixed Asset Requirement" name="page_fixed_asset" invisible="not enable_fixed_asset">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'fixed_asset'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'fixed_asset'}"/>
-                            </div>
                             <group>
                                 <group string="Cost Overview">
                                     <field name="fixed_asset_total_quantity" string="Total Requested Items"/>
@@ -5025,17 +5101,24 @@ action = model.action_planning_categories_menu()
                                     <field name="fa_q2" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QII Total" string="QII" optional="show"/>
                                     <field name="fa_q3" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIII Total" string="QIII" optional="show"/>
                                     <field name="fa_q4" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIV Total" string="QIV" optional="show"/>
-                                    <field name="proposed_plan" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Plan" class="fw-bold text-info" readonly="1" optional="show"/>
-                                    <field name="quantity" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Qty" string="Qty" class="fw-bold text-primary" readonly="not parent.can_edit_fixed_asset" force_save="1"/>
+                                    <field name="proposed_plan" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Quantity" class="fw-bold text-info" readonly="1" optional="show"/>
+                                    <field name="quantity" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Endorser Quantity" string="Endorser Quantity" class="fw-bold text-primary" readonly="not parent.can_edit_fixed_asset" force_save="1"/>
                                     <field name="approved_quantity" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Approved Items" string="Approved Items" class="fw-bold text-success" optional="show" invisible="parent.state != 'approved'"/>
                                     <field name="estimated_unit_price" string="Estimated Unit Price" widget="float" digits="[16, 2]" options="{'no_symbol': True}"/>
+                                    <field name="fa_q1_cost" string="QI Total" sum="QI Total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="1"/>
+                                    <field name="fa_q2_cost" string="QII Total" sum="QII Total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="1"/>
+                                    <field name="fa_q3_cost" string="QIII Total" sum="QIII Total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="1"/>
+                                    <field name="fa_q4_cost" string="QIV Total" sum="QIV Total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="1"/>
                                     <field name="fa_annual_total_cost" string="Estimated Total Price" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Estimated Total Price" class="fw-bold text-primary"/>
                                     <field name="fa_approved_total_cost" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Approved Cost" string="Approved Cost" class="fw-bold text-success" optional="show" invisible="parent.state != 'approved'"/>
                                     <field name="planner_id" widget="many2one_avatar_user" string="Planner" optional="show"/>
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                 </list>
 
                             </field>
@@ -5046,10 +5129,6 @@ action = model.action_planning_categories_menu()
                         <!-- CREDIT PORTFOLIO PAGE (BB-APF-15)        -->
                         <!-- ======================================== -->
                         <page string="Income Plan" name="page_credit_portfolio" invisible="not enable_credit_portfolio">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'credit_portfolio'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'credit_portfolio'}"/>
-                            </div>
                             <field name="credit_portfolio_line_ids" string="Income Plan Lines" context="{'default_line_type': 'credit_portfolio', 'default_plan_id': id}" readonly="not can_edit_content" options="{'create': [('can_add_lines', '=', True)], 'delete': [('can_add_lines', '=', True)]}">
                                 <list editable="bottom">
                                     <field name="line_type" column_invisible="1"/>
@@ -5083,7 +5162,10 @@ action = model.action_planning_categories_menu()
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                     <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
@@ -5093,10 +5175,6 @@ action = model.action_planning_categories_menu()
                         <!-- INITIATIVE BUDGET PAGE                   -->
                         <!-- ======================================== -->
                         <page string="Initiative Budget" name="page_initiative_budget" invisible="not enable_initiative_budget">
-                            <div class="d-flex gap-2 mb-3 align-items-center">
-                                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'initiative_budget'}"/>
-                                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_deputy_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'initiative_budget'}"/>
-                            </div>
                             <field name="initiative_budget_line_ids" string="Initiative Budget Lines" context="{'default_line_type': 'initiative_budget', 'default_plan_id': id}" readonly="not can_edit_content" options="{'create': [('can_add_lines', '=', True)], 'delete': [('can_add_lines', '=', True)]}">
                                 <list editable="bottom">
                                     <field name="line_type" column_invisible="1"/>
@@ -5115,7 +5193,10 @@ action = model.action_planning_categories_menu()
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
                                     <field name="ho_reviewer_id" widget="many2one_avatar_user" string="HO Reviewer" optional="hide"/>
                                     <field name="approver_id" widget="many2one_avatar_user" string="Approver" optional="hide"/>
-                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_is_returned or plan_state == 'info_requested'" decoration-danger="plan_is_rejected or plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                                    <field name="plan_status_flag" widget="badge" string="Flag" decoration-warning="plan_status_flag == 'returned'" decoration-danger="plan_status_flag == 'rejected'" optional="hide" readonly="1"/>
+                                    <field name="plan_is_returned" column_invisible="1"/>
+                                    <field name="plan_is_rejected" column_invisible="1"/>
                                 </list>
                             </field>
                         </page>
@@ -5345,6 +5426,18 @@ action = (records or model.browse(env.context.get('active_ids', [])) or model.br
         <field name="state">code</field>
         <field name="code">
 action = (records or model.browse(env.context.get('active_ids', [])) or model.browse(env.context.get('active_id', []))).action_export_excel()
+        </field>
+    </record>
+
+    <!-- Server Action: Import from Excel for Plan Category Lines (appears in Action ⚙ menu) -->
+    <record id="action_server_import_plan_category_line_excel" model="ir.actions.server">
+        <field name="name">Import from Excel</field>
+        <field name="model_id" ref="model_pbms_plan_category_line"/>
+        <field name="binding_model_id" ref="model_pbms_plan_category_line"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="state">code</field>
+        <field name="code">
+action = (records or model.browse(env.context.get('active_ids', [])) or model.browse(env.context.get('active_id', []))).action_bulk_open_import_wizard()
         </field>
     </record>
 

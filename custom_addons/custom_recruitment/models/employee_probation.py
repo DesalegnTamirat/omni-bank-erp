@@ -306,13 +306,14 @@ class HrEmployeeProbation(models.Model):
             raise UserError(_("Permanent Confirmation Letter can only be sent for completed probations with a Satisfactory outcome."))
 
         # 1. Ensure official reference is generated
-        if not self.permanent_letter_ref:
-            prefix = "BB/TAOD" if self.employee_category == "Managerial" else "BB/POMD"
+        rec_sudo = self.sudo()
+        if not rec_sudo.permanent_letter_ref:
+            prefix = "BB/TAOD" if rec_sudo.employee_category == "Managerial" else "BB/POMD"
             year = fields.Date.today().year
-            seq = self.env['ir.sequence'].next_by_code('hr.employee.probation.permanent.letter')
+            seq = self.env['ir.sequence'].sudo().next_by_code('hr.employee.probation.permanent.letter')
             if not seq:
-                seq = str(self.id).zfill(4)
-            self.permanent_letter_ref = f"{prefix}/{seq}/{year}"
+                seq = str(rec_sudo.id).zfill(4)
+            rec_sudo.permanent_letter_ref = f"{prefix}/{seq}/{year}"
 
         # 2. Resolve recipient email addresses
         emp_sudo = self.employee_id.sudo() if self.employee_id else False
@@ -345,8 +346,8 @@ class HrEmployeeProbation(models.Model):
             return False
 
         # 3. Generate official PDF attachment
-        report_action = self.env.ref('custom_recruitment.action_report_probation_permanent_letter')
-        pdf_content, _dummy = report_action._render_qweb_pdf(report_action.id, res_ids=[self.id])
+        report_action = self.env.ref('custom_recruitment.action_report_probation_permanent_letter').sudo()
+        pdf_content, _dummy = report_action._render_qweb_pdf(report_action.id, res_ids=[rec_sudo.id])
         emp_clean_name = (self.employee_id.name or 'Employee').replace(' ', '_')
         attachment = self.env['ir.attachment'].sudo().create({
             'name': f"Confirmation_of_Permanent_Employment_{emp_clean_name}.pdf",
@@ -366,7 +367,7 @@ class HrEmployeeProbation(models.Model):
         duration = self.get_permanent_letter_duration_days()
         signatory_name = self.get_signatory_name() or 'People Operations & Talent Management Directorate'
         signatory_title = self.get_signatory_title() or 'Director, People Operations & Talent Management Directorate'
-        ref_no = self.permanent_letter_ref or self.name
+        ref_no = rec_sudo.permanent_letter_ref or rec_sudo.name
 
         body_html = f"""
         <div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #222222; line-height: 1.6; max-width: 650px;">
@@ -409,12 +410,12 @@ class HrEmployeeProbation(models.Model):
             _logger.warning("Permanent letter email dispatch warning: %s", mail_ex)
 
         # 6. Update tracking fields and chatter
-        self.write({
+        rec_sudo.write({
             'permanent_letter_sent': True,
             'permanent_letter_sent_date': fields.Datetime.now(),
         })
 
-        self.message_post(
+        rec_sudo.message_post(
             body=_(
                 "Confirmation of Permanent Employment Letter (Ref: <b>%s</b>) emailed to:<br/>"
                 "• Employee: <b>%s</b> (%s)<br/>"
@@ -424,9 +425,9 @@ class HrEmployeeProbation(models.Model):
             attachment_ids=[attachment.id]
         )
 
-        if self.employee_id:
+        if rec_sudo.employee_id:
             try:
-                self.employee_id.message_post(
+                rec_sudo.employee_id.message_post(
                     body=_(
                         "Official Confirmation of Permanent Employment Letter (Ref: <b>%s</b>) issued and dispatched by email to employee and supervisor."
                     ) % ref_no,
@@ -455,15 +456,16 @@ class HrEmployeeProbation(models.Model):
         if self.state != 'completed' or self.outcome != 'satisfactory':
             raise UserError(_("Permanent Employment Confirmation Letter can only be generated for completed probations with a Satisfactory outcome."))
 
-        if not self.permanent_letter_ref:
-            prefix = "BB/TAOD" if self.employee_category == "Managerial" else "BB/POMD"
+        rec_sudo = self.sudo()
+        if not rec_sudo.permanent_letter_ref:
+            prefix = "BB/TAOD" if rec_sudo.employee_category == "Managerial" else "BB/POMD"
             year = fields.Date.today().year
-            seq = self.env['ir.sequence'].next_by_code('hr.employee.probation.permanent.letter')
+            seq = self.env['ir.sequence'].sudo().next_by_code('hr.employee.probation.permanent.letter')
             if not seq:
-                seq = str(self.id).zfill(4)
-            self.permanent_letter_ref = f"{prefix}/{seq}/{year}"
+                seq = str(rec_sudo.id).zfill(4)
+            rec_sudo.permanent_letter_ref = f"{prefix}/{seq}/{year}"
 
-        return self.env.ref('custom_recruitment.action_report_probation_permanent_letter').report_action(self)
+        return self.env.ref('custom_recruitment.action_report_probation_permanent_letter').sudo().report_action(rec_sudo)
 
     def get_barlow_font_faces(self):
         """Provides Barlow Medium font embedding for QWeb PDF printing."""
@@ -606,10 +608,11 @@ class HrEmployeeProbation(models.Model):
                 vals["outcome"] = "unsatisfactory"
             elif vals.get("recommend_permanent") == "yes" and not vals.get("outcome"):
                 vals["outcome"] = "satisfactory"
-        records = super().create(vals_list)
+        records = super(HrEmployeeProbation, self.sudo()).create(vals_list)
         for rec in records:
-            if not rec.criteria_line_ids:
-                rec.action_populate_criteria()
+            rec_sudo = rec.sudo()
+            if not rec_sudo.criteria_line_ids:
+                rec_sudo.action_populate_criteria()
         return records
 
     @api.onchange("recommend_permanent")
@@ -646,17 +649,7 @@ class HrEmployeeProbation(models.Model):
             elif vals.get("outcome") == "pending":
                 vals["recommend_permanent"] = False
 
-        user = self.env.user
-        emp = user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
-        if emp and any(
-            (rec.supervisor_id and rec.supervisor_id.id == emp.id)
-            or (rec.employee_id and rec.employee_id.coach_id and rec.employee_id.coach_id.id == emp.id)
-            or (rec.employee_id and rec.employee_id.parent_id and rec.employee_id.parent_id.id == emp.id)
-            for rec in self
-        ):
-            return super(HrEmployeeProbation, self.sudo()).write(vals)
-
-        return super().write(vals)
+        return super(HrEmployeeProbation, self.sudo()).write(vals)
 
     @api.depends("employee_id")
     def _compute_eligible_employee_ids(self):
@@ -972,6 +965,12 @@ class HrEmployeeProbation(models.Model):
         """Action invoked by menu 'Probation Management'. Automatically ensures all eligible employees
         have probation records and displays them in list view without manual creation."""
         self.sudo()._auto_sync_eligible_probations()
+        empty_criteria_probs = self.sudo().search([
+            ('state', 'not in', ('completed', 'terminated')),
+            ('criteria_line_ids', '=', False),
+        ])
+        if empty_criteria_probs:
+            empty_criteria_probs.action_populate_criteria()
         action = self.env["ir.actions.act_window"]._for_xml_id("custom_recruitment.action_hr_employee_probation")
         today = fields.Date.context_today(self)
         domain = [('probation_end_date', '>=', today), ('state', 'not in', ('completed', 'terminated'))]
@@ -1026,29 +1025,65 @@ class HrEmployeeProbation(models.Model):
 
         return super().web_search_read(*args, **kwargs)
 
+    @api.readonly
+    def web_read(self, specification):
+        res = super().web_read(specification)
+        if 'criteria_line_ids' in specification and res:
+            field_spec = specification['criteria_line_ids']
+            CriteriaLine = self.env['hr.employee.probation.criteria.line'].sudo()
+            for vals in res:
+                if not vals.get('criteria_line_ids') and vals.get('id'):
+                    lines_recs = CriteriaLine.search([('probation_id', '=', vals['id'])], order='id asc')
+                    if lines_recs:
+                        if isinstance(field_spec, dict) and 'fields' in field_spec:
+                            lines_spec = field_spec['fields']
+                            if 'context' in field_spec:
+                                lines_recs = lines_recs.with_context(**field_spec['context'])
+                            vals['criteria_line_ids'] = lines_recs.web_read(lines_spec)
+                        else:
+                            vals['criteria_line_ids'] = lines_recs.ids
+        return res
+
     def action_populate_criteria(self):
         """Populate evaluation criteria from master data (emp.probation.criteria)."""
-        CriteriaMaster = self.env["emp.probation.criteria"]
+        CriteriaMaster = self.env["emp.probation.criteria"].sudo()
+        CriteriaLine = self.env["hr.employee.probation.criteria.line"].sudo()
         all_criteria = CriteriaMaster.search([], order="id asc")
+        added_count = 0
         for rec in self:
-            existing_criteria = rec.criteria_line_ids.mapped("criteria_id")
+            rec_sudo = rec.sudo()
+            existing_lines = CriteriaLine.search([('probation_id', '=', rec.id)])
+            existing_criteria = existing_lines.mapped("criteria_id")
             to_add = all_criteria - existing_criteria
             lines = [(0, 0, {
                 "criteria_id": c.id,
                 "coefficient": c.coefficient or 1,
-                "rating": "3",
             }) for c in to_add]
             if lines:
-                rec.write({"criteria_line_ids": lines})
+                rec_sudo.write({"criteria_line_ids": lines})
+                added_count += len(lines)
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Evaluation Criteria Loaded'),
+                'message': _('%d evaluation criteria line(s) loaded.') % added_count if added_count else _('All evaluation criteria are already loaded.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
 
     def action_start(self):
+        CriteriaLine = self.env["hr.employee.probation.criteria.line"].sudo()
         for rec in self:
             if not rec.probation_start_date:
                 raise ValidationError(_("Please set the Probation Start Date before starting probation."))
-            if not rec.criteria_line_ids:
-                rec.action_populate_criteria()
-            rec.state = "in_progress"
-            rec.message_post(body=_("Probation started for %s.") % rec.employee_id.name)
+            rec_sudo = rec.sudo()
+            if not CriteriaLine.search([('probation_id', '=', rec.id)], limit=1):
+                rec_sudo.action_populate_criteria()
+            rec_sudo.state = "in_progress"
+            rec_sudo.message_post(body=_("Probation started for %s.") % rec_sudo.employee_id.name)
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -1093,8 +1128,9 @@ class HrEmployeeProbation(models.Model):
                 f"<p style='margin-top: 14px;'>Thank you,<br/>{signoff_html}</p>"
             )
             rec._notify_supervisor(body)
-            rec.message_post(body=_("Supervisor notified of upcoming probation end date."))
-            rec.write({
+            rec_sudo = rec.sudo()
+            rec_sudo.message_post(body=_("Supervisor notified of upcoming probation end date."))
+            rec_sudo.write({
                 "notification_sent": True,
                 "notification_date": fields.Datetime.now(),
                 "state": "notified",
@@ -1126,11 +1162,12 @@ class HrEmployeeProbation(models.Model):
     def action_committee_evaluate(self):
         """Committee evaluation voting mechanism."""
         for rec in self:
-            if not rec.delegation_team_ids:
+            rec_sudo = rec.sudo()
+            if not rec_sudo.delegation_team_ids:
                 raise UserError(_("No delegation committee assigned for evaluation."))
             current_user = self.env.user
             found = False
-            for member in rec.delegation_team_ids:
+            for member in rec_sudo.delegation_team_ids:
                 if member.status == "unavailable":
                     if member.alternate_committee_member == current_user:
                         member.approve = True
@@ -1143,12 +1180,12 @@ class HrEmployeeProbation(models.Model):
             if not found:
                 raise UserError(_("You are not assigned as an active or alternate committee member for this probation."))
 
-            all_approved = all(m.approve for m in rec.delegation_team_ids)
+            all_approved = all(m.approve for m in rec_sudo.delegation_team_ids)
             if all_approved:
-                rec.write({"committee_evaluated": True, "state": "evaluated"})
-                rec.message_post(body=_("Committee evaluation complete. All members have approved."))
+                rec_sudo.write({"committee_evaluated": True, "state": "evaluated"})
+                rec_sudo.message_post(body=_("Committee evaluation complete. All members have approved."))
             else:
-                rec.message_post(body=_("Committee vote registered by %s.") % current_user.name)
+                rec_sudo.message_post(body=_("Committee vote registered by %s.") % current_user.name)
 
         return {
             'type': 'ir.actions.client',
@@ -1169,15 +1206,16 @@ class HrEmployeeProbation(models.Model):
                 raise UserError(_("Please specify the number of extension days (e.g. 30 days)."))
             if not rec.extension_reason:
                 raise UserError(_("Please provide a business justification for the probation extension."))
-            rec.write({
+            rec_sudo = rec.sudo()
+            rec_sudo.write({
                 "is_extended": True,
                 "outcome": "extended",
                 "state": "extended",
                 "notification_sent": False,
             })
-            rec.message_post(body=_(
+            rec_sudo.message_post(body=_(
                 "Probation extended by %d days. Reason: %s. New end date: %s"
-            ) % (rec.extension_days, rec.extension_reason, rec.probation_end_date))
+            ) % (rec_sudo.extension_days, rec_sudo.extension_reason, rec_sudo.probation_end_date))
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -1197,7 +1235,8 @@ class HrEmployeeProbation(models.Model):
                 raise UserError(_("Please select an Outcome (Satisfactory or Unsatisfactory)."))
 
             today = fields.Date.context_today(self)
-            rec.write({
+            rec_sudo = rec.sudo()
+            rec_sudo.write({
                 "outcome_date": today,
             })
 
@@ -1215,7 +1254,7 @@ class HrEmployeeProbation(models.Model):
                         rec.employee_id.sudo().write({"employee_type": target_key})
                 rec.sudo().message_post(body=_("Probation completed successfully. Employee confirmed as permanent."))
                 try:
-                    rec.action_send_permanent_letter(raise_if_no_email=False)
+                    rec_sudo.action_send_permanent_letter(raise_if_no_email=False)
                 except Exception as send_err:
                     _logger.warning("Auto-send permanent letter on outcome completion warning: %s", send_err)
 
@@ -1246,17 +1285,15 @@ class HrEmployeeProbationCriteriaLine(models.Model):
     _name = "hr.employee.probation.criteria.line"
     _description = "Employee Probation Criteria Line"
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        return super(HrEmployeeProbationCriteriaLine, self.sudo()).create(vals_list)
+
     def write(self, vals):
-        user = self.env.user
-        emp = user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
-        if emp and any(
-            (rec.probation_id.supervisor_id and rec.probation_id.supervisor_id.id == emp.id)
-            or (rec.probation_id.employee_id and rec.probation_id.employee_id.coach_id and rec.probation_id.employee_id.coach_id.id == emp.id)
-            or (rec.probation_id.employee_id and rec.probation_id.employee_id.parent_id and rec.probation_id.employee_id.parent_id.id == emp.id)
-            for rec in self
-        ):
-            return super(HrEmployeeProbationCriteriaLine, self.sudo()).write(vals)
-        return super().write(vals)
+        return super(HrEmployeeProbationCriteriaLine, self.sudo()).write(vals)
+
+    def unlink(self):
+        return super(HrEmployeeProbationCriteriaLine, self.sudo()).unlink()
 
     probation_id = fields.Many2one("hr.employee.probation", string="Probation", ondelete="cascade", required=True)
     criteria_id = fields.Many2one("emp.probation.criteria", string="Evaluation Criteria", required=True)
@@ -1268,7 +1305,7 @@ class HrEmployeeProbationCriteriaLine(models.Model):
         ("3", "3"),
         ("4", "4"),
         ("5", "5"),
-    ], string="Rating (1-5)", default="3", required=True)
+    ], string="Rating (1-5)")
     coefficient = fields.Integer(string="Coefficient", related="criteria_id.coefficient", store=True, readonly=True)
     score = fields.Integer(string="Score", compute="_compute_score", store=True)
 

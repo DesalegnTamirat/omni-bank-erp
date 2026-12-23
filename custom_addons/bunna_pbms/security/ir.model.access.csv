@@ -42,6 +42,16 @@ access_pbms_consolidation_line_approver,pbms.consolidation.line approver,model_p
 access_pbms_consolidation_line_manager,pbms.consolidation.line manager,model_pbms_consolidation_line,group_pbms_manager,1,1,1,1
 
 access_pbms_excel_import_wizard_user,pbms.excel.import.wizard user,model_pbms_excel_import_wizard,group_pbms_branch_user,1,1,1,1
+access_pbms_excel_import_wizard_reviewer,pbms.excel.import.wizard reviewer,model_pbms_excel_import_wizard,group_pbms_district_reviewer,1,1,1,1
+access_pbms_excel_import_wizard_ho_reviewer,pbms.excel.import.wizard ho reviewer,model_pbms_excel_import_wizard,group_pbms_ho_reviewer,1,1,1,1
+access_pbms_excel_import_wizard_approver,pbms.excel.import.wizard approver,model_pbms_excel_import_wizard,group_pbms_approver,1,1,1,1
+access_pbms_excel_import_wizard_committee,pbms.excel.import.wizard committee,model_pbms_excel_import_wizard,group_pbms_budget_hiring_committee,1,1,1,1
+access_pbms_excel_import_wizard_chief,pbms.excel.import.wizard chief,model_pbms_excel_import_wizard,group_pbms_respective_chief,1,1,1,1
+access_pbms_excel_import_wizard_deputy_chief,pbms.excel.import.wizard deputy chief,model_pbms_excel_import_wizard,group_pbms_deputy_chief,1,1,1,1
+access_pbms_excel_import_wizard_ceo,pbms.excel.import.wizard ceo,model_pbms_excel_import_wizard,group_pbms_ceo,1,1,1,1
+access_pbms_excel_import_wizard_solutions,pbms.excel.import.wizard solutions,model_pbms_excel_import_wizard,group_pbms_people_solutions,1,1,1,1
+access_pbms_excel_import_wizard_cpco,pbms.excel.import.wizard cpco,model_pbms_excel_import_wizard,group_pbms_cpco,1,1,1,1
+access_pbms_excel_import_wizard_operations,pbms.excel.import.wizard operations,model_pbms_excel_import_wizard,group_pbms_people_operations,1,1,1,1
 access_pbms_excel_import_wizard_manager,pbms.excel.import.wizard manager,model_pbms_excel_import_wizard,group_pbms_manager,1,1,1,1
 access_pbms_planning_config_user,pbms.planning.config user,model_pbms_planning_config,group_pbms_branch_user,1,0,0,0
 access_pbms_planning_config_manager,pbms.planning.config manager,model_pbms_planning_config,group_pbms_manager,1,1,1,1

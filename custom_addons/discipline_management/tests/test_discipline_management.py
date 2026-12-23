@@ -366,3 +366,81 @@ class TestDisciplineManagement(TransactionCase):
             action_type='transfer', is_forced=True
         )
         self.assertTrue(forced_eligible)
+
+    def test_08_revocation_and_stale_suspension_cleanup(self):
+        case = self.env['discipline.case'].create({
+            'employee_id': self.emp_non_mgr.id,
+            'offense_id': self.offense.id,
+            'incident_date': date.today(),
+            'description': 'Case with active suspension later revoked.',
+        })
+        suspension = self.env['discipline.suspension'].create({
+            'case_id': case.id,
+            'employee_id': self.emp_non_mgr.id,
+            'suspension_type': 'without_pay',
+            'start_date': date.today(),
+            'end_date': date.today() + timedelta(days=5),
+            'reason': 'Precautionary suspension.',
+        })
+        suspension.with_user(self.user_pomd).action_activate_suspension()
+        self.assertTrue(self.emp_non_mgr.is_suspended)
+
+        wiz = self.env['discipline.revocation.wizard'].with_user(self.user_cpco).create({
+            'case_id': case.id,
+            'revocation_reason': 'Case initiated in error.',
+            'approval_notes': 'Approved by CPCO.',
+        })
+        wiz.action_confirm_revocation()
+        self.assertEqual(case.state, 'revoked')
+        self.assertEqual(suspension.state, 'revoked')
+        self.assertFalse(self.emp_non_mgr.is_suspended)
+        self.assertFalse(self.emp_non_mgr.suspension_type)
+        self.assertTrue(self.user_emp_non_mgr.active)
+
+        # Simulate stale is_suspended=True with no active/extended suspension
+        self.emp_non_mgr.sudo().write({'is_suspended': True, 'suspension_type': 'without_pay'})
+        self.env['discipline.suspension']._cleanup_stale_suspended_employees()
+        self.assertFalse(self.emp_non_mgr.is_suspended)
+        self.assertFalse(self.emp_non_mgr.suspension_type)
+
+    def test_09_appeal_window_respects_working_days_and_leave(self):
+        self.env['ir.config_parameter'].sudo().set_param('discipline_management.appeal_window_days', '1')
+        leave_type = self.env['hr.leave.type'].search([], limit=1)
+        if leave_type:
+            self.env['hr.leave'].sudo().create({
+                'name': 'Appeal Test Leave',
+                'employee_id': self.emp_non_mgr.id,
+                'holiday_status_id': leave_type.id,
+                'request_date_from': date(2026, 12, 18),
+                'request_date_to': date(2026, 12, 18),
+                'state': 'validate',
+            })
+        case = self.env['discipline.case'].sudo().create({
+            'employee_id': self.emp_non_mgr.id,
+            'offense_id': self.offense.id,
+            'incident_date': date(2026, 12, 16),
+            'description': 'Appeal window test case.',
+            'state': 'enforced',
+            'final_decision_date': date(2026, 12, 17),
+        })
+        case._compute_appeal_deadline()
+        expected_dl = date(2026, 12, 21) if leave_type else date(2026, 12, 18)
+        self.assertEqual(case.appeal_deadline, expected_dl)
+
+        # Saving draft appeal on expected_dl must succeed and preserve deadline until submitted
+        appeal = self.env['discipline.appeal'].sudo().create({
+            'case_id': case.id,
+            'appeal_level': 'first',
+            'submission_date': expected_dl,
+            'appeal_grounds': 'Timely appeal within extended window.',
+        })
+        self.assertEqual(appeal.case_id.id, case.id)
+
+        # Submitting after expected_dl must raise ValidationError
+        with self.assertRaises(ValidationError):
+            self.env['discipline.appeal'].sudo().create({
+                'case_id': case.id,
+                'appeal_level': 'first',
+                'submission_date': expected_dl + timedelta(days=1),
+                'appeal_grounds': 'Late appeal.',
+            })

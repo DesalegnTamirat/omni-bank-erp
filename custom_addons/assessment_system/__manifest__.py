@@ -33,7 +33,7 @@ Comprehensive, enterprise-grade candidate assessment platform for Bunna Bank:
    - Transfer scoring matrix (PMS + Application Date + Experience + Location Service + Recommendation).
    - Integration with Recruitment Transfer Ranking Algorithm.
     """,
-    'version': '19.0.2.0.0',
+    'version': '19.0.2.0.1',
     'category': 'Human Resources',
     'author': 'Natnael ',
     'license': 'LGPL-3',

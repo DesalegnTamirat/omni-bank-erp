@@ -55,23 +55,39 @@ class HrEmployeePrivate(models.Model):
     def _get_attendance_config_params(self):
         """ Cached dictionary of attendance regulation parameters to avoid DB reads on hot paths. """
         params = self.env['ir.config_parameter'].sudo()
-        checkin_grace = float(params.get_param('hr_attendance.checkin_grace_period', params.get_param('hr_attendance.grace_time', 0.25)))
+
+        def _f(key, default):
+            val = params.get_param(key)
+            if val in (False, None, ''):
+                return default
+            try:
+                return float(val)
+            except (ValueError, TypeError):
+                return default
+
+        def _b(key, default):
+            val = params.get_param(key)
+            if val in (False, None, ''):
+                return default
+            return str(val).lower() in ('true', '1', 'yes')
+
+        checkin_grace = _f('hr_attendance.checkin_grace_period', _f('hr_attendance.grace_time', 0.0))
         return {
-            'morning_time': float(params.get_param('hr_attendance.morning_time', 8.0)),
-            'exit_time': float(params.get_param('hr_attendance.exit_time', 17.0)),
-            'enable_saturday_halfday': params.get_param('hr_attendance.enable_saturday_halfday', 'True').lower() in ('true', '1'),
-            'saturday_halfday_district': params.get_param('hr_attendance.saturday_halfday_district', 'True').lower() in ('true', '1'),
-            'saturday_exit_time': float(params.get_param('hr_attendance.saturday_exit_time', 12.0)),
-            'enable_lunch_break': params.get_param('hr_attendance.enable_lunch_break', 'False').lower() in ('true', '1'),
-            'lunch_out_time': float(params.get_param('hr_attendance.lunch_out_time', 12.0)),
-            'lunch_duration': float(params.get_param('hr_attendance.lunch_duration', 1.0)),
+            'morning_time': _f('hr_attendance.morning_time', 8.0),
+            'exit_time': _f('hr_attendance.exit_time', 17.0),
+            'enable_saturday_halfday': _b('hr_attendance.enable_saturday_halfday', True),
+            'saturday_halfday_district': _b('hr_attendance.saturday_halfday_district', True),
+            'saturday_exit_time': _f('hr_attendance.saturday_exit_time', 12.0),
+            'enable_lunch_break': _b('hr_attendance.enable_lunch_break', True),
+            'lunch_out_time': _f('hr_attendance.lunch_out_time', 12.0),
+            'lunch_duration': _f('hr_attendance.lunch_duration', 1.0),
             'grace_time': checkin_grace,
             'checkin_grace_period': checkin_grace,
-            'dead_time': float(params.get_param('hr_attendance.dead_time', 0.333333)),
-            'min_work_hour': float(params.get_param('hr_attendance.min_work_hour', 4.0)),
-            'enable_checkin_gate': params.get_param('hr_attendance.enable_checkin_gate', 'False').lower() in ('true', '1'),
-            'enable_checkin_restriction': params.get_param('hr_attendance.enable_checkin_restriction', 'True').lower() in ('true', '1'),
-            'enable_checkout_restriction': params.get_param('hr_attendance.enable_checkout_restriction', 'True').lower() in ('true', '1'),
+            'dead_time': _f('hr_attendance.dead_time', 0.0),
+            'min_work_hour': _f('hr_attendance.min_work_hour', 4.0),
+            'enable_checkin_gate': _b('hr_attendance.enable_checkin_gate', False),
+            'enable_checkin_restriction': _b('hr_attendance.enable_checkin_restriction', False),
+            'enable_checkout_restriction': _b('hr_attendance.enable_checkout_restriction', True),
         }
 
     # ============================================================
@@ -1256,7 +1272,7 @@ class HrEmployeePrivate(models.Model):
         pre_defined_lateness_hours = 0.0
         
         enable_checkin_restriction = self.env['ir.config_parameter'].sudo().get_param(
-            'hr_attendance.enable_checkin_restriction', 'True').lower() in ('true', '1')
+            'hr_attendance.enable_checkin_restriction', 'False').lower() in ('true', '1')
         enable_checkin_grace = self.env['ir.config_parameter'].sudo().get_param('hr_attendance.enable_checkin_grace', 'True').lower() in ('true', '1')
         checkin_grace_period = self._get_param_float('hr_attendance.checkin_grace_period', 0.25)
 
@@ -1410,7 +1426,21 @@ class HrEmployeePrivate(models.Model):
             raise UserError(_("Attendance cannot be recorded.\n\nEmployee %s is inactive or archived.") % self.name)
 
         if hasattr(self, 'is_suspended') and self.is_suspended:
-            raise UserError(_("Attendance cannot be recorded.\n\nEmployee %s is currently under active disciplinary suspension.") % self.name)
+            has_active_suspension = True
+            if 'discipline.suspension' in self.env:
+                active_susps = self.env['discipline.suspension'].sudo().search([
+                    ('employee_id', '=', self.id),
+                    ('state', 'in', ('active', 'extended')),
+                ]).filtered(lambda s: not s.case_id or s.case_id.state not in ('revoked', 'closed'))
+                has_active_suspension = bool(active_susps)
+                if not has_active_suspension:
+                    self.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False).write({
+                        'is_suspended': False,
+                        'suspension_type': False,
+                    })
+                    _logger.info("Auto-cleared stale is_suspended flag during attendance action for employee %s (ID %s).", self.name, self.id)
+            if has_active_suspension:
+                raise UserError(_("Attendance cannot be recorded.\n\nEmployee %s is currently under active disciplinary suspension.") % self.name)
 
         if hasattr(self, 'state') and self.state in ('terminated', 'resigned', 'cancel', 'draft', 'refuse'):
             raise UserError(_("Attendance cannot be recorded.\n\nEmployee %s does not have an active employment status (Current status: %s).") % (self.name, self.state))
@@ -1428,7 +1458,7 @@ class HrEmployeePrivate(models.Model):
         ], limit=1)
 
         enable_checkin_restriction = self.env['ir.config_parameter'].sudo().get_param(
-            'hr_attendance.enable_checkin_restriction', 'True').lower() in ('true', '1')
+            'hr_attendance.enable_checkin_restriction', 'False').lower() in ('true', '1')
         enable_checkout_restriction = self.env['ir.config_parameter'].sudo().get_param(
             'hr_attendance.enable_checkout_restriction', 'True').lower() in ('true', '1')
         checkin_buffer = self._get_param_float('hr_attendance.checkin_buffer', 0.50)

@@ -50,45 +50,45 @@
     <record id="group_pbms_budget_hiring_committee" model="res.groups">
         <field name="name"> Budget Hiring Committee</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
-        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))] + [(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">Reviews, edits, and approves requested manpower targets before HR sourcing and fulfillment planning.</field>
     </record>
     <record id="group_pbms_respective_chief" model="res.groups">
         <field name="name">Chief</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
-        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))] + [(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">Respective Chief: reviews district and department annual workforce plans, approves and escalates, reduces headcount, or rejects.</field>
     </record>
     <record id="group_pbms_deputy_chief" model="res.groups">
         <field name="name">Deputy Chief</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
-        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))] + [(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">Deputy Chief: reviews and endorses subordinate plans through the configured PBMS workflow.</field>
     </record>
     <record id="group_pbms_ceo" model="res.groups">
         <field name="name">Chief Executive Officer</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
-        <field name="implied_ids" eval="[(4, ref('group_pbms_respective_chief')), (4, ref('base.group_user'))]"/>
+        <field name="implied_ids" eval="[(4, ref('group_pbms_respective_chief')), (4, ref('base.group_user'))] + [(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">Executive authority: reviews and grants final executive approval for external vacancy workforce fulfillment and performs Respective Chief reviews.</field>
     </record>
     <record id="group_pbms_people_solutions" model="res.groups">
         <field name="name">People Solutions Directorate</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
-        <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('base.group_user'))]"/>
+        <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('base.group_user'))] + [(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">People Solutions Directorate: sets submission window, reviews exceptional and annual workforce plans, escalates to CPCO.</field>
     </record>
 
     <record id="group_pbms_cpco" model="res.groups">
         <field name="name">Chief of People &amp; Culture Office</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
-        <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('base.group_user'))]"/>
+        <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('base.group_user'))] + [(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">CPCO: prepares memos, submits to CEO / Board, records decisions in the system.</field>
     </record>
 
     <record id="group_pbms_people_operations" model="res.groups">
         <field name="name">People Operations &amp; Management Directorate</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
-        <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('base.group_user'))]"/>
+        <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('base.group_user'))] + [(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">People Operations &amp; Management: receives auto-initiated vacancy requests and takes recruitment action.</field>
     </record>
 
@@ -134,9 +134,11 @@
         <field name="model_id" ref="model_pbms_planning_category"/>
         <field name="domain_force">
             ['|',
-                '&amp;',
-                    ('org_unit_id', 'in', user._pbms_operating_unit_ids()),
-                    ('org_unit_type', '=', 'head_office'),
+                ('ho_reviewer_id', '=', user.id),
+                '|',
+                    '&amp;',
+                        ('org_unit_id', 'in', user._pbms_operating_unit_ids()),
+                        ('org_unit_type', '=', 'head_office'),
                 '&amp;',
                     ('category', 'in', user._pbms_ho_review_categories()),
                     '&amp;',
@@ -147,25 +149,25 @@
                         ('is_consolidated_ho_plan', '=', True),
                         '&amp;',
                             ('category', '=', 'manpower'),
-                            ('state', 'in', ('district_endorsed', 'ho_endorse', 'cpco_endorse', 'approved')),
+                            ('state', 'in', ('district_endorsed', 'ho_endorse', 'cpco_endorse', 'approved', 'info_requested', 'returned', 'rejected', 'rejection_recommended')),
                         '&amp;',
                             ('org_unit_type', '=', 'head_office'),
-                            ('state', 'in', ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'committee_review', 'board_ceo_approval', 'ho_endorse', 'cpco_endorse', 'approved', 'info_requested', 'returned')),
+                            ('state', 'in', ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'committee_review', 'board_ceo_approval', 'ho_endorse', 'cpco_endorse', 'approved', 'info_requested', 'returned', 'rejected', 'rejection_recommended')),
                         '&amp;',
                             '&amp;',
                                 ('is_consolidated_district_plan', '=', True),
                                 ('category', 'in', ('deposit', 'customer_base', 'fx', 'digital_banking')),
-                            ('state', 'in', ('district_endorsed', 'ho_reviewed', 'approved')),
+                            ('state', 'in', ('district_endorsed', 'ho_reviewed', 'approved', 'info_requested', 'returned', 'rejected', 'rejection_recommended')),
                         '&amp;',
                             '&amp;',
                                 ('category', 'in', ('general_expense', 'fixed_asset', 'credit_portfolio', 'initiative_budget', 'loan_disbursement_collection', 'loan_outstanding')),
                                 ('org_unit_type', 'not in', ('head_office',)),
-                            ('state', 'in', ('district_approved', 'district_endorsed', 'committee_review', 'board_ceo_approval', 'ho_reviewed', 'approved')),
+                            ('state', 'in', ('district_approved', 'district_endorsed', 'committee_review', 'board_ceo_approval', 'ho_reviewed', 'approved', 'info_requested', 'returned', 'rejected', 'rejection_recommended')),
                         '&amp;',
                             '&amp;',
                                 ('category', 'in', ('general_expense', 'fixed_asset', 'credit_portfolio', 'initiative_budget', 'loan_disbursement_collection', 'loan_outstanding')),
                                 ('org_unit_type', '=', 'head_office'),
-                            ('state', 'in', ('submitted', 'district_endorsed', 'ho_reviewed', 'committee_review', 'board_ceo_approval', 'ho_endorse', 'cpco_endorse', 'approved', 'info_requested', 'returned'))]
+                            ('state', 'in', ('submitted', 'district_endorsed', 'ho_reviewed', 'committee_review', 'board_ceo_approval', 'ho_endorse', 'cpco_endorse', 'approved', 'info_requested', 'returned', 'rejected', 'rejection_recommended'))]
         </field>
         <field name="groups" eval="[(4, ref('group_pbms_ho_reviewer'))]"/>
     </record>
@@ -194,7 +196,7 @@
     <record id="rule_plan_committee" model="ir.rule">
         <field name="name">PBMS Plan: Review Committee (Manpower, Fixed Asset, Initiative Budget)</field>
         <field name="model_id" ref="model_pbms_planning_category"/>
-        <field name="domain_force">['|', ('create_uid', '=', user.id), '&amp;', ('category', 'in', ('manpower', 'fixed_asset', 'initiative_budget')), ('state', 'in', ('committee_review', 'board_ceo_approval', 'ceo_approval', 'ho_endorse', 'cpco_endorse', 'approved', 'rejected'))]</field>
+        <field name="domain_force">['|', ('create_uid', '=', user.id), '&amp;', ('category', 'in', ('manpower', 'fixed_asset', 'initiative_budget')), ('state', 'in', ('committee_review', 'board_ceo_approval', 'ceo_approval', 'ho_endorse', 'cpco_endorse', 'approved', 'rejected', 'returned', 'info_requested', 'rejection_recommended'))]</field>
         <field name="groups" eval="[(4, ref('group_pbms_budget_hiring_committee'))]"/>
     </record>
     <record id="rule_plan_ceo" model="ir.rule">
@@ -391,9 +393,11 @@
         <field name="model_id" ref="model_pbms_plan_category_line"/>
         <field name="domain_force">
             ['|',
-                '&amp;',
-                    ('org_unit_id', 'in', user._pbms_operating_unit_ids()),
-                    ('org_unit_type', '=', 'head_office'),
+                ('plan_id.ho_reviewer_id', '=', user.id),
+                '|',
+                    '&amp;',
+                        ('org_unit_id', 'in', user._pbms_operating_unit_ids()),
+                        ('org_unit_type', '=', 'head_office'),
                 '&amp;',
                     ('line_type', 'in', user._pbms_ho_review_categories()),
                     '&amp;',
@@ -404,20 +408,20 @@
                         ('plan_id.is_consolidated_ho_plan', '=', True),
                         '&amp;',
                             ('line_type', '=', 'manpower'),
-                            ('plan_state', 'in', ('district_endorsed', 'ho_endorse', 'cpco_endorse', 'approved')),
+                            ('plan_state', 'in', ('district_endorsed', 'ho_endorse', 'cpco_endorse', 'approved', 'info_requested', 'returned', 'rejected', 'rejection_recommended')),
                         '&amp;',
                             ('org_unit_type', '=', 'head_office'),
-                            ('plan_state', 'in', ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'committee_review', 'board_ceo_approval', 'ho_endorse', 'cpco_endorse', 'approved', 'info_requested', 'returned')),
+                            ('plan_state', 'in', ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'committee_review', 'board_ceo_approval', 'ho_endorse', 'cpco_endorse', 'approved', 'info_requested', 'returned', 'rejected', 'rejection_recommended')),
                         '&amp;',
                             '&amp;',
                                 ('plan_id.is_consolidated_district_plan', '=', True),
                                 ('line_type', 'in', ('deposit', 'customer_base', 'fx', 'digital_banking')),
-                            ('plan_state', 'in', ('district_endorsed', 'ho_reviewed', 'approved')),
+                            ('plan_state', 'in', ('district_endorsed', 'ho_reviewed', 'approved', 'info_requested', 'returned', 'rejected', 'rejection_recommended')),
                         '&amp;',
                             '&amp;',
                                 ('line_type', 'in', ('general_expense', 'fixed_asset', 'credit_portfolio', 'initiative_budget', 'loan_disbursement_collection', 'loan_outstanding')),
                                 ('org_unit_type', 'not in', ('head_office',)),
-                            ('plan_state', 'in', ('district_approved', 'district_endorsed', 'committee_review', 'board_ceo_approval', 'ho_reviewed', 'approved'))]
+                            ('plan_state', 'in', ('district_approved', 'district_endorsed', 'committee_review', 'board_ceo_approval', 'ho_reviewed', 'approved', 'info_requested', 'returned', 'rejected', 'rejection_recommended'))]
         </field>
         <field name="groups" eval="[(4, ref('group_pbms_ho_reviewer'))]"/>
     </record>

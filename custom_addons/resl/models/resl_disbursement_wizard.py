@@ -10,6 +10,7 @@ ACCOUNT_NUMBER_LENGTH = 13
 
 
 _CBS_CLIENT = 'resl.cbs.client'
+_RESL_LOAN = 'resl.loan'
 _MONEY = '{:,.2f}'
 
 
@@ -18,7 +19,7 @@ class ReslDisbursementWizard(models.TransientModel):
     _description = 'Core Banking Disbursement — Account Confirmation'
 
     loan_id = fields.Many2one(
-        'resl.loan',
+        _RESL_LOAN,
         string='Loan',
         required=True,
         readonly=True,
@@ -47,6 +48,10 @@ class ReslDisbursementWizard(models.TransientModel):
         help="Core Banking account number stored on the employee's HR version (od_account).",
     )
     has_account = fields.Boolean(compute='_compute_od_account')
+    # The account in hr_version when Core Banking says it is closed: it is NOT
+    # used for disbursement; "Create Account" opens a new one and replaces it.
+    closed_od_account = fields.Char(compute='_compute_od_account')
+    closed_od_date = fields.Date(compute='_compute_od_account')
 
     # ── Helpers ───────────────────────────────────────────────────────────
 
@@ -83,12 +88,31 @@ class ReslDisbursementWizard(models.TransientModel):
         row = self.env.cr.fetchone()
         return (row[0] or '').strip() or False if row else False
 
+    @api.model
+    def _closed_od_info(self, loan, account):
+        """Closing date of `account` when it is closed in Core Banking, else
+        False. A request already marked "OD account closed" answers without
+        calling the API; Core Banking being unreachable counts as "not closed"."""
+        employee = loan.employee_id.sudo()
+        loan_model = self.env[_RESL_LOAN].sudo()
+        flagged = loan_model.with_context(active_test=False).search([
+            ('employee_id', '=', employee.id),
+            ('bank_account_number', '=', account),
+            ('od_account_closed', '=', True),
+        ], limit=1)
+        if flagged:
+            return flagged.od_account_closed_date or fields.Date.today()
+        return loan_model._closed_od_date(employee, account)
+
     @api.depends('loan_id')
     def _compute_od_account(self):
         for wiz in self:
             account = wiz._read_od_account(wiz.loan_id) if wiz.loan_id else False
-            wiz.od_account = account or False
-            wiz.has_account = bool(account)
+            closed_on = wiz._closed_od_info(wiz.loan_id, account) if account else False
+            wiz.closed_od_account = account if closed_on else False
+            wiz.closed_od_date = closed_on or False
+            wiz.od_account = False if closed_on else (account or False)
+            wiz.has_account = bool(wiz.od_account)
 
     @api.model
     def default_get(self, fields_list):
@@ -118,8 +142,13 @@ class ReslDisbursementWizard(models.TransientModel):
         if not loan._user_can_disburse(self.env.user):
             raise UserError(_("You are not the designated disbursement officer for this loan."))
         loan._agr_check_viewed('disburse')
-        if self._read_od_account(loan):
+        existing = self._read_od_account(loan)
+        # A closed OD account does not count: a new one is opened and replaces it.
+        old_closed = existing if existing and self._closed_od_info(loan, existing) else False
+        if existing and not old_closed:
             raise UserError(_("This employee already has an account."))
+        # Requests made with the closed account are archived first.
+        self.env[_RESL_LOAN]._sync_closed_od_account(loan.employee_id)
 
         account_number, created = self._call_account_opening_api(loan)
         account_number = (account_number or '').strip()
@@ -129,7 +158,14 @@ class ReslDisbursementWizard(models.TransientModel):
         version = self._get_employee_version(loan)
         if not version or 'od_account' not in version._fields:
             raise UserError(_("Cannot save the account: the employee has no HR version with an od_account field."))
+        # The new account replaces the old (closed) one in hr_version.od_account:
+        # it is the account the loan is disbursed to.
         version.sudo().write({'od_account': account_number})
+        if old_closed:
+            loan.sudo().message_post(body=_(
+                "OD account %(old)s is closed in Core Banking; it was replaced by %(new)s "
+                "in the employee's HR record."
+            ) % {'old': old_closed, 'new': account_number})
         # New account: the opening call already set the sanction limit, so the
         # extend call is skipped at confirmation. Linked existing account: its
         # limit was not touched, so extend-od-limit is still required.
@@ -141,7 +177,7 @@ class ReslDisbursementWizard(models.TransientModel):
         ) % {'acc': account_number, 'emp': loan.employee_id.name, 'user': self.env.user.name,
              'limit': _MONEY.format(self.env[_CBS_CLIENT].sudo()._new_sanction_limit(loan)[0]) if created else ''})
 
-        self.invalidate_recordset(['od_account', 'has_account'])
+        self.invalidate_recordset(['od_account', 'has_account', 'closed_od_account', 'closed_od_date'])
         # Re-open the same wizard record so the view refreshes.
         return {
             'type': 'ir.actions.act_window',
@@ -177,6 +213,12 @@ class ReslDisbursementWizard(models.TransientModel):
             raise ValidationError(_(
                 'This employee has no bank account yet. Please create one first.'
             ))
+        closed_on = self._closed_od_info(loan, account_number)
+        if closed_on:
+            raise ValidationError(_(
+                "The employee's account %(acc)s was closed on %(date)s in Core Banking. "
+                "Please create a new account first."
+            ) % {'acc': account_number, 'date': closed_on})
         if not re.fullmatch(r'\d{%d}' % ACCOUNT_NUMBER_LENGTH, account_number):
             raise ValidationError(
                 _('The Core Banking account number must be exactly %s digits.')

@@ -1605,14 +1605,13 @@ class EdsEnrollment(models.Model):
                     'notification_key': 'eds.enrollment.declined:%s' % row.id,
                 })
 
-            # 3. Supervisor / Officer alerts for accepted invitations (attendance notice)
+            # 3. Supervisor alerts for accepted invitations (attendance notice)
             accepted_domain = [
                 ('state', '=', 'enrolled'),
                 ('response_date', '!=', False),
                 ('session_id.date_end', '>=', now),
+                ('employee_id', 'in', team_ids),
             ]
-            if not is_officer:
-                accepted_domain.append(('employee_id', 'in', team_ids))
 
             accepted_enrollments = self.sudo().search(
                 accepted_domain, order='response_date desc, id desc', limit=15)

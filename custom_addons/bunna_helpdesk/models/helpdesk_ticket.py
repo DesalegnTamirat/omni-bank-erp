@@ -1947,7 +1947,11 @@ class HelpdeskTicket(models.Model):
 
     def _onchange_contact_center_agent_id(self):
 
-        """Only auto-assign user if user_id is unset and CC agent belongs to ticket's division."""
+        """Only auto-assign user on existing non-New tickets when user_id is unset and CC agent is in division."""
+
+        if not self._origin or self._is_new_stage(self.stage_id):
+
+            return
 
         cc_agent = self.sudo().contact_center_agent_id
 
@@ -8841,10 +8845,6 @@ class HelpdeskTicket(models.Model):
 
             )
 
-            if is_frontline and not (is_api_ticket and (vals.get("user_id") or cc_emp_user)):
-
-                vals["user_id"] = False
-
             web_channel = self.env.ref("bunna_helpdesk.helpdesk_ticket_channel_web", raise_if_not_found=False)
 
             is_portal_ticket = bool(
@@ -8852,6 +8852,19 @@ class HelpdeskTicket(models.Model):
                 or vals.get("channel_type") == "web_portal"
                 or (web_channel and vals.get("channel_id") == web_channel.id)
             )
+
+            is_manual_create = bool(
+                not is_api_ticket
+                and not is_portal_ticket
+                and not self.env.context.get("install_mode")
+                and not self.env.context.get("fetchmail_cron_running")
+            )
+
+            if is_manual_create or (is_frontline and not (is_api_ticket and (vals.get("user_id") or cc_emp_user))):
+
+                vals["user_id"] = False
+                if is_manual_create:
+                    vals.pop("assigned_date", None)
 
             if is_portal_ticket:
                 if not vals.get("channel_type"):
@@ -8904,6 +8917,11 @@ class HelpdeskTicket(models.Model):
                         # Contact Center Front Line user with ticket access right.
 
                         next_user = team._get_next_third_party_api_user()
+
+                    elif is_manual_create:
+
+                        # Manual tickets remain unassigned in New stage until escalated
+                        next_user = False
 
                     elif team.assignment_method != "manual":
 

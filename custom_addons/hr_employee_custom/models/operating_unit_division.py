@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
+import logging
 from odoo import fields, models, tools
+
+_logger = logging.getLogger(__name__)
 
 
 class OperatingUnitDivision(models.Model):
@@ -33,15 +36,29 @@ class OperatingUnitDivision(models.Model):
     )
 
     def init(self):
-        self._ensure_division_view()
+        self._ensure_division_view(only_if_missing=False)
 
     def _register_hook(self):
         res = super()._register_hook()
-        self._ensure_division_view()
+        self._ensure_division_view(only_if_missing=True)
         return res
 
-    def _ensure_division_view(self):
+    def _ensure_division_view(self, only_if_missing=False):
         cr = self.env.cr
+        if only_if_missing:
+            cr.execute("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = current_schema()
+                      AND c.relname = %s
+                      AND c.relkind = 'v'
+                )
+            """, (self._table,))
+            if cr.fetchone()[0]:
+                return
+
         cr.execute("""
             SELECT
                 to_regclass('operating_unit') IS NOT NULL
@@ -62,8 +79,8 @@ class OperatingUnitDivision(models.Model):
         """)
         if not cr.fetchone()[0]:
             return
-        tools.drop_view_if_exists(cr, self._table)
-        cr.execute("""
+
+        view_sql = """
             CREATE OR REPLACE VIEW operating_unit_division AS (
                 WITH employee_unit AS (
                     SELECT
@@ -143,4 +160,20 @@ class OperatingUnitDivision(models.Model):
                   ON sa.operating_unit_id = ca.operating_unit_id
                  AND sa.job_position_id = ca.job_position_id
             )
-        """)
+        """
+        try:
+            with cr.savepoint(flush=False):
+                cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('hr_emp_custom_ou_division_view'))")
+                if not cr.fetchone()[0]:
+                    return
+                try:
+                    with cr.savepoint(flush=False):
+                        cr.execute(view_sql)
+                        return
+                except Exception as exc:
+                    if "lock timeout" in str(exc).lower():
+                        raise
+                    tools.drop_view_if_exists(cr, self._table)
+                    cr.execute(view_sql)
+        except Exception as exc:
+            _logger.warning("Skipped recreating view %s due to lock/concurrency: %s", self._table, exc)

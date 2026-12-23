@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import timedelta
 from dateutil.relativedelta import relativedelta
+from .hr_resignation import _APPROVED_RESIGNATION_STATES
 
 _logger = logging.getLogger(__name__)
 
@@ -5191,7 +5192,7 @@ class HrResignationSettlement(models.Model):
                 b_res = Resignation.sudo().search([
                     ('employee_id', '=', b_emp.id),
                     ('deleted_date', '=', False),
-                    ('state', 'in', ('settled', 'completed')),
+                    ('state', 'in', _APPROVED_RESIGNATION_STATES),
                 ], order='id desc', limit=1)
                 if b_res and b_res.settlement_id:
                     bs = b_res.settlement_id.sudo()

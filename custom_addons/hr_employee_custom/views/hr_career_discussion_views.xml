@@ -150,9 +150,10 @@
                         <field name="allowed_employee_ids" invisible="1"/>
 
                         <!-- Status Ribbons -->
-                        <widget name="web_ribbon" title="Pending Acknowledgment" bg_color="text-bg-info" invisible="state != 'waiting_employee'"/>
-                        <widget name="web_ribbon" title="Clarification Requested" bg_color="text-bg-warning" invisible="state != 'disagreed'"/>
-                        <widget name="web_ribbon" title="Acknowledged &amp; Confirmed" bg_color="text-bg-success" invisible="state != 'confirmed'"/>
+                        <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                        <widget name="web_ribbon" title="Pending Acknowledgment" bg_color="text-bg-info" invisible="state != 'waiting_employee' or not active"/>
+                        <widget name="web_ribbon" title="Clarification Requested" bg_color="text-bg-warning" invisible="state != 'disagreed' or not active"/>
+                        <widget name="web_ribbon" title="Acknowledged &amp; Confirmed" bg_color="text-bg-success" invisible="state != 'confirmed' or not active"/>
 
                         <!-- Employee Clarification / Disagreement Banner -->
                         <div class="alert alert-warning mb-3" role="alert" invisible="state != 'disagreed'">

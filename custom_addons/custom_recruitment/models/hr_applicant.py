@@ -1217,15 +1217,56 @@ class HrApplicantCustom(models.Model):
                         "Please update the 'Pre-Employment Verification & Clearance' section on this application before proceeding."
                     ) % (rec.partner_name or 'this applicant', "\n".join(missing_checks)))
 
+    def _resolve_offer_letter(self):
+        """Return the accepted (or active) Offer Letter for this applicant, if any."""
+        self.ensure_one()
+        if 'recruitment.offer.letter' not in self.env:
+            return False
+        Offer = self.env['recruitment.offer.letter'].sudo()
+        or_parts = [
+            ('applicant_id', '=', self.id),
+            ('ext_candidate_id.applicant_name', '=', self.id),
+        ]
+        email = (self.email_from or '').strip()
+        if email:
+            or_parts.append(('candidate_email', '=ilike', email))
+        name = (self.partner_name or self.name or '').strip()
+        if name:
+            or_parts.append(('candidate_name', '=ilike', name))
+
+        # Combine OR clauses cleanly in Odoo domain prefix notation
+        or_domain = ['|'] * (len(or_parts) - 1) + or_parts
+        base_domain = list(or_domain)
+        if self.app_reference:
+            base_domain = ['&', ('vacancy_id', '=', self.app_reference.id)] + base_domain
+
+        offer = Offer.search(base_domain + [('state', '=', 'accepted')], order='id desc', limit=1)
+        if not offer and self.app_reference:
+            # Retry without vacancy constraint in case offer was linked directly by applicant_id
+            offer = Offer.search(
+                [('applicant_id', '=', self.id), ('state', '=', 'accepted')],
+                order='id desc', limit=1,
+            )
+        if not offer:
+            offer = Offer.search(base_domain + [('state', 'in', ['sent', 'draft'])], order='id desc', limit=1)
+        return offer
+
     # ── Resolve Job Grade & Operating Unit for New Employee ────────────────
     def _resolve_applicant_job_grade(self):
         """Finds or resolves the employee.grade record for this applicant."""
         self.ensure_one()
+        offer = self._resolve_offer_letter()
+        if offer and getattr(offer, 'job_grade', False):
+            return offer.job_grade
         grade_rec = False
         if self.app_reference:
             grade_rec = getattr(self.app_reference, 'grade', False) or getattr(self.app_reference, 'job_grade', False)
         if not grade_rec and self.job_id:
-            grade_rec = getattr(self.job_id, 'job_grade', False) or getattr(self.job_id, 'grade_id', False)
+            grade_rec = (
+                getattr(self.job_id, 'grade', False)
+                or getattr(self.job_id, 'job_grade', False)
+                or getattr(self.job_id, 'grade_id', False)
+            )
         if not grade_rec and self.employee_grade:
             grade_rec = self.env['employee.grade'].search([
                 '|', ('grade_name', '=ilike', str(self.employee_grade).strip()),
@@ -1248,10 +1289,18 @@ class HrApplicantCustom(models.Model):
             if hasattr(self.env['hr.employee'], 'emp_grade'):
                 vals['emp_grade'] = grade_rec.grade_name
 
+        # Always pass the Offer Letter salary as initial wage for new employee creation
+        offer = self._resolve_offer_letter()
+        if offer and offer.salary_figure and offer.salary_figure > 0:
+            if 'wage' in self.env['hr.employee']._fields:
+                vals['wage'] = float(offer.salary_figure)
+
         # Resolve destination operating unit
         ou = False
         if self.app_reference and getattr(self.app_reference, 'operating_unit_id', False):
             ou = self.app_reference.operating_unit_id
+        elif offer and getattr(offer, 'operating_unit_id', False):
+            ou = offer.operating_unit_id
         elif self.preferred_location:
             ou = self.env['operating.unit'].search([('name', '=ilike', self.preferred_location.strip())], limit=1)
 
@@ -1480,8 +1529,15 @@ class HrApplicantCustom(models.Model):
         self._check_onboarding_prerequisites()
         grade_rec = self._resolve_applicant_job_grade()
         grade_id = grade_rec.id if grade_rec else False
+        offer = self._resolve_offer_letter() if len(self) == 1 else False
+        offer_salary = float(offer.salary_figure) if (offer and offer.salary_figure and offer.salary_figure > 0) else 0.0
 
-        ctx = dict(self.env.context, default_job_grade=grade_id, job_history_reason='recruitment')
+        ctx = dict(
+            self.env.context,
+            default_job_grade=grade_id,
+            job_history_reason='recruitment',
+            recruitment_offer_salary=offer_salary or False,
+        )
         res = super(HrApplicantCustom, self.with_context(ctx)).create_employee_from_applicant()
 
         # Guarantee job_grade on employee, auto-populate all profile/CV records, and handle versions
@@ -1520,6 +1576,26 @@ class HrApplicantCustom(models.Model):
                         ])
                         if versions:
                             versions.write({'job_grade': grade_rec.id})
+
+                # Enforce exact Offer Letter salary on hr.version (never step-up override)
+                offer = applicant._resolve_offer_letter()
+                if offer and offer.salary_figure and offer.salary_figure > 0 and 'hr.version' in self.env:
+                    offer_wage = float(offer.salary_figure)
+                    emp_versions = self.env['hr.version'].sudo().search([('employee_id', '=', emp.id)])
+                    for ver in emp_versions:
+                        if float(ver.wage or 0.0) != offer_wage:
+                            ver.with_context(
+                                wage_history_source='recruitment',
+                                wage_history_effective_date=applicant.employment_start_date or fields.Date.context_today(applicant),
+                                wage_history_reason='Offer Letter Salary',
+                            ).write({'wage': offer_wage})
+                    if 'hr.job.history' in self.env:
+                        rec_hist = self.env['hr.job.history'].sudo().search([
+                            ('employee_id', '=', emp.id),
+                            ('reason_for_change', '=', 'recruitment'),
+                        ], order='id desc', limit=1)
+                        if rec_hist and float(rec_hist.new_wage or 0.0) != offer_wage:
+                            rec_hist.write({'new_wage': offer_wage})
 
                 # Automatically link created employee to any existing employment letters for this candidate
                 if 'recruitment.employment.letter' in self.env:
@@ -1581,12 +1657,14 @@ class HrApplicantCustom(models.Model):
             ], limit=1)
             if not existing_contract:
                 grade_rec = self._resolve_applicant_job_grade()
+                offer = self._resolve_offer_letter()
+                offer_wage = float(offer.salary_figure) if (offer and offer.salary_figure and offer.salary_figure > 0) else 0.0
                 contract_vals = {
                     'name': _("Employment Contract - %s") % self.employee_id.name,
                     'employee_id': self.employee_id.id,
                     'job_id': self.job_id.id if self.job_id else self.employee_id.job_id.id,
                     'department_id': self.department_id.id if self.department_id else self.employee_id.department_id.id,
-                    'wage': self.salary_proposed or self.expected_salary or 0.0,
+                    'wage': offer_wage or self.salary_proposed or self.expected_salary or 0.0,
                     'state': 'draft',
                 }
                 if grade_rec and 'job_grade' in self.env['hr.contract']._fields:

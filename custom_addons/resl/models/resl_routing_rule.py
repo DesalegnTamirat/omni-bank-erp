@@ -1139,13 +1139,8 @@ class ReslRoutingRule(models.Model):
         self._migrate_defaults_v2()
         self._migrate_defaults_v3()
         self._migrate_defaults_v4()
-        ICP = self.env['ir.config_parameter'].sudo()
-        if created or not ICP.get_param('resl.rule_names_refreshed_v1'):
-            self._refresh_rule_names()
-            if not ICP.get_param('resl.rule_names_refreshed_v1'):
-                ICP.set_param('resl.rule_names_refreshed_v1', '1')
-        if created:
-            self.env['resl.routing.rule']._after_change()
+        self._refresh_rule_names()
+        self.env['resl.routing.rule']._after_change()
         return True
 
 

@@ -581,16 +581,18 @@ class HelpdeskApiController(http.Controller):
                 or payload.get("identification_id")
                 or payload.get("agent_employee_id")
             )
-        if raw_cc_agent not in (None, False, "", 0, "0"):
+        if raw_cc_agent not in (None, False, "", 0, "0") and not isinstance(raw_cc_agent, (dict, list, bool)):
             emp_model = request.env["hr.employee"].sudo()
             cc_emp = emp_model.browse()
             raw_cc_str = str(raw_cc_agent).strip()
             if raw_cc_str.isdigit():
                 cc_emp = emp_model.search(
                     [("identification_id", "=", raw_cc_str), ("active", "=", True)], limit=1
-                ) or emp_model.search(
-                    [("id", "=", int(raw_cc_str)), ("active", "=", True)], limit=1
                 )
+                if not cc_emp and 0 < int(raw_cc_str) <= 2147483647:
+                    cc_emp = emp_model.search(
+                        [("id", "=", int(raw_cc_str)), ("active", "=", True)], limit=1
+                    )
             else:
                 cc_emp = emp_model.search([
                     ("active", "=", True),

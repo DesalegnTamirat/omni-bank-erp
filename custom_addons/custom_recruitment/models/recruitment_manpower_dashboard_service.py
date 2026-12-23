@@ -1,11 +1,114 @@
 # -*- coding: utf-8 -*-
 
+import base64
+import logging
+
 from odoo import api, fields, models, _
+
+_logger = logging.getLogger(__name__)
+
+
+def _build_dashboard_avatar_data_url(cr, emp, user):
+    """Resolve logged-in user photo as a data URL without touching non-dashboard models."""
+    raw_bytes = None
+    if emp:
+        try:
+            try:
+                from odoo.addons.hr_employee_custom.models.employee_profile import _clean_b64
+            except Exception:
+                _clean_b64 = None
+            cr.execute(
+                """
+                SELECT profile_picture
+                FROM employee_profile_photo
+                WHERE employee_id = %s
+                  AND profile_picture IS NOT NULL
+                  AND length(profile_picture) > 0
+                LIMIT 1
+                """,
+                (emp.id,),
+            )
+            row = cr.fetchone()
+            if row and row[0]:
+                cleaned = _clean_b64(row[0]) if _clean_b64 else str(row[0]).strip()
+                if cleaned:
+                    raw_bytes = base64.b64decode(cleaned)
+        except Exception as exc:
+            _logger.debug("Dashboard employee_profile_photo lookup skipped: %s", exc)
+
+    if not raw_bytes:
+        b64_data = (
+            (emp.image_128 or emp.image_1920 or emp.avatar_128) if emp else False
+        ) or user.image_128 or user.image_1920 or user.avatar_128
+        if b64_data:
+            try:
+                raw_bytes = base64.b64decode(b64_data)
+            except Exception:
+                raw_bytes = None
+
+    if not raw_bytes:
+        return ""
+
+    if raw_bytes.lstrip().startswith((b"<svg", b"<?xml")):
+        mimetype = "image/svg+xml"
+    else:
+        if len(raw_bytes) > 32768:
+            try:
+                from odoo.tools.image import ImageProcess
+                resized = ImageProcess(raw_bytes).crop_resize(160, 160).image_quality()
+                if resized:
+                    raw_bytes = resized
+            except Exception:
+                pass
+        if raw_bytes.startswith(b"\x89PNG"):
+            mimetype = "image/png"
+        elif raw_bytes.startswith(b"GIF8"):
+            mimetype = "image/gif"
+        elif raw_bytes.startswith(b"RIFF"):
+            mimetype = "image/webp"
+        else:
+            mimetype = "image/jpeg"
+
+    return f"data:{mimetype};base64,{base64.b64encode(raw_bytes).decode('ascii')}"
 
 
 class RecruitmentManpowerDashboardService(models.AbstractModel):
     _name = "recruitment.manpower.dashboard.service"
     _description = "Recruitment Request & Manpower Tracking Dashboard Service"
+
+    @api.model
+    def get_logged_user_profile(self):
+        """Return logged-in user photo, name, role badge, and work unit for Recruitment dashboards."""
+        user = self.env.user
+        emp = self.env["hr.employee"].sudo().search([("user_id", "=", user.id)], limit=1)
+        is_admin = bool(
+            self.env.su
+            or user._is_superuser()
+            or user.has_group("base.group_system")
+            or user.has_group("custom_recruitment.group_recruitment_administrator")
+        )
+        is_manager = bool(is_admin or user.has_group("custom_recruitment.group_recruitment_manager"))
+        is_officer = bool(is_manager or user.has_group("custom_recruitment.group_recruitment_officer"))
+        is_committee = bool(user.has_group("custom_recruitment.group_recruitment_approval_committee"))
+
+        role_label = (
+            _("Recruitment Administrator") if is_admin else
+            _("HR / Recruitment Manager") if is_manager else
+            _("Recruitment Officer") if is_officer else
+            _("Approval Committee Member") if is_committee else
+            _("Employee (Self-Service)")
+        )
+        dept_name = (
+            (emp.default_operating_unit_id.name if emp and getattr(emp, "default_operating_unit_id", False) else False)
+            or (emp.department_id.name if emp and emp.department_id else False)
+            or _("Recruitment Management")
+        )
+        return {
+            "name": emp.name if emp else user.name,
+            "department": dept_name,
+            "role_label": role_label,
+            "avatar_url": _build_dashboard_avatar_data_url(self.env.cr, emp, user),
+        }
 
     @api.model
     def get_filter_hierarchy(self):

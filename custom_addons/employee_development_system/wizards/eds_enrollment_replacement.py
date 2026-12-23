@@ -42,13 +42,17 @@ class EdsEnrollmentReplacementWizard(models.TransientModel):
             if not enrollment:
                 wizard.allowed_replacement_employee_ids = Employee.browse()
                 continue
-            already_selected = enrollment.session_id.enrollment_ids.mapped('employee_id').ids
+            active_selected = enrollment.session_id.enrollment_ids.filtered(
+                lambda e: e.state in ('enrolled', 'invited', 'waitlisted')
+            ).mapped('employee_id').ids
+            excluded_ids = list(set(active_selected + [enrollment.employee_id.id]))
             company_id = enrollment.session_id.company_id.id
             domain = [
-                ('company_id', '=', company_id),
                 ('active', '=', True),
-                ('id', 'not in', already_selected),
+                ('id', 'not in', excluded_ids),
             ]
+            if company_id:
+                domain.append(('company_id', 'in', [company_id, False]))
             is_officer = bool(
                 self.env.user.has_group('employee_development_system.group_eds_officer')
                 or self.env.user.has_group('employee_development_system.group_eds_manager')
@@ -126,9 +130,10 @@ class EdsEnrollmentReplacementWizard(models.TransientModel):
                 'The replacement needs an active internal user account to receive an invitation.'))
         if self.env['eds.enrollment'].sudo().search_count([
                 ('session_id', '=', session.id),
-                ('employee_id', '=', replacement.id)]):
+                ('employee_id', '=', replacement.id),
+                ('state', 'in', ('enrolled', 'invited', 'waitlisted'))]):
             raise UserError(_(
-                'This employee is already selected for the session, including a past invitation.'))
+                'This employee is already enrolled or invited for this session.'))
         if self.env['eds.nomination'].sudo().search_count([
                 ('session_id', '=', session.id),
                 ('employee_id', '=', replacement.id),
@@ -158,16 +163,30 @@ class EdsEnrollmentReplacementWizard(models.TransientModel):
         session = enrollment.session_id.sudo()
         if self.decision == 'replace':
             replacement = self._validate_replacement(enrollment)
-            new_enrollment = self.env['eds.enrollment'].sudo().with_context(
-                eds_manual_roster=True).create({
-                    'session_id': session.id,
-                    'employee_id': replacement.id,
+            existing_replacement = self.env['eds.enrollment'].sudo().search([
+                ('session_id', '=', session.id),
+                ('employee_id', '=', replacement.id),
+            ], limit=1)
+            if existing_replacement:
+                existing_replacement.with_context(eds_manual_roster=True).write({
                     'state': 'suggested',
                     'selected': True,
                     'replaces_enrollment_id': enrollment.id,
                     'source_summary': _('Manager replacement for %s') % (
                         enrollment.employee_id.sudo().name),
                 })
+                new_enrollment = existing_replacement
+            else:
+                new_enrollment = self.env['eds.enrollment'].sudo().with_context(
+                    eds_manual_roster=True).create({
+                        'session_id': session.id,
+                        'employee_id': replacement.id,
+                        'state': 'suggested',
+                        'selected': True,
+                        'replaces_enrollment_id': enrollment.id,
+                        'source_summary': _('Manager replacement for %s') % (
+                            enrollment.employee_id.sudo().name),
+                    })
             enrollment.sudo().write({
                 'state': 'replaced', 'selected': False,
                 'replacement_employee_id': replacement.id,

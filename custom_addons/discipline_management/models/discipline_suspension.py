@@ -473,24 +473,29 @@ class DisciplineSuspension(models.Model):
         if emp.user_id:
             emp.user_id.sudo().with_context(active_test=False).write({'active': False})
             self.message_post(body=_('Employee ERP user account (%s) deactivated for the duration of the suspension.') % emp.user_id.name)
-        if 'hr.version' in self.env:
-            active_versions = self.env['hr.version'].sudo().with_context(active_test=False).search([
-                ('employee_id', '=', emp.id),
-                ('active', '=', True),
-            ])
-            if active_versions:
-                active_versions.with_context(force_archive_version=True).write({'active': False})
-                self.message_post(body=_('Employment contract/version (hr.version) archived for the duration of the suspension.'))
+        if self.env['discipline.case'].sudo()._archive_employee_hr_versions(emp):
+            self.message_post(body=_('Employment contract/version (hr.version) archived for the duration of the suspension.'))
 
     def _restore_suspended_employee_assets(self, emp, clear_departure=False):
         """Restore ERP user and hr.version when suspension is lifted, reinstated, or exonerated."""
         self.ensure_one()
         if not emp:
             return
-        emp_vals = {
-            'is_suspended': False,
-            'suspension_type': False,
-        }
+        other_active = self.sudo().search([
+            ('employee_id', '=', emp.id),
+            ('id', '!=', self.id),
+            ('state', 'in', ('active', 'extended')),
+        ], limit=1)
+        if other_active:
+            emp_vals = {
+                'is_suspended': True,
+                'suspension_type': other_active.suspension_type,
+            }
+        else:
+            emp_vals = {
+                'is_suspended': False,
+                'suspension_type': False,
+            }
         if clear_departure:
             emp_vals.update({
                 'active': True,
@@ -499,17 +504,39 @@ class DisciplineSuspension(models.Model):
                 'departure_description': False,
             })
         emp.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False).write(emp_vals)
-        if emp.user_id:
-            emp.user_id.sudo().with_context(active_test=False).write({'active': True})
-            self.message_post(body=_('Employee ERP user account (%s) reactivated.') % emp.user_id.name)
-        if 'hr.version' in self.env:
-            archived_versions = self.env['hr.version'].sudo().with_context(active_test=False).search([
-                ('employee_id', '=', emp.id),
-                ('active', '=', False),
-            ])
-            if archived_versions:
-                archived_versions.write({'active': True})
-                self.message_post(body=_('Employment contract/version (hr.version) restored upon suspension completion.'))
+        if not other_active:
+            if emp.user_id:
+                emp.user_id.sudo().with_context(active_test=False).write({'active': True})
+                self.message_post(body=_('Employee ERP user account (%s) reactivated.') % emp.user_id.name)
+            if 'hr.version' in self.env:
+                archived_versions = self.env['hr.version'].sudo().with_context(active_test=False).search([
+                    ('employee_id', '=', emp.id),
+                    ('active', '=', False),
+                ])
+                if archived_versions:
+                    archived_versions.write({'active': True})
+                    self.message_post(body=_('Employment contract/version (hr.version) restored upon suspension completion.'))
+
+    @api.model
+    def _cleanup_stale_suspended_employees(self):
+        """Heal any hr.employee records with stale is_suspended=True and no active/extended suspension."""
+        stale_emps = self.env['hr.employee'].sudo().with_context(active_test=False).search([
+            ('is_suspended', '=', True),
+        ])
+        if not stale_emps:
+            return True
+        active_emp_ids = set(self.sudo().search([
+            ('employee_id', 'in', stale_emps.ids),
+            ('state', 'in', ('active', 'extended')),
+        ]).mapped('employee_id').ids)
+        to_clear = stale_emps.filtered(lambda e: e.id not in active_emp_ids)
+        if to_clear:
+            to_clear.with_context(no_leave_resource_calendar_update=True, active_test=False).write({
+                'is_suspended': False,
+                'suspension_type': False,
+            })
+            _logger.info("Cleared stale is_suspended flag on %d employee(s): %s", len(to_clear), to_clear.ids)
+        return True
 
     def action_activate_suspension(self):
         """Activate suspension, validate approval authority, and archive ERP user and hr.version."""

@@ -3,6 +3,7 @@ import re
 import logging
 
 import requests
+from urllib.parse import quote
 from dateutil.relativedelta import relativedelta
 
 from odoo import api, fields, models, _
@@ -14,6 +15,8 @@ _logger = logging.getLogger(__name__)
 # Finacle wrapper expects something else (e.g. '%d-%m-%Y').
 CBS_DATE_FORMAT = '%Y-%m-%d'
 CBS_TIMEOUT = 30
+# GET {endpoint}/api/cbs/employee-accounts/{employeeId} -> employee, pf_account, od_account
+CBS_EMPLOYEE_ACCOUNTS_PATH = '/api/cbs/employee-accounts/'
 # Zero-pad branchId (operating_unit.sol_id) to this width; 0 = send as stored.
 # Set to 3 if Finacle expects e.g. '001' / '952'.
 CBS_BRANCH_ID_WIDTH = 0
@@ -35,8 +38,8 @@ class ReslCbsClient(models.AbstractModel):
     effect immediately and nothing is hard-coded.
 
         1. POST {endpoint}/api/auth/login?username=..&password=..   (AD login)
-        2. POST {endpoint}/api/cbs/open-account                     (no OD account yet)
-        3. POST {endpoint}/api/cbs/extend-od-limit                  (new AND existing account)
+        2. POST {endpoint}/api/od-account/open-account              (no OD account yet)
+        3. POST {endpoint}/api/od-account/extend-od-limit           (new AND existing account)
     """
     _name = 'resl.cbs.client'
     _description = 'RESL Core Banking API Client'
@@ -114,10 +117,10 @@ class ReslCbsClient(models.AbstractModel):
             return '\n'.join(lines)
         return (text or '')[:500] or _('no details')
 
-    def _request(self, http, cfg, path, allow_error=False, **kwargs):
+    def _request(self, http, cfg, path, allow_error=False, method='post', **kwargs):
         url = cfg['endpoint'] + path
         try:
-            resp = http.post(url, timeout=CBS_TIMEOUT, **kwargs)
+            resp = getattr(http, method)(url, timeout=CBS_TIMEOUT, **kwargs)
         except requests.RequestException as e:
             _logger.error("CBS call %s failed: %s", path, self._redact(e, cfg))
             raise UserError(_("Could not reach the Core Banking service (%s). Please try again or contact IT.") % path)
@@ -152,6 +155,63 @@ class ReslCbsClient(models.AbstractModel):
             if found:
                 return found
         return None
+
+    # ── Employee accounts (PF / OD) ───────────────────────────────────────
+
+    @api.model
+    def get_employee_accounts(self, employee_identification):
+        """GET /api/cbs/employee-accounts/{employeeId}: the employee, the PF
+        account and the OD account(s) with their Core Banking details
+        (ACCOUNT_NUMBER, CLR_BAL_AMT, ACCT_CLS_DATE ...). Returns the parsed
+        JSON object; raises UserError when the service cannot be used."""
+        ident = str(employee_identification or '').strip()
+        if not ident:
+            raise UserError(_("The employee has no identification number to look up in Core Banking."))
+        cfg = self._get_config()
+        http = self._login(cfg)
+        resp = self._request(
+            http, cfg, CBS_EMPLOYEE_ACCOUNTS_PATH + quote(ident, safe=''), method='get')
+        data = self._json_or_none(resp)
+        if not isinstance(data, dict):
+            raise UserError(_("Core Banking returned an unreadable answer for the employee accounts."))
+        return data
+
+    @classmethod
+    def _account_dicts(cls, raw):
+        """od_account can be one account object, a list of them or a mapping
+        holding them: flatten whatever comes into a list of account objects."""
+        if isinstance(raw, dict) and 'ACCOUNT_NUMBER' in raw:
+            return [raw]
+        children = raw.values() if isinstance(raw, dict) else raw if isinstance(raw, list) else ()
+        accounts = []
+        for child in children:
+            accounts += cls._account_dicts(child)
+        return accounts
+
+    @staticmethod
+    def _cbs_date(value):
+        """'2023-05-15T00:00:00' -> date; a non-empty but unreadable value
+        still counts as "has a closing date" (today is used)."""
+        text = str(value or '').strip()
+        if not text or text.lower() == 'null':
+            return False
+        try:
+            return fields.Date.to_date(text[:10]) or fields.Date.today()
+        except ValueError:
+            return fields.Date.today()
+
+    @classmethod
+    def closed_od_accounts(cls, data):
+        """-> {account number: closing date} for every OD account of the
+        answer of get_employee_accounts() that has an ACCT_CLS_DATE."""
+        raw = data.get('od_account') or data.get('od_accounts') or data.get('od_account_list')
+        closed = {}
+        for account in cls._account_dicts(raw):
+            number = str(account.get('ACCOUNT_NUMBER') or '').strip()
+            closed_on = cls._cbs_date(account.get('ACCT_CLS_DATE'))
+            if number and closed_on:
+                closed[number] = closed_on
+        return closed
 
     # ── 1. Authentication ─────────────────────────────────────────────────
 
@@ -273,7 +333,7 @@ class ReslCbsClient(models.AbstractModel):
         amount, wage, term = self._new_sanction_limit(loan)
 
         http = self._login(cfg)
-        resp = self._request(http, cfg, '/api/cbs/open-account', allow_error=True, json={
+        resp = self._request(http, cfg, '/api/od-account/open-account', allow_error=True, json={
             'accountNumber': source_account,
             'branchId': branch_id,
             'amount': amount,
@@ -289,7 +349,7 @@ class ReslCbsClient(models.AbstractModel):
                 _logger.info("CBS open-account: customer already has active account %s; linking it.", existing)
                 return existing, False
             body = self._redact(resp.text, cfg)[:500]
-            _logger.error("CBS call /api/cbs/open-account returned HTTP %s: %s", resp.status_code, body)
+            _logger.error("CBS call /api/od-account/open-account returned HTTP %s: %s", resp.status_code, body)
             raise UserError(self._format_error(body))
 
         return self._account_number_from_response(resp, data, cfg), True
@@ -331,5 +391,5 @@ class ReslCbsClient(models.AbstractModel):
             'expiryDt': self._expiry_date(loan),
         }
         _logger.info("CBS extend-od-limit payload: %s (wage=%s x %s)", payload, wage, term)
-        self._request(http, cfg, '/api/cbs/extend-od-limit', json=payload)
+        self._request(http, cfg, '/api/od-account/extend-od-limit', json=payload)
         return amount, wage, term

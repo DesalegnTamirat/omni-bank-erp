@@ -518,7 +518,7 @@ class SurveySurvey(models.Model):
                 for emp in new_emps:
                     partner, email = survey._bunna_employee_contact(emp)
                     if not partner and not email:
-                        unreachable.append(emp.name)
+                        unreachable.append(emp.sudo().name)
                         continue
                     title = _("New Anonymous Survey Assigned")
                     msg = _("You have been invited to answer '%s'.", survey.title)
@@ -557,7 +557,7 @@ class SurveySurvey(models.Model):
                             or (email and email.lower() in done_emails)):
                         continue
                     if not partner and not email:
-                        unreachable.append(emp.name)
+                        unreachable.append(emp.sudo().name)
                         continue
                     vals.append({
                         'survey_id': survey.id,

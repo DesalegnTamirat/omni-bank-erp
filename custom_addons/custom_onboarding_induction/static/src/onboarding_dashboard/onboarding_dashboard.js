@@ -23,6 +23,7 @@ export class OnboardingDashboard extends Component {
                 ind_total: 0, ind_progress: 0, ind_completed: 0,
                 task_total: 0, task_done: 0, task_overdue: 0,
             },
+            userInfo: { name: "", department: "", role_label: "", avatar_url: "" },
             loading: true,
         });
 
@@ -32,11 +33,27 @@ export class OnboardingDashboard extends Component {
 
         onWillStart(async () => {
             await loadBundle("web.chartjs_lib");
+            await this._loadUserProfile();
         });
 
         onMounted(async () => {
             await this._loadData();
         });
+    }
+
+    async _loadUserProfile() {
+        try {
+            const info = await this.orm.call(
+                "hr.onboarding.dashboard",
+                "get_logged_user_profile",
+                []
+            );
+            if (info) {
+                this.state.userInfo = info;
+            }
+        } catch (err) {
+            console.warn("Could not load logged user profile for Onboarding Dashboard:", err);
+        }
     }
 
     _getDateRange() {

@@ -487,10 +487,35 @@ class PerformanceDashboard(models.Model):
                 sc_count = t3_sc_job_counts.get(j.id, 0)
                 has_sc = (j.id in t3_scorecard_jobs) or (sc_count > 0)
                 dept_name = j.department_id.name if j.department_id else (job_emp_map[j.id][0].department_id.name if job_emp_map[j.id][0].department_id else 'General')
+                ou_names_set = set()
+                for je in job_emp_map[j.id]:
+                    je_ou = getattr(je, 'default_operating_unit_id', False)
+                    if je_ou:
+                        ou_names_set.add(je_ou.name)
+                    elif hasattr(je, 'operating_unit_ids') and je.operating_unit_ids:
+                        for ou_item in je.operating_unit_ids:
+                            if ou_item.name:
+                                ou_names_set.add(ou_item.name)
+                    elif je.department_id and getattr(je.department_id, 'operating_unit_id', False):
+                        ou_names_set.add(je.department_id.operating_unit_id.name)
+                if not ou_names_set:
+                    j_ou = getattr(j, 'operating_unit_id', False) or (
+                        getattr(j.department_id, 'operating_unit_id', False) if j.department_id else False
+                    )
+                    if j_ou and j_ou.name:
+                        ou_names_set.add(j_ou.name)
+                ou_names_sorted = sorted(n for n in ou_names_set if n)
+                ou_full = ', '.join(ou_names_sorted)
+                if len(ou_names_sorted) > 2:
+                    ou_summary = f"{', '.join(ou_names_sorted[:2])} (+{len(ou_names_sorted) - 2} more)"
+                else:
+                    ou_summary = ou_full
                 pos_info = {
                     'id': j.id,
                     'title': j.name or 'Unnamed Job Position',
                     'department': dept_name,
+                    'operating_unit': ou_summary,
+                    'operating_unit_full': ou_full,
                     'employee_count': emp_count,
                     'scorecard_count': sc_count,
                     'has_scorecard': has_sc,

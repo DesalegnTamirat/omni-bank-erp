@@ -25,3 +25,5 @@ from . import resl_config_settings
 from . import resl_dashboard
 from . import resl_cbs_import_wizard
 from . import resl_guarantor_import_wizard
+from . import resl_od_account_closure
+from . import resl_guarantor_release

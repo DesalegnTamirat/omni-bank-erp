@@ -37,13 +37,25 @@ class DisciplineRevocationWizard(models.TransientModel):
             'revocation_date': today,
         })
 
+        # Sync any active/pending suspensions linked to the revoked case before restoring employee status
+        case.sudo()._sync_linked_suspensions('exonerate')
+
         # Revert employee disciplinary status
         emp = case.sudo().employee_id
         if emp:
+            has_other_active_suspension = bool(self.env['discipline.suspension'].sudo().search_count([
+                ('employee_id', '=', emp.id),
+                ('state', 'in', ('active', 'extended')),
+            ]))
             emp_vals = {
                 'active_disciplinary_action': False,
                 'disciplinary_warning_count': max(0, emp.disciplinary_warning_count - 1),
             }
+            if not has_other_active_suspension:
+                emp_vals.update({
+                    'is_suspended': False,
+                    'suspension_type': False,
+                })
             if not emp.active:
                 emp_vals['active'] = True
                 if 'departure_reason_id' in emp._fields:
@@ -52,10 +64,10 @@ class DisciplineRevocationWizard(models.TransientModel):
                     emp_vals['departure_date'] = False
                 if 'departure_description' in emp._fields:
                     emp_vals['departure_description'] = False
-            emp.with_context(no_leave_resource_calendar_update=True).write(emp_vals)
-            if emp.user_id and not emp.user_id.active:
-                emp.user_id.sudo().write({'active': True})
-            if 'hr.version' in self.env:
+            emp.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False).write(emp_vals)
+            if emp.user_id and not emp.user_id.active and not has_other_active_suspension:
+                emp.user_id.sudo().with_context(active_test=False).write({'active': True})
+            if 'hr.version' in self.env and not has_other_active_suspension:
                 versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp.id)])
                 if versions:
                     versions.write({'active': True})

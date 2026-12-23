@@ -24,6 +24,7 @@ access_survey_question_owner,survey.question owner,survey.model_survey_question,
 access_survey_question_answer_owner,survey.question.answer owner,survey.model_survey_question_answer,group_bunna_survey_owner,1,1,1,1
 access_survey_user_input_owner,survey.user_input owner,survey.model_survey_user_input,group_bunna_survey_owner,1,1,1,1
 access_survey_user_input_line_owner,survey.user_input.line owner,survey.model_survey_user_input_line,group_bunna_survey_owner,1,1,1,1
+access_hr_employee_survey_creator,hr.employee survey creator,hr.model_hr_employee,group_bunna_survey_owner,1,0,0,0
 access_bunna_response_tag_manager,bunna.response.tag manager,model_bunna_response_tag,survey.group_survey_manager,1,1,1,1
 access_bunna_sentiment_lexicon_manager,bunna.sentiment.lexicon manager,model_bunna_sentiment_lexicon,survey.group_survey_manager,1,1,1,1
 access_bunna_access_log_manager,bunna.access.log manager,model_bunna_access_log,survey.group_survey_manager,1,0,1,0

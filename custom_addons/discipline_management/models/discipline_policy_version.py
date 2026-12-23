@@ -102,7 +102,16 @@ class DisciplineArticle(models.Model):
     def _auto_init(self):
         res = super()._auto_init()
         try:
-            self.env.cr.execute("ALTER TABLE IF EXISTS discipline_article ALTER COLUMN policy_version_id DROP NOT NULL;")
+            self.env.cr.execute("""
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'discipline_article'
+                  AND column_name = 'policy_version_id'
+                  AND is_nullable = 'NO'
+                LIMIT 1;
+            """)
+            if self.env.cr.fetchone():
+                self.env.cr.execute("ALTER TABLE discipline_article ALTER COLUMN policy_version_id DROP NOT NULL;")
         except Exception:
             pass
         return res

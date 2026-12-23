@@ -53,11 +53,25 @@ class PbmsConsolidationLine(models.Model):
     account_name = fields.Char(readonly=True)
     state = fields.Selection(
         [
-            ("draft", "Draft"), ("submitted", "Submitted"),
+            ("draft", "Draft"),
+            ("chief_review", "Respective Chief Review"),
+            ("submitted", "Submitted"),
+            ("info_requested", "Information Requested"),
             ("returned", "Returned for Revision"),
+            ("rejection_recommended", "Rejection Recommended"),
+            ("rejected", "Rejected"),
             ("district_approved", "District Approved"),
             ("district_endorsed", "District Endorsed"),
-            ("ho_reviewed", "Head Office Reviewed"), ("approved", "Approved"),
+            ("people_solutions_review", "People Solutions Review"),
+            ("cpco_review", "CPCO Review"),
+            ("board_ceo_approval", "Pending CEO / Board Approval"),
+            ("committee_review", "Budget Hiring Committee Review"),
+            ("hr_fulfillment", "HR Sourcing & Fulfillment"),
+            ("ceo_approval", "Pending CEO Approval"),
+            ("ho_reviewed", "Head Office Reviewed"),
+            ("ho_endorse", "HO Verification / Endorsement"),
+            ("cpco_endorse", "CPCO Final Endorsement"),
+            ("approved", "Approved"),
         ],
         readonly=True,
     )

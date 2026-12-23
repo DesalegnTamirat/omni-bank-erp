@@ -377,7 +377,7 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
                         if target_cat == "manpower":
                             return "people_solutions_review", False
                         return "submitted", False
-                    _, mgr_role = self._classify_manager_chief_role(self._get_direct_manager_for_user(self.env.user))
+                    _chief_user, mgr_role = self._classify_manager_chief_role(self._get_direct_manager_for_user(self.env.user))
                     if mgr_role not in ("respective_chief", "deputy_chief"):
                         return "submitted", False
                     return "chief_review", False
@@ -417,7 +417,7 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
                 if target_cat == "manpower":
                     return "people_solutions_review", False
                 return "submitted", False
-            _, mgr_role = self._classify_manager_chief_role(self._get_direct_manager_for_user(self.env.user))
+            _chief_user, mgr_role = self._classify_manager_chief_role(self._get_direct_manager_for_user(self.env.user))
             if mgr_role not in ("respective_chief", "deputy_chief"):
                 return "submitted", False
             return "chief_review", False
@@ -689,6 +689,8 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
             raise ValidationError(_("You cannot submit an empty planning request. Please plan at least one planning category before submitting."))
 
         all_plans.flush_recordset()
+        if hasattr(all_plans, "_validate_mandatory_monthly_targets"):
+            all_plans._validate_mandatory_monthly_targets()
         if hasattr(all_plans, "_check_all_dropdowns_planned"):
             all_plans.with_context(force_validate_dropdowns=True)._check_all_dropdowns_planned()
 
@@ -942,7 +944,28 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
             line._log_audit_action("ho_approve", old_state, next_state, _("Approved at Head Office level (routed to %s).") % next_label)
             line._notify_pending_approval(next_state, next_label)
 
-            # When approving a District Overview Plan, also approve all its attached branch plans
+            if next_state == "approved":
+                if hasattr(line, "_compute_category_summaries"):
+                    line._compute_category_summaries()
+                if line._is_ho_workunit_plan() and hasattr(line, "line_ids") and line.line_ids:
+                    if target_cat == "fixed_asset":
+                        for fl in (line.fixed_asset_line_ids or line.line_ids):
+                            qty = fl.quantity or 0
+                            unit_price = fl.estimated_unit_price or 0.0
+                            cost = qty * unit_price
+                            fl.with_context(bypass_plan_lock=True).write({
+                                "approved_quantity": qty,
+                                "fa_approved_total_cost": cost,
+                                "approved_annual_total": cost,
+                            })
+                    elif hasattr(line.line_ids, "_populate_approved_from_annual_total_batch"):
+                        line.line_ids._populate_approved_from_annual_total_batch()
+                    if hasattr(line, "_compute_category_summaries"):
+                        line._compute_category_summaries()
+                    if hasattr(line, "_compute_plan_proposed_approved_totals"):
+                        line._compute_plan_proposed_approved_totals()
+
+            # When approving a Consolidated HO or District Overview Plan, also approve attached branch plans
             if next_state == "approved" and (line.is_district_unit or line._is_district_plan() or line.org_unit_type in ("district_office", "regional_office", "district")):
                 self.env[line._name].flush_model(["state", "district_id", "cycle_id", "category", "active", "org_unit_id"])
                 branch_plans = self.env[line._name].sudo().search([
@@ -972,8 +995,8 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
                     if hasattr(branch_plans, "_compute_category_summaries"):
                         branch_plans._compute_category_summaries()
 
-            # Consolidate all districts into Bank-Wide Head Office record and finally approve it
-            if next_state == "approved" and target_cat in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding"):
+            # Consolidate districts into Bank-Wide Head Office record only for non-Head-Office plans
+            if next_state == "approved" and not line._is_ho_workunit_plan() and target_cat in ("deposit", "customer_base", "fx", "digital_banking", "loan_disbursement_collection", "loan_outstanding"):
                 ho_unit = self.env["operating.unit"].search([("work_unit_type", "=", "head_office"), ("parent_unit", "=", False)], limit=1)
                 if not ho_unit:
                     ho_unit = self.env["operating.unit"].search([("work_unit_type", "=", "head_office")], limit=1)

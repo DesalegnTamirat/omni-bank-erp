@@ -14,6 +14,7 @@ export class BunnaSurveyDashboard extends Component {
 
         this.state = useState({
             loading: true,
+            activeTab: window.sessionStorage.getItem("bunna_dashboard_tab") || "overview",
             selectedSurveyId: window.sessionStorage.getItem("bunna_dashboard_survey_id") || "",
             period: window.sessionStorage.getItem("bunna_dashboard_period") || "all",
             data: {
@@ -65,6 +66,11 @@ export class BunnaSurveyDashboard extends Component {
 
     async onRefresh() {
         await this.loadData();
+    }
+
+    setActiveTab(tab) {
+        this.state.activeTab = tab;
+        window.sessionStorage.setItem("bunna_dashboard_tab", tab);
     }
 
     // ------------------------------------------------------------------

@@ -26,6 +26,7 @@
                     <filter string="SLA Overdue" name="filter_sla_overdue" domain="[('sla_status', '=', 'overdue')]"/>
                     <filter string="SLA Warning (Approaching Deadline)" name="filter_sla_warning" domain="[('sla_status', '=', 'warning')]"/>
                     <filter string="SLA On Track" name="filter_sla_on_track" domain="[('sla_status', '=', 'on_track')]"/>
+                    <filter string="SLA Completed" name="filter_sla_completed" domain="[('sla_status', '=', 'completed')]"/>
                     <separator/>
                     <filter string="Attendance Violations" name="filter_attendance_cases" domain="[('is_attendance_case', '=', True)]"/>
                     <filter string="Standard Misconduct Cases" name="filter_standard_cases" domain="[('is_attendance_case', '=', False)]"/>
@@ -65,7 +66,7 @@
                     <field name="incident_date"/>
                     <field name="statutory_deadline_date" string="Legal Deadline"/>
                     <field name="days_in_stage" string="Stage Days" optional="show"/>
-                    <field name="sla_status" string="SLA Status" widget="badge" decoration-success="sla_status == 'on_track'" decoration-warning="sla_status == 'warning'" decoration-danger="sla_status == 'overdue'"/>
+                    <field name="sla_status" string="SLA Status" widget="badge" decoration-success="sla_status == 'on_track'" decoration-warning="sla_status == 'warning'" decoration-danger="sla_status == 'overdue'" decoration-muted="sla_status == 'completed'"/>
                     <field name="is_deadline_exceeded" string="Deadline Exceeded" widget="boolean" optional="hide"/>
                     <field name="penalty_percentage"/>
                     <field name="deduction_status" widget="badge"/>
@@ -176,9 +177,9 @@
                         <button name="action_open_signoff_wizard" string="Approve &amp; Enforce" type="object" class="btn-success"
                                 invisible="state != 'pending_approval' or (not is_cpco_user and not is_ceo_user and not is_hr_admin)"/>
 
-                        <!-- Manual Resend Official Email Notice -->
+                        <!-- Manual Resend Official Email Notice (POMD / Admin only, hidden from CEO) -->
                         <button name="action_resend_official_email" string="Resend Email Notice" type="object" class="btn-outline-secondary"
-                                invisible="state not in ('enforced', 'appealed') and (state != 'closed' or not signatory_id)"
+                                invisible="is_ceo_user or (state not in ('enforced', 'appealed') and (state != 'closed' or (not signatory_id and not is_exonerated_case))) or is_revoked"
                                 groups="discipline_management.group_discipline_pomd,discipline_management.group_discipline_admin"
                                 help="Manually re-dispatch the official branded email notice and PDF attachment."/>
                         
@@ -924,7 +925,8 @@ action = model.action_open_disciplinary_cases()
                     <field name="sla_status" widget="badge"
                            decoration-success="sla_status == 'on_track'"
                            decoration-warning="sla_status == 'warning'"
-                           decoration-danger="sla_status == 'overdue'"/>
+                           decoration-danger="sla_status == 'overdue'"
+                           decoration-muted="sla_status == 'completed'"/>
                     <field name="state" widget="badge"
                            decoration-info="state in ('draft', 'initiated')"
                            decoration-warning="state in ('submitted_director', 'investigating', 'chairman_review', 'committee_review')"
@@ -990,7 +992,8 @@ action = model.action_open_disciplinary_cases()
                     <field name="sla_status" string="SLA / Expiration Status" widget="badge"
                            decoration-success="sla_status == 'on_track'"
                            decoration-warning="sla_status == 'warning'"
-                           decoration-danger="sla_status == 'overdue'" optional="hide"/>
+                           decoration-danger="sla_status == 'overdue'"
+                           decoration-muted="sla_status == 'completed'" optional="hide"/>
                     <field name="last_secretary_reminder_date" string="Last Reminder Sent" optional="show"/>
                     <button name="action_secretary_remind_boss" string="Remind Coach" type="object" icon="fa-bell" class="btn-warning btn-sm"
                             invisible="not is_my_executive_case"
@@ -1024,6 +1027,7 @@ action = model.action_open_disciplinary_cases()
                     <filter string="🚨 Overdue / Prescription Risk" name="filter_overdue" domain="[('sla_status', '=', 'overdue')]"/>
                     <filter string="⏰ Approaching Deadline (≤ 3 Days)" name="filter_warning" domain="[('sla_status', '=', 'warning')]"/>
                     <filter string="✅ SLA On Track" name="filter_on_track" domain="[('sla_status', '=', 'on_track')]"/>
+                    <filter string="🏁 SLA Completed" name="filter_completed" domain="[('sla_status', '=', 'completed')]"/>
                     <separator/>
                     <filter string="Active Cases" name="filter_active_cases" domain="[('state', 'not in', ['closed', 'revoked', 'enforced'])]"/>
 
@@ -1073,7 +1077,8 @@ action = model.action_open_disciplinary_cases()
                                 <field name="sla_status" widget="badge" readonly="1"
                                        decoration-success="sla_status == 'on_track'"
                                        decoration-warning="sla_status == 'warning'"
-                                       decoration-danger="sla_status == 'overdue'"/>
+                                       decoration-danger="sla_status == 'overdue'"
+                                       decoration-muted="sla_status == 'completed'"/>
                                 <field name="days_in_stage" readonly="1"/>
                                 <field name="stage_target_days" readonly="1"/>
                                 <field name="stage_deadline" readonly="1"/>

@@ -153,22 +153,7 @@ class ReslRoutingUnit(models.Model):
         from odoo.tools import sql
         if not sql.table_exists(self.env.cr, 'resl_routing_unit'):
             return True
-        ICP = self.env['ir.config_parameter'].sudo()
-        if ICP.get_param('resl.units_initialized_v1'):
-            # Only create setups for newly added district units on subsequent upgrades;
-            # avoid re-running _make_rules / _create_default_rules / _refresh_open_loans across all existing units.
-            OU = self.env['operating.unit'].sudo()
-            existing = self.sudo().with_context(active_test=False).search([]).mapped('operating_unit_id').ids
-            units = OU.search([
-                ('work_unit_type', 'in', list(DISTRICT_TYPES)),
-                ('id', 'not in', existing),
-            ])
-            if units:
-                self.sudo().with_context(resl_skip_refresh=True).create(
-                    [{'operating_unit_id': u.id} for u in units])
-            return True
         self.generate_missing()
-        ICP.set_param('resl.units_initialized_v1', '1')
         return True
 
     @api.model

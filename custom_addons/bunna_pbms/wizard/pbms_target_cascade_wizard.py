@@ -166,6 +166,10 @@ class PbmsTargetCascadeWizard(models.TransientModel):
         cascade_scope = res.get("cascade_scope", "all_products")
         if plan_id:
             plan = self.env["pbms.planning.category"].browse(plan_id)
+            if plan._is_ho_workunit_plan():
+                raise UserError(_(
+                    "Plans submitted by Head Office work units do not require target cascading."
+                ))
             if plan.category not in ("deposit", "customer_base", "digital_banking", "fx"):
                 raise UserError(_(
                     "Target cascading is strictly allowed only for Deposit Mobilization, Customer Base, Digital Banking, and FX Mobilization planning categories."
@@ -575,6 +579,10 @@ class PbmsTargetCascadeWizard(models.TransientModel):
             pbms_target_cascade=True,
             bypass_plan_lock=True,
         )
+        if self.plan_id._is_ho_workunit_plan():
+            raise UserError(_(
+                "Plans submitted by Head Office work units do not require target cascading."
+            ))
         if self.plan_id.is_targets_cascaded:
             raise UserError(_(
                 "Targets for '%s' have already been cascaded to subordinate units. "

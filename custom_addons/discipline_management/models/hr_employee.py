@@ -481,20 +481,3 @@ class HrJob(models.Model):
     )
 
 
-class HrVersion(models.Model):
-    _inherit = 'hr.version'
-
-    def write(self, vals):
-        if 'active' in vals and not vals['active'] and self.env.context.get('force_archive_version'):
-            # Allow archiving employment version/contract when employee is dismissed / separated
-            v_vals = dict(vals)
-            v_vals.pop('active')
-            if v_vals:
-                super().write(v_vals)
-            if self.ids:
-                self.env.cr.execute("UPDATE hr_version SET active = %s WHERE id IN %s", (False, tuple(self.ids)))
-                self.invalidate_recordset(['active'])
-            return True
-        return super().write(vals)
-
-

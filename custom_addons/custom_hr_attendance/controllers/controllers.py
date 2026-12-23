@@ -95,11 +95,11 @@ class BunnaMyAttendance(http.Controller):
 
         week_schedules = employee._resolve_schedules_batch(start_of_week, end_of_week)
 
-        tz_name = user.tz or employee.env.user.tz or 'UTC'
+        tz_name = user.tz or employee.env.user.tz or (employee.resource_calendar_id and employee.resource_calendar_id.tz) or 'Africa/Nairobi'
         try:
             local_tz = pytz.timezone(tz_name)
         except Exception:
-            local_tz = pytz.utc
+            local_tz = pytz.timezone('Africa/Nairobi')
 
         search_start_utc = local_tz.localize(
             datetime.datetime.combine(start_of_week - datetime.timedelta(days=1), datetime.time.min)
@@ -317,11 +317,11 @@ class BunnaMyAttendance(http.Controller):
         search_start_date = min(start_of_week, start_of_month) - datetime.timedelta(days=1)
         search_end_date = max(end_of_week, end_of_month) + datetime.timedelta(days=1)
 
-        tz_name = user.tz or employee.env.user.tz or 'UTC'
+        tz_name = user.tz or employee.env.user.tz or (employee.resource_calendar_id and employee.resource_calendar_id.tz) or 'Africa/Nairobi'
         try:
             local_tz = pytz.timezone(tz_name)
         except Exception:
-            local_tz = pytz.utc
+            local_tz = pytz.timezone('Africa/Nairobi')
 
         search_start_utc = local_tz.localize(
             datetime.datetime.combine(search_start_date, datetime.time.min)
@@ -482,7 +482,7 @@ class BunnaMyAttendance(http.Controller):
             a_end = today_shift.get('end_time', 17.0)
 
             enable_checkin_restriction = employee.env['ir.config_parameter'].sudo().get_param(
-                'hr_attendance.enable_checkin_restriction', 'True').lower() in ('true', '1')
+                'hr_attendance.enable_checkin_restriction', 'False').lower() in ('true', '1')
             dead_time = float(employee.env['ir.config_parameter'].sudo().get_param('hr_attendance.dead_time', 0.50))
             checkin_grace = float(employee.env['ir.config_parameter'].sudo().get_param('hr_attendance.checkin_grace_period', 0.25))
             checkin_buffer = float(employee.env['ir.config_parameter'].sudo().get_param('hr_attendance.checkin_buffer', 0.50))
@@ -602,7 +602,7 @@ class BunnaMyAttendance(http.Controller):
             s_start = today_shift.get('start_time', 8.0)
             s_end = today_shift.get('end_time', 12.0)
             enable_checkin_restriction = employee.env['ir.config_parameter'].sudo().get_param(
-                'hr_attendance.enable_checkin_restriction', 'True').lower() in ('true', '1')
+                'hr_attendance.enable_checkin_restriction', 'False').lower() in ('true', '1')
             dead_time = float(employee.env['ir.config_parameter'].sudo().get_param('hr_attendance.dead_time', 0.50))
             checkin_grace = float(employee.env['ir.config_parameter'].sudo().get_param('hr_attendance.checkin_grace_period', 0.25))
             checkin_buffer = float(employee.env['ir.config_parameter'].sudo().get_param('hr_attendance.checkin_buffer', 0.50))
@@ -844,34 +844,38 @@ class BunnaMyAttendance(http.Controller):
 
         def _float(key, default=0.0):
             val = params.get_param(key)
+            if val is False or val is None or val == '':
+                return default
             try:
-                return float(val) if val is not None else default
+                return float(val)
             except (ValueError, TypeError):
                 return default
 
         def _int(key, default=0):
             val = params.get_param(key)
+            if val is False or val is None or val == '':
+                return default
             try:
-                return int(val) if val is not None else default
+                return int(val)
             except (ValueError, TypeError):
                 return default
 
         return {
             'is_admin': is_admin,
             'settings': {
-                'enable_checkin_restriction': _bool('hr_attendance.enable_checkin_restriction', True),
-                'enable_checkin_grace': _bool('hr_attendance.enable_checkin_grace', True),
-                'checkin_grace_period': _float('hr_attendance.checkin_grace_period', 0.25),
+                'enable_checkin_restriction': _bool('hr_attendance.enable_checkin_restriction', False),
+                'enable_checkin_grace': _bool('hr_attendance.enable_checkin_grace', False),
+                'checkin_grace_period': _float('hr_attendance.checkin_grace_period', 0.0),
                 'enable_checkout_restriction': _bool('hr_attendance.enable_checkout_restriction', True),
                 'enable_saturday_halfday': _bool('hr_attendance.enable_saturday_halfday', True),
                 'saturday_halfday_district': _bool('hr_attendance.saturday_halfday_district', True),
-                'enable_lunch_break': _bool('hr_attendance.enable_lunch_break', False),
+                'enable_lunch_break': _bool('hr_attendance.enable_lunch_break', True),
                 'enable_auto_absence': _bool('hr_attendance.enable_auto_absence', True),
                 'enable_checkin_gate': _bool('hr_attendance.enable_checkin_gate', False),
                 'morning_time': _float('hr_attendance.morning_time', 8.0),
                 'exit_time': _float('hr_attendance.exit_time', 17.0),
-                'dead_time': _float('hr_attendance.dead_time', 0.33),
-                'checkin_buffer': _float('hr_attendance.checkin_buffer', 0.5),
+                'dead_time': _float('hr_attendance.dead_time', 0.0),
+                'checkin_buffer': _float('hr_attendance.checkin_buffer', 1.0),
                 'post_shift_grace_hours': _float('hr_attendance.post_shift_grace_hours', 3.0),
                 'saturday_exit_time': _float('hr_attendance.saturday_exit_time', 12.0),
                 'lunch_out_time': _float('hr_attendance.lunch_out_time', 12.0),
@@ -940,7 +944,7 @@ class BunnaMyAttendance(http.Controller):
         checkin_buffer = _get_val('checkin_buffer', 0.50, float)
 
         enable_checkin_grace = _get_val('enable_checkin_grace', True, bool)
-        enable_checkin_restriction = _get_val('enable_checkin_restriction', True, bool)
+        enable_checkin_restriction = _get_val('enable_checkin_restriction', False, bool)
         enable_lunch_break = _get_val('enable_lunch_break', False, bool)
         enable_saturday_halfday = _get_val('enable_saturday_halfday', True, bool)
 

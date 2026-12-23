@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="bunna_pbms.ImportExcelCog">
+        <DropdownItem class="'o_pbms_import_excel_menu'" onSelected.bind="onOpenImportWizard">
+            <i class="fa fa-fw fa-download me-1"/>Import from Excel
+        </DropdownItem>
+    </t>
+</templates>

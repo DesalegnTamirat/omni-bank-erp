@@ -1360,7 +1360,7 @@
                                     </span>
                                 </div>
                                 <div style="min-width: 220px;">
-                                    <input type="text" class="form-control form-control-sm pms-filter-select" placeholder="Search title, dept, manager..."
+                                    <input type="text" class="form-control form-control-sm pms-filter-select" placeholder="Search title, dept, unit, manager..."
                                            t-att-value="state.coverageModal.search"
                                            t-on-input="(ev) => this.onCoverageModalSearch(ev)"/>
                                 </div>
@@ -1385,6 +1385,11 @@
                                                     <div class="row-subtitle">
                                                         <t t-if="item.department">
                                                             <span class="me-2"><i class="fa fa-building-o me-1"/> <t t-esc="item.department"/></span>
+                                                        </t>
+                                                        <t t-if="item.operating_unit">
+                                                            <span class="me-2" t-att-title="item.operating_unit_full or item.operating_unit">
+                                                                <i class="fa fa-sitemap me-1"/> <t t-esc="item.operating_unit"/>
+                                                            </span>
                                                         </t>
                                                         <t t-if="item.work_unit_type">
                                                             <span class="pms-soft-badge neutral me-2"><t t-esc="item.work_unit_type"/></span>
@@ -1428,11 +1433,6 @@
                                                     <span class="pms-soft-badge crimson" style="font-size: 11px;">
                                                         <i class="fa fa-times"/> Missing
                                                     </span>
-                                                    <button class="btn btn-sm fw-semibold text-white shadow-sm"
-                                                            style="font-size: 11px; padding: 3px 10px; background-color: #425727; border-color: #425727; border-radius: 6px;"
-                                                            t-on-click="() => this.createNewScorecardFor(state.coverageModal.tier, item)">
-                                                        <i class="fa fa-plus me-1"/> Create Scorecard
-                                                    </button>
                                                 </t>
                                             </div>
                                         </div>

@@ -235,7 +235,7 @@ class HelpdeskUnifiedReport(models.Model):
             },
             "list_views": {
                 "tickets": _ref_id("bunna_helpdesk.ticket_view_tree"),
-                "sla": _ref_id("bunna_helpdesk.helpdesk_sla_status_view_list"),
+                "sla": _ref_id("bunna_helpdesk.helpdesk_sla_status_reporting_view_list"),
                 "csat": _ref_id("bunna_helpdesk.helpdesk_rating_view_list"),
             },
         }
@@ -247,7 +247,14 @@ class HelpdeskUnifiedReport(models.Model):
             return []
 
         if scope_by == "service_provider":
-            return [("operating_unit_id", "=", int(scope_value))]
+            sid = int(scope_value)
+            return [
+                "|",
+                ("operating_unit_id", "=", sid),
+                "&",
+                ("operating_unit_id", "=", False),
+                ("parent_operating_unit_id", "=", sid),
+            ]
         if scope_by == "sub_service_provider":
             return [("sub_service_provider_coach_id", "=", int(scope_value))]
         if scope_by == "team":
@@ -594,12 +601,11 @@ class HelpdeskUnifiedReport(models.Model):
                 else:
                     pending_other += 1
 
-            # Case label for Top 4 Case Handling
+            # Case label for Top 4 Case Handling (aligned with Dashboard top_cases)
             case_label = (
                 (t.service_sub_category_id.name if getattr(t, "service_sub_category_id", False) else False)
                 or (t.operation_id.name if getattr(t, "operation_id", False) else False)
                 or (t.service_id.name if getattr(t, "service_id", False) else False)
-                or (t.case_type_id.name if getattr(t, "case_type_id", False) else False)
                 or (t.category_id.name if getattr(t, "category_id", False) else False)
                 or (t.name[:45] if t.name else False)
                 or _("General Banking Support")
@@ -877,7 +883,7 @@ class HelpdeskUnifiedReport(models.Model):
             )
 
             tk = s.ticket_id
-            ou_rec = tk.operating_unit_id if tk and tk.operating_unit_id else False
+            ou_rec = (tk.operating_unit_id or tk.parent_operating_unit_id) if tk else False
             _acc_sla(
                 sla_provider_map,
                 ou_rec.id if ou_rec else 0,

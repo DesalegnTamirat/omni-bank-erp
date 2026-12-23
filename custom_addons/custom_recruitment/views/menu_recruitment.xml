@@ -466,13 +466,17 @@
                   groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"
                   sequence="4"/>
 
-        <!-- 5. Probation assessment direct -->
+        <!-- 5. Probation assessment direct (archived - superseded by Probation Management) -->
         <menuitem id="menu_recruitment_probation_assessment_direct"
                   name="probation assessment"
                   parent="menu_recruitment_config_root"
                   action="hr_employee_custom.action_new_probation_assessment_form"
                   groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"
-                  sequence="5"/>
+                  sequence="5"
+                  active="False"/>
+        <record id="hr_employee_custom.menu_recruitment_probation_assessment" model="ir.ui.menu">
+            <field name="active" eval="False"/>
+        </record>
 
         <!-- 8. Committee Approval direct -->
         <menuitem id="menu_committee_role_config_direct"

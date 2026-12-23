@@ -171,8 +171,12 @@
                                 <h6 class="fw-bold mb-3 text-dark">
                                     Plan Distribution <span class="fw-normal text-muted small">(Click segment to view)</span>
                                 </h6>
-                                <div class="position-relative w-100" style="height: 380px; max-height: 380px; overflow: hidden;">
-                                    <canvas t-ref="chartCanvas" style="max-height: 380px;"/>
+                                <div class="position-relative w-100 d-flex align-items-center justify-content-center" style="height: 380px; max-height: 380px; overflow: hidden;">
+                                    <canvas t-if="getTotalSubmissions() > 0" t-ref="chartCanvas" style="max-height: 380px;"/>
+                                    <div t-else="" class="text-center text-muted py-5">
+                                        <i class="fa fa-pie-chart fa-2x mb-2 d-block opacity-50"/>
+                                        <span class="small">No planning submissions found for the selected filters.</span>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -185,8 +189,12 @@
                                 <h6 class="fw-bold mb-3 text-dark">
                                     Status Distribution <span class="fw-normal text-muted small">(Click bar to view)</span>
                                 </h6>
-                                <div class="position-relative w-100" style="height: 380px; max-height: 380px; overflow: hidden;">
-                                    <canvas t-ref="statusChartCanvas" style="max-height: 380px;"/>
+                                <div class="position-relative w-100 d-flex align-items-center justify-content-center" style="height: 380px; max-height: 380px; overflow: hidden;">
+                                    <canvas t-if="getTotalSubmissions() > 0" t-ref="statusChartCanvas" style="max-height: 380px;"/>
+                                    <div t-else="" class="text-center text-muted py-5">
+                                        <i class="fa fa-bar-chart fa-2x mb-2 d-block opacity-50"/>
+                                        <span class="small">No planning submissions found for the selected filters.</span>
+                                    </div>
                                 </div>
                             </div>
                         </div>

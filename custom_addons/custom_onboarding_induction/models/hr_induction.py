@@ -8,7 +8,7 @@ from odoo.exceptions import UserError, ValidationError
 class HrInductionPlan(models.Model):
     _name = "hr.induction.plan"
     _inherit = ["mail.thread", "mail.activity.mixin"]
-    _description = "Corporate Induction & PPDD Orientation Plan"
+    _description = "Corporate Induction & POMD Orientation Plan"
     _rec_name = "name"
     _order = "start_date desc"
 
@@ -401,7 +401,7 @@ class HrInductionPlan(models.Model):
                 raise ValidationError(_("Orientation can only be scheduled from 'Draft' status."))
             if not rec.ppdd_coordinator_id:
                 raise ValidationError(_(
-                    "Prerequisite Missing: Please assign a 'PPDD Orientation Coordinator' before scheduling orientation."
+                    "Prerequisite Missing: Please assign a 'POMD Orientation Coordinator' before scheduling orientation."
                 ))
             if not rec.scheduled_orientation_date:
                 raise ValidationError(_(
@@ -471,7 +471,7 @@ class HrInductionPlan(models.Model):
             if rec.submitted_by_user_id and rec.submitted_by_user_id.id == current_user.id and not self.env.su:
                 raise ValidationError(_(
                     "Segregation of Duties Violation: You ('%s') created this corporate induction record. "
-                    "To ensure segregation of duties, another PPDD Coordinator / HR Officer must verify and mark completion."
+                    "To ensure segregation of duties, another POMD Coordinator / HR Officer must verify and mark completion."
                 ) % current_user.name)
 
             # Check mandatory LMS tasks
@@ -487,7 +487,7 @@ class HrInductionPlan(models.Model):
                 "completed_by_user_id": current_user.id,
             })
             rec.message_post(
-                body=_("Corporate Induction formally completed and signed off by PPDD/HR (%s).") % current_user.name
+                body=_("Corporate Induction formally completed and signed off by POMD/HR (%s).") % current_user.name
             )
 
 
@@ -657,7 +657,7 @@ class HrInductionLmsTask(models.Model):
 
                 # ── Chronological Pre-Order Validation: Older scheduled modules must be completed first ──
                 if target_due and rec.induction_plan_id:
-                    pending_prior = rec.induction_plan_id.task_ids.filtered(
+                    pending_prior = rec.induction_plan_id.lms_task_ids.filtered(
                         lambda t: t.id != rec.id and t.state != "completed" and t.due_date and t.due_date < target_due
                     )
                     if pending_prior:
@@ -700,7 +700,7 @@ class HrInductionLmsTask(models.Model):
 
             # ── Chronological Pre-Order Validation: Older scheduled modules must be completed first ──
             if rec.due_date and plan:
-                pending_prior = plan.task_ids.filtered(
+                pending_prior = plan.lms_task_ids.filtered(
                     lambda t: t.id != rec.id and t.state != "completed" and t.due_date and t.due_date < rec.due_date
                 )
                 if pending_prior:

@@ -694,6 +694,7 @@ class HrCareerAspiration(models.Model):
         return records
 
     def write(self, vals):
+        self._check_career_archive_access(vals, _('Career Aspiration'))
         if 'employee_id' in vals and not self.env.su:
             for rec in self:
                 if rec.employee_id and rec.employee_id.id != vals.get('employee_id'):
@@ -965,21 +966,10 @@ class HrCareerAspiration(models.Model):
         return True
 
     def unlink(self):
-        is_admin = self.env.is_admin() or self.env.user.has_group('base.group_system') or self.env.user.has_group('hr.group_hr_manager')
-        for rec in self:
-            rec_sudo = rec.sudo()
-            if rec_sudo.state == 'draft':
-                if not (rec_sudo.create_uid == self.env.user or is_admin):
-                    raise UserError(_(
-                        "Draft career aspiration '%s' can only be deleted by its creator (%s) or an HR Administrator."
-                    ) % (rec_sudo.name, rec_sudo.create_uid.name or 'unknown'))
-            else:
-                state_label = dict(rec_sudo._fields['state'].selection).get(rec_sudo.state, rec_sudo.state)
-                raise UserError(_(
-                    "Career aspiration '%s' in state '%s' cannot be permanently deleted. "
-                    "Please archive this record (Action > Archive) to maintain career history and audit compliance."
-                ) % (rec_sudo.name, state_label))
-        return super(HrCareerAspiration, self.sudo()).unlink()
+        return self._career_soft_delete_or_unlink(
+            _('Career Aspiration'),
+            lambda recs: super(HrCareerAspiration, recs.sudo()).unlink(),
+        )
 
     @api.model
     def action_export_excel(self, domain=None, include_summary=None):

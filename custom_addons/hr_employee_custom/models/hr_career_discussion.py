@@ -336,7 +336,14 @@ class HrCareerDiscussion(models.Model):
             rec.with_context(mail_notrack=True).write({'name': seq_val})
 
     def write(self, vals):
+        self._check_career_archive_access(vals, _('Career Discussion'))
         return super(HrCareerDiscussion, self).write(vals)
+
+    def unlink(self):
+        return self._career_soft_delete_or_unlink(
+            _('Career Discussion'),
+            lambda recs: super(HrCareerDiscussion, recs.sudo()).unlink(),
+        )
 
     # ---------------------------------------------------------
     # NOTIFICATION & WORKFLOW HELPERS
@@ -745,7 +752,7 @@ class HrCareerDiscussion(models.Model):
         for act in self.action_line_ids:
             existing = idp.line_ids.filtered(lambda l: l.name == act.name)
             if not existing:
-                self.env['hr.career.idp.line'].sudo().create({
+                self.env['hr.career.idp.line'].with_context(skip_resource_required_check=True).sudo().create({
                     'idp_id': idp.id,
                     'name': act.name,
                     'activity_type': act.action_type or 'training_program',

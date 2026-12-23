@@ -1106,11 +1106,8 @@ class DisciplineAttendanceCase(models.Model):
                     emp.user_id.sudo().write({'active': False})
 
                 # Archive employment version/contract (hr_version) for dismissed employee
-                if 'hr.version' in self.env:
-                    active_versions = self.env['hr.version'].sudo().search([('employee_id', '=', emp.id), ('active', '=', True)])
-                    if active_versions:
-                        active_versions.with_context(force_archive_version=True).write({'active': False})
-                        rec.message_post(body=_('Employment version/contract (hr_version) archived following attendance dismissal for %s.') % emp.name)
+                if self.env['discipline.case'].sudo()._archive_employee_hr_versions(emp):
+                    rec.message_post(body=_('Employment version/contract (hr_version) archived following attendance dismissal for %s.') % emp.name)
 
                 Separation = self.env.get('hr.separation') or self.env.get('employee.separation')
                 if Separation:

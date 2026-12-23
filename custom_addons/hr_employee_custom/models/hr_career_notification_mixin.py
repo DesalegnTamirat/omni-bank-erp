@@ -2,6 +2,7 @@
 import logging
 from markupsafe import Markup, escape
 from odoo import api, models, SUPERUSER_ID, _
+from odoo.exceptions import UserError
 
 _logger = logging.getLogger(__name__)
 _RECIPIENT_NAME_TOKEN = "__CAREER_RECIPIENT_NAME__"
@@ -298,3 +299,93 @@ class HrCareerNotificationMixin(models.AbstractModel):
                         "%s %s (%s): failed to send bus toast to partner %s: %s",
                         self._name, getattr(self, 'name', self.id), self.id, target_partner.id, exc,
                     )
+
+    def _is_career_soft_delete_admin(self):
+        """Return True when the current user is an HR / Career Path / System Administrator."""
+        user = self.env.user
+        return bool(
+            self.env.is_admin()
+            or user.has_group('base.group_system')
+            or user.has_group('hr.group_hr_manager')
+            or user.has_group('hr_employee_custom.group_career_path_admin')
+        )
+
+    def _is_own_career_record(self):
+        """Return True when the record belongs to the current user's employee profile."""
+        self.ensure_one()
+        rec_sudo = self.sudo()
+        current_emp = self.env.user.employee_id
+        emp = rec_sudo.employee_id if 'employee_id' in self._fields else False
+        if emp:
+            if emp.user_id and emp.user_id == self.env.user:
+                return True
+            if current_emp and emp.id == current_emp.id:
+                return True
+        return False
+
+    def _check_career_archive_access(self, vals, record_label):
+        """Prevent administrators from archiving (soft-deleting) their own career records."""
+        if (
+            'active' in vals
+            and not vals['active']
+            and not self.env.su
+            and not self.env.context.get('career_soft_delete')
+            and self._is_career_soft_delete_admin()
+        ):
+            for rec in self:
+                if rec._is_own_career_record():
+                    raise UserError(_(
+                        "Maker-Checker Violation: Administrators cannot delete or archive their own %s record (%s)."
+                    ) % (record_label, rec.sudo().name or rec.id))
+
+    def _career_soft_delete_or_unlink(self, record_label, super_unlink):
+        """Soft-delete (archive) records for admins except their own; restrict non-admins to own drafts."""
+        ctx = self.env.context
+        if (
+            self.env.su
+            or ctx.get('install_mode')
+            or ctx.get('uninstall_mode')
+            or ctx.get('module_loading')
+            or ctx.get('force_unlink')
+        ):
+            return super_unlink(self)
+
+        self.check_access('unlink')
+        is_admin = self._is_career_soft_delete_admin()
+        to_soft_delete = self.browse()
+        to_hard_delete = self.browse()
+
+        for rec in self:
+            rec_sudo = rec.sudo()
+            if is_admin:
+                if rec._is_own_career_record():
+                    raise UserError(_(
+                        "Maker-Checker Violation: Administrators cannot delete their own %s record (%s)."
+                    ) % (record_label, rec_sudo.name or rec.id))
+                to_soft_delete |= rec
+            elif rec_sudo.state == 'draft' and rec_sudo.create_uid == self.env.user:
+                to_hard_delete |= rec
+            elif rec_sudo.state == 'draft':
+                raise UserError(_(
+                    "Draft %s '%s' can only be deleted by its creator (%s) or an Administrator."
+                ) % (record_label, rec_sudo.name or rec.id, rec_sudo.create_uid.name or 'unknown'))
+            else:
+                state_label = dict(rec_sudo._fields['state'].selection).get(rec_sudo.state, rec_sudo.state)
+                raise UserError(_(
+                    "%s '%s' in status '%s' cannot be permanently deleted. Only Administrators can soft-delete non-draft records."
+                ) % (record_label, rec_sudo.name or rec.id, state_label))
+
+        if to_soft_delete:
+            active_recs = to_soft_delete.filtered(lambda r: r.sudo().active)
+            if active_recs:
+                active_recs.sudo().with_context(force_write=True, career_soft_delete=True).write({'active': False})
+                for rec in active_recs:
+                    rec._complete_career_activities(all_users=True)
+                    rec.sudo().message_post(
+                        body=_("%s soft-deleted (archived) by Administrator %s.") % (record_label, self.env.user.name),
+                        message_type='notification',
+                        subtype_xmlid='mail.mt_note',
+                    )
+        if to_hard_delete:
+            return super_unlink(to_hard_delete)
+        return True

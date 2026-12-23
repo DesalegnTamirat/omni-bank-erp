@@ -614,9 +614,10 @@ export class PerformanceDashboard extends Component {
         return items.filter(item => {
             const title = (item.title || '').toLowerCase();
             const dept = (item.department || '').toLowerCase();
+            const ou = (item.operating_unit_full || item.operating_unit || '').toLowerCase();
             const mgr = (item.manager_name || '').toLowerCase();
             const wut = (item.work_unit_type || '').toLowerCase();
-            return title.includes(q) || dept.includes(q) || mgr.includes(q) || wut.includes(q);
+            return title.includes(q) || dept.includes(q) || ou.includes(q) || mgr.includes(q) || wut.includes(q);
         });
     }
 
@@ -636,41 +637,6 @@ export class PerformanceDashboard extends Component {
         this.closeCoverageModal();
         if (!scId) return;
         this.openRecord(model, scId);
-    }
-
-    createNewScorecardFor(tier, item) {
-        this.closeCoverageModal();
-        let model = 't3.scorecard';
-        const context = {};
-        if (this.state.filters.fiscal_year_id) {
-            context.default_fiscal_year_id = this.state.filters.fiscal_year_id;
-        }
-        if (this.state.filters.appraisal_period_id) {
-            context.default_appraisal_period_id = this.state.filters.appraisal_period_id;
-        }
-
-        if (tier === 't1') {
-            model = 'corporate.scorecard';
-        } else if (tier === 't2') {
-            model = 't2.scorecard';
-            if (item && item.id) {
-                context.default_operating_unit_id = item.id;
-            }
-        } else if (tier === 't3') {
-            model = 't3.scorecard';
-            if (item && item.id) {
-                context.default_job_id = item.id;
-            }
-        }
-
-        this.action.doAction({
-            name: 'Create Scorecard',
-            type: 'ir.actions.act_window',
-            res_model: model,
-            views: [[false, 'form']],
-            context: context,
-            target: 'current',
-        });
     }
 }
 

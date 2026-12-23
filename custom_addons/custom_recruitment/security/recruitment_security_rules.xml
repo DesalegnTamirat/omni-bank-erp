@@ -310,7 +310,14 @@
             <field name="name">Recruitment: Manager - HR Employee Probation</field>
             <field name="model_id" ref="model_hr_employee_probation"/>
             <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="groups" eval="[(4, ref('group_recruitment_manager')), (4, ref('group_recruitment_administrator'))]"/>
+            <field name="groups" eval="[(4, ref('group_recruitment_officer')), (4, ref('group_recruitment_manager')), (4, ref('group_recruitment_administrator')), (4, ref('hr.group_hr_manager'))]"/>
+        </record>
+
+        <record id="rule_recruitment_manager_hr_employee_probation_criteria_line" model="ir.rule">
+            <field name="name">Recruitment: Manager/Officer - HR Employee Probation Criteria Line</field>
+            <field name="model_id" ref="model_hr_employee_probation_criteria_line"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('group_recruitment_officer')), (4, ref('group_recruitment_manager')), (4, ref('group_recruitment_administrator')), (4, ref('hr.group_hr_manager'))]"/>
         </record>
 
         <record id="rule_coach_hr_employee_probation" model="ir.rule">

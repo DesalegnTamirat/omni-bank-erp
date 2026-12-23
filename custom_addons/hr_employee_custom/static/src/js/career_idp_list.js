@@ -1,10 +1,13 @@
 /** @odoo-module **/
 
 import { onWillStart, useState } from "@odoo/owl";
+import { _t } from "@web/core/l10n/translation";
 import { user } from "@web/core/user";
 import { registry } from "@web/core/registry";
 import { useBus, useService } from "@web/core/utils/hooks";
+import { patch } from "@web/core/utils/patch";
 import { ListController } from "@web/views/list/list_controller";
+import { Many2XAutocomplete } from "@web/views/fields/relational_utils";
 import { listView } from "@web/views/list/list_view";
 
 const STATUS_FILTERS = [
@@ -458,3 +461,127 @@ export const employeesWithoutIdpListView = {
 };
 
 registry.category("views").add("career_employees_without_idp_list", employeesWithoutIdpListView);
+
+// Inject "Other" inside the Resource / Support LMS dropdown right before "Search more..."
+const _idpFieldsRegistry = registry.category("fields");
+const _OTHER_PATCHED = Symbol("hrEmployeeCustomOtherDropdownPatched");
+const _M2X_PATCHED = Symbol("hrEmployeeCustomM2XOtherBeforeSearchMore");
+
+if (!Many2XAutocomplete[_M2X_PATCHED]) {
+    Many2XAutocomplete[_M2X_PATCHED] = true;
+    patch(Many2XAutocomplete.prototype, {
+        get sources() {
+            const regularOther = (this.props.otherSources || []).filter(
+                (s) => !s._insertBeforeSearchMore
+            );
+            return [this.optionsSource, ...regularOther];
+        },
+
+        async suggest(request, lock) {
+            const suggestions = await super.suggest(request, lock);
+            const inlineOther = (this.props.otherSources || []).filter(
+                (s) => s._insertBeforeSearchMore
+            );
+            if (inlineOther.length) {
+                const extraOpts = inlineOther.flatMap((s) =>
+                    typeof s.options === "function" ? s.options(request) : s.options || []
+                );
+                const searchMoreIdx = suggestions.findIndex(
+                    (opt) => opt?.data?.slotName === "searchMoreItem"
+                );
+                if (searchMoreIdx !== -1) {
+                    suggestions.splice(searchMoreIdx, 0, ...extraOpts);
+                } else {
+                    suggestions.push(...extraOpts);
+                }
+            }
+            return suggestions;
+        },
+    });
+}
+
+function _applyOtherDropdownPatch() {
+    const entry = _idpFieldsRegistry.get("idp_resource_selector", null);
+    const Comp = entry?.component;
+    if (!Comp || Comp[_OTHER_PATCHED]) {
+        return Boolean(Comp && Comp[_OTHER_PATCHED]);
+    }
+    Comp[_OTHER_PATCHED] = true;
+
+    patch(Comp.prototype, {
+        get _isOtherSupported() {
+            const record = this.props.record;
+            return Boolean(
+                record?.data?.activity_type === "training_program" &&
+                record?.fields &&
+                "is_other_resource" in record.fields
+            );
+        },
+
+        get activeRelationalConfig() {
+            if (this._isOtherSupported && this.props.record?.data?.is_other_resource) {
+                return null;
+            }
+            return super.activeRelationalConfig;
+        },
+
+        get many2OneProps() {
+            const props = super.many2OneProps;
+            const record = this.props.record;
+            if (!this._isOtherSupported || this.props.readonly) {
+                return props;
+            }
+            return {
+                ...props,
+                otherSources: [
+                    {
+                        _insertBeforeSearchMore: true,
+                        options: (request) => [
+                            {
+                                cssClass: "o_m2o_dropdown_option",
+                                data: { slotName: "otherResourceItem" },
+                                label: _t("Other"),
+                                onSelect: async () => {
+                                    const updates = {
+                                        is_other_resource: true,
+                                        [this.props.name]: request || "",
+                                    };
+                                    if ("lms_course_id" in (record.fields || {})) {
+                                        updates.lms_course_id = false;
+                                    }
+                                    await record.update(updates);
+                                },
+                            },
+                        ],
+                    },
+                ],
+            };
+        },
+
+        get charFieldProps() {
+            const base = super.charFieldProps;
+            if (this._isOtherSupported) {
+                return {
+                    ...base,
+                    placeholder: _t("Other..."),
+                };
+            }
+            return base;
+        },
+    });
+    return true;
+}
+
+if (!_applyOtherDropdownPatch()) {
+    _idpFieldsRegistry.addEventListener("UPDATE", (ev) => {
+        if (ev?.detail?.key === "idp_resource_selector") {
+            _applyOtherDropdownPatch();
+        }
+    });
+}
+
+registry.category("services").add("hr_employee_custom.idp_other_dropdown_patch", {
+    start() {
+        _applyOtherDropdownPatch();
+    },
+});

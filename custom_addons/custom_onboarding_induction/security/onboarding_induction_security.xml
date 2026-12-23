@@ -30,7 +30,6 @@
             <field name="privilege_id" ref="onboarding_induction_privilege"/>
             <field name="sequence">20</field>
             <field name="comment">HR Officers  Coordinators can manage induction and onboarding plans.</field>
-            <field name="implied_ids" eval="[(4, ref('group_onboarding_induction_user'))]"/>
         </record>
 
         <!-- IT Provisioning Group -->
@@ -39,7 +38,6 @@
             <field name="privilege_id" ref="onboarding_induction_privilege"/>
             <field name="sequence">22</field>
             <field name="comment">IT operations and administrators responsible for hardware, email, and Finacle core banking provisioning alerts.</field>
-            <field name="implied_ids" eval="[(4, ref('group_onboarding_induction_user'))]"/>
         </record>
 
         <!-- Facility & Logistics Group -->
@@ -48,7 +46,6 @@
             <field name="privilege_id" ref="onboarding_induction_privilege"/>
             <field name="sequence">24</field>
             <field name="comment">Facilities and logistics officers responsible for physical workstation setup, desk allocation, and access cards.</field>
-            <field name="implied_ids" eval="[(4, ref('group_onboarding_induction_user'))]"/>
         </record>
 
         <!-- Administrator Group (formerly Manager / Directorate Head) -->
@@ -57,33 +54,9 @@
             <field name="privilege_id" ref="onboarding_induction_privilege"/>
             <field name="sequence">30</field>
             <field name="comment">Full administrator, management, and sign-off privileges for onboarding and corporate induction.</field>
-            <field name="implied_ids" eval="[(4, ref('group_onboarding_induction_officer'))]"/>
-            <field name="user_ids" eval="[(4, ref('base.user_root')), (4, ref('base.user_admin'))]"/>
         </record>
 
-        <!-- All internal users (employees) inherit User (Employee) by default -->
-        <record id="base.group_user" model="res.groups">
-            <field name="implied_ids" eval="[(4, ref('group_onboarding_induction_user'))]"/>
-        </record>
-
-        <record id="base.group_system" model="res.groups">
-            <field name="implied_ids" eval="[(4, ref('group_onboarding_induction_manager'))]"/>
-        </record>
-
-        <record id="base.group_erp_manager" model="res.groups">
-            <field name="implied_ids" eval="[(4, ref('group_onboarding_induction_manager'))]"/>
-        </record>
-
-        <!-- Apply to base.group_user even though it has noupdate=1 in base -->
-        <function model="res.groups" name="write">
-            <value eval="[ref('base.group_user')]"/>
-            <value eval="{'implied_ids': [(4, ref('group_onboarding_induction_user'))]}"/>
-        </function>
-
-        <!-- Apply to base.group_system & base.group_erp_manager even though they have noupdate=1 -->
-        <function model="res.groups" name="write">
-            <value eval="[ref('base.group_system'), ref('base.group_erp_manager')]"/>
-            <value eval="{'implied_ids': [(4, ref('group_onboarding_induction_manager'))]}"/>
-        </function>
+        <!-- Base group implications and default admin members are ensured idempotently below -->
+        <function model="res.groups" name="_ensure_onboarding_implied_groups"/>
     </data>
 </odoo>

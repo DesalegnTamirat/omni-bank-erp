@@ -112,4 +112,9 @@
             <field name="active" eval="True"/>
         </record>
     </data>
+    <data>
+        <!-- Idempotent upgrade cleanup: clear stale is_suspended flags with no active/extended suspension -->
+        <function model="discipline.suspension" name="_cleanup_stale_suspended_employees"/>
+        <function model="discipline.case" name="_sync_terminal_sla_status"/>
+    </data>
 </odoo>

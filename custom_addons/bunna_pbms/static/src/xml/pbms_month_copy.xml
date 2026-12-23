@@ -1,25 +1,2 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<templates xml:space="preserve">
-    <t t-inherit="web.ListRenderer.RecordRow" t-inherit-mode="extension">
-        <xpath expr="//td[contains(@class, 'o_list_record_remove')]/button[@name='delete']" position="before">
-            <button t-if="this.pbmsCanCopyMonthRow(record)"
-                    type="button"
-                    class="btn btn-link btn-sm p-1 o_pbms_month_action_button o_pbms_copy_month_button"
-                    title="Copy monthly figures from this row"
-                    aria-label="Copy monthly figures from this row"
-                    tabindex="-1"
-                    t-on-click.stop="() => this.pbmsCopyLastFocusedMonth(record)">
-                <i class="fa fa-copy" aria-hidden="true"/>
-            </button>
-            <button t-if="this.pbmsCanCopyMonthRow(record)"
-                    type="button"
-                    class="btn btn-link btn-sm p-1 o_pbms_month_action_button o_pbms_paste_month_button"
-                    title="Paste monthly figures into this row"
-                    aria-label="Paste monthly figures into this row"
-                    tabindex="-1"
-                    t-on-click.stop="() => this.pbmsPasteMonthRange(record)">
-                <i class="fa fa-clipboard" aria-hidden="true"/>
-            </button>
-        </xpath>
-    </t>
-</templates>
+<templates xml:space="preserve"/>

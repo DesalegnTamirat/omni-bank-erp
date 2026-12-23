@@ -10,6 +10,7 @@
                 <header>
                     <!-- Employee actions -->
                     <button name="action_submit" string="Submit to Manager" type="object" class="oe_highlight" invisible="state != 'draft' or not is_owner"/>
+                    <button name="action_submit_proof_to_manager" string="Submit Proof to Manager" type="object" class="btn-primary" invisible="state != 'active' or not is_owner or not has_other_training or proof_submitted"/>
                     <button name="action_request_extension_wizard" string="Ask Date Extension" type="object" class="btn-outline-primary" invisible="state != 'active' or not is_owner"/>
 
                     <!-- Manager actions (Initial Plan) -->
@@ -33,6 +34,8 @@
                     <field name="is_manager_user" invisible="1"/>
                     <field name="is_ppdd_user" invisible="1"/>
                     <field name="show_ppdd_review" invisible="1"/>
+                    <field name="has_other_training" invisible="1"/>
+                    <field name="proof_submitted" invisible="1"/>
 
                     <div class="oe_title">
                         <h1>
@@ -74,8 +77,8 @@
                                    placeholder="Reviewing manager's assessment of progress, coaching support notes, and development feedback..."/>
                             <field name="manager_approved_by_id" string="Approved By" readonly="1" invisible="not manager_approved_by_id"/>
                             <field name="supervisor_feedback_date" string="Review Date"
-                                   readonly="not is_manager_user or state == 'completed'"
-                                   invisible="not supervisor_feedback_date and not is_manager_user"/>
+                                   readonly="1"
+                                   invisible="not supervisor_feedback_date"/>
                         </group>
                     </group>
 
@@ -129,31 +132,43 @@
                     <notebook>
                         <!-- TAB 1: DEVELOPMENT ACTIVITIES (PRIMARY WORKSPACE) -->
                         <page string="Development Activities" name="activities">
-                            <field name="line_ids" required="state != 'draft'">
+                            <field name="line_ids" required="state != 'draft'" readonly="state == 'completed'">
                                 <form string="Development Activity">
                                     <sheet>
                                         <group>
                                             <group>
                                                 <field name="gap_competency_ids" invisible="1"/>
                                                 <field name="is_manager" invisible="1"/>
-                                                <field name="competency_id" string="Goal / Competency" options="{'no_create': True}" domain="[('id', 'in', gap_competency_ids)]"/>
-                                                <field name="activity_type" string="Development Method"/>
-                                                <field name="name" string="Activity" placeholder="e.g. Complete Advanced Credit Risk Workshop"/>
+                                                <field name="is_owner" invisible="1"/>
+                                                <field name="idp_employee_id" invisible="1"/>
+                                                <field name="idp_state" invisible="1"/>
+                                                <field name="award_attachment_filename" invisible="1"/>
+                                                <field name="competency_id" string="Goal / Competency" options="{'no_create': True}" domain="[('id', 'in', gap_competency_ids)]" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                                <field name="activity_type" string="Development Method" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                                <field name="name" string="Activity" placeholder="e.g. Complete Advanced Credit Risk Workshop" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                             </group>
                                             <group>
-                                                <field name="target_outcome" string="Target" placeholder="e.g. Score 85%+, Certification"/>
-                                                <field name="target_date" string="Timeline" required="1"/>
-                                                <field name="resource_support" string="Resource / Support" placeholder="e.g. LMS Access, Senior Mentor, Budget"/>
+                                                <field name="target_outcome" string="Target" placeholder="e.g. Score 85%+, Certification" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                                <field name="target_date" string="Timeline" required="1" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                                <field name="is_other_resource" string="Other" invisible="activity_type != 'training_program'" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                                <field name="resource_support" string="Resource / Support" required="1" placeholder="e.g. LMS Access, Senior Mentor, Budget" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                                 <field name="status" string="Progress / Status" widget="badge" decoration-info="status == 'in_progress'" decoration-success="status == 'completed'"/>
                                                 <field name="completion_date" invisible="status != 'completed'"/>
                                             </group>
                                         </group>
+                                        <group string="Certificate Verification (HR Awards Received)" invisible="activity_type != 'training_program' or not is_other_resource or idp_state in ('draft', 'submitted', 'ppdd_review')">
+                                            <group>
+                                                <field name="award_id" string="Award / Certificate" options="{'no_create': True, 'no_create_edit': True}" domain="['|', ('employee_id', '=', idp_employee_id), ('employee_name', '=', idp_employee_id)]" readonly="not is_owner or idp_state != 'active'"/>
+                                            </group>
+                                            <group>
+                                                <field name="award_attachment" string="Certificate File" widget="binary" filename="award_attachment_filename" readonly="1"/>
+                                            </group>
+                                        </group>
                                         <group string="Commitment &amp; Reflection">
-                                            <field name="employee_commitment" string="Employee Commitment" placeholder="Employee's personal commitment and reflection on this activity..."/>
+                                            <field name="employee_commitment" string="Employee Commitment" readonly="not is_owner or idp_state == 'completed'" placeholder="Employee's personal commitment and reflection on this activity..."/>
                                         </group>
                                         <!-- Supervisor evaluation in line: ONLY visible for Manager or if feedback already exists -->
                                         <group string="Supervisor Evaluation &amp; Feedback" invisible="not is_manager and not supervisor_feedback">
-                                            <field name="idp_state" invisible="1"/>
                                             <field name="supervisor_feedback" readonly="not is_manager or idp_state == 'completed'" placeholder="Manager's evaluation and milestone feedback..."/>
                                         </group>
                                     </sheet>
@@ -161,12 +176,19 @@
                                 <list string="Development Activities" editable="bottom">
                                     <field name="gap_competency_ids" column_invisible="1"/>
                                     <field name="is_manager" column_invisible="1"/>
-                                    <field name="competency_id" string="Goal / Competency" options="{'no_create': True}" domain="[('id', 'in', gap_competency_ids)]"/>
-                                    <field name="activity_type" string="Development Method"/>
-                                    <field name="name" string="Activity" placeholder="e.g. Complete Advanced Credit Risk Workshop"/>
-                                    <field name="target_outcome" string="Target" placeholder="e.g. Score 85%+, Certification"/>
-                                    <field name="target_date" string="Timeline"/>
-                                    <field name="resource_support" string="Resource / Support" placeholder="e.g. LMS Access, Senior Mentor, Budget"/>
+                                    <field name="is_owner" column_invisible="1"/>
+                                    <field name="idp_employee_id" column_invisible="1"/>
+                                    <field name="idp_state" column_invisible="1"/>
+                                    <field name="is_other_resource" column_invisible="1"/>
+                                    <field name="award_attachment_filename" column_invisible="1"/>
+                                    <field name="competency_id" string="Goal / Competency" options="{'no_create': True}" domain="[('id', 'in', gap_competency_ids)]" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                    <field name="activity_type" string="Development Method" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                    <field name="name" string="Activity" placeholder="e.g. Complete Advanced Credit Risk Workshop" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                    <field name="target_outcome" string="Target" placeholder="e.g. Score 85%+, Certification" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                    <field name="target_date" string="Timeline" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                    <field name="resource_support" string="Resource / Support" required="1" placeholder="e.g. LMS Access, Senior Mentor, Budget" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                    <field name="award_id" string="Award / Certificate" options="{'no_create': True, 'no_create_edit': True}" domain="['|', ('employee_id', '=', idp_employee_id), ('employee_name', '=', idp_employee_id)]" column_invisible="parent.state in ('draft', 'submitted', 'ppdd_review') or not parent.has_other_training or parent.is_manager_user" invisible="activity_type != 'training_program' or not is_other_resource" readonly="not is_owner or idp_state != 'active' or activity_type != 'training_program' or not is_other_resource"/>
+                                    <field name="award_attachment" string="Certificate File" widget="binary" filename="award_attachment_filename" column_invisible="parent.state in ('draft', 'submitted', 'ppdd_review') or not parent.has_other_training or not parent.is_manager_user" invisible="activity_type != 'training_program' or not is_other_resource" readonly="1"/>
                                     <field name="status" string="Progress / Status" widget="badge" decoration-info="status == 'in_progress'" decoration-success="status == 'completed'"/>
                                     <field name="supervisor_feedback" string="Supervisor Feedback" optional="show" readonly="not is_manager"/>
                                 </list>
@@ -402,6 +424,9 @@
             <xpath expr="//button[@name='action_submit']" position="attributes">
                 <attribute name="invisible">1</attribute>
             </xpath>
+            <xpath expr="//button[@name='action_submit_proof_to_manager']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
             <xpath expr="//button[@name='action_request_extension_wizard']" position="attributes">
                 <attribute name="invisible">1</attribute>
             </xpath>
@@ -422,6 +447,9 @@
                 <attribute name="create">0</attribute>
             </form>
             <xpath expr="//button[@name='action_submit']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//button[@name='action_submit_proof_to_manager']" position="attributes">
                 <attribute name="invisible">1</attribute>
             </xpath>
             <xpath expr="//button[@name='action_request_extension_wizard']" position="attributes">
