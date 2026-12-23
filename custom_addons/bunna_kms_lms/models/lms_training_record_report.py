@@ -247,7 +247,7 @@ class LmsTrainingRecordReportWizard(models.TransientModel):
             'target_group': self._resolve_target_group(course),
             'course_title': course.name or '',
             'delivery_type': 'External' if course.delivery_type == 'external' else 'Internal',
-            'provider_name': (course.provider_name or '') if course.delivery_type == 'external' else (course.provider_name or ''),
+            'provider_name': course.provider_name or '',
             'joined_on': enr.enrollment_date or None,
             'ongoing_on': enr.ongoing_date or None,
             'finished_on': enr.completion_date or None,

@@ -738,7 +738,7 @@ class KmsCopResponse(models.Model):
 
     def action_upvote(self):
         self.ensure_one()
-        emp = self.env.user.employee_id or self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+        emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
         if emp:
             if emp == self.author_id:
                 raise UserError(_("You cannot upvote your own contribution."))

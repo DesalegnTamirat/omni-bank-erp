@@ -8,9 +8,13 @@ import math
 import re
 import secrets
 import textwrap
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 import zipfile
-from xml.sax.saxutils import escape as xml_escape
+
+
+def xml_escape(val):
+    """Escape text for ReportLab XML Paragraph without using xml.sax.saxutils."""
+    return html.escape(str(val or ''), quote=False)
 
 from markupsafe import Markup, escape
 from odoo import http, fields, _, SUPERUSER_ID
@@ -898,26 +902,16 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
             company_id=company.id, details="Opened standard secure viewer.")
 
         embed = str(kwargs.get('embed', '0')) == '1'
-        safe_title = html.escape(doc.name or '')
-        safe_wm = html.escape(wm_text)
-        download_btn = f'<a href="/kms/document/download/{doc.id}" style="color:#fff;background:#0d6efd;padding:6px 12px;border-radius:4px;text-decoration:none;font-size:13px;">Download Protected PDF</a>'
         viewer_src = f"/kms/document/view/{doc.id}?raw_inline=1#toolbar=0&navpanes=0"
-        topbar_html = '' if embed else f'<div class="topbar"><strong>{safe_title}</strong><div>{download_btn}</div></div>'
         iframe_h = 'calc(100vh - 30px)' if embed else 'calc(100vh - 82px)'
-        page_html = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"/><title>{safe_title} - Secure Viewer</title>
-<style>
-body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1f242d; color:#fff; user-select:none; }}
-.topbar {{ display:flex; align-items:center; justify-content:space-between; padding:10px 18px; background:#151921; border-bottom:1px solid #303846; }}
-.wm-banner {{ background:#262d38; color:#f0b429; padding:5px 18px; font-size:12px; text-align:center; border-bottom:1px solid #303846; }}
-iframe {{ width:100%; height:{iframe_h}; border:none; background:#fff; }}
-@media print {{ body {{ display:none !important; }} }}
-</style></head>
-<body oncontextmenu="return false;">
-{topbar_html}
-<div class="wm-banner">{safe_wm}</div>
-<iframe src="{viewer_src}"></iframe>
-</body></html>"""
+        page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_secure_viewer', {
+            'embed': embed,
+            'doc_id': doc.id,
+            'doc_title': doc.name or '',
+            'wm_text': wm_text,
+            'viewer_src': viewer_src,
+            'iframe_h': iframe_h,
+        })
         return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8')])
 
     @http.route('/kms/document/version/view/<int:ver_id>', type='http', auth='user')
@@ -1181,22 +1175,11 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
             ]
             return Response(rendered_pdf, headers=headers)
 
-        safe_title = html.escape(lib.title or '')
-        wm_text = html.escape(wm_text)
-        dl_btn = f'<a href="/kms/library/download/{lib.id}" style="color:#fff;background:#0d6efd;padding:6px 12px;border-radius:4px;text-decoration:none;font-size:13px;">Download Protected PDF</a>'
-        page_html = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"/><title>{safe_title}</title>
-<style>
-body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1f242d; color:#fff; user-select:none; }}
-.topbar {{ display:flex; align-items:center; justify-content:space-between; padding:10px 18px; background:#151921; border-bottom:1px solid #303846; }}
-.wm-banner {{ background:#262d38; color:#93c5fd; padding:5px 18px; font-size:12px; text-align:center; border-bottom:1px solid #303846; }}
-iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }}
-</style></head>
-<body oncontextmenu="return false;">
-<div class="topbar"><strong>{safe_title}</strong><div>{dl_btn}</div></div>
-<div class="wm-banner">{wm_text}</div>
-<iframe src="/kms/library/view/{lib.id}?raw_inline=1#toolbar=0"></iframe>
-</body></html>"""
+        page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_library_secure_viewer', {
+            'lib_id': lib.id,
+            'lib_title': lib.title or '',
+            'wm_text': wm_text,
+        })
         return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8')])
 
     @http.route('/kms/library/download/<int:lib_id>', type='http', auth='user', methods=['GET', 'POST'])

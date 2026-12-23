@@ -69,6 +69,7 @@ Key Capabilities:
         'views/kms_lms_extended_views.xml',
         'views/kms_lms_integration_views.xml',
         'views/hr_career_idp_integration_views.xml',
+        'views/kms_viewer_templates.xml',
         'views/kms_lms_menus.xml',
     ],
     'assets': {

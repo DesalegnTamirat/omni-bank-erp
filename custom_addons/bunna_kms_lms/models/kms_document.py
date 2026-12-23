@@ -5,7 +5,7 @@ import base64
 import datetime
 import io
 import logging
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 import zipfile
 
 _logger = logging.getLogger(__name__)

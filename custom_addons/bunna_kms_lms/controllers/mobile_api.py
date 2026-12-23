@@ -399,15 +399,13 @@ class KmsLmsMobileApiController(http.Controller):
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
 
         if mode == 'text':
-            summary = doc.summary or ''
-            extracted = (doc.extracted_text or '')[:4000]
-            body_html = (
-                f"<!DOCTYPE html><html><body style='font-family:Arial,sans-serif;padding:14px;line-height:1.5;'>"
-                f"<h3>{html.escape(doc.name)} ({html.escape(doc.current_version_number or 'Draft')})</h3>"
-                f"<p><b>Watermarked Reader:</b> {html.escape(request.env.user.name)}</p>"
-                f"<hr/><p>{html.escape(summary)}</p><pre style='white-space:pre-wrap;font-size:12px;'>{html.escape(extracted)}</pre>"
-                f"</body></html>"
-            )
+            body_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_mobile_text_reader', {
+                'doc_name': doc.name or '',
+                'version_label': doc.current_version_number or 'Draft',
+                'reader_name': request.env.user.name or '',
+                'summary': doc.summary or '',
+                'extracted': (doc.extracted_text or '')[:4000],
+            })
             return Response(body_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
 
         file_binary = (doc.current_version_id and doc.current_version_id.file_binary) or doc.active_file
