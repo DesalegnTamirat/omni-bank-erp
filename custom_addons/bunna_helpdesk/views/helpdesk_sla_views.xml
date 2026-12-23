@@ -1,19 +1,23 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <odoo>
-    <!-- ── SLA Policy ────────────────────────────────────────────────────────── -->
+    <!-- ── SLA Policy (aligned with OLA Policy fields & layout) ──────────────── -->
     <record id="helpdesk_sla_view_list" model="ir.ui.view">
         <field name="name">helpdesk.sla.view.list</field>
         <field name="model">helpdesk.sla</field>
         <field name="arch" type="xml">
-            <list string="SLA Policies">
+            <list string="Service Level Agreements (SLA)">
                 <field name="name" />
-                <field name="team_id" context="{'hierarchical_order': True, 'hierarchical_display': True}" options="{'no_create': True}" />
-                <field name="priority" />
-                <field name="time_days" string="Days" />
-                <field name="time_hours" string="Hours" />
-                <field name="time_minutes" string="Minutes" />
-                <field name="stage_id" />
-                <field name="active" column_invisible="1" />
+                <field name="service_id" string="Service" />
+                <field name="sub_category_id" string="Sub Service" />
+                <field name="priority" widget="priority" optional="show" />
+                <field name="requesting_team_id" string="First Level Operating Unit" />
+                <field name="providing_team_id" string="Parent Service Provider" />
+                <field name="operating_unit_id" string="Service Provider" />
+                <field name="sub_service_provider_coach_id" string="Sub-Service Provider (Coach)" context="{'show_sub_service_provider_position': True}" optional="show" />
+                <field name="delivery_time_value" />
+                <field name="delivery_time_unit" />
+                <field name="target_hours" string="Target (Hours)" />
+                <field name="active" widget="boolean_toggle" />
             </list>
         </field>
     </record>
@@ -22,7 +26,7 @@
         <field name="name">helpdesk.sla.view.form</field>
         <field name="model">helpdesk.sla</field>
         <field name="arch" type="xml">
-            <form string="SLA Policy" class="o_helpdesk_form">
+            <form string="Service Level Agreement (SLA)" class="o_helpdesk_form">
                 <sheet>
                     <widget
                         name="web_ribbon"
@@ -30,35 +34,56 @@
                         bg_color="bg-danger"
                         invisible="active"
                     />
+                    <div class="alert alert-info py-2 mb-3" role="alert">
+                        <div class="fw-bold mb-1">SLA and OLA Policy</div>
+                        <p class="mb-1">SLA (Service Level Agreements) and OLA (Operational Level Agreements) serve the same function: both define how services will be delivered. The difference lies in who the parties to the agreement are.</p>
+                        <p class="mb-1">An SLA is an agreement between two different organizations that sets out how one delivers services to the other and its customers. An OLA is an agreement between operating units within the same organization.</p>
+                        <p class="mb-0">In our contact center scenario, the agreement between the Digital Banking Directorate with Contact Center and Digital Customer Acquisition Directorate is an OLA. However, the agreement between the Branch Banking Directorate with Contact Center and Digital Customer Acquisition Directorate is treated as an SLA, because these two operating units report to different Chief Officers.</p>
+                    </div>
                     <div class="oe_title">
+                        <label for="name" string="SLA Policy Name" />
                         <h1>
-                            <field name="name" placeholder="SLA Policy Name..." />
+                            <field name="name" placeholder="e.g. CC to Branch Banking Directorate - Service SLA" />
                         </h1>
                     </div>
                     <group>
-                        <group string="Applies To">
-                            <field name="team_id" context="{'hierarchical_order': True, 'hierarchical_display': True}" options="{'no_create': True}" />
-                            <field name="priority" />
-                            <field
-                                name="tag_ids"
-                                widget="many2many_tags"
-                                options="{'no_create_edit': True, 'color_field': 'color'}"
-                            />
+                        <group string="Service Mapping">
+                            <field name="service_id" string="Service" options="{'no_create': True}" />
+                            <field name="sub_category_id" string="Sub Service" options="{'no_create': True}" />
+                            <field name="priority" widget="priority" />
+                            <field name="active" widget="boolean_toggle" />
                         </group>
-                        <group string="Target">
-                            <field name="stage_id" />
-                            <label for="time_days" string="Deadline" />
-                            <div class="o_row">
-                                <field name="time_days" class="o_field_small" />
-                                <span>day(s)</span>
-                                <field name="time_hours" class="o_field_small" />
-                                <span>hour(s)</span>
-                                <field name="time_minutes" class="o_field_small" />
-                                <span>minute(s)</span>
-                            </div>
+                        <group string="Responsible Parties">
+                            <field name="requesting_team_id" options="{'no_create': True}" placeholder="Select First Level Operating Unit (e.g. Contact Center)..." string="First Level Operating Unit" />
+                            <field name="providing_team_id" options="{'no_create': True}" placeholder="Select Parent Service Provider..." string="Parent Service Provider" />
+                            <field name="operating_unit_id" options="{'no_create': True}" placeholder="Select Service Provider..." string="Service Provider" />
+                            <field name="eligible_sub_service_provider_coach_ids" invisible="1" />
+                            <field name="sub_service_provider_coach_id" domain="[('id', 'in', eligible_sub_service_provider_coach_ids)]" context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id or providing_team_id}" options="{'no_create': True, 'no_open': True}" placeholder="Select Sub-Service Provider..." string="Sub-Service Provider" />
                         </group>
                     </group>
-                    <field name="active" invisible="1" />
+                    <group string="Service Delivery Time (SDT) Target">
+                        <group>
+                            <label for="delivery_time_value" string="Service Delivery Time (SDT)" />
+                            <div class="o_row">
+                                <field name="delivery_time_value" class="oe_inline" />
+                                <field name="delivery_time_unit" class="oe_inline" />
+                            </div>
+                        </group>
+                        <group>
+                            <field name="target_hours" />
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Terms &amp; Responsibilities" name="responsibilities">
+                            <field name="notes" placeholder="Specify escalation rules, handoff procedures, and resolution milestones..." />
+                        </page>
+                        <page string="Signed SLA Document(s)" name="documents">
+                            <field name="sla_attachment_ids" widget="many2many_binary" options="{'accepted_file_extensions': '.png,.jpg,.jpeg,.gif,.webp,.bmp,.tif,.tiff,.pdf,.doc,.docx,.xls,.xlsx'}" />
+                            <div class="text-muted small mt-2">
+                                Stored in Base64. Accepted formats: Images (.png, .jpg, .jpeg, .gif, .webp, .bmp, .tif), PDF (.pdf), Word (.doc, .docx), Excel (.xls, .xlsx).
+                            </div>
+                        </page>
+                    </notebook>
                 </sheet>
             </form>
         </field>
@@ -88,38 +113,42 @@
         <field name="name">helpdesk.sla.view.kanban</field>
         <field name="model">helpdesk.sla</field>
         <field name="arch" type="xml">
-            <kanban class="o_kanban_mobile" default_group_by="team_id">
+            <kanban class="o_kanban_mobile" default_group_by="providing_team_id">
                 <field name="name" />
-                <field name="team_id" context="{'hierarchical_order': True, 'hierarchical_display': True}" options="{'no_create': True}" />
-                <field name="stage_id" />
+                <field name="service_id" />
+                <field name="sub_category_id" />
+                <field name="requesting_team_id" />
+                <field name="providing_team_id" />
                 <field name="priority" />
-                <field name="time_days" />
-                <field name="time_hours" />
-                <field name="time_minutes" />
-                <field name="tag_ids" />
+                <field name="target_hours" />
+                <field name="delivery_time_value" />
+                <field name="delivery_time_unit" />
                 <templates>
                     <t t-name="card">
                         <div class="d-flex align-items-center justify-content-between mb-1">
-                            <span class="badge text-bg-primary" t-if="record.team_id.value">
-                                <field name="team_id" context="{'hierarchical_order': True, 'hierarchical_display': True}" options="{'no_create': True}" />
+                            <span class="badge text-bg-primary" t-if="record.service_id.value">
+                                <field name="service_id" />
                             </span>
-                            <span class="badge text-bg-info" t-if="record.stage_id.value">
-                                Target: <field name="stage_id" />
+                            <span class="badge text-bg-warning" t-if="record.target_hours.value">
+                                <i class="fa fa-clock-o me-1" title="Target Hours" />
+                                <field name="target_hours" /> hrs Target
                             </span>
                         </div>
                         <field class="fw-bold fs-5 text-truncate" name="name" />
                         <div class="text-muted small mt-1">
-                            <i class="fa fa-hourglass-end me-1" title="SLA Deadline Target" />
-                            Deadline:
-                            <t t-if="record.time_days.raw_value"><field name="time_days" />d </t>
-                            <t t-if="record.time_hours.raw_value"><field name="time_hours" />h </t>
-                            <t t-if="record.time_minutes.raw_value"><field name="time_minutes" />m</t>
+                            <i class="fa fa-exchange me-1" title="Routing" />
+                            <field name="requesting_team_id" /> &amp;rarr; <field name="providing_team_id" />
                         </div>
-                        <div class="mt-2" t-if="record.tag_ids.raw_value and record.tag_ids.raw_value.length">
-                            <field name="tag_ids" widget="many2many_tags" options="{'color_field': 'color'}" />
-                        </div>
-                        <footer class="pt-2 d-flex justify-content-end align-items-center">
-                            <field name="priority" widget="priority" />
+                        <footer class="pt-2 d-flex justify-content-between align-items-center">
+                            <span class="text-muted small" t-if="record.sub_category_id.value">
+                                <field name="sub_category_id" />
+                            </span>
+                            <div class="d-flex align-items-center gap-2 ms-auto">
+                                <span class="badge text-bg-light border" t-if="record.delivery_time_value.value">
+                                    SDT: <field name="delivery_time_value" /> <field name="delivery_time_unit" />
+                                </span>
+                                <field name="priority" widget="priority" />
+                            </div>
                         </footer>
                     </t>
                 </templates>
@@ -133,5 +162,11 @@
         <field name="res_model">helpdesk.sla</field>
         <field name="view_mode">kanban,list,form</field>
         <field name="path">helpdesk-sla</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Create a Service Level Agreement (SLA) Policy</p>
+            <p><strong>SLA and OLA Policy:</strong> SLA (Service Level Agreements) and OLA (Operational Level Agreements) serve the same function: both define how services will be delivered. The difference lies in who the parties to the agreement are.</p>
+            <p>An SLA is an agreement between two different organizations that sets out how one delivers services to the other and its customers. An OLA is an agreement between operating units within the same organization.</p>
+            <p>In our contact center scenario, the agreement between the Digital Banking Directorate with Contact Center and Digital Customer Acquisition Directorate is an OLA. However, the agreement between the Branch Banking Directorate with Contact Center and Digital Customer Acquisition Directorate is treated as an SLA, because these two operating units report to different Chief Officers.</p>
+        </field>
     </record>
 </odoo>

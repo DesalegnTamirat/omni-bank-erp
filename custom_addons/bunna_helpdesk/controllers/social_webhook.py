@@ -4,7 +4,15 @@ import hmac
 import json
 import logging
 from odoo import http
+from odoo.exceptions import AccessError
 from odoo.http import request
+
+from .security_utils import (
+    check_rate_limit,
+    get_client_ip,
+    parse_json_object,
+    validate_chatbot_payload,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -73,21 +81,20 @@ class HelpdeskSocialWebhookController(http.Controller):
                 status=403,
             )
 
-        try:
-            raw_data = request.httprequest.data
-            if not raw_data:
-                return request.make_response(
-                    json.dumps({"error": "Empty payload"}),
-                    headers=[("Content-Type", "application/json")],
-                    status=400,
-                )
-            payload = json.loads(raw_data.decode("utf-8"))
-        except Exception as e:
-            _logger.error("Failed to parse Telegram JSON payload: %s", type(e).__name__)
+        allowed, retry_after = check_rate_limit("telegram_webhook", get_client_ip(), limit=120, window_seconds=60)
+        if not allowed:
             return request.make_response(
-                json.dumps({"error": "Invalid JSON"}),
+                json.dumps({"error": "Rate limit exceeded"}),
+                headers=[("Content-Type", "application/json"), ("Retry-After", str(retry_after))],
+                status=429,
+            )
+
+        payload, parse_err, parse_status = parse_json_object(request.httprequest.data, max_bytes=262144)
+        if parse_err:
+            return request.make_response(
+                json.dumps({"error": parse_err}),
                 headers=[("Content-Type", "application/json")],
-                status=400,
+                status=parse_status,
             )
 
         try:
@@ -152,15 +159,20 @@ class HelpdeskSocialWebhookController(http.Controller):
             _logger.warning("WhatsApp webhook rejected: invalid or unconfigured HMAC signature.")
             return request.make_response("Forbidden", status=403)
 
-        # Incoming Messages Notification (POST)
-        try:
-            payload = json.loads(raw_data.decode("utf-8")) if raw_data else {}
-        except Exception as e:
-            _logger.error("Invalid WhatsApp JSON payload: %s", type(e).__name__)
+        allowed, retry_after = check_rate_limit("whatsapp_webhook", get_client_ip(), limit=120, window_seconds=60)
+        if not allowed:
             return request.make_response(
-                json.dumps({"error": "Invalid JSON"}),
+                json.dumps({"error": "Rate limit exceeded"}),
+                headers=[("Content-Type", "application/json"), ("Retry-After", str(retry_after))],
+                status=429,
+            )
+
+        payload, parse_err, parse_status = parse_json_object(raw_data, max_bytes=262144)
+        if parse_err:
+            return request.make_response(
+                json.dumps({"error": parse_err}),
                 headers=[("Content-Type", "application/json")],
-                status=400,
+                status=parse_status,
             )
 
         try:
@@ -225,15 +237,20 @@ class HelpdeskSocialWebhookController(http.Controller):
             _logger.warning("Facebook webhook rejected: invalid or unconfigured HMAC signature.")
             return request.make_response("Forbidden", status=403)
 
-        # Incoming Messages Notification (POST)
-        try:
-            payload = json.loads(raw_data.decode("utf-8")) if raw_data else {}
-        except Exception as e:
-            _logger.error("Invalid Facebook JSON payload: %s", type(e).__name__)
+        allowed, retry_after = check_rate_limit("facebook_webhook", get_client_ip(), limit=120, window_seconds=60)
+        if not allowed:
             return request.make_response(
-                json.dumps({"error": "Invalid JSON"}),
+                json.dumps({"error": "Rate limit exceeded"}),
+                headers=[("Content-Type", "application/json"), ("Retry-After", str(retry_after))],
+                status=429,
+            )
+
+        payload, parse_err, parse_status = parse_json_object(raw_data, max_bytes=262144)
+        if parse_err:
+            return request.make_response(
+                json.dumps({"error": parse_err}),
                 headers=[("Content-Type", "application/json")],
-                status=400,
+                status=parse_status,
             )
 
         try:
@@ -268,12 +285,21 @@ class HelpdeskSocialWebhookController(http.Controller):
             return request.make_response(json.dumps({"status": "OK"}), headers=cors_headers, status=200)
 
         icp = request.env["ir.config_parameter"].sudo()
-        active = icp.get_param("bunna_helpdesk.chatbot_ticket_active", "True") in (True, "True", "true", "1", 1)
+        active = icp.get_param("bunna_helpdesk.chatbot_ticket_active", "False") in (True, "True", "true", "1", 1)
         if not active:
             return request.make_response(
                 json.dumps({"error": "Public chatbot ticket creation is currently disabled in Helpdesk Settings."}),
                 headers=cors_headers,
                 status=403,
+            )
+
+        client_ip = get_client_ip()
+        allowed, retry_after = check_rate_limit("tidio_webhook", client_ip, limit=30, window_seconds=60)
+        if not allowed:
+            return request.make_response(
+                json.dumps({"error": "Too many requests. Please retry later."}),
+                headers=cors_headers + [("Retry-After", str(retry_after))],
+                status=429,
             )
 
         expected_key = (icp.get_param("bunna_helpdesk.chatbot_api_key") or "").strip()
@@ -297,18 +323,28 @@ class HelpdeskSocialWebhookController(http.Controller):
                 status=401,
             )
 
-        try:
-            raw_data = request.httprequest.data
-            payload = json.loads(raw_data.decode("utf-8")) if raw_data else {}
-        except Exception:
-            payload = {}
+        payload, parse_err, parse_status = parse_json_object(request.httprequest.data, max_bytes=131072, allow_empty=bool(kwargs))
+        if parse_err:
+            return request.make_response(
+                json.dumps({"error": parse_err}),
+                headers=cors_headers,
+                status=parse_status,
+            )
 
         if kwargs:
             payload.update(kwargs)
 
+        data, val_err = validate_chatbot_payload(payload)
+        if val_err:
+            return request.make_response(
+                json.dumps({"error": val_err}),
+                headers=cors_headers,
+                status=400,
+            )
+
         try:
             social_channel = request.env["helpdesk.social.channel"].sudo()
-            ticket = social_channel.process_chatbot_request(payload)
+            ticket = social_channel.process_chatbot_request(data)
             if ticket:
                 response_data = {
                     "success": True,
@@ -345,6 +381,8 @@ class HelpdeskSocialWebhookController(http.Controller):
     )
     def simulate_social_ticket(self, channel, sender_name, sender_id, message_text, phone=None):
         """Simulate an incoming Telegram, WhatsApp, or Facebook ticket for testing."""
+        if not request.env.user.has_group("bunna_helpdesk.group_helpdesk_manager"):
+            raise AccessError("Only Helpdesk Administrators can simulate social channel tickets.")
         social_channel = request.env["helpdesk.social.channel"].sudo()
         ticket = False
 

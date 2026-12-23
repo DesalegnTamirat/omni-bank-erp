@@ -186,7 +186,7 @@ class KmsDashboardDocument(models.Model):
                 'has_video': bool(lb.video_asset_id),
                 'external_url': lb.external_url or '',
                 'access_count': lb.access_count or 0,
-                'year': lb.publication_year or '',
+                'year': lb.publication_date.year if lb.publication_date else (lb.publication_year or ''),
             })
 
         # ------------------------------------------------------------------

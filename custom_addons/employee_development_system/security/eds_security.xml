@@ -921,6 +921,22 @@
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer')), (4, ref('employee_development_system.group_eds_executive'))]"/>
         </record>
+        <record id="rule_eds_sponsorship_repayment_line_employee_own" model="ir.rule">
+            <field name="name">Employee Own Sponsorship Repayment Lines</field>
+            <field name="model_id" ref="employee_development_system.model_eds_sponsorship_repayment_line"/>
+            <field name="domain_force">[('sponsorship_id.employee_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_sponsorship_repayment_line_staff" model="ir.rule">
+            <field name="name">Sponsorship Repayment Lines L&amp;D Staff</field>
+            <field name="model_id" ref="employee_development_system.model_eds_sponsorship_repayment_line"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer')), (4, ref('employee_development_system.group_eds_executive'))]"/>
+        </record>
 
         <record id="rule_eds_internship_assigned_supervisor" model="ir.rule">
             <field name="name">Internships Assigned to Me for Supervision</field>

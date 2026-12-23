@@ -300,7 +300,6 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
         ("contact_center_front_line", "Contact Center Front Line"),
         ("contact_center_back_line", "Contact Center Backline"),
         ("contact_center_team_leader", "Contact Center Team Leader"),
-        ("contact_center_director", "Contact Center Director"),
     ]
 
     CC_TEAM_LEADER_PRIMARY_ESCALATION_SELECTION = [
@@ -402,33 +401,48 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
             is_cc_ou = any("contact center" in (ou.name or "").lower() for ou in escalater_ous) or (t and t.sudo().contact_center_agent_id and t.sudo().contact_center_agent_id.user_id == user)
             assignee_is_admin = wiz._is_admin_or_manager_user(t.user_id) if t and t.user_id else False
 
-            assignee_has_cc_dir = (not assignee_is_admin and t.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")) if t and t.user_id else False
             user_has_cc_dir = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+            user_has_cc_tl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+            user_has_cc_bl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+            user_has_cc_fl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+            user_has_explicit_role = bool(
+                user_role in CC_FRONTLINE_ROLES
+                or user_role in REG_FRONTLINE_ROLES
+                or user_role in BACKLINE_PLUS_ROLES
+                or user_has_cc_dir
+                or user_has_cc_tl
+                or user_has_cc_bl
+                or user_has_cc_fl
+                or user.has_group("bunna_helpdesk.group_helpdesk_front_line")
+                or user.has_group("bunna_helpdesk.group_helpdesk_back_line")
+                or user.has_group("bunna_helpdesk.group_helpdesk_team_leader")
+                or user.has_group("bunna_helpdesk.group_helpdesk_director")
+            )
+
+            assignee_has_cc_dir = (not user_has_explicit_role and not assignee_is_admin and t.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")) if t and t.user_id else False
             is_cc_dir = bool(
                 user_role == "contact_center_director"
                 or user_has_cc_dir
-                or ticket_role == "contact_center_director"
+                or (not user_has_explicit_role and ticket_role == "contact_center_director")
                 or assignee_has_cc_dir
                 or (is_cc_ou and user_role in ("directorate", "director", "deputy_chief", "deputy_cto", "chief", "cido", "ceo"))
             )
 
-            assignee_has_cc_tl = (not assignee_is_admin and t.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")) if t and t.user_id else False
-            user_has_cc_tl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+            assignee_has_cc_tl = (not user_has_explicit_role and not assignee_is_admin and t.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")) if t and t.user_id else False
             # Evaluate CC roles top-down because higher CC groups imply lower CC groups
             is_cc_tl = (not is_cc_dir) and bool(
                 user_role == "contact_center_team_leader"
                 or user_has_cc_tl
-                or ticket_role == "contact_center_team_leader"
+                or (not user_has_explicit_role and ticket_role == "contact_center_team_leader")
                 or assignee_has_cc_tl
                 or (is_cc_ou and user_role in ("team_leader", "supervisor", "manager"))
             )
 
-            assignee_has_cc_bl = (not assignee_is_admin and t.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")) if t and t.user_id else False
-            user_has_cc_bl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+            assignee_has_cc_bl = (not user_has_explicit_role and not assignee_is_admin and t.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")) if t and t.user_id else False
             is_cc_bl = (not is_cc_dir) and (not is_cc_tl) and bool(
                 user_role == "contact_center_back_line"
                 or user_has_cc_bl
-                or ticket_role == "contact_center_back_line"
+                or (not user_has_explicit_role and ticket_role == "contact_center_back_line")
                 or assignee_has_cc_bl
                 or (is_cc_ou and user_role in ("back_line", "backend", "fullstack", "database", "qa", "senior_principal"))
             )
@@ -500,6 +514,25 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
             or user_role in ("admin", "manager")
         )
 
+        user_has_explicit_role = bool(
+            user_role in (
+                "contact_center_front_line", "contact_center",
+                "front_line", "frontend", "support", "officer",
+                "back_line", "backend", "fullstack", "database", "qa", "senior_principal",
+                "team_leader", "supervisor", "manager", "directorate", "director",
+                "deputy_chief", "deputy_cto", "chief", "cido", "ceo",
+                "contact_center_back_line", "contact_center_team_leader", "contact_center_director",
+            )
+            or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+            or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+            or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+            or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+            or user.has_group("bunna_helpdesk.group_helpdesk_front_line")
+            or user.has_group("bunna_helpdesk.group_helpdesk_back_line")
+            or user.has_group("bunna_helpdesk.group_helpdesk_team_leader")
+            or user.has_group("bunna_helpdesk.group_helpdesk_director")
+        )
+
         for wiz in self:
             t = wiz.ticket_id
             assignee = t.user_id if t else False
@@ -514,7 +547,7 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
                 wiz.is_director = False
             elif (
                 user_role in ("directorate", "director", "contact_center_director", "deputy_chief", "deputy_cto", "chief", "cido", "ceo")
-                or assignee_role in ("directorate", "director", "contact_center_director", "deputy_chief", "deputy_cto", "chief", "cido", "ceo")
+                or (not user_has_explicit_role and assignee_role in ("directorate", "director", "contact_center_director", "deputy_chief", "deputy_cto", "chief", "cido", "ceo"))
                 or user.has_group("bunna_helpdesk.group_helpdesk_director")
                 or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
             ):
@@ -1595,6 +1628,8 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
 
         string="Target User is on Leave",
 
+        readonly=True,
+
     )
 
     target_user_leave_status = fields.Char(
@@ -1602,6 +1637,8 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
         related="target_user_id.leave_status_text",
 
         string="Target User Leave Status",
+
+        readonly=True,
 
     )
 
@@ -1766,7 +1803,7 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
 
                 res["escalation_type_primary_cc_frontline"] = def_type if def_type in ("contact_center_back_line", "contact_center_team_leader") else "contact_center_back_line"
 
-                res["escalation_type_primary_cc_backline"] = def_type if def_type in ("contact_center_front_line", "contact_center_back_line", "contact_center_team_leader", "contact_center_director") else "contact_center_team_leader"
+                res["escalation_type_primary_cc_backline"] = def_type if def_type in ("contact_center_front_line", "contact_center_back_line", "contact_center_team_leader") else "contact_center_team_leader"
                 res["escalation_type_primary_cc_team_leader"] = "contact_center_director"
                 res["escalation_type_other"] = False
 
@@ -1812,24 +1849,39 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
             elif not ticket or not ticket.user_id or ticket_role in ("front_line", "frontend", "support", "officer"):
                 is_reg_fl_user = True
 
+        user_has_explicit_role = bool(
+            user_role in (
+                "contact_center_front_line", "contact_center",
+                "front_line", "frontend", "support", "officer",
+            )
+            or user_role in BACKLINE_PLUS_ROLES
+            or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+            or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+            or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+            or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+            or user.has_group("bunna_helpdesk.group_helpdesk_front_line")
+            or user.has_group("bunna_helpdesk.group_helpdesk_back_line")
+            or user.has_group("bunna_helpdesk.group_helpdesk_team_leader")
+            or user.has_group("bunna_helpdesk.group_helpdesk_director")
+        )
         assignee_is_admin = self._is_admin_or_manager_user(ticket.user_id) if ticket and ticket.user_id else False
         is_cc_dir_user = (not is_admin_or_mgr) and (
             user_role == "contact_center_director"
             or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
-            or ticket_role == "contact_center_director"
-            or (not assignee_is_admin and ticket and ticket.user_id and ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_director"))
+            or (not user_has_explicit_role and ticket_role == "contact_center_director")
+            or (not user_has_explicit_role and not assignee_is_admin and ticket and ticket.user_id and ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_director"))
         )
         is_cc_tl_user = (not is_admin_or_mgr) and (not is_cc_dir_user) and (
             user_role == "contact_center_team_leader"
             or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
-            or ticket_role == "contact_center_team_leader"
-            or (not assignee_is_admin and ticket and ticket.user_id and ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader"))
+            or (not user_has_explicit_role and ticket_role == "contact_center_team_leader")
+            or (not user_has_explicit_role and not assignee_is_admin and ticket and ticket.user_id and ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader"))
         )
         is_cc_bl_user = (not is_admin_or_mgr) and (not is_cc_dir_user) and (not is_cc_tl_user) and (
             user_role == "contact_center_back_line"
             or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
-            or ticket_role == "contact_center_back_line"
-            or (not assignee_is_admin and ticket and ticket.user_id and ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line"))
+            or (not user_has_explicit_role and ticket_role == "contact_center_back_line")
+            or (not user_has_explicit_role and not assignee_is_admin and ticket and ticket.user_id and ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line"))
         )
 
         def_type = res.get("escalation_type") or "team_leader"
@@ -1955,7 +2007,7 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
             self.escalation_type_primary_non_director = self.escalation_type if any(self.escalation_type == k for k, _ in self.PRIMARY_ESCALATION_SELECTION_NON_DIRECTOR) else "directorate"
             self.escalation_type_primary_frontline = self.escalation_type if self.escalation_type in ("back_line", "team_leader") else "back_line"
             self.escalation_type_primary_cc_frontline = self.escalation_type if self.escalation_type in ("contact_center_back_line", "contact_center_team_leader") else "contact_center_back_line"
-            self.escalation_type_primary_cc_backline = self.escalation_type if self.escalation_type in ("contact_center_front_line", "contact_center_back_line", "contact_center_team_leader", "contact_center_director") else "contact_center_team_leader"
+            self.escalation_type_primary_cc_backline = self.escalation_type if self.escalation_type in ("contact_center_front_line", "contact_center_back_line", "contact_center_team_leader") else "contact_center_team_leader"
             self.escalation_type_primary_cc_team_leader = "contact_center_director"
             self.escalation_type_other = False
             self.escalation_type_other_non_director = False
@@ -2770,6 +2822,9 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
             or self.escalation_type not in ("contact_center_back_line", "contact_center_team_leader")
         ):
             raise ValidationError(_("Contact Center Frontline agents cannot escalate to other operating units. Please escalate within Contact Center."))
+        # Strict security enforcement: Contact Center Backline cannot escalate directly to Contact Center Director
+        if self.is_contact_center_backline and self.escalation_journey == "primary_journey" and self.escalation_type == "contact_center_director":
+            raise ValidationError(_("Contact Center Backline agents cannot escalate directly to Contact Center Director. Please escalate to Contact Center Team Leader first."))
         # Strict security enforcement: Only users with Directorate privilege can escalate to Deputy Chief / Chief / CEO
         director_only_types = ("deputy_chief", "chief", "ceo", "team_leader_to_deputy_chief", "other_deputy_chief_chief", "other_ceo")
         if self.escalation_type in director_only_types:

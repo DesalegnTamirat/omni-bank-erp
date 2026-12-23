@@ -57,10 +57,37 @@
         </field>
     </record>
 
+    <record id="helpdesk_sla_status_view_search" model="ir.ui.view">
+        <field name="name">helpdesk.sla.status.view.search</field>
+        <field name="model">helpdesk.sla.status</field>
+        <field name="arch" type="xml">
+            <search string="Search SLA Analysis">
+                <field name="ticket_id" string="Ticket" />
+                <field name="sla_id" string="SLA Policy" />
+                <filter string="Reached" name="reached" domain="[('status', '=', 'reached')]" />
+                <filter string="In Progress" name="in_progress" domain="[('status', '=', 'in_progress')]" />
+                <filter string="Failed / Breached" name="failed" domain="[('status', '=', 'failed')]" />
+                <group>
+                    <filter string="SLA Policy" name="group_sla" context="{'group_by': 'sla_id'}" />
+                    <filter string="Status" name="group_status" context="{'group_by': 'status'}" />
+                    <filter string="Ticket" name="group_ticket" context="{'group_by': 'ticket_id'}" />
+                    <filter string="Deadline" name="group_deadline" context="{'group_by': 'deadline:day'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
     <record id="helpdesk_sla_analysis_action" model="ir.actions.act_window">
         <field name="name">SLA Analysis</field>
         <field name="res_model">helpdesk.sla.status</field>
-        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_mode">list,pivot,graph</field>
+        <field name="view_ids" eval="[
+            (5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('bunna_helpdesk.helpdesk_sla_status_view_list')}),
+            (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_sla_status_view_pivot')}),
+            (0, 0, {'view_mode': 'graph', 'view_id': ref('bunna_helpdesk.helpdesk_sla_status_view_graph')})
+        ]" />
+        <field name="search_view_id" ref="bunna_helpdesk.helpdesk_sla_status_view_search" />
         <field name="path">helpdesk-sla-analysis</field>
     </record>
 
@@ -70,7 +97,7 @@
         <field name="model">rating.rating</field>
         <field name="priority" eval="1" />
         <field name="arch" type="xml">
-            <list string="Customer Satisfaction Ratings" create="false" edit="false">
+            <list string="Customer Satisfaction Ratings" create="false" edit="false" delete="false">
                 <field name="rated_on" string="Rated On" />
                 <field name="res_name" string="Ticket" />
                 <field name="partner_id" string="Customer" />
@@ -143,11 +170,11 @@
     <record id="helpdesk_satisfaction_analysis_action" model="ir.actions.act_window">
         <field name="name">Satisfaction Analysis</field>
         <field name="res_model">rating.rating</field>
-        <field name="view_mode">kanban,list,pivot,graph,form</field>
+        <field name="view_mode">list,kanban,pivot,graph,form</field>
         <field name="view_ids" eval="[
             (5, 0, 0),
-            (0, 0, {'view_mode': 'kanban', 'view_id': ref('rating.rating_rating_view_kanban_stars')}),
             (0, 0, {'view_mode': 'list', 'view_id': ref('bunna_helpdesk.helpdesk_rating_view_list')}),
+            (0, 0, {'view_mode': 'kanban', 'view_id': ref('rating.rating_rating_view_kanban_stars')}),
             (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_rating_view_pivot')}),
             (0, 0, {'view_mode': 'graph', 'view_id': ref('bunna_helpdesk.helpdesk_rating_view_graph')})
         ]" />
@@ -155,5 +182,30 @@
         <field name="domain">[('res_model', '=', 'helpdesk.ticket'), ('consumed', '=', True)]</field>
         <field name="context">{'search_default_submitted': 1}</field>
         <field name="path">helpdesk-satisfaction</field>
+    </record>
+
+    <!-- ── Consolidated Unified Helpdesk Report (Tickets + SLA + Satisfaction) ─ -->
+    <record id="action_helpdesk_unified_report" model="ir.actions.client">
+        <field name="name">Helpdesk Consolidated Report</field>
+        <field name="tag">bunna_helpdesk.unified_report</field>
+        <field name="path">helpdesk-consolidated-report</field>
+    </record>
+    <record id="action_helpdesk_unified_report_tickets" model="ir.actions.client">
+        <field name="name">Tickets Analysis</field>
+        <field name="tag">bunna_helpdesk.unified_report</field>
+        <field name="context">{'initial_section': 'tickets'}</field>
+        <field name="path">helpdesk-report-tickets</field>
+    </record>
+    <record id="action_helpdesk_unified_report_sla" model="ir.actions.client">
+        <field name="name">SLA Analysis</field>
+        <field name="tag">bunna_helpdesk.unified_report</field>
+        <field name="context">{'initial_section': 'sla'}</field>
+        <field name="path">helpdesk-report-sla</field>
+    </record>
+    <record id="action_helpdesk_unified_report_csat" model="ir.actions.client">
+        <field name="name">Satisfaction Analysis</field>
+        <field name="tag">bunna_helpdesk.unified_report</field>
+        <field name="context">{'initial_section': 'csat'}</field>
+        <field name="path">helpdesk-report-satisfaction</field>
     </record>
 </odoo>

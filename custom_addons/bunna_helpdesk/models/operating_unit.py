@@ -59,7 +59,8 @@ class OperatingUnit(models.Model):
         from odoo.tools.sql import column_exists
         if not column_exists(self.env.cr, "operating_unit", "helpdesk_team_id"):
             try:
-                with self.env.cr.savepoint():
+                with self.env.cr.savepoint(flush=False):
+                    self.env.cr.execute("SET LOCAL lock_timeout = '3s';")
                     self.env.cr.execute("ALTER TABLE operating_unit ADD COLUMN helpdesk_team_id integer;")
             except Exception as e:
                 _logger.warning("operating_unit: could not add helpdesk_team_id column: %s", e)

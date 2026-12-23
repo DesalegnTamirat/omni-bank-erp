@@ -14,8 +14,8 @@ from . import helpdesk_ticket_tag
 from . import helpdesk_ticket_channel
 from . import helpdesk_ticket_category
 from . import helpdesk_ticket_team
-from . import helpdesk_sla
 from . import helpdesk_ola
+from . import helpdesk_sla
 from . import helpdesk_knowledge
 from . import helpdesk_ticket_escalation
 from . import helpdesk_ticket
@@ -31,4 +31,5 @@ from . import helpdesk_ticket_escalation_popup
 from . import hr_org_cache
 from . import helpdesk_team_hierarchy
 from . import helpdesk_report_fields
+from . import helpdesk_unified_report
 from . import helpdesk_knowledge_hierarchy

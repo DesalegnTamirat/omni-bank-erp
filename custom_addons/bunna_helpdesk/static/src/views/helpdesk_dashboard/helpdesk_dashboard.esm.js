@@ -3,8 +3,9 @@ import {useService} from "@web/core/utils/hooks";
 import {loadBundle} from "@web/core/assets";
 import {session} from "@web/session";
 
-// Auto-refresh interval in milliseconds (5 minutes)
+// Auto-refresh interval in milliseconds (5 minutes) and return-from-ticket stale threshold (3 seconds)
 const AUTO_REFRESH_MS = 300_000;
+const RETURN_REFRESH_MS = 3_000;
 
 export class HelpdeskDashboard extends Component {
     static template = "bunna_helpdesk.HelpdeskDashboard";
@@ -103,15 +104,16 @@ export class HelpdeskDashboard extends Component {
         onMounted(() => {
             this.loadData();
             this._startAutoRefresh();
-            this._onVisibilityChange = () => {
-                // Catch up once when the tab becomes visible again after being hidden.
+            this._refreshIfStale = () => {
                 if (!document.hidden && this.state.autoRefreshEnabled && !this.state.loading
                     && !this.state.collapsed && this._lastLoadTs
-                    && Date.now() - this._lastLoadTs > AUTO_REFRESH_MS) {
+                    && Date.now() - this._lastLoadTs > RETURN_REFRESH_MS) {
                     this.loadData();
                 }
             };
+            this._onVisibilityChange = this._refreshIfStale;
             document.addEventListener("visibilitychange", this._onVisibilityChange);
+            window.addEventListener("focus", this._refreshIfStale);
         });
 
         useEffect(
@@ -135,6 +137,9 @@ export class HelpdeskDashboard extends Component {
             document.removeEventListener("click", this.onDocumentClick);
             if (this._onVisibilityChange) {
                 document.removeEventListener("visibilitychange", this._onVisibilityChange);
+            }
+            if (this._refreshIfStale) {
+                window.removeEventListener("focus", this._refreshIfStale);
             }
         });
     }
@@ -926,12 +931,20 @@ export class HelpdeskDashboard extends Component {
                 ["reviewed_by_id", "!=", agentId],
                 "|",
                 ["resolved_by_id", "=", agentId],
+                "&",
+                ["resolved_by_id", "=", false],
                 "|",
                 ["review_submitted_by_id", "=", agentId],
                 ["user_id", "=", agentId],
+                "|",
+                "|",
+                ["is_resolved", "=", true],
                 ["stage_id.closed", "=", true],
+                ["stage_id.name", "in", ["Resolved", "Resolve", "Done", "Solved", "Closed"]],
                 "|",
                 ["closed_date", ">=", `${today} 00:00:00`],
+                "&",
+                ["closed_date", "=", false],
                 ["last_stage_update", ">=", `${today} 00:00:00`],
             ];
         } else if (filterType === "open") {
@@ -1105,6 +1118,9 @@ export class HelpdeskDashboard extends Component {
                 break;
             case "reviewed":
                 domain.push(["reviewed_by_id", "!=", false]);
+                if (this.state.groupingMode === "individual" && this.state.userId > 0) {
+                    domain.push(["reviewed_by_id", "=", this.state.userId]);
+                }
                 title = "Audited & Reviewed Tickets";
                 break;
             case "resolved":
@@ -1120,9 +1136,13 @@ export class HelpdeskDashboard extends Component {
                     domain.push(["is_escalated", "=", true]);
                 } else {
                     domain.push(["stage_id.name", "in", ["Done", "Resolved", "Solved", "Resolve"]]);
-                    if (this.state.groupingMode === "individual" && this.state.userId > 0) {
-                        domain.push(["reviewed_by_id", "!=", this.state.userId]);
-                    }
+                }
+                if (this.state.groupingMode === "individual" && this.state.userId > 0) {
+                    domain.push("|");
+                    domain.push(["resolved_by_id", "=", this.state.userId]);
+                    domain.push("&");
+                    domain.push(["resolved_by_id", "=", false]);
+                    domain.push(["reviewed_by_id", "!=", this.state.userId]);
                 }
                 title = "Resolved Tickets";
                 break;

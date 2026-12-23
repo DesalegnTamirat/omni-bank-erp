@@ -1,4 +1,5 @@
 import logging
+import random
 import threading
 import time as _time
 from datetime import timedelta
@@ -819,6 +820,41 @@ class HelpdeskTeam(models.Model):
         self.sudo().last_assignment_user_id = next_user
         return next_user
 
+    def _get_random_contact_center_frontline_user(self, company_id=False):
+        """Return a random Contact Center Front Line user after checking access rights."""
+        Ticket = self.env["helpdesk.ticket"]
+        User = self.env["res.users"].sudo()
+
+        def _eligible_frontline(users):
+            return users.filtered(
+                lambda u: u.active
+                and not u.share
+                and u.id not in (1, 2)
+                and (not company_id or company_id in u.company_ids.ids)
+                and u._is_contact_center_frontline_only()
+                and Ticket.with_user(u).has_access("read")
+                and Ticket.with_user(u).has_access("write")
+            )
+
+        team_members = _eligible_frontline(self.user_ids.sudo()) if self else User.browse()
+        non_leave_team = team_members.filtered(lambda u: not getattr(u, "is_on_leave", False))
+        available_team = non_leave_team.filtered(lambda u: getattr(u, "agent_duty_status", "available") == "available")
+        if available_team:
+            return random.choice(list(available_team))
+
+        all_internal = User.search([("active", "=", True), ("share", "=", False), ("id", "not in", (1, 2))])
+        global_members = _eligible_frontline(all_internal)
+        non_leave_global = global_members.filtered(lambda u: not getattr(u, "is_on_leave", False))
+        available_global = non_leave_global.filtered(lambda u: getattr(u, "agent_duty_status", "available") == "available")
+        if available_global:
+            return random.choice(list(available_global))
+
+        if non_leave_team:
+            return random.choice(list(non_leave_team))
+        if non_leave_global:
+            return random.choice(list(non_leave_global))
+        return User.browse()
+
     def _get_next_user(self):
 
         """Return the next user to assign a ticket to, based on `assignment_method`.
@@ -837,9 +873,10 @@ class HelpdeskTeam(models.Model):
 
         all_members = self.user_ids.filtered(lambda u: u.active and not u.share)
 
-        # 1. Take agents only from the Default Operating Unit of the Helpdesk Policy
+        # 1. Scope assignment by the team's own Operating Unit first,
+        # falling back to the global policy Default Operating Unit only when unset.
 
-        default_ou = self._get_default_assignment_operating_unit()
+        default_ou = self.operating_unit_id or self._get_default_assignment_operating_unit()
 
         if not all_members and not default_ou:
 
@@ -929,6 +966,19 @@ class HelpdeskTeam(models.Model):
 
             open_counts = {user: 0 for user in members}
 
+            resolved_stages = self.env["helpdesk.ticket.stage"].sudo().search([
+                "|", "|", "|", "|", "|", "|", "|", "|", "|",
+                ("closed", "=", True),
+                ("name", "=ilike", "Done"),
+                ("name", "=ilike", "Resolved"),
+                ("name", "=ilike", "Resolve"),
+                ("name", "=ilike", "Solved"),
+                ("name", "=ilike", "Closed"),
+                ("name", "=ilike", "Close"),
+                ("name", "=ilike", "Rejected"),
+                ("name", "=ilike", "Reject"),
+                ("name", "=ilike", "Cancelled"),
+            ])
             data = self.env["helpdesk.ticket"]._read_group(
 
                 [
@@ -936,6 +986,10 @@ class HelpdeskTeam(models.Model):
                     ("team_id", "=", self.id),
 
                     ("closed", "=", False),
+
+                    ("is_rejected", "=", False),
+
+                    ("stage_id", "not in", resolved_stages.ids),
 
                     ("user_id", "in", members.ids),
 
@@ -1102,6 +1156,12 @@ class HelpdeskTeam(models.Model):
         return user_ou_ids, sub_user_ids
 
     @api.model
+    def _invalidate_dashboard_cache(self):
+        """Clear cached dashboard snapshots immediately when tickets change."""
+        with _DASHBOARD_CACHE_LOCK:
+            _DASHBOARD_CACHE.clear()
+
+    @api.model
     def retrieve_dashboard(self, period="all", team_id=False, user_id=False, role_view="auto", grouping_mode="teams", date_from=False, date_to=False):
         """Short-lived per-user cache in front of the (heavy) dashboard computation.
 
@@ -1139,7 +1199,13 @@ class HelpdeskTeam(models.Model):
         user = self.env.user
         emp = self.env["hr.employee"].sudo().search([("user_id", "=", user.id)], limit=1)
 
-        is_admin = user._is_admin()
+        has_explicit_non_admin_hd_role = (
+            user.id not in (1, 2)
+            and not user.has_group("bunna_helpdesk.group_helpdesk_manager")
+            and bool(getattr(user, "helpdesk_role", False))
+            and getattr(user, "helpdesk_role", "") != "admin"
+        )
+        is_admin = (not has_explicit_non_admin_hd_role) and user._is_admin()
 
         is_contact_center_director = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director") or getattr(user, "helpdesk_role", "") == "contact_center_director"
         is_contact_center_tl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader") or getattr(user, "helpdesk_role", "") == "contact_center_team_leader"
@@ -1638,11 +1704,36 @@ class HelpdeskTeam(models.Model):
         now = fields.Datetime.now()
         rating_date_domain = []
 
+        def _period_activity_domain(start_dt=None, end_dt=None):
+            if start_dt and end_dt:
+                return [
+                    "|",
+                    "&", ("create_date", ">=", start_dt), ("create_date", "<=", end_dt),
+                    "|",
+                    "&", ("closed_date", ">=", start_dt), ("closed_date", "<=", end_dt),
+                    "&", ("last_stage_update", ">=", start_dt), ("last_stage_update", "<=", end_dt),
+                ]
+            if start_dt:
+                return [
+                    "|", "|",
+                    ("create_date", ">=", start_dt),
+                    ("closed_date", ">=", start_dt),
+                    ("last_stage_update", ">=", start_dt),
+                ]
+            if end_dt:
+                return [
+                    "|", "|",
+                    ("create_date", "<=", end_dt),
+                    "&", ("closed_date", "!=", False), ("closed_date", "<=", end_dt),
+                    "&", ("last_stage_update", "!=", False), ("last_stage_update", "<=", end_dt),
+                ]
+            return []
+
         if period == "today":
 
             start_today = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
-            domain.append(("create_date", ">=", start_today))
+            domain.extend(_period_activity_domain(start_dt=start_today))
             rating_date_domain.append(("write_date", ">=", start_today))
 
         elif period == "week":
@@ -1651,27 +1742,25 @@ class HelpdeskTeam(models.Model):
 
             start_week = start_week.replace(hour=0, minute=0, second=0, microsecond=0)
 
-            domain.append(("create_date", ">=", start_week))
+            domain.extend(_period_activity_domain(start_dt=start_week))
             rating_date_domain.append(("write_date", ">=", start_week))
 
         elif period == "month":
 
             start_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
-            domain.append(("create_date", ">=", start_month))
+            domain.extend(_period_activity_domain(start_dt=start_month))
             rating_date_domain.append(("write_date", ">=", start_month))
 
         elif period == "custom" or (date_from or date_to):
 
-            if date_from:
-
-                domain.append(("create_date", ">=", f"{date_from} 00:00:00"))
-                rating_date_domain.append(("write_date", ">=", f"{date_from} 00:00:00"))
-
-            if date_to:
-
-                domain.append(("create_date", "<=", f"{date_to} 23:59:59"))
-                rating_date_domain.append(("write_date", "<=", f"{date_to} 23:59:59"))
+            custom_start = f"{date_from} 00:00:00" if date_from else None
+            custom_end = f"{date_to} 23:59:59" if date_to else None
+            domain.extend(_period_activity_domain(start_dt=custom_start, end_dt=custom_end))
+            if custom_start:
+                rating_date_domain.append(("write_date", ">=", custom_start))
+            if custom_end:
+                rating_date_domain.append(("write_date", "<=", custom_end))
 
         ticket_model = self.env["helpdesk.ticket"]
         # Fetch only the stored columns the dashboard actually reads instead of letting the
@@ -1785,10 +1874,7 @@ class HelpdeskTeam(models.Model):
                 return bool(resolver and resolver.id == filter_uid)
 
             resolved_tickets = all_tickets.filtered(_is_resolved_for_uid)
-            if active_role == "back_line" or is_back_line or any(t.reviewed_by_id and t.reviewed_by_id.id == filter_uid for t in all_tickets):
-                reviewed_tickets = all_tickets.filtered(lambda t: bool(t.reviewed_by_id) and t.reviewed_by_id.id == filter_uid)
-            else:
-                reviewed_tickets = all_tickets.filtered(lambda t: bool(t.reviewed_by_id))
+            reviewed_tickets = all_tickets.filtered(lambda t: bool(t.reviewed_by_id) and t.reviewed_by_id.id == filter_uid)
         elif (active_role == "back_line" or is_back_line):
             # For Contact Center Backline, review/audit & confirm counts ONLY for reviewed!
             # Resolved is counted for frontline, NOT for backline auditors.
@@ -1814,10 +1900,10 @@ class HelpdeskTeam(models.Model):
 
         reviewed_count = len(reviewed_tickets)
 
-        # For Contact Center Frontline ONLY:
+        # For Contact Center Frontline ONLY (when not scoped to a single individual user):
         # Approved audited tickets are fully resolved for frontline.
-        # (For Contact Center Backline, reviewed and resolved remain separate).
-        if (is_front_line or is_cc_fl_pure or active_role == "front_line"):
+        # (For Contact Center Backline and individual filters, reviewed and resolved remain separate).
+        if not filter_uid and (is_front_line or is_cc_fl_pure or active_role == "front_line"):
             approved_reviewed_count = len(
                 reviewed_tickets.filtered(lambda t: not getattr(t, "review_decision", False) or t.review_decision == "approved")
             )
@@ -1848,16 +1934,43 @@ class HelpdeskTeam(models.Model):
                 & fields.Domain("review_decision", "in", [False, "approved"])
             )
         elif (active_role == "back_line" or is_back_line):
-            # For back-line, only tickets without an audit count as resolved.
+            # For back-line, audited frontline tickets count as reviewed, not resolved;
+            # escalated tickets or non-audit resolutions resolved by Backline count as resolved.
             resolved_dom = (
                 resolved_dom
-                & fields.Domain("reviewed_by_id", "=", False)
-                & ~(
-                    fields.Domain("review_submitted_by_id", "!=", False)
-                    & fields.Domain("is_escalated", "=", False)
-                    & fields.Domain("escalation_level", "<=", 1)
+                & (
+                    (
+                        fields.Domain("is_escalated", "=", True)
+                        & fields.Domain("resolved_by_id", "!=", False)
+                        & (fields.Domain("reviewed_by_id", "=", False) | fields.Domain("resolved_by_id", "=", user.id))
+                    )
+                    | (
+                        fields.Domain("reviewed_by_id", "=", False)
+                        & ~(
+                            fields.Domain("review_submitted_by_id", "!=", False)
+                            & fields.Domain("is_escalated", "=", False)
+                            & fields.Domain("escalation_level", "<=", 1)
+                        )
+                    )
                 )
             )
+        if filter_uid:
+            # In individual user scope, count resolved ONLY for the actual resolver,
+            # never for a reviewer (reviewed_by_id) who confirmed another agent's resolution.
+            uid_resolved_owner_dom = (
+                fields.Domain("resolved_by_id", "=", filter_uid)
+                | (
+                    fields.Domain("resolved_by_id", "=", False)
+                    & fields.Domain("review_submitted_by_id", "=", filter_uid)
+                    & fields.Domain("reviewed_by_id", "!=", filter_uid)
+                )
+                | (
+                    fields.Domain("resolved_by_id", "=", False)
+                    & fields.Domain("review_submitted_by_id", "=", False)
+                    & fields.Domain("reviewed_by_id", "!=", filter_uid)
+                )
+            )
+            resolved_dom = resolved_dom & uid_resolved_owner_dom
         closed_dom = (
             fields.Domain("stage_id.closed", "=", True)
             | fields.Domain("stage_id.name", "in", ["Closed", "Close"])
@@ -3437,11 +3550,36 @@ class HelpdeskTeam(models.Model):
         now = fields.Datetime.now()
         rating_date_domain = []
 
+        def _period_activity_domain(start_dt=None, end_dt=None):
+            if start_dt and end_dt:
+                return [
+                    "|",
+                    "&", ("create_date", ">=", start_dt), ("create_date", "<=", end_dt),
+                    "|",
+                    "&", ("closed_date", ">=", start_dt), ("closed_date", "<=", end_dt),
+                    "&", ("last_stage_update", ">=", start_dt), ("last_stage_update", "<=", end_dt),
+                ]
+            if start_dt:
+                return [
+                    "|", "|",
+                    ("create_date", ">=", start_dt),
+                    ("closed_date", ">=", start_dt),
+                    ("last_stage_update", ">=", start_dt),
+                ]
+            if end_dt:
+                return [
+                    "|", "|",
+                    ("create_date", "<=", end_dt),
+                    "&", ("closed_date", "!=", False), ("closed_date", "<=", end_dt),
+                    "&", ("last_stage_update", "!=", False), ("last_stage_update", "<=", end_dt),
+                ]
+            return []
+
         if period == "today":
 
             start_today = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
-            domain.append(("create_date", ">=", start_today))
+            domain.extend(_period_activity_domain(start_dt=start_today))
             rating_date_domain.append(("write_date", ">=", start_today))
 
         elif period == "week":
@@ -3450,27 +3588,25 @@ class HelpdeskTeam(models.Model):
 
             start_week = start_week.replace(hour=0, minute=0, second=0, microsecond=0)
 
-            domain.append(("create_date", ">=", start_week))
+            domain.extend(_period_activity_domain(start_dt=start_week))
             rating_date_domain.append(("write_date", ">=", start_week))
 
         elif period == "month":
 
             start_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
-            domain.append(("create_date", ">=", start_month))
+            domain.extend(_period_activity_domain(start_dt=start_month))
             rating_date_domain.append(("write_date", ">=", start_month))
 
         elif period == "custom" or (date_from or date_to):
 
-            if date_from:
-
-                domain.append(("create_date", ">=", f"{date_from} 00:00:00"))
-                rating_date_domain.append(("write_date", ">=", f"{date_from} 00:00:00"))
-
-            if date_to:
-
-                domain.append(("create_date", "<=", f"{date_to} 23:59:59"))
-                rating_date_domain.append(("write_date", "<=", f"{date_to} 23:59:59"))
+            custom_start = f"{date_from} 00:00:00" if date_from else None
+            custom_end = f"{date_to} 23:59:59" if date_to else None
+            domain.extend(_period_activity_domain(start_dt=custom_start, end_dt=custom_end))
+            if custom_start:
+                rating_date_domain.append(("write_date", ">=", custom_start))
+            if custom_end:
+                rating_date_domain.append(("write_date", "<=", custom_end))
 
         tickets = self.env["helpdesk.ticket"].search(data.get("base_domain") or domain, order="id desc")
 

@@ -8,9 +8,10 @@
                 <field name="name" />
                 <field name="service_id" string="Service" />
                 <field name="sub_category_id" string="Sub Service" />
+                <field name="priority" widget="priority" optional="show" />
                 <field name="requesting_team_id" string="First Level Operating Unit" />
-                <field name="providing_team_id" string="Service Provider" />
-                <field name="operating_unit_id" string="Sub Service Provider" />
+                <field name="providing_team_id" string="Parent Service Provider" />
+                <field name="operating_unit_id" string="Service Provider" />
                 <field name="sub_service_provider_coach_id" string="Sub-Service Provider (Coach)" context="{'show_sub_service_provider_position': True}" optional="show" />
                 <field name="delivery_time_value" />
                 <field name="delivery_time_unit" />
@@ -26,6 +27,12 @@
         <field name="arch" type="xml">
             <form string="Operational Level Agreement (OLA)" class="o_helpdesk_form">
                 <sheet>
+                    <div class="alert alert-info py-2 mb-3" role="alert">
+                        <div class="fw-bold mb-1">SLA and OLA Policy</div>
+                        <p class="mb-1">SLA (Service Level Agreements) and OLA (Operational Level Agreements) serve the same function: both define how services will be delivered. The difference lies in who the parties to the agreement are.</p>
+                        <p class="mb-1">An SLA is an agreement between two different organizations that sets out how one delivers services to the other and its customers. An OLA is an agreement between operating units within the same organization.</p>
+                        <p class="mb-0">In our contact center scenario, the agreement between the Digital Banking Directorate with Contact Center and Digital Customer Acquisition Directorate is an OLA. However, the agreement between the Branch Banking Directorate with Contact Center and Digital Customer Acquisition Directorate is treated as an SLA, because these two operating units report to different Chief Officers.</p>
+                    </div>
                     <div class="oe_title">
                         <label for="name" string="OLA Policy Name" />
                         <h1>
@@ -36,12 +43,13 @@
                         <group string="Service Mapping">
                             <field name="service_id" string="Service" options="{'no_create': True}" />
                             <field name="sub_category_id" string="Sub Service" options="{'no_create': True}" />
+                            <field name="priority" widget="priority" />
                             <field name="active" widget="boolean_toggle" />
                         </group>
                         <group string="Responsible Parties">
                             <field name="requesting_team_id" options="{'no_create': True}" placeholder="Select First Level Operating Unit (e.g. Contact Center)..." string="First Level Operating Unit" />
-                            <field name="providing_team_id" options="{'no_create': True}" placeholder="Select Service Provider..." string="Service Provider" />
-                            <field name="operating_unit_id" options="{'no_create': True}" placeholder="Select Sub Service Provider..." string="Sub Service Provider" />
+                            <field name="providing_team_id" options="{'no_create': True}" placeholder="Select Parent Service Provider..." string="Parent Service Provider" />
+                            <field name="operating_unit_id" options="{'no_create': True}" placeholder="Select Service Provider..." string="Service Provider" />
                             <field name="eligible_sub_service_provider_coach_ids" invisible="1" />
                             <field name="sub_service_provider_coach_id" domain="[('id', 'in', eligible_sub_service_provider_coach_ids)]" context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id or providing_team_id}" options="{'no_create': True, 'no_open': True}" placeholder="Select Sub-Service Provider..." string="Sub-Service Provider" />
                         </group>
@@ -63,7 +71,10 @@
                             <field name="notes" placeholder="Specify escalation rules, handoff procedures, and resolution milestones..." />
                         </page>
                         <page string="Signed OLA Document(s)" name="documents">
-                            <field name="ola_attachment_ids" widget="many2many_binary" />
+                            <field name="ola_attachment_ids" widget="many2many_binary" options="{'accepted_file_extensions': '.png,.jpg,.jpeg,.gif,.webp,.bmp,.tif,.tiff,.pdf,.doc,.docx,.xls,.xlsx'}" />
+                            <div class="text-muted small mt-2">
+                                Stored in Base64. Accepted formats: Images (.png, .jpg, .jpeg, .gif, .webp, .bmp, .tif), PDF (.pdf), Word (.doc, .docx), Excel (.xls, .xlsx).
+                            </div>
                         </page>
                     </notebook>
                 </sheet>
@@ -81,6 +92,7 @@
                 <field name="sub_category_id" />
                 <field name="requesting_team_id" />
                 <field name="providing_team_id" />
+                <field name="priority" />
                 <field name="target_hours" />
                 <field name="delivery_time_value" />
                 <field name="delivery_time_unit" />
@@ -104,9 +116,12 @@
                             <span class="text-muted small" t-if="record.sub_category_id.value">
                                 <field name="sub_category_id" />
                             </span>
-                            <span class="badge text-bg-light border" t-if="record.delivery_time_value.value">
-                                SDT: <field name="delivery_time_value" /> <field name="delivery_time_unit" />
-                            </span>
+                            <div class="d-flex align-items-center gap-2 ms-auto">
+                                <span class="badge text-bg-light border" t-if="record.delivery_time_value.value">
+                                    SDT: <field name="delivery_time_value" /> <field name="delivery_time_unit" />
+                                </span>
+                                <field name="priority" widget="priority" />
+                            </div>
                         </footer>
                     </t>
                 </templates>
@@ -118,5 +133,11 @@
         <field name="name">OLA Policies</field>
         <field name="res_model">helpdesk.ola</field>
         <field name="view_mode">kanban,list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Create an Operational Level Agreement (OLA) Policy</p>
+            <p><strong>SLA and OLA Policy:</strong> SLA (Service Level Agreements) and OLA (Operational Level Agreements) serve the same function: both define how services will be delivered. The difference lies in who the parties to the agreement are.</p>
+            <p>An SLA is an agreement between two different organizations that sets out how one delivers services to the other and its customers. An OLA is an agreement between operating units within the same organization.</p>
+            <p>In our contact center scenario, the agreement between the Digital Banking Directorate with Contact Center and Digital Customer Acquisition Directorate is an OLA. However, the agreement between the Branch Banking Directorate with Contact Center and Digital Customer Acquisition Directorate is treated as an SLA, because these two operating units report to different Chief Officers.</p>
+        </field>
     </record>
 </odoo>

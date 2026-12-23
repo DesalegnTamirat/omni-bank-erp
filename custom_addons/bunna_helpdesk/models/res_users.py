@@ -34,6 +34,7 @@ class ResUsers(models.Model):
         ],
         string="Agent Duty Status",
         compute="_compute_agent_duty_status",
+        compute_sudo=True,
         inverse="_inverse_agent_duty_status",
         search="_search_agent_duty_status",
         help="Dynamically checked against Time Off (hr.leave) and Attendance (hr.attendance).",
@@ -41,17 +42,23 @@ class ResUsers(models.Model):
     agent_duty_status_reason = fields.Char(
         string="Duty Status Reason",
         compute="_compute_agent_duty_status",
+        compute_sudo=True,
+        readonly=True,
         help="Explanation of current duty status derived from Time Off and Attendance.",
     )
     is_on_leave = fields.Boolean(
         string="Is on Leave",
         compute="_compute_is_on_leave",
+        compute_sudo=True,
+        readonly=True,
         search="_search_is_on_leave",
         help="Indicates whether the agent is currently on approved Time Off.",
     )
     leave_status_text = fields.Char(
         string="Leave Status",
         compute="_compute_is_on_leave",
+        compute_sudo=True,
+        readonly=True,
         help="Description of leave status and end date.",
     )
     cc_phone_extension = fields.Char(string="CC Phone / Extension")
@@ -96,35 +103,31 @@ class ResUsers(models.Model):
 
     @api.depends("group_ids")
     def _compute_helpdesk_role(self):
+        group_defs = self.env["res.groups"]._get_group_definitions()
+        role_checks = (
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_manager"), "admin"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_ceo"), "ceo"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_chief"), "chief"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_deputy_chief"), "deputy_chief"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_executive"), "deputy_chief"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_contact_center_director"), "contact_center_director"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_director"), "directorate"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_contact_center_team_leader"), "contact_center_team_leader"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_team_leader"), "team_leader"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_contact_center_back_line"), "contact_center_back_line"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_back_line"), "back_line"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_contact_center_front_line"), "contact_center_front_line"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_front_line"), "front_line"),
+            (group_defs.get_id("bunna_helpdesk.group_helpdesk_contact_center"), "contact_center"),
+        )
         for user in self:
-            if user.has_group("bunna_helpdesk.group_helpdesk_manager"):
-                user.helpdesk_role = "admin"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_ceo"):
-                user.helpdesk_role = "ceo"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_chief"):
-                user.helpdesk_role = "chief"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_deputy_chief") or user.has_group("bunna_helpdesk.group_helpdesk_executive"):
-                user.helpdesk_role = "deputy_chief"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director"):
-                user.helpdesk_role = "contact_center_director"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_director"):
-                user.helpdesk_role = "directorate"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader"):
-                user.helpdesk_role = "contact_center_team_leader"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_team_leader"):
-                user.helpdesk_role = "team_leader"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line"):
-                user.helpdesk_role = "contact_center_back_line"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_back_line"):
-                user.helpdesk_role = "back_line"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line"):
-                user.helpdesk_role = "contact_center_front_line"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_front_line"):
-                user.helpdesk_role = "front_line"
-            elif user.has_group("bunna_helpdesk.group_helpdesk_contact_center"):
-                user.helpdesk_role = "contact_center"
-            else:
-                user.helpdesk_role = False
+            gids = user._get_group_ids() if user.id else user.all_group_ids._origin._ids
+            matched_role = False
+            for gid, role_val in role_checks:
+                if gid and gid in gids:
+                    matched_role = role_val
+                    break
+            user.helpdesk_role = matched_role
 
     def _inverse_helpdesk_role(self):
         role_to_group = {
@@ -239,10 +242,11 @@ class ResUsers(models.Model):
                         "group_ids": [(3, g.id) for g in leftover]
                     })
 
-    @api.depends("agent_manual_duty_status")
-    def _compute_is_on_leave(self):
+    def _get_leave_status_map(self):
+        """Return {user_id: (on_leave, leave_desc)} without mutating res.users fields."""
+        result = {}
         if not self:
-            return
+            return result
         now = fields.Datetime.now()
         today = fields.Date.today()
         leave_model = self.env.get("hr.leave")
@@ -282,7 +286,7 @@ class ResUsers(models.Model):
             leave_desc = ""
 
             # 1. Direct standard Odoo user.leave_date_to
-            user_leave_to = getattr(user, "leave_date_to", False)
+            user_leave_to = getattr(user.sudo(), "leave_date_to", False)
             if user_leave_to and user_leave_to >= today:
                 on_leave = True
                 leave_desc = _("On Leave until %s") % user_leave_to.strftime("%Y-%m-%d")
@@ -305,8 +309,18 @@ class ResUsers(models.Model):
                         to_date = active_leave.date_to.strftime("%Y-%m-%d") if active_leave.date_to else ""
                         leave_desc = f"{h_name} (until {to_date})" if to_date else h_name
 
+            result[user.id] = (on_leave, leave_desc or (_("On Leave") if on_leave else ""))
+        return result
+
+    @api.depends("agent_manual_duty_status")
+    def _compute_is_on_leave(self):
+        if not self:
+            return
+        leave_map = self._get_leave_status_map()
+        for user in self:
+            on_leave, leave_desc = leave_map.get(user.id, (False, ""))
             user.is_on_leave = on_leave
-            user.leave_status_text = leave_desc or (_("On Leave") if on_leave else "")
+            user.leave_status_text = leave_desc
 
     def _search_is_on_leave(self, operator, value):
         now = fields.Datetime.now()
@@ -370,12 +384,13 @@ class ResUsers(models.Model):
 
     @api.depends("agent_manual_duty_status", "is_on_leave")
     def _compute_agent_duty_status(self):
-        self._compute_is_on_leave()
+        leave_map = self._get_leave_status_map()
         for user in self:
             # 1. Leave check takes top precedence
-            if user.is_on_leave:
+            on_leave, leave_desc = leave_map.get(user.id, (False, ""))
+            if on_leave:
                 user.agent_duty_status = "offline"
-                user.agent_duty_status_reason = _("On Time Off: %s") % (user.leave_status_text or _("Leave"))
+                user.agent_duty_status_reason = _("On Time Off: %s") % (leave_desc or _("Leave"))
                 continue
 
             emp = getattr(user.sudo(), "employee_id", None) or (user.sudo().employee_ids[0] if getattr(user.sudo(), "employee_ids", None) else None)

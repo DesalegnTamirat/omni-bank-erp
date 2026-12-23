@@ -7,7 +7,36 @@ import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
 import { X2ManyField, x2ManyField } from "@web/views/fields/x2many/x2many_field";
 import { X2ManyFieldDialog } from "@web/views/fields/relational_utils";
+import { FormController } from "@web/views/form/form_controller";
+import { ListController } from "@web/views/list/list_controller";
 import { NavBar } from "@web/webclient/navbar/navbar";
+
+function applyKmsLmsScope(controller, className) {
+    const resModel = controller.props?.resModel || "";
+    if (resModel.startsWith("kms.") || resModel.startsWith("lms.")) {
+        const markRoot = () => {
+            if (controller.rootRef?.el) {
+                controller.rootRef.el.classList.add(className);
+            }
+        };
+        onMounted(markRoot);
+        onPatched(markRoot);
+    }
+}
+
+patch(FormController.prototype, {
+    setup() {
+        super.setup(...arguments);
+        applyKmsLmsScope(this, "o_kms_lms_form");
+    },
+});
+
+patch(ListController.prototype, {
+    setup() {
+        super.setup(...arguments);
+        applyKmsLmsScope(this, "o_kms_lms_list");
+    },
+});
 
 patch(NavBar.prototype, {
     get currentApp() {

@@ -377,9 +377,14 @@ class HelpdeskTicketNotification(models.Model):
             old, new = old_stages.get(ticket.id), ticket.stage_id
             if old == new:
                 continue  # unrelated update / same stage: nothing to send
-            if old and (old.name == "Done" or old.closed) and new and not new.closed and new.name != "Done":
+            old_lower = (old.name or "").lower() if old else ""
+            new_lower = (new.name or "").lower() if new else ""
+            done_stage_names = ("done", "resolved", "resolve", "solved")
+            old_is_terminal = bool(old and (old.closed or old_lower in done_stage_names))
+            new_is_resolved = bool(new and not new.closed and new_lower in done_stage_names)
+            if old_is_terminal and new and not new.closed and not new_is_resolved:
                 reopened_tickets |= ticket
-            elif new and new.name == "Done" and not ticket.done_notification_date:
+            elif new_is_resolved and not ticket.done_notification_date:
                 done_tickets |= ticket
             # Automatic notification if stage has enable_sms configured
             if new and getattr(new, "enable_sms", False) and not self.env.context.get("bunna_skip_notifications"):

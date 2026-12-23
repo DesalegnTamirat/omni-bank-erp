@@ -38,12 +38,23 @@ class KmsDigitalLibrary(models.Model):
     title = fields.Char(string='Title', required=True, tracking=True, index=True)
     author = fields.Char(string='Author(s) / Creator', required=True, tracking=True)
     publisher = fields.Char(string='Publisher / Source Institution')
-    publication_year = fields.Integer(string='Publication Year')
+    publication_date = fields.Date(string='Publication Date', tracking=True)
+    publication_year = fields.Integer(
+        string='Publication Year',
+        compute='_compute_publication_year',
+        store=True,
+        readonly=False,
+    )
     isbn_issn = fields.Char(string='ISBN / ISSN / DOI')
     
     material_type_id = fields.Many2one('kms.library.material.type', string='Material Classification', required=True, tracking=True)
 
-    topic_ids = fields.Many2many('kms.library.topic', string='Curated Topics / Disciplines', required=True)
+    topic_ids = fields.Many2many(
+        'kms.library.topic',
+        string='Topics / Subject Areas',
+        required=True,
+        help='Select or add subject areas/topics for this material (e.g. Risk Management, Credit Analysis, IFRS, AML/CFT).',
+    )
     target_job_ids = fields.Many2many('hr.job', string='Recommended for Roles / Job Titles')
     
     # Direct integration to LMS Courses
@@ -112,11 +123,23 @@ class KmsDigitalLibrary(models.Model):
             rec.download_domain_job_ids = [(6, 0, d_job)]
             rec.download_domain_emp_ids = [(6, 0, d_emp)]
 
-    @api.constrains('publication_year')
-    def _check_publication_year(self):
-        current_year = fields.Date.context_today(self).year
+    @api.depends('publication_date')
+    def _compute_publication_year(self):
         for rec in self:
-            if rec.publication_year:
+            if rec.publication_date:
+                rec.publication_year = rec.publication_date.year
+
+    @api.constrains('publication_date', 'publication_year')
+    def _check_publication_year(self):
+        today = fields.Date.context_today(self)
+        current_year = today.year
+        for rec in self:
+            if rec.publication_date:
+                if rec.publication_date.year < 1800 or rec.publication_date > today:
+                    raise ValidationError(_(
+                        "Validation Error: Publication Date (%s) must be between 1800-01-01 and today (%s)."
+                    ) % (rec.publication_date, today))
+            elif rec.publication_year:
                 if rec.publication_year < 1800 or rec.publication_year > current_year:
                     raise ValidationError(_(
                         "Validation Error: Publication Year (%s) must be between 1800 and the current year (%s)."

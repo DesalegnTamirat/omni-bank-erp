@@ -15,6 +15,8 @@ from odoo.addons.base.models.res_users import (
     KEY_CRYPT_CONTEXT,
 )
 
+from .security_utils import check_rate_limit, get_client_ip, parse_json_object
+
 _logger = logging.getLogger(__name__)
 
 
@@ -30,30 +32,32 @@ class HelpdeskApiController(http.Controller):
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
-    def _json_response(self, data, status=200):
+    def _json_response(self, data, status=200, extra_headers=None):
         headers = [
             ("Content-Type", "application/json; charset=utf-8"),
             ("Access-Control-Allow-Origin", "*"),
             ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"),
             ("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-KEY, X-Requested-With"),
         ]
+        if extra_headers:
+            headers.extend(extra_headers)
         return request.make_response(
             json.dumps(data, default=str),
             headers=headers,
             status=status,
         )
 
-    def _json_error(self, message, status=400, details=None):
+    def _json_error(self, message, status=400, details=None, extra_headers=None):
         payload = {
             "status": "error",
             "error": message,
         }
         if details is not None:
             payload["details"] = details
-        return self._json_response(payload, status=status)
+        return self._json_response(payload, status=status, extra_headers=extra_headers)
 
     def _extract_token(self):
-        """Extract token from Authorization header (Bearer / Token), X-API-KEY header, or query param."""
+        """Extract stateless API token from Authorization header (Bearer/Token/ApiKey) or X-API-KEY header."""
         auth_header = request.httprequest.headers.get("Authorization", "").strip()
         if auth_header:
             parts = auth_header.split()
@@ -66,27 +70,29 @@ class HelpdeskApiController(http.Controller):
         if x_api_key:
             return x_api_key
 
-        query_key = request.params.get("api_key", "").strip()
-        if query_key:
-            return query_key
-
         return None
 
     def _authenticate_request(self):
-        """Authenticate caller via Odoo res.users.apikeys or configured master API key.
+        """Authenticate caller strictly via stateless Bearer token / X-API-KEY (never session cookies).
+
         Returns (user, None, 200) or (None, error_message, status_code).
         """
+        client_ip = get_client_ip()
         token = self._extract_token()
         if not token:
             return None, "Missing authentication credentials. Provide Bearer token in Authorization header or X-API-KEY header.", 401
 
+        allowed, retry_after = check_rate_limit("api_auth_attempts", client_ip, limit=180, window_seconds=60)
+        if not allowed:
+            return None, f"Rate limit exceeded. Retry after {retry_after} seconds.", 429
+
         # 1. Check against master API key in system configuration (if configured)
-        master_key = request.env["ir.config_parameter"].sudo().get_param("bunna_helpdesk.api_key")
-        if master_key and hmac.compare_digest(master_key.strip(), token):
+        master_key = (request.env["ir.config_parameter"].sudo().get_param("bunna_helpdesk.api_key") or "").strip()
+        if master_key and hmac.compare_digest(master_key, token):
             admin_user = request.env.ref("base.user_admin", raise_if_not_found=False) or request.env["res.users"].sudo().browse(2)
-            if admin_user:
-                request.update_env(user=admin_user.id, su=True)
-                return admin_user.sudo(), None, 200
+            if admin_user and admin_user.exists() and admin_user.active:
+                request.update_env(user=admin_user.id, su=False)
+                return admin_user, None, 200
 
         # 2. Check against native Odoo res.users.apikeys
         try:
@@ -96,25 +102,29 @@ class HelpdeskApiController(http.Controller):
             )
             if uid:
                 user = request.env["res.users"].sudo().browse(uid)
-                if user.exists() and user.active:
-                    request.update_env(user=user.id, su=True)
-                    return user.sudo(), None, 200
-                return None, "API Key user is inactive or deleted.", 401
+                if not user.exists() or not user.active:
+                    return None, "API Key user is inactive or deleted.", 401
+                if user.share:
+                    return None, "Portal or public accounts cannot use the Helpdesk REST API.", 403
+                request.update_env(user=user.id, su=False)
+                return user, None, 200
         except Exception as e:
-            _logger.warning("Error verifying API key: %s", str(e))
+            _logger.warning("Error verifying API key: %s", type(e).__name__)
 
         return None, "Invalid or expired API key.", 401
 
-    def _parse_json_payload(self):
-        """Parse incoming JSON payload safely."""
+    def _parse_json_payload(self, max_bytes=10485760):
+        """Parse incoming JSON payload safely within size limits."""
         try:
             raw_data = request.httprequest.data
+            if raw_data and len(raw_data) > max_bytes:
+                return None
             if not raw_data:
                 # Fallback to form parameters if JSON body is empty
                 return dict(request.params)
             return json.loads(raw_data.decode("utf-8"))
         except Exception as e:
-            _logger.warning("Failed to parse JSON body: %s", str(e))
+            _logger.warning("Failed to parse JSON body: %s", type(e).__name__)
             return None
 
     # ── 1. Authentication & API Key Generation ────────────────────────────────
@@ -134,17 +144,29 @@ class HelpdeskApiController(http.Controller):
         """Authenticate user credentials (login + password) and generate a permanent
         or time-bound API Key stored in native Odoo res.users.apikeys.
         """
-        payload = self._parse_json_payload()
-        if payload is None:
-            return self._json_error("Malformed JSON payload in request body", status=400)
+        api_active = request.env["ir.config_parameter"].sudo().get_param("bunna_helpdesk.api_active", default="True")
+        if api_active not in (True, "True", "true", "1", 1):
+            return self._json_error("Helpdesk REST API is currently disabled in system settings.", status=403)
 
-        login = (payload.get("login") or payload.get("username") or "").strip()
+        allowed, retry_after = check_rate_limit("api_token_gen", get_client_ip(), limit=10, window_seconds=60)
+        if not allowed:
+            return self._json_error(
+                "Too many authentication attempts. Please retry later.",
+                status=429,
+                extra_headers=[("Retry-After", str(retry_after))],
+            )
+
+        payload, parse_err, parse_status = parse_json_object(request.httprequest.data, max_bytes=16384)
+        if parse_err:
+            return self._json_error(parse_err, status=parse_status)
+
+        login = (payload.get("login") or payload.get("username") or "").strip() if isinstance(payload.get("login") or payload.get("username") or "", str) else ""
         password = payload.get("password") or ""
-        name = (payload.get("name") or payload.get("description") or "").strip()
+        name = (payload.get("name") or payload.get("description") or "").strip() if isinstance(payload.get("name") or payload.get("description") or "", str) else ""
         expiration_days = payload.get("expiration_days")
 
-        if not login or not password:
-            return self._json_error("Both 'login' (or 'username') and 'password' are required.", status=400)
+        if not login or not password or not isinstance(password, str):
+            return self._json_error("Both 'login' (or 'username') and 'password' strings are required.", status=400)
 
         # Authenticate user with Odoo security
         try:
@@ -159,6 +181,8 @@ class HelpdeskApiController(http.Controller):
             return self._json_error("Invalid username or password.", status=401)
 
         user = request.env["res.users"].sudo().browse(uid)
+        if not user.exists() or not user.active or user.share:
+            return self._json_error("Only active internal users may generate REST API keys.", status=403)
         key_name = name or f"Helpdesk API Key - {user.name} ({fields.Datetime.now().strftime('%Y-%m-%d %H:%M')})"
 
         # Calculate expiration
@@ -187,8 +211,8 @@ class HelpdeskApiController(http.Controller):
             )
             request.env.cr.commit()
         except Exception as e:
-            _logger.exception("Failed to insert API key into database: %s", str(e))
-            return self._json_error(f"Failed to generate API key: {str(e)}", status=500)
+            _logger.exception("Failed to insert API key into database: %s", type(e).__name__)
+            return self._json_error("Failed to generate API key.", status=500)
 
         base_url = request.httprequest.host_url.rstrip("/")
         return self._json_response(
@@ -250,9 +274,17 @@ class HelpdeskApiController(http.Controller):
         if error_msg:
             return self._json_error(error_msg, status=status_code)
 
+        allowed, retry_after = check_rate_limit("api_ticket_create", f"{get_client_ip()}:{user.id}", limit=120, window_seconds=60)
+        if not allowed:
+            return self._json_error(
+                "Rate limit exceeded. Please retry later.",
+                status=429,
+                extra_headers=[("Retry-After", str(retry_after))],
+            )
+
         payload = self._parse_json_payload()
         if payload is None:
-            return self._json_error("Malformed JSON payload in request body", status=400)
+            return self._json_error("Malformed or oversized JSON payload in request body", status=400)
 
         # Automatically unwrap if wrapped in vals_list or array
         if isinstance(payload, list) and payload:
@@ -260,7 +292,10 @@ class HelpdeskApiController(http.Controller):
         elif isinstance(payload, dict) and isinstance(payload.get("vals_list"), list) and payload["vals_list"]:
             payload = payload["vals_list"][0]
 
-        if isinstance(payload, dict) and "company_id" in payload and not payload["company_id"]:
+        if not isinstance(payload, dict):
+            return self._json_error("JSON object expected in request body.", status=400)
+
+        if "company_id" in payload and not payload["company_id"]:
             payload.pop("company_id", None)
 
         # Extract ticket fields
@@ -514,6 +549,7 @@ class HelpdeskApiController(http.Controller):
             "account_type": account_type,
             "customer_status": customer_status,
             "customer_type": customer_type,
+            "contact_center_agent_id": False,
         }
 
         if category and category.exists():
@@ -532,6 +568,30 @@ class HelpdeskApiController(http.Controller):
             ticket_vals["service_id"] = int(payload["service_id"])
         if payload.get("service_sub_category_id") and str(payload["service_sub_category_id"]).isdigit():
             ticket_vals["service_sub_category_id"] = int(payload["service_sub_category_id"])
+
+        # Optional Contact Center Agent (matches hr.employee id/name/email/code -> assigns linked user)
+        raw_cc_agent = payload.get("contact_center_agent_id")
+        if raw_cc_agent in (None, False, ""):
+            raw_cc_agent = payload.get("contact_center_agent")
+        if raw_cc_agent not in (None, False, "", 0, "0"):
+            emp_model = request.env["hr.employee"].sudo()
+            cc_emp = emp_model.browse()
+            raw_cc_str = str(raw_cc_agent).strip()
+            if raw_cc_str.isdigit():
+                cc_emp = emp_model.search([("id", "=", int(raw_cc_str)), ("active", "=", True)], limit=1)
+            else:
+                cc_emp = emp_model.search([
+                    ("active", "=", True),
+                    "|", "|", "|",
+                    ("name", "=ilike", raw_cc_str),
+                    ("work_email", "=ilike", raw_cc_str),
+                    ("barcode", "=", raw_cc_str),
+                    ("identification_id", "=", raw_cc_str),
+                ], limit=1)
+            if cc_emp and cc_emp.exists():
+                ticket_vals["contact_center_agent_id"] = cc_emp.id
+                if cc_emp.user_id and cc_emp.user_id.active and not cc_emp.user_id.share:
+                    ticket_vals["user_id"] = cc_emp.user_id.id
 
         # Tag IDs
         tag_names = payload.get("tags") or payload.get("tag_ids") or []
@@ -558,8 +618,8 @@ class HelpdeskApiController(http.Controller):
                 ticket._sync_customer_type_id()
             request.env.cr.commit()
         except Exception as e:
-            _logger.exception("Failed to create helpdesk ticket via API: %s", str(e))
-            return self._json_error(f"Failed to create ticket: {str(e)}", status=500)
+            _logger.exception("Failed to create helpdesk ticket via API: %s", type(e).__name__)
+            return self._json_error("Failed to create ticket.", status=500)
 
         # Auto-fetch CBS customer & account info when a phone number is sent without account/CIF
         if phone and not account_number and not cif_number:
@@ -632,7 +692,9 @@ class HelpdeskApiController(http.Controller):
                     "channel": ticket.channel_id.name if ticket.channel_id else None,
                     "team": ticket.team_id.name if ticket.team_id else None,
                     "operating_unit": ticket.operating_unit_id.name if ticket.operating_unit_id else None,
+                    "assigned_user_id": ticket.user_id.id if ticket.user_id else None,
                     "assigned_user": ticket.user_id.name if ticket.user_id else None,
+                    "contact_center_agent_id": ticket.sudo().contact_center_agent_id.id if ticket.sudo().contact_center_agent_id else None,
                     "contact_center_agent": ticket.sudo().contact_center_agent_id.name if ticket.sudo().contact_center_agent_id else None,
                     "customer": {
                         "id": ticket.partner_id.id if ticket.partner_id else None,
@@ -667,11 +729,24 @@ class HelpdeskApiController(http.Controller):
     )
     def api_ticket_get(self, ticket_ref, **kwargs):
         """Query ticket status and details by numeric ID or Ticket Number (e.g. HT00262)."""
+        api_active = request.env["ir.config_parameter"].sudo().get_param("bunna_helpdesk.api_active", default="True")
+        if api_active not in (True, "True", "true", "1", 1):
+            return self._json_error("Helpdesk REST API is currently disabled in system settings.", status=403)
+
         user, error_msg, status_code = self._authenticate_request()
         if error_msg:
             return self._json_error(error_msg, status=status_code)
 
-        ticket_model = request.env["helpdesk.ticket"].sudo().with_user(user)
+        allowed, retry_after = check_rate_limit("api_ticket_get", f"{get_client_ip()}:{user.id}", limit=180, window_seconds=60)
+        if not allowed:
+            return self._json_error(
+                "Rate limit exceeded. Please retry later.",
+                status=429,
+                extra_headers=[("Retry-After", str(retry_after))],
+            )
+
+        TicketModel = request.env["helpdesk.ticket"]
+        ticket_model = TicketModel.with_user(user)
         ticket = False
 
         if ticket_ref.isdigit():
@@ -681,6 +756,11 @@ class HelpdeskApiController(http.Controller):
 
         if not ticket or not ticket.exists():
             return self._json_error(f"Ticket '{ticket_ref}' not found.", status=404)
+
+        try:
+            ticket.check_access("read")
+        except Exception:
+            return self._json_error("You do not have permission to read this ticket.", status=403)
 
         priority_label = dict(ticket._fields["priority"].selection).get(ticket.priority, ticket.priority)
         base_url = request.httprequest.host_url.rstrip("/")
@@ -703,7 +783,9 @@ class HelpdeskApiController(http.Controller):
                     "channel": ticket.channel_id.name if ticket.channel_id else None,
                     "team": ticket.team_id.name if ticket.team_id else None,
                     "operating_unit": ticket.operating_unit_id.name if ticket.operating_unit_id else None,
+                    "assigned_user_id": ticket.user_id.id if ticket.user_id else None,
                     "assigned_user": ticket.user_id.name if ticket.user_id else None,
+                    "contact_center_agent_id": ticket.sudo().contact_center_agent_id.id if ticket.sudo().contact_center_agent_id else None,
                     "contact_center_agent": ticket.sudo().contact_center_agent_id.name if ticket.sudo().contact_center_agent_id else None,
                     "customer": {
                         "id": ticket.partner_id.id if ticket.partner_id else None,
@@ -738,9 +820,21 @@ class HelpdeskApiController(http.Controller):
     )
     def api_metadata(self, **kwargs):
         """Retrieve available case types, channels, priorities, and teams for API clients."""
+        api_active = request.env["ir.config_parameter"].sudo().get_param("bunna_helpdesk.api_active", default="True")
+        if api_active not in (True, "True", "true", "1", 1):
+            return self._json_error("Helpdesk REST API is currently disabled in system settings.", status=403)
+
         user, error_msg, status_code = self._authenticate_request()
         if error_msg:
             return self._json_error(error_msg, status=status_code)
+
+        allowed, retry_after = check_rate_limit("api_metadata", f"{get_client_ip()}:{user.id}", limit=120, window_seconds=60)
+        if not allowed:
+            return self._json_error(
+                "Rate limit exceeded. Please retry later.",
+                status=429,
+                extra_headers=[("Retry-After", str(retry_after))],
+            )
 
         env = request.env
 
@@ -764,6 +858,19 @@ class HelpdeskApiController(http.Controller):
             {"id": t.id, "name": t.name}
             for t in env["helpdesk.ticket.team"].sudo().search([("active", "=", True)], limit=50)
         ]
+        contact_center_agents = [
+            {
+                "id": emp.id,
+                "name": emp.name,
+                "user_id": emp.user_id.id if emp.user_id else None,
+                "user_name": emp.user_id.name if emp.user_id else None,
+            }
+            for emp in env["hr.employee"].sudo().search(
+                [("active", "=", True), ("user_id", "!=", False), ("user_id.active", "=", True), ("user_id.share", "=", False)],
+                order="name asc",
+                limit=200,
+            )
+        ]
 
         return self._json_response(
             {
@@ -773,6 +880,7 @@ class HelpdeskApiController(http.Controller):
                 "communication_channels": communication_channels,
                 "priorities": priorities,
                 "teams": teams,
+                "contact_center_agents": contact_center_agents,
             },
             status=200,
         )

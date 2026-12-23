@@ -32,7 +32,7 @@
                             <field name="domain_id"/>
                         </group>
                         <group>
-                            <field name="expert_count"/>
+                            <field name="expert_count" invisible="not id"/>
                             <field name="active"/>
                         </group>
                     </group>

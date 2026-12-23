@@ -487,7 +487,13 @@ class KmsCopIdea(models.Model):
                         raise UserError(_("This CoP is closed. Ideas cannot be submitted."))
                     if not cop._user_can_contribute_cop():
                         raise AccessError(_("Access Denied: View-only users cannot submit CoP ideas."))
-        return super().create(vals_list)
+        records = super().create(vals_list)
+        for rec in records:
+            if rec.cop_id and rec.contributor_id and rec.contributor_id not in rec.cop_id.sudo().member_ids:
+                rec.cop_id.with_context(cop_internal_write=True).sudo().write({
+                    'member_ids': [(4, rec.contributor_id.id)]
+                })
+        return records
 
     def write(self, vals):
         if not self.env.su:

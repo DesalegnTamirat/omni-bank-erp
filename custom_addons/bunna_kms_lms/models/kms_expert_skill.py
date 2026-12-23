@@ -17,7 +17,11 @@ class KmsExpertSkill(models.Model):
 
     description = fields.Text(string='Competency Description & Criteria')
     active = fields.Boolean(default=True)
-    expert_count = fields.Integer(string='Certified Experts Count', compute='_compute_expert_count')
+    expert_count = fields.Integer(
+        string='Tagged Experts Count',
+        compute='_compute_expert_count',
+        help='Automatically counted from Subject Matter Expert profiles tagged with this skill.',
+    )
 
     def _compute_expert_count(self):
         for rec in self:

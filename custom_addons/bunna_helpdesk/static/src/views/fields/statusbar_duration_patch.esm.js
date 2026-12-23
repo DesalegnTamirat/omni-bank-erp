@@ -34,10 +34,11 @@ patch(StatusBarField.prototype, {
                 }
                 const isTerminal = currentStageName.includes("done") || currentStageName.includes("resolved") || currentStageName.includes("resolve") || currentStageName.includes("close") || currentStageName.includes("reject") || record.data?.closed || record.data?.is_rejected;
 
+                const isLockedByEscalation = Boolean(record.data?.is_auto_escalation_locked);
                 const arrowButtons = root.querySelectorAll(".o_arrow_button");
                 for (const btn of arrowButtons) {
                     const txt = (btn.textContent || "").toLowerCase();
-                    if (txt.includes("escalat") && !isTerminal) {
+                    if (txt.includes("escalat") && !isTerminal && !isLockedByEscalation) {
                         btn.removeAttribute("disabled");
                         btn.classList.remove("disabled");
                         btn.style.cursor = "pointer";
@@ -119,6 +120,28 @@ patch(StatusBarField.prototype, {
             const isCurrentlyClosed = currentStageName.includes("close") || Boolean(record.data?.closed);
             const isCurrentlyRejected = currentStageName.includes("reject") || Boolean(record.data?.is_rejected);
             const notification = this.env?.services?.notification;
+
+            const isCurrentlyCancelled = currentStageName.includes("cancel");
+            const isTerminalStage = isCurrentlyResolved || isCurrentlyClosed || isCurrentlyRejected || isCurrentlyCancelled || Boolean(record.data?.is_closed_or_resolved);
+            if (record.data?.is_auto_escalation_locked && item?.value && item.value !== currentStageId) {
+                if (notification) {
+                    notification.add(
+                        "This ticket has already been escalated to another assignee. You cannot perform actions on it anymore.",
+                        { type: "warning", title: "Action Not Allowed (Already Escalated)" }
+                    );
+                }
+                return;
+            }
+            // Only Resolved, Rejected, Cancelled, and Closed tickets can move to Reopen
+            if (label.includes("reopen") && item?.value && item.value !== currentStageId && !isTerminalStage) {
+                if (notification) {
+                    notification.add(
+                        "Only Resolved, Rejected, Cancelled, or Closed tickets can be reopened.",
+                        { type: "warning", title: "Reopen Not Allowed" }
+                    );
+                }
+                return;
+            }
 
             // 1. Resolved tickets can only transition to Reopen or Closed
             if (isCurrentlyResolved && item?.value && item.value !== currentStageId) {

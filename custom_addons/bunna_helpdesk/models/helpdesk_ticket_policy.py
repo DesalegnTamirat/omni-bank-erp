@@ -170,6 +170,49 @@ class HelpdeskTicketPolicy(models.Model):
 
         return res
 
+    def _load_from_system_config(self):
+        """Refresh policy fields from ir.config_parameter and current company."""
+        icp = self.env["ir.config_parameter"].sudo()
+        for rec in self:
+            company = rec.company_id or self.env.company
+            auto_close_tickets = icp.get_param("bunna_helpdesk.auto_close_tickets", "True").lower() in ("true", "1")
+            try:
+                auto_close_delay = int(icp.get_param("bunna_helpdesk.auto_close_delay", "3"))
+            except (ValueError, TypeError):
+                auto_close_delay = 3
+            auto_close_unit = icp.get_param("bunna_helpdesk.auto_close_unit", "days")
+
+            closed_stage_param = icp.get_param("bunna_helpdesk.closed_stage_id")
+            closed_stage_id = int(closed_stage_param) if closed_stage_param and str(closed_stage_param).isdigit() else False
+            team_param = icp.get_param("bunna_helpdesk.default_team_id")
+            default_team_id = int(team_param) if team_param and str(team_param).isdigit() else False
+            ou_param = icp.get_param("bunna_helpdesk.default_operating_unit_id")
+            default_ou_id = int(ou_param) if ou_param and str(ou_param).isdigit() else False
+            ceo_param = icp.get_param("bunna_helpdesk.ceo_user_id")
+            ceo_user_id = int(ceo_param) if ceo_param and str(ceo_param).isdigit() else False
+            notify_team = icp.get_param("bunna_helpdesk.notify_team_members", "True").lower() in ("true", "1")
+
+            super(HelpdeskTicketPolicy, rec.with_context(skip_policy_sync=True)).write({
+                "auto_close_tickets": auto_close_tickets,
+                "auto_close_delay": auto_close_delay,
+                "auto_close_unit": auto_close_unit,
+                "closed_stage_id": closed_stage_id,
+                "default_team_id": default_team_id,
+                "default_operating_unit_id": default_ou_id,
+                "notify_team_members": notify_team,
+                "ceo_user_id": ceo_user_id,
+                "duplicate_tracking": company.helpdesk_mgmt_duplicate_tracking,
+                "duplicate_ticket_stage_id": company.helpdesk_mgmt_duplicate_ticket_stage_id.id if company.helpdesk_mgmt_duplicate_ticket_stage_id else False,
+                "auto_assign_creator": company.helpdesk_mgmt_ticket_auto_assign,
+                "portal_select_category": company.helpdesk_mgmt_portal_select_category,
+                "portal_select_team": company.helpdesk_mgmt_portal_select_team,
+                "portal_category_required": company.helpdesk_mgmt_portal_category_id_required,
+                "portal_team_required": company.helpdesk_mgmt_portal_team_id_required,
+                "auto_close_inactive_active": company.helpdesk_mgmt_auto_close_active,
+                "auto_close_inactive_days": company.helpdesk_mgmt_auto_close_days,
+                "auto_close_inactive_stage_id": company.helpdesk_mgmt_auto_close_stage_id.id if company.helpdesk_mgmt_auto_close_stage_id else False,
+            })
+
     def _sync_to_system_config(self):
         icp = self.env["ir.config_parameter"].sudo()
         company = self.company_id or self.env.company
@@ -177,15 +220,11 @@ class HelpdeskTicketPolicy(models.Model):
             icp.set_param("bunna_helpdesk.auto_close_tickets", str(rec.auto_close_tickets))
             icp.set_param("bunna_helpdesk.auto_close_delay", str(rec.auto_close_delay))
             icp.set_param("bunna_helpdesk.auto_close_unit", rec.auto_close_unit or "days")
-            if rec.closed_stage_id:
-                icp.set_param("bunna_helpdesk.closed_stage_id", str(rec.closed_stage_id.id))
-            if rec.default_team_id:
-                icp.set_param("bunna_helpdesk.default_team_id", str(rec.default_team_id.id))
-            if rec.default_operating_unit_id:
-                icp.set_param("bunna_helpdesk.default_operating_unit_id", str(rec.default_operating_unit_id.id))
+            icp.set_param("bunna_helpdesk.closed_stage_id", str(rec.closed_stage_id.id) if rec.closed_stage_id else "")
+            icp.set_param("bunna_helpdesk.default_team_id", str(rec.default_team_id.id) if rec.default_team_id else "")
+            icp.set_param("bunna_helpdesk.default_operating_unit_id", str(rec.default_operating_unit_id.id) if rec.default_operating_unit_id else "")
             icp.set_param("bunna_helpdesk.notify_team_members", str(rec.notify_team_members))
-            if rec.ceo_user_id:
-                icp.set_param("bunna_helpdesk.ceo_user_id", str(rec.ceo_user_id.id))
+            icp.set_param("bunna_helpdesk.ceo_user_id", str(rec.ceo_user_id.id) if rec.ceo_user_id else "")
 
             company.sudo().write({
                 "helpdesk_mgmt_duplicate_tracking": rec.duplicate_tracking,
@@ -203,12 +242,14 @@ class HelpdeskTicketPolicy(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
-        records._sync_to_system_config()
+        if not self.env.context.get("skip_policy_sync"):
+            records._sync_to_system_config()
         return records
 
     def write(self, vals):
         res = super().write(vals)
-        self._sync_to_system_config()
+        if not self.env.context.get("skip_policy_sync"):
+            self._sync_to_system_config()
         return res
 
     @api.model
@@ -216,6 +257,8 @@ class HelpdeskTicketPolicy(models.Model):
         policy = self.search([], limit=1)
         if not policy:
             policy = self.create({"name": "Bunna Helpdesk Policy"})
+        else:
+            policy._load_from_system_config()
         return policy
 
     @api.model

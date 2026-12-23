@@ -274,6 +274,19 @@ class HrEmployee(models.Model):
         return tuple(self.sudo()._get_helpdesk_authorized_coach_ids())
 
     @api.model
+    @tools.ormcache()
+    def _get_cached_assigned_ssp_employee_ids(self):
+        """Saved Sub-Service Provider employee IDs on Services/OLAs/Tickets so they stay readable."""
+        self.env.cr.execute(
+            """
+            SELECT DISTINCT sub_service_provider_id FROM helpdesk_service WHERE sub_service_provider_id IS NOT NULL
+            UNION
+            SELECT DISTINCT sub_service_provider_coach_id FROM helpdesk_ola WHERE sub_service_provider_coach_id IS NOT NULL
+            """
+        )
+        return tuple(row[0] for row in self.env.cr.fetchall() if row[0])
+
+    @api.model
     def _get_eligible_coach_records_map(self, scope_keys):
         """Return {scope_key: hr.employee.public recordset} batched across unique OU scopes."""
         EmpPub = self.env["hr.employee.public"].sudo()
@@ -355,6 +368,8 @@ class HrEmployee(models.Model):
             return True
         if self.env["helpdesk.ola"].sudo().search([("sub_service_provider_coach_id", "in", emps.ids)], limit=1):
             return True
+        if self.env["helpdesk.sla"].sudo().search([("sub_service_provider_coach_id", "in", emps.ids)], limit=1):
+            return True
         return False
 
     @api.model_create_multi
@@ -377,6 +392,7 @@ class HrEmployee(models.Model):
             "UPDATE helpdesk_service SET sub_service_provider_id = NULL WHERE sub_service_provider_id = ANY(%s);",
             "UPDATE helpdesk_service_sub_category SET sub_service_provider_id = NULL WHERE sub_service_provider_id = ANY(%s);",
             "UPDATE helpdesk_ola SET sub_service_provider_coach_id = NULL WHERE sub_service_provider_coach_id = ANY(%s);",
+            "UPDATE helpdesk_sla SET sub_service_provider_coach_id = NULL WHERE sub_service_provider_coach_id = ANY(%s);",
             "UPDATE helpdesk_ticket SET sub_service_provider_coach_id = NULL WHERE sub_service_provider_coach_id = ANY(%s);",
             "UPDATE helpdesk_ticket SET service_sub_service_provider_id = NULL WHERE service_sub_service_provider_id = ANY(%s);",
         ]
@@ -389,8 +405,6 @@ class HrEmployee(models.Model):
 
     def write(self, vals):
         res = super().write(vals)
-        if vals.get("active") is False:
-            self._cleanup_dangling_sub_service_provider_refs(self.ids)
         if any(f in vals for f in ("default_operating_unit_id", "operating_unit_id", "operating_unit_ids")):
             try:
                 self._sync_employee_operating_units()
@@ -559,12 +573,21 @@ class HrEmployeePublic(models.Model):
         existing = self.exists()
         if existing:
             super(HrEmployeePublic, existing)._compute_display_name()
-        for rec in self - existing:
-            rec.display_name = False
-        if not existing or not self.env.context.get("show_sub_service_provider_position"):
+        missing = self - existing
+        valid_ids = list(existing.ids)
+        if missing:
+            emp_fallback = self.env["hr.employee"].sudo().browse(missing.ids).exists()
+            emp_name_map = {e.id: e.name for e in emp_fallback}
+            for rec in missing:
+                if rec.id in emp_name_map:
+                    rec.display_name = emp_name_map[rec.id]
+                    valid_ids.append(rec.id)
+                else:
+                    rec.display_name = False
+        if not valid_ids or not self.env.context.get("show_sub_service_provider_position"):
             return
-        pos_map = existing._get_sub_service_provider_position_map()
-        for rec in existing:
+        pos_map = self.browse(valid_ids)._get_sub_service_provider_position_map()
+        for rec in self:
             if pos_map.get(rec.id):
                 rec.display_name = pos_map[rec.id]
 

@@ -13,7 +13,11 @@ class KmsDocumentSecurityLevel(models.Model):
     name = fields.Char(string='Classification Name', required=True, translate=True)
     code = fields.Char(string='Code', required=True)
     description = fields.Text(string='Description / Access Scope')
-    sequence = fields.Integer(string='Sequence', default=10)
+    sequence = fields.Integer(
+        string='Display Order',
+        default=10,
+        help='Controls the display order in lists and dropdowns (lower numbers appear first).',
+    )
     company_id = fields.Many2one('res.company', string='Company', index=True)
     default_view_only = fields.Boolean(
         string='Force View-Only by Default',
@@ -51,7 +55,11 @@ class KmsDocumentType(models.Model):
     name = fields.Char(string='Document Type', required=True, translate=True)
     code = fields.Char(string='Code', required=True)
     description = fields.Text(string='Description')
-    sequence = fields.Integer(string='Sequence', default=10)
+    sequence = fields.Integer(
+        string='Display Order',
+        default=10,
+        help='Controls the display order in lists and dropdowns (lower numbers appear first).',
+    )
     company_id = fields.Many2one('res.company', string='Company', index=True)
     active = fields.Boolean(string='Active', default=True)
 
@@ -69,7 +77,11 @@ class KmsLibraryMaterialType(models.Model):
     name = fields.Char(string='Classification Name', required=True, translate=True)
     code = fields.Char(string='Code', required=True)
     description = fields.Text(string='Description')
-    sequence = fields.Integer(string='Sequence', default=10)
+    sequence = fields.Integer(
+        string='Display Order',
+        default=10,
+        help='Controls the display order in lists and dropdowns (lower numbers appear first).',
+    )
     active = fields.Boolean(string='Active', default=True)
 
 
@@ -85,7 +97,11 @@ class LmsCourseCategory(models.Model):
     name = fields.Char(string='Category Name', required=True, translate=True)
     code = fields.Char(string='Code', required=True)
     description = fields.Text(string='Description / Target Scope')
-    sequence = fields.Integer(string='Sequence', default=10)
+    sequence = fields.Integer(
+        string='Display Order',
+        default=10,
+        help='Controls the display order in lists and dropdowns (lower numbers appear first).',
+    )
     active = fields.Boolean(string='Active', default=True)
 
 
@@ -101,7 +117,11 @@ class KmsCopCategory(models.Model):
     name = fields.Char(string='Category Name', required=True, translate=True)
     code = fields.Char(string='Code', required=True)
     description = fields.Text(string='Scope & Objective')
-    sequence = fields.Integer(string='Sequence', default=10)
+    sequence = fields.Integer(
+        string='Display Order',
+        default=10,
+        help='Controls the display order in lists and dropdowns (lower numbers appear first).',
+    )
     active = fields.Boolean(string='Active', default=True)
 
 
@@ -117,7 +137,11 @@ class KmsKnowledgeCaptureType(models.Model):
     name = fields.Char(string='Capture Type Name', required=True, translate=True)
     code = fields.Char(string='Code', required=True)
     description = fields.Text(string='Methodology & Guidelines')
-    sequence = fields.Integer(string='Sequence', default=10)
+    sequence = fields.Integer(
+        string='Display Order',
+        default=10,
+        help='Controls the display order in lists and dropdowns (lower numbers appear first).',
+    )
     active = fields.Boolean(string='Active', default=True)
 
 
@@ -133,7 +157,11 @@ class KmsExpertDomain(models.Model):
     name = fields.Char(string='Domain Name', required=True, translate=True)
     code = fields.Char(string='Code', required=True)
     description = fields.Text(string='Description')
-    sequence = fields.Integer(string='Sequence', default=10)
+    sequence = fields.Integer(
+        string='Display Order',
+        default=10,
+        help='Controls the display order in lists and dropdowns (lower numbers appear first).',
+    )
     active = fields.Boolean(string='Active', default=True)
 
 
@@ -149,7 +177,11 @@ class KmsCopThreadCategory(models.Model):
     name = fields.Char(string='Category Name', required=True, translate=True)
     code = fields.Char(string='Code', required=True)
     description = fields.Text(string='Description / Guidelines')
-    sequence = fields.Integer(string='Sequence', default=10)
+    sequence = fields.Integer(
+        string='Display Order',
+        default=10,
+        help='Controls the display order in lists and dropdowns (lower numbers appear first).',
+    )
     active = fields.Boolean(string='Active', default=True)
 
 

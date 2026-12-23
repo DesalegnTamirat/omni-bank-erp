@@ -628,7 +628,7 @@ class TestSubServiceProviderCoach(common.TransactionCase):
             "user_id": user_cc_fl.id,
         })
 
-        # Primary Journey CC Backline -> Frontline / Team Leader / Director include Helpdesk Admin ONLY (not System Admin)
+        # Primary Journey CC Backline -> Frontline / Team Leader include Helpdesk Admin ONLY (not System Admin)
         ticket_bl = self.env["helpdesk.ticket"].sudo().create({
             "name": "Admin Escalation Filter Ticket BL",
             "operating_unit_id": ou_cc.id,
@@ -638,7 +638,6 @@ class TestSubServiceProviderCoach(common.TransactionCase):
         for cc_target, exp_user in (
             ("contact_center_front_line", user_cc_fl),
             ("contact_center_team_leader", user_cc_tl),
-            ("contact_center_director", user_cc_dir),
         ):
             wiz = WizBL.create({
                 "ticket_id": ticket_bl.id,
@@ -651,6 +650,24 @@ class TestSubServiceProviderCoach(common.TransactionCase):
             self.assertIn(user_hd_admin.id, wiz.operating_unit_user_ids.ids)
             self.assertNotIn(user_sys_admin.id, wiz.operating_unit_user_ids.ids, "System Administrators must NOT appear")
             self.assertNotIn(user_ead_tl.id, wiz.operating_unit_user_ids.ids)
+
+        # Primary Journey CC Team Leader -> Director includes Helpdesk Admin ONLY (not System Admin)
+        ticket_tl = self.env["helpdesk.ticket"].sudo().create({
+            "name": "Admin Escalation Filter Ticket TL",
+            "operating_unit_id": ou_cc.id,
+            "user_id": user_cc_tl.id,
+        })
+        wiz_tl = self.env["helpdesk.ticket.escalate.wizard"].with_user(user_cc_tl).create({
+            "ticket_id": ticket_tl.id,
+            "escalation_journey": "primary_journey",
+            "escalation_type_primary_cc_team_leader": "contact_center_director",
+            "escalation_type": "contact_center_director",
+        })
+        wiz_tl._compute_operating_unit_user_ids()
+        self.assertIn(user_cc_dir.id, wiz_tl.operating_unit_user_ids.ids)
+        self.assertIn(user_hd_admin.id, wiz_tl.operating_unit_user_ids.ids)
+        self.assertNotIn(user_sys_admin.id, wiz_tl.operating_unit_user_ids.ids, "System Administrators must NOT appear")
+        self.assertNotIn(user_ead_tl.id, wiz_tl.operating_unit_user_ids.ids)
 
         wiz_cc_bl = self.env["helpdesk.ticket.escalate.wizard"].with_user(user_cc_fl).create({
             "ticket_id": ticket.id,

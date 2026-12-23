@@ -50,6 +50,7 @@ class HelpdeskTicketInProgressWizard(models.TransientModel):
         ticket = self.ticket_id
         if not ticket or not ticket.exists():
             raise ValidationError(_("Please save the ticket in 'New' first before accepting it into 'In Progress'."))
+        ticket._check_escalation_action_allowed(_("accept or move to In Progress"))
         if ticket.stage_id and ticket._is_new_stage(ticket.stage_id) and not ticket._user_can_accept_ticket():
             if (
                 not self.env.su
@@ -81,7 +82,11 @@ class HelpdeskTicketInProgressWizard(models.TransientModel):
                 [("name", "ilike", "in progress"), ("closed", "=", False)], limit=1
             )
 
-        vals = {}
+        vals = {
+            "is_audit_approved": False,
+            "is_under_review": False,
+            "is_resolved": False,
+        }
         if target_stage:
             vals["stage_id"] = target_stage.id
 

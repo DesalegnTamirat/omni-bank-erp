@@ -72,7 +72,11 @@ class KmsDocumentCategory(models.Model):
 
     name = fields.Char(string='Category Name', required=True)
     code = fields.Char(string='Category Code', required=True)
-    sequence = fields.Integer(string='Sequence', default=10)
+    sequence = fields.Integer(
+        string='Display Order',
+        default=10,
+        help='Controls the display order in lists and dropdowns (lower numbers appear first).',
+    )
     description = fields.Text(string='Description')
     document_count = fields.Integer(string='Document Count', compute='_compute_document_count')
 
@@ -109,6 +113,12 @@ class KmsDocument(models.Model):
     doc_type_id = fields.Many2one('kms.document.type', string='Document Type', required=True, tracking=True)
     category_id = fields.Many2one('kms.document.category', string='Classification Category', required=True, tracking=True)
     department_id = fields.Many2one('hr.department', string='Originating Department', required=True, tracking=True)
+    chief_office_id = fields.Many2one(
+        'operating.unit',
+        string='Originating Chief Office',
+        domain="[('active', '=', True), '|', ('name', 'ilike', 'Chief'), ('name', 'ilike', 'Deputy Chief')]",
+        tracking=True,
+    )
     operating_unit_id = fields.Many2one('operating.unit', string='Originating Work Unit', tracking=True)
     
     classification_id = fields.Many2one('kms.document.security.level', string='Security Classification', required=True, tracking=True)
@@ -176,10 +186,10 @@ class KmsDocument(models.Model):
     tag_ids = fields.Many2many('kms.document.tag', string='Tags / Search Keywords')
     tacit_source_channel = fields.Selection([
         ('direct', 'Direct Upload'),
-        ('mentoring', 'Mentoring Engagement'),
-        ('cop', 'Community of Practice (CoP)'),
-        ('cop_thread', 'CoP Discussion Thread'),
-        ('forum', 'Discussion Forum'),
+        ('mentoring', 'Mentoring & Knowledge Transfer'),
+        ('cop', 'COP'),
+        ('cop_thread', 'COP Discussion Thread'),
+        ('forum', 'Discussion Forums'),
         ('capture', 'Knowledge Capture & Sharing'),
         ('lessons', 'Lessons Learned'),
     ], string='Knowledge Source', default='direct', readonly=True, copy=False, index=True)

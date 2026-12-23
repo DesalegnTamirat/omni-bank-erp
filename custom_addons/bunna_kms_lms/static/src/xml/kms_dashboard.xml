@@ -295,7 +295,7 @@
                         </div>
                     </div>
 
-                    <div class="col-6 col-md-4 col-xl-3">
+                    <div class="col-6 col-md-4 col-xl-3" t-if="state.userInfo.is_admin">
                         <div class="card border-0 shadow-sm h-100 o_kms_kpi_card" role="button"
                              t-on-click="() => this.setTab('recognition')">
                             <div class="card-body">
@@ -466,8 +466,8 @@
                             </div>
                         </div>
 
-                        <!-- Recent KMS Activity & Audit Feed (Collapsible + Groupable) -->
-                        <div class="col-12">
+                        <!-- Recent KMS Activity & Audit Feed (Admin / Auditor only) -->
+                        <div class="col-12" t-if="state.userInfo.is_admin or state.userInfo.is_auditor">
                             <div class="card border-0 shadow-sm">
                                 <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
                                     <div class="d-flex align-items-center gap-2" role="button"

@@ -122,6 +122,8 @@ class HelpdeskTicketDoneWizard(models.TransientModel):
     def action_confirm_done(self):
         self.ensure_one()
         ticket = self.ticket_id
+        if ticket:
+            ticket._check_escalation_action_allowed(_("resolve"))
         stage_name = (ticket.stage_id.name or "").lower() if ticket and ticket.stage_id else ""
         if ticket and (ticket.closed or (ticket.stage_id and ticket.stage_id.closed) or any(w in stage_name for w in ("close", "reject"))):
             raise ValidationError(_("Ticket '%s' is %s. You must first Reopen the ticket before resolving it.") % (ticket.number or ticket.name, ticket.stage_id.name or "terminal"))

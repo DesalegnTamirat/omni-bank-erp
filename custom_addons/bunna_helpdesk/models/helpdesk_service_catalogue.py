@@ -174,7 +174,10 @@ class HelpdeskService(models.Model):
     @api.onchange("operating_unit_id")
     def _onchange_operating_unit_id_sub_service_provider(self):
         self._compute_eligible_sub_service_provider_ids()
-        if self.sub_service_provider_id and self.sub_service_provider_id.id not in self.eligible_sub_service_provider_ids.ids:
+        # Do not clear an already-saved sub-service provider unless the user explicitly
+        # switched to a different Operating Unit on the form.
+        ou_changed = not self._origin.id or (self.operating_unit_id != self._origin.operating_unit_id)
+        if ou_changed and self.sub_service_provider_id and self.sub_service_provider_id.id not in self.eligible_sub_service_provider_ids.ids:
             self.sub_service_provider_id = False
 
     @api.onchange("sub_service_provider_id")
@@ -205,6 +208,19 @@ class HelpdeskService(models.Model):
                     rec.sub_service_provider_id,
                     operating_units=rec.operating_unit_id or None,
                 )
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        if any(v.get("sub_service_provider_id") for v in vals_list):
+            self.env.registry.clear_cache()
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        if "sub_service_provider_id" in vals:
+            self.env.registry.clear_cache()
+        return res
 
     def name_get(self):
         return [(rec.id, rec.name) for rec in self]

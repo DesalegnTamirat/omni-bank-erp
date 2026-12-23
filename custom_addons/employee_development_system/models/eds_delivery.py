@@ -1542,6 +1542,7 @@ class EdsKnowledgeSharing(models.Model):
     state = fields.Selection([
         ('draft', 'Draft'),
         ('scheduled', 'Debrief Scheduled'),
+        ('confirmed', 'Participant Confirmed'),
         ('completed', 'Completed & Verified'),
     ], string='Status', default='draft', required=True, tracking=True)
 
@@ -1567,11 +1568,66 @@ class EdsKnowledgeSharing(models.Model):
             if (rec.attendees_count or 0) <= 0:
                 raise UserError(_('Please enter the Number of Peer Attendees (at least 1) before scheduling.'))
             rec.state = 'scheduled'
+            clear_action_activities(rec)
+            emp_user = rec.employee_id.sudo().user_id
+            if emp_user and emp_user.active:
+                notify_action(
+                    rec,
+                    emp_user,
+                    _('Knowledge Sharing Debrief Scheduled'),
+                    _('You have been assigned to a Knowledge Sharing Debrief (%s) scheduled on %s. Please open the record and confirm your participation.') % (
+                        rec.name, rec.session_date),
+                    action_required=True,
+                )
+
+    def action_confirm(self):
+        is_ld = any(self.env.user.has_group('employee_development_system.' + grp) for grp in (
+            'group_eds_officer', 'group_eds_manager', 'group_eds_admin'))
+        for rec in self:
+            if rec.state != 'scheduled':
+                continue
+            if rec.employee_id.sudo().user_id != self.env.user and not is_ld:
+                raise UserError(_('Only the assigned participant or L&D staff can confirm this debrief.'))
+            vals = {'state': 'confirmed'}
+            if not rec.sign_employee:
+                vals['sign_employee'] = rec.employee_id.name or self.env.user.name
+            rec.write(vals)
+            clear_action_activities(rec)
+            rec.message_post(body=_('Participant %s confirmed the Knowledge Sharing Debrief.') % (rec.employee_id.name or self.env.user.name))
+            creator = rec.create_uid
+            if creator and creator.active and creator != self.env.user:
+                notify_action(
+                    rec,
+                    creator,
+                    _('Debrief Confirmed by Participant'),
+                    _('%s has confirmed participation in Knowledge Sharing Debrief %s. You may now complete and verify it.') % (
+                        rec.employee_id.name or self.env.user.name, rec.name),
+                    action_required=True,
+                )
 
     def action_complete(self):
+        is_privileged = any(self.env.user.has_group('employee_development_system.' + grp) for grp in (
+            'group_eds_line_manager', 'group_eds_officer', 'group_eds_manager', 'group_eds_admin'))
         for rec in self:
-            rec.state = 'completed'
-            rec.message_post(body=_("Knowledge transfer debrief completed and verified by L&D."))
+            if rec.create_uid != self.env.user and not is_privileged:
+                raise UserError(_('Only the creator, Line Manager, or L&D staff can complete and verify this debrief.'))
+            if rec.state != 'confirmed':
+                raise UserError(_('The participant must confirm the debrief before it can be completed and verified.'))
+            vals = {'state': 'completed'}
+            if not rec.sign_officer:
+                vals['sign_officer'] = self.env.user.name
+            rec.write(vals)
+            clear_action_activities(rec)
+            rec.message_post(body=_("Knowledge transfer debrief completed and verified."))
+            emp_user = rec.employee_id.sudo().user_id
+            if emp_user and emp_user.active:
+                notify_action(
+                    rec,
+                    emp_user,
+                    _('Knowledge Sharing Debrief Completed'),
+                    _('Your Knowledge Sharing Debrief (%s) has been completed and verified.') % rec.name,
+                    action_required=False,
+                )
 
     def action_print_form(self):
         """Prints Form Knowledge Sharing & Debrief Form."""

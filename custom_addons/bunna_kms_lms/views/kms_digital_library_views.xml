@@ -41,13 +41,13 @@
                             <field name="uploader_id"/>
                             <field name="author"/>
                             <field name="publisher"/>
-                            <field name="publication_year" options="{'format': false}"/>
+                            <field name="publication_date"/>
                             <field name="isbn_issn"/>
                             <field name="material_type_id"/>
                             <field name="current_version_number" readonly="1"/>
                         </group>
                         <group string="Taxonomy &amp; Integration">
-                            <field name="topic_ids" widget="many2many_tags"/>
+                            <field name="topic_ids" widget="many2many_tags" placeholder="e.g. Risk Management, Credit Analysis, IFRS"/>
                             <field name="related_course_ids" widget="many2many_tags"/>
                             <field name="view_only"/>
                             <field name="is_encrypted"/>

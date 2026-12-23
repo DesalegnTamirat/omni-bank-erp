@@ -4,7 +4,7 @@ import threading
 
 from datetime import datetime, timedelta
 
-from odoo import _, api, fields, models, tools
+from odoo import _, api, fields, http, models, tools
 from odoo.fields import Domain
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.modules import module as odoo_module
@@ -140,7 +140,7 @@ class HelpdeskTicket(models.Model):
         except Exception as exc:
             _logger.debug("Skipped optional column index inspection: %s", exc)
         try:
-            with self.env.cr.savepoint():
+            with self.env.cr.savepoint(flush=False):
                 self.env.cr.execute("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'")
                 if self.env.cr.fetchone():
                     queries.extend([
@@ -203,19 +203,25 @@ class HelpdeskTicket(models.Model):
             except Exception as exc:
                 _logger.debug("Skipped pg_locks check: %s", exc)
 
-        for idx_name, tbl_name, q in pending_queries:
-            if tbl_name and tbl_name in locked_tables:
-                _logger.debug("Deferred index creation %s on busy table %s", idx_name, tbl_name)
-                continue
+        if pending_queries:
             try:
-                with self.env.cr.savepoint():
-                    self.env.cr.execute(q)
+                with self.env.cr.savepoint(flush=False):
+                    self.env.cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('bunna_helpdesk_init_indexes'))")
+                    if self.env.cr.fetchone()[0]:
+                        for idx_name, tbl_name, q in pending_queries:
+                            if tbl_name and tbl_name in locked_tables:
+                                _logger.debug("Deferred index creation %s on busy table %s", idx_name, tbl_name)
+                                continue
+                            try:
+                                with self.env.cr.savepoint(flush=False):
+                                    self.env.cr.execute("SET LOCAL lock_timeout = '3s';")
+                                    self.env.cr.execute(q)
+                            except Exception as exc:
+                                if tbl_name and "lock timeout" in str(exc).lower():
+                                    locked_tables.add(tbl_name)
+                                _logger.debug("Skipped index creation (%s): %s", q, exc)
             except Exception as exc:
-                if tbl_name and "lock timeout" in str(exc).lower():
-                    locked_tables.add(tbl_name)
-                _logger.debug("Skipped index creation (%s): %s", q, exc)
-
-        self._cleanup_dangling_public_employee_refs()
+                _logger.debug("Skipped helpdesk index batch: %s", exc)
 
     def _register_hook(self):
         super()._register_hook()
@@ -223,7 +229,12 @@ class HelpdeskTicket(models.Model):
 
     @api.model
     def _cleanup_dangling_public_employee_refs(self):
-        """Clear dangling hr.employee.public references (view has no FK ON DELETE SET NULL)."""
+        """Clear dangling employee references ONLY when the base hr.employee row no longer exists.
+
+        Previously this checked ``hr_employee_public`` (a SQL view inner-joining ``hr_version``),
+        which silently nulled out saved Sub-Service Providers on ``helpdesk_service`` whenever an
+        employee lacked ``current_version_id`` or the view was being rebuilt.
+        """
         cleanup_specs = [
             ("helpdesk_service", "sub_service_provider_id"),
             ("helpdesk_service_sub_category", "sub_service_provider_id"),
@@ -231,23 +242,35 @@ class HelpdeskTicket(models.Model):
             ("helpdesk_ticket", "sub_service_provider_coach_id"),
             ("helpdesk_ticket", "service_sub_service_provider_id"),
         ]
-        for tbl_name, col_name in cleanup_specs:
-            try:
-                with self.env.cr.savepoint():
-                    self.env.cr.execute(
-                        f"SELECT 1 FROM {tbl_name} "
-                        f"WHERE {col_name} IS NOT NULL "
-                        f"AND NOT EXISTS (SELECT 1 FROM hr_employee_public p WHERE p.id = {tbl_name}.{col_name}) "
-                        f"LIMIT 1;"
-                    )
-                    if self.env.cr.fetchone():
-                        self.env.cr.execute(
-                            f"UPDATE {tbl_name} SET {col_name} = NULL "
-                            f"WHERE {col_name} IS NOT NULL "
-                            f"AND NOT EXISTS (SELECT 1 FROM hr_employee_public p WHERE p.id = {tbl_name}.{col_name});"
-                        )
-            except Exception:
-                pass
+        cr = self.env.cr
+        try:
+            with cr.savepoint(flush=False):
+                cr.execute("SELECT to_regclass('hr_employee') IS NOT NULL")
+                if not cr.fetchone()[0]:
+                    return
+                cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('bunna_helpdesk_cleanup_emp_refs'))")
+                if not cr.fetchone()[0]:
+                    return
+                for tbl_name, col_name in cleanup_specs:
+                    try:
+                        with cr.savepoint(flush=False):
+                            cr.execute(
+                                f"SELECT 1 FROM {tbl_name} "
+                                f"WHERE {col_name} IS NOT NULL "
+                                f"AND NOT EXISTS (SELECT 1 FROM hr_employee e WHERE e.id = {tbl_name}.{col_name}) "
+                                f"LIMIT 1;"
+                            )
+                            if cr.fetchone():
+                                cr.execute("SET LOCAL lock_timeout = '3s';")
+                                cr.execute(
+                                    f"UPDATE {tbl_name} SET {col_name} = NULL "
+                                    f"WHERE {col_name} IS NOT NULL "
+                                    f"AND NOT EXISTS (SELECT 1 FROM hr_employee e WHERE e.id = {tbl_name}.{col_name});"
+                                )
+                    except Exception:
+                        pass
+        except Exception:
+            pass
 
     # ── Compute helpers ───────────────────────────────────────────────────────
 
@@ -383,7 +406,7 @@ class HelpdeskTicket(models.Model):
 
             stage_name = (ticket.stage_id.name or "").lower() if ticket.stage_id else ""
 
-            is_done_or_closed = ticket.closed or (ticket.stage_id and (ticket.stage_id.closed or any(w in stage_name for w in ("done", "resolved", "resolve", "closed", "close", "rejected", "reject", "cancelled", "cancel"))))
+            is_done_or_closed = ticket.closed or (ticket.stage_id and (ticket.stage_id.closed or any(w in stage_name for w in ("done", "resolved", "resolve", "solved", "closed", "close", "rejected", "reject", "cancelled", "cancel"))))
 
             sla_failed = False
 
@@ -410,10 +433,6 @@ class HelpdeskTicket(models.Model):
             if sla_failed or ola_failed:
 
                 ticket.sla_status = "failed"
-
-                if ola_failed and ticket.ola_status not in ("failed", "reached"):
-
-                    ticket.ola_status = "failed"
 
             elif any(s.status == "in_progress" for s in statuses) or (ticket.ola_status == "in_progress" and not is_done_or_closed):
 
@@ -814,11 +833,30 @@ class HelpdeskTicket(models.Model):
 
     )
 
+    can_confirm_frontline_resolve = fields.Boolean(
+        string="Can Confirm & Resolve",
+        compute="_compute_can_confirm_frontline_resolve",
+        help="True only while the ticket is in Review stage after Back-line audit approval.",
+    )
+
     @api.depends("stage_id", "stage_id.name", "is_audit_approved")
     def _compute_is_under_review(self):
         for ticket in self:
             stage_name = (ticket.stage_id.name or "").lower() if ticket.stage_id else ""
             ticket.is_under_review = ("review" in stage_name) and not ticket.is_audit_approved
+
+    @api.depends("is_audit_approved", "is_resolved", "closed", "is_rejected", "stage_id.name", "stage_id.closed")
+    def _compute_can_confirm_frontline_resolve(self):
+        for ticket in self:
+            stage_name = (ticket.stage_id.name or "").lower() if ticket.stage_id else ""
+            ticket.can_confirm_frontline_resolve = bool(
+                ticket.is_audit_approved
+                and not ticket.is_resolved
+                and not ticket.closed
+                and not (ticket.stage_id and ticket.stage_id.closed)
+                and not ticket.is_rejected
+                and "review" in stage_name
+            )
 
     def action_frontline_confirm_resolve(self):
         """
@@ -826,6 +864,8 @@ class HelpdeskTicket(models.Model):
         Moves stage from Review to Resolved and records resolved_by_id.
         """
         self.ensure_one()
+        self.ensure_one()
+        self._check_escalation_action_allowed(_("confirm resolution on"))
         if not self.is_audit_approved and (self.stage_id and "review" in (self.stage_id.name or "").lower()):
             raise ValidationError(_("This ticket cannot be resolved yet. It is awaiting Back-line audit and approval."))
 
@@ -839,6 +879,7 @@ class HelpdeskTicket(models.Model):
         resolver = self.review_submitted_by_id or user
         vals = {
             "is_resolved": True,
+            "is_under_review": False,
             "resolved_by_id": resolver.id,
             "closed_date": fields.Datetime.now(),
         }
@@ -916,6 +957,16 @@ class HelpdeskTicket(models.Model):
         compute="_compute_can_escalate",
 
         help="Controls visibility and eligibility to escalate this ticket without duplicates.",
+
+    )
+
+    is_auto_escalation_locked = fields.Boolean(
+
+        string="Locked by Escalation",
+
+        compute="_compute_is_auto_escalation_locked",
+
+        help="True when this ticket has already been escalated to another assignee and actions are locked for the current user.",
 
     )
 
@@ -2109,15 +2160,35 @@ class HelpdeskTicket(models.Model):
 
             return
 
+        req_path = ""
+        try:
+            if http.request and getattr(http.request, "httprequest", None):
+                req_path = http.request.httprequest.path or ""
+        except RuntimeError:
+            pass
+        is_api_ctx = bool(self.env.context.get("bunna_third_party_api") or req_path.startswith("/json/2/"))
+
         for ticket in self:
 
             if not ticket.sudo().contact_center_agent_id:
 
                 continue
 
+            if ticket.channel_type in ("web_portal", "api") or is_api_ctx:
+
+                continue
+
             creator = ticket.create_uid or self.env.user
 
             if ticket.sudo().contact_center_agent_id.user_id and ticket.sudo().contact_center_agent_id.user_id == creator:
+
+                continue
+
+            if (
+                ticket.sudo().contact_center_agent_id.user_id
+                and ticket.user_id
+                and ticket.sudo().contact_center_agent_id.user_id == ticket.user_id
+            ):
 
                 continue
 
@@ -2133,15 +2204,55 @@ class HelpdeskTicket(models.Model):
 
                 ) % ticket.sudo().contact_center_agent_id.name)
 
+    @api.model
+    def _is_contact_center_assigned_user(self, user):
+        if not user:
+            return False
+        role = getattr(user, "helpdesk_role", "") or ""
+        if role:
+            return role in (
+                "contact_center_front_line",
+                "contact_center_back_line",
+                "contact_center_team_leader",
+                "contact_center_director",
+                "contact_center",
+            )
+        return bool(
+            (
+                user.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+                or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                or user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                or user.has_group("bunna_helpdesk.group_helpdesk_contact_center")
+            )
+            and not user.has_group("bunna_helpdesk.group_helpdesk_front_line")
+        )
+
     @api.constrains("user_id", "operating_unit_id")
 
     def _check_assigned_user_in_division(self):
 
         """Prevent assigning a user who is not in the ticket's responsible division."""
 
+        req_path = ""
+        try:
+            if http.request and getattr(http.request, "httprequest", None):
+                req_path = http.request.httprequest.path or ""
+        except RuntimeError:
+            pass
+        is_api_ctx = bool(self.env.context.get("bunna_third_party_api") or req_path.startswith("/json/2/"))
+
         for ticket in self:
 
             if not ticket.user_id or not ticket.operating_unit_id:
+
+                continue
+
+            if (
+                (is_api_ctx or ticket.channel_type == "api")
+                and ticket.sudo().contact_center_agent_id
+                and ticket.sudo().contact_center_agent_id.user_id == ticket.user_id
+            ):
 
                 continue
 
@@ -2152,7 +2263,7 @@ class HelpdeskTicket(models.Model):
             # Allow when ticket is under audit review or assigned to Contact Center Backline auditor
             if ticket.is_under_review or (ticket.stage_id and (ticket.stage_id.name or "").lower() in ("review", "under review")):
                 continue
-            if getattr(ticket.user_id, "helpdesk_role", "") in ("contact_center_back_line", "contact_center_front_line", "contact_center", "contact_center_team_leader") or ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line") or ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center"):
+            if self._is_contact_center_assigned_user(ticket.user_id):
                 continue
 
             if ticket.user_id in ticket.operating_unit_user_ids:
@@ -3349,7 +3460,7 @@ class HelpdeskTicket(models.Model):
 
             self.priority = self.case_type_id.default_priority
 
-    @api.depends("service_id", "service_sub_category_id")
+    @api.depends("service_id", "service_sub_category_id", "operating_unit_id", "parent_operating_unit_id", "priority")
 
     def _compute_ola_policy(self):
 
@@ -3358,26 +3469,47 @@ class HelpdeskTicket(models.Model):
         for ticket in self:
 
             ola = False
+            ou_id = ticket.operating_unit_id.id if ticket.operating_unit_id else False
+            parent_ou_id = ticket.parent_operating_unit_id.id if ticket.parent_operating_unit_id else False
+            prio_domain = ["|", ("priority", "=", False), ("priority", "<=", str(ticket.priority or "0"))]
+
+            def _find_matching_ola(base_domain):
+                res = ola_obj.browse()
+                if ou_id:
+                    res = ola_obj.search(
+                        base_domain + [
+                            "|",
+                            ("operating_unit_id", "=", ou_id),
+                            "&", ("operating_unit_id", "=", False), ("providing_team_id", "=", ou_id),
+                        ] + prio_domain,
+                        order="priority desc, id desc",
+                        limit=1,
+                    )
+                if not res and parent_ou_id:
+                    res = ola_obj.search(
+                        base_domain + [
+                            ("operating_unit_id", "=", False),
+                            ("providing_team_id", "=", parent_ou_id),
+                        ] + prio_domain,
+                        order="priority desc, id desc",
+                        limit=1,
+                    )
+                if not res:
+                    res = ola_obj.search(
+                        base_domain + [
+                            ("operating_unit_id", "=", False),
+                            ("providing_team_id", "=", False),
+                        ] + prio_domain,
+                        order="priority desc, id desc",
+                        limit=1,
+                    )
+                return res
 
             if ticket.service_sub_category_id:
-
-                ola = ola_obj.search(
-
-                    [("sub_category_id", "=", ticket.service_sub_category_id.id), ("active", "=", True)],
-
-                    limit=1,
-
-                )
+                ola = _find_matching_ola([("sub_category_id", "=", ticket.service_sub_category_id.id), ("active", "=", True)])
 
             if not ola and ticket.service_id:
-
-                ola = ola_obj.search(
-
-                    [("service_id", "=", ticket.service_id.id), ("active", "=", True)],
-
-                    limit=1,
-
-                )
+                ola = _find_matching_ola([("service_id", "=", ticket.service_id.id), ("active", "=", True)])
 
             ticket.ola_id = ola
 
@@ -4129,7 +4261,7 @@ class HelpdeskTicket(models.Model):
 
             self._compute_operating_unit_user_ids()
 
-            if self.user_id and self.user_id not in self.operating_unit_user_ids:
+            if self.user_id and not self._is_contact_center_assigned_user(self.user_id) and self.user_id not in self.operating_unit_user_ids:
 
                 self.user_id = False
 
@@ -4142,8 +4274,21 @@ class HelpdeskTicket(models.Model):
                     self.contact_center_agent_id = False
 
             if not self.sudo().contact_center_agent_id and creator_emp_id:
-
-                self.contact_center_agent_id = creator_emp_id
+                is_existing_portal_without_agent = bool(
+                    self._origin
+                    and self.channel_type == "web_portal"
+                    and not self._origin.sudo().contact_center_agent_id
+                )
+                if not is_existing_portal_without_agent and (
+                    not self._origin
+                    or not self.create_uid
+                    or self.create_uid == self.env.user
+                    or creator_emp_id in self.sudo().contact_center_agent_ids.ids
+                    or self._is_contact_center_assigned_user(self.env.user)
+                ):
+                    self.contact_center_agent_id = creator_emp_id
+                elif is_existing_portal_without_agent and self.create_uid and self.create_uid != self.env.user:
+                    self.contact_center_agent_id = creator_emp_id
 
             if not self.team_id or self.team_id.operating_unit_id != self.operating_unit_id:
 
@@ -4220,13 +4365,16 @@ class HelpdeskTicket(models.Model):
             if self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
                 self.sub_service_provider_coach_id = False
 
+            if self._is_contact_center_assigned_user(self.user_id):
+                return {"domain": {"user_id": [("share", "=", False), "|", ("id", "in", self.operating_unit_user_ids.ids), ("id", "=", self.user_id.id)]}}
             return {"domain": {"user_id": [("share", "=", False), ("id", "in", self.operating_unit_user_ids.ids)]}}
 
         else:
 
             self.operating_unit_user_ids = self.env["res.users"]
 
-            self.user_id = False
+            if self.user_id and not self._is_contact_center_assigned_user(self.user_id):
+                self.user_id = False
             self.parent_operating_unit_id = False
             self.grandparent_operating_unit_id = False
 
@@ -4646,7 +4794,7 @@ class HelpdeskTicket(models.Model):
 
                 self._compute_operating_unit_user_ids()
 
-                if self.user_id and self.user_id not in self.operating_unit_user_ids:
+                if self.user_id and not self._is_contact_center_assigned_user(self.user_id) and self.user_id not in self.operating_unit_user_ids:
 
                     self.user_id = False
 
@@ -5398,6 +5546,8 @@ class HelpdeskTicket(models.Model):
 
             "last_escalation_date": now,
 
+            "ola_status": "in_progress",
+
             "priority": "3",  # Critical Priority for 3rd level escalation
 
         }
@@ -5598,7 +5748,72 @@ class HelpdeskTicket(models.Model):
 
     @api.depends_context("uid")
 
-    @api.depends("is_escalated", "user_id", "is_ceo_escalated", "closed", "is_rejected", "stage_id.name")
+    @api.model
+    def _is_true_helpdesk_admin(self, user=None):
+        """Return True only for OdooBot/Admin (1, 2) or Helpdesk Administrator without a lower explicit role."""
+        user = user or self.env.user
+        if not user:
+            return False
+        if self.env.su or user.id in (1, 2):
+            return True
+        if user.has_group("bunna_helpdesk.group_helpdesk_manager"):
+            return True
+        role = getattr(user, "helpdesk_role", "") or ""
+        if role and role != "admin":
+            return False
+        return (
+            user.has_group("base.group_erp_manager")
+            or user.has_group("base.group_system")
+            or user._is_admin()
+        )
+
+    def _is_locked_by_auto_escalation(self, user=None):
+        """Return True if ticket is escalated to another assignee and user is locked from acting on it."""
+        self.ensure_one()
+        user = user or self.env.user
+        if self.env.su or not user or user.id == 1:
+            return False
+        if self._is_true_helpdesk_admin(user):
+            return False
+        stage_name = (self.stage_id.name or "").lower() if self.stage_id else ""
+        if self.is_rejected or "reject" in stage_name:
+            return False
+        t_sudo = self.sudo()
+        is_auto_or_esc = bool(
+            t_sudo.is_sla_expired
+            or t_sudo.is_escalated
+            or "escalat" in stage_name
+        )
+        if not is_auto_or_esc:
+            return False
+        if t_sudo.user_id and t_sudo.user_id.id != user.id:
+            return True
+        return any(
+            h.previous_user_id
+            and h.previous_user_id.id == user.id
+            and h.new_user_id
+            and h.new_user_id.id != user.id
+            for h in t_sudo.escalation_history_ids
+        )
+
+    def _check_escalation_action_allowed(self, action_label=None):
+        """Raise UserError if an escalated ticket is locked for the current user."""
+        for ticket in self:
+            if ticket._is_locked_by_auto_escalation():
+                assignee_name = ticket.sudo().user_id.name if ticket.sudo().user_id else _("a higher authority")
+                action_text = action_label or _("perform actions on")
+                raise UserError(_(
+                    "Ticket '%s' has already been escalated to %s. You cannot %s this ticket anymore."
+                ) % (ticket.number or ticket.name, assignee_name, action_text))
+
+    @api.depends_context("uid")
+    @api.depends("is_sla_expired", "is_escalated", "user_id", "is_rejected", "stage_id.name", "escalation_history_ids")
+    def _compute_is_auto_escalation_locked(self):
+        for ticket in self:
+            ticket.is_auto_escalation_locked = ticket._is_locked_by_auto_escalation()
+
+    @api.depends_context("uid")
+    @api.depends("is_escalated", "is_sla_expired", "user_id", "is_ceo_escalated", "closed", "is_rejected", "stage_id.name")
 
     def _compute_can_escalate(self):
 
@@ -5606,21 +5821,13 @@ class HelpdeskTicket(models.Model):
 
         current_uid = user.id
 
-        is_admin_or_mgr = (
-
-            user.has_group("bunna_helpdesk.group_helpdesk_manager")
-
-            or user.has_group("base.group_erp_manager")
-
-            or user.has_group("base.group_system")
-
-            or getattr(user, "helpdesk_role", "") in ("admin", "manager")
-
-            or self.env.is_admin()
-
-        )
+        is_admin_or_mgr = self._is_true_helpdesk_admin(user)
 
         for ticket in self:
+
+            if ticket._is_locked_by_auto_escalation(user):
+                ticket.can_escalate = False
+                continue
 
             stage_name = (ticket.stage_id.name or "").lower() if ticket.stage_id else ""
 
@@ -5672,6 +5879,8 @@ class HelpdeskTicket(models.Model):
 
         self.ensure_one()
 
+        self._check_escalation_action_allowed(_("cancel"))
+
         if self.env.user.id != 1 and self._is_new_stage(self.stage_id):
 
             self._check_mandatory_fields_before_leaving_new(_("Cancelled"))
@@ -5701,6 +5910,8 @@ class HelpdeskTicket(models.Model):
         """Move ticket to Pending stage with a captured reason and audit note."""
 
         self.ensure_one()
+
+        self._check_escalation_action_allowed(_("place on pending"))
 
         pending_stage = self.env["helpdesk.ticket.stage"].search(
 
@@ -5732,6 +5943,12 @@ class HelpdeskTicket(models.Model):
 
             "pending_date": fields.Datetime.now(),
 
+            "is_audit_approved": False,
+
+            "is_under_review": False,
+
+            "is_resolved": False,
+
         }
 
         self.write(vals)
@@ -5759,6 +5976,8 @@ class HelpdeskTicket(models.Model):
         """Open wizard to enter pending reason."""
 
         self.ensure_one()
+
+        self._check_escalation_action_allowed(_("place on pending"))
 
         if self.env.user.id != 1 and self._is_new_stage(self.stage_id):
 
@@ -5806,7 +6025,12 @@ class HelpdeskTicket(models.Model):
 
         for ticket in self:
 
-            vals = {}
+            ticket._check_escalation_action_allowed(_("cancel"))
+
+            vals = {
+                "is_audit_approved": False,
+                "is_under_review": False,
+            }
 
             if reason:
 
@@ -5836,9 +6060,26 @@ class HelpdeskTicket(models.Model):
 
         return True
 
+    def _is_reopenable_ticket(self):
+        """Return True only for Resolved, Rejected, Cancelled, or Closed tickets."""
+        self.ensure_one()
+        stage_name = (self.stage_id.name or "").lower() if self.stage_id else ""
+        return (
+            self.closed
+            or bool(self.stage_id and self.stage_id.closed)
+            or self.is_rejected
+            or any(term in stage_name for term in ("done", "resolv", "clos", "reject", "cancel"))
+        )
+
     def action_open_reopen_wizard(self):
 
         """Open wizard to enter reopen reason."""
+        self.ensure_one()
+        self._check_escalation_action_allowed(_("reopen"))
+        if not self._is_reopenable_ticket():
+            raise UserError(_(
+                "Ticket '%s' is in stage '%s'. Only Resolved, Rejected, Cancelled, or Closed tickets can be reopened."
+            ) % (self.number or self.name, self.stage_id.name or _("No Stage")))
 
         self.ensure_one()
 
@@ -5867,6 +6108,8 @@ class HelpdeskTicket(models.Model):
         """Open the Hierarchical Escalation Wizard."""
 
         self.ensure_one()
+
+        self._check_escalation_action_allowed(_("escalate"))
 
         if self.env.user.id != 1 and self._is_new_stage(self.stage_id):
 
@@ -5898,19 +6141,7 @@ class HelpdeskTicket(models.Model):
 
         user = self.env.user
 
-        is_admin_or_mgr = (
-
-            user.has_group("bunna_helpdesk.group_helpdesk_manager")
-
-            or user.has_group("base.group_erp_manager")
-
-            or user.has_group("base.group_system")
-
-            or getattr(user, "helpdesk_role", "") in ("admin", "manager")
-
-            or self.env.is_admin()
-
-        )
+        is_admin_or_mgr = self._is_true_helpdesk_admin(user)
 
         if not self.can_escalate and not self.can_act_on_rejected and not is_admin_or_mgr:
 
@@ -5988,6 +6219,8 @@ class HelpdeskTicket(models.Model):
 
         self.ensure_one()
 
+        self._check_escalation_action_allowed(_("escalate"))
+
         return {
 
             "name": _("Escalate Ticket to Directorate / Deputy Chief"),
@@ -6018,6 +6251,8 @@ class HelpdeskTicket(models.Model):
 
         self.ensure_one()
 
+        self._check_escalation_action_allowed(_("escalate"))
+
         return {
 
             "name": _("Escalate Ticket to Chief Officer (C-Level / CIDO)"),
@@ -6047,6 +6282,8 @@ class HelpdeskTicket(models.Model):
         """Open the CEO Escalation Wizard."""
 
         self.ensure_one()
+
+        self._check_escalation_action_allowed(_("escalate"))
 
         return {
 
@@ -6502,23 +6739,14 @@ class HelpdeskTicket(models.Model):
 
         user = self.env.user
 
-        is_admin_or_mgr = (
-
-            user.has_group("bunna_helpdesk.group_helpdesk_manager")
-
-            or user.has_group("base.group_erp_manager")
-
-            or user.has_group("base.group_system")
-
-            or getattr(user, "helpdesk_role", "") in ("admin", "manager")
-
-            or self.env.is_admin()
-
-        )
+        is_admin_or_mgr = self._is_true_helpdesk_admin(user)
 
         # 0. Prevent escalation of cancelled, rejected, done, or closed tickets and duplicate escalations
 
         stage_name = (self.stage_id.name or "").lower() if self.stage_id else ""
+
+        if not (self.is_rejected or "reject" in stage_name):
+            self._check_escalation_action_allowed(_("escalate"))
 
         is_rejected_ticket = self.is_rejected or any(term in stage_name for term in ("reject",))
 
@@ -6790,6 +7018,11 @@ class HelpdeskTicket(models.Model):
             vals["is_rejected"] = False
 
             vals["rejection_reason"] = False
+
+        # Any escalation invalidates previous audit approval so Confirm & Resolve disappears
+        vals["is_audit_approved"] = False
+        vals["is_under_review"] = False
+        vals["is_resolved"] = False
 
         cc_agent = self.sudo().contact_center_agent_id
 
@@ -7432,7 +7665,13 @@ class HelpdeskTicket(models.Model):
 
         self.ensure_one()
 
-        if self.closed or (self.stage_id and self.stage_id.closed):
+        stage_lower = (self.stage_id.name or "").lower() if self.stage_id else ""
+        if (
+            self.closed
+            or self.is_resolved
+            or self.is_rejected
+            or (self.stage_id and (self.stage_id.closed or any(w in stage_lower for w in ("done", "resolved", "resolve", "solved", "closed", "close", "rejected", "reject", "cancelled", "cancel"))))
+        ):
 
             return False
 
@@ -7464,7 +7703,7 @@ class HelpdeskTicket(models.Model):
 
         # Determine next SLA target duration from applicable SLA policy
 
-        applicable_slas = self.team_id.sudo().sla_ids.filtered(lambda s: s._is_applicable(self)) if self.team_id else False
+        applicable_slas = self._get_applicable_slas()
 
         next_deadline = False
 
@@ -7484,11 +7723,23 @@ class HelpdeskTicket(models.Model):
 
             next_deadline = now + timedelta(hours=hours)
 
+        escalated_stage = self.env["helpdesk.ticket.stage"].search(
+            [("name", "ilike", "escalat"), ("closed", "=", False)], limit=1
+        )
+        if not escalated_stage:
+            escalated_stage = self.env["helpdesk.ticket.stage"].search(
+                [("name", "ilike", "progress"), ("closed", "=", False)], limit=1
+            )
+
         vals = {
 
             "user_id": next_manager.id,
 
+            "escalated_to_user_id": next_manager.id,
+
             "escalation_level": new_level,
+
+            "escalation_date": self.escalation_date or now,
 
             "last_escalation_date": now,
 
@@ -7504,11 +7755,38 @@ class HelpdeskTicket(models.Model):
 
             "sla_expired_at": now,
 
+            "is_audit_approved": False,
+
+            "is_under_review": False,
+
+            "is_resolved": False,
+
         }
+
+        if escalated_stage:
+
+            vals["stage_id"] = escalated_stage.id
+
+        if new_level >= 3 or is_ceo:
+
+            vals["is_level_3_escalated"] = True
+
+            vals["escalated_to_level_3_user_id"] = next_manager.id
 
         if is_ceo:
 
             vals["priority"] = "3"
+
+        if self.ola_deadline and self.ola_deadline < now:
+            ola_hours = self.ola_sdt_hours or (self.service_id.default_sdt_hours if self.service_id and self.service_id.default_sdt_hours else 24.0)
+            vals["ola_deadline"] = now + timedelta(hours=ola_hours)
+            vals["ola_status"] = "in_progress"
+
+        open_breached_statuses = self.sla_status_ids.filtered(
+            lambda s: not s.reached_datetime and s.deadline and s.deadline < now
+        )
+        if open_breached_statuses:
+            open_breached_statuses.sudo().write({"deadline": next_deadline})
 
         self.with_context(
             bypass_stage_guard=True,
@@ -7521,13 +7799,17 @@ class HelpdeskTicket(models.Model):
 
         # Record audit history
 
-        self.env["helpdesk.ticket.escalation.history"].sudo().create({
+        HistModel = self.env["helpdesk.ticket.escalation.history"].sudo()
+        valid_esc_types = set(dict(HistModel._fields["escalation_type"].selection).keys())
+        safe_esc_type = escalation_type if escalation_type in valid_esc_types else "sla_breach"
+
+        HistModel.create({
 
             "ticket_id": self.id,
 
             "escalation_level": new_level,
 
-            "escalation_type": escalation_type or "sla_breach",
+            "escalation_type": safe_esc_type,
 
             "level_name": level_title or (_("Level %d") % new_level),
 
@@ -7709,7 +7991,22 @@ class HelpdeskTicket(models.Model):
 
         now = fields.Datetime.now()
 
-        # 1. Update expired helpdesk.sla.status records
+        # 1. Exclude terminal stages when evaluating expired helpdesk.sla.status records
+
+        closed_stages = self.env["helpdesk.ticket.stage"].search([
+            "|", "|", "|", "|", "|", "|", "|", "|", "|", "|",
+            ("closed", "=", True),
+            ("name", "=ilike", "Resolved"),
+            ("name", "=ilike", "Resolve"),
+            ("name", "=ilike", "Done"),
+            ("name", "=ilike", "Solved"),
+            ("name", "=ilike", "Closed"),
+            ("name", "=ilike", "Close"),
+            ("name", "=ilike", "Rejected"),
+            ("name", "=ilike", "Reject"),
+            ("name", "=ilike", "Cancelled"),
+            ("name", "=ilike", "Cancel"),
+        ])
 
         expired_statuses = self.env["helpdesk.sla.status"].search([
 
@@ -7719,17 +8016,25 @@ class HelpdeskTicket(models.Model):
 
             ("status", "!=", "failed"),
 
+            ("ticket_id.stage_id", "not in", closed_stages.ids),
+
+            ("ticket_id.is_rejected", "=", False),
+
         ])
 
         if expired_statuses:
 
             expired_statuses.write({"status": "failed"})
 
-        # 2. Mark breached open tickets
+        # 2. Mark breached open tickets (exclude Resolved/Done/Rejected/Cancelled/Closed)
 
         breached_open = self.search([
 
             ("stage_id.closed", "=", False),
+
+            ("stage_id", "not in", closed_stages.ids),
+
+            ("is_rejected", "=", False),
 
             "|",
 
@@ -7759,9 +8064,17 @@ class HelpdeskTicket(models.Model):
 
             ("closed", "=", False),
 
-            ("sla_deadline", "<", now),
+            ("stage_id", "not in", closed_stages.ids),
+
+            ("is_rejected", "=", False),
 
             ("is_ceo_escalated", "=", False),
+
+            "|",
+
+            "&", ("sla_deadline", "!=", False), ("sla_deadline", "<", now),
+
+            "&", ("ola_deadline", "!=", False), ("ola_deadline", "<", now),
 
         ]
 
@@ -7773,9 +8086,13 @@ class HelpdeskTicket(models.Model):
 
         for ticket in breached_tickets:
 
-            # Re-check closed status on stage
-
-            if ticket.stage_id and ticket.stage_id.closed:
+            st_lower = (ticket.stage_id.name or "").lower() if ticket.stage_id else ""
+            if (
+                ticket.closed
+                or ticket.is_resolved
+                or ticket.is_rejected
+                or (ticket.stage_id and (ticket.stage_id.closed or any(w in st_lower for w in ("done", "resolved", "resolve", "solved", "closed", "close", "rejected", "reject", "cancelled", "cancel"))))
+            ):
 
                 continue
 
@@ -7925,23 +8242,20 @@ class HelpdeskTicket(models.Model):
 
     # ── SLA helpers ───────────────────────────────────────────────────────────
 
+    def _get_applicable_slas(self):
+        """Return all active SLA policies matching this ticket (by team or service/operating unit)."""
+        self.ensure_one()
+        return self.env["helpdesk.sla"].sudo().search([("active", "=", True)]).filtered(
+            lambda s: s._is_applicable(self)
+        )
+
     def _sla_apply(self):
 
         """Compute and attach/update SLA statuses for each ticket."""
 
         for ticket in self:
 
-            team = ticket.team_id
-
-            if not team:
-
-                continue
-
-            applicable_slas = team.sudo().sla_ids.filtered(
-
-                lambda s: s._is_applicable(ticket)
-
-            )
+            applicable_slas = ticket._get_applicable_slas()
 
             existing = {s.sla_id: s for s in ticket.sla_status_ids}
 
@@ -7995,7 +8309,7 @@ class HelpdeskTicket(models.Model):
 
         stage = self.env["helpdesk.ticket.stage"].browse(stage_id) if stage_id else False
 
-        is_done_stage = stage and (stage.closed or (stage.name and stage.name.lower() in ("done", "resolved", "resolve", "closed", "close", "rejected", "reject", "cancelled", "cancel")))
+        is_done_stage = stage and (stage.closed or (stage.name and stage.name.lower() in ("done", "resolved", "resolve", "solved", "closed", "close", "rejected", "reject", "cancelled", "cancel")))
 
         for ticket in self:
 
@@ -8497,6 +8811,28 @@ class HelpdeskTicket(models.Model):
                         "Save the ticket in 'New' first, then accept it."
                     ))
 
+            explicit_cc_agent_id = vals.get("contact_center_agent_id")
+            cc_emp_user = False
+            if explicit_cc_agent_id:
+                cc_emp = self.env["hr.employee"].sudo().search(
+                    [("id", "=", int(explicit_cc_agent_id)), ("active", "=", True)], limit=1
+                )
+                if cc_emp and cc_emp.user_id and cc_emp.user_id.active and not cc_emp.user_id.share:
+                    cc_emp_user = cc_emp.user_id
+
+            req_path = ""
+            try:
+                if http.request and getattr(http.request, "httprequest", None):
+                    req_path = http.request.httprequest.path or ""
+            except RuntimeError:
+                pass
+
+            is_api_ticket = bool(
+                self.env.context.get("bunna_third_party_api")
+                or vals.get("channel_type") == "api"
+                or req_path.startswith("/json/2/")
+            )
+
             is_frontline = (
 
                 not self.env.user.has_group("bunna_helpdesk.group_helpdesk_back_line")
@@ -8505,11 +8841,27 @@ class HelpdeskTicket(models.Model):
 
             )
 
-            if is_frontline:
+            if is_frontline and not (is_api_ticket and (vals.get("user_id") or cc_emp_user)):
 
                 vals["user_id"] = False
 
-            if not vals.get("contact_center_agent_id"):
+            web_channel = self.env.ref("bunna_helpdesk.helpdesk_ticket_channel_web", raise_if_not_found=False)
+
+            is_portal_ticket = bool(
+                self.env.context.get("bunna_allow_portal_without_cbs")
+                or vals.get("channel_type") == "web_portal"
+                or (web_channel and vals.get("channel_id") == web_channel.id)
+            )
+
+            if is_portal_ticket:
+                if not vals.get("channel_type"):
+                    vals["channel_type"] = "web_portal"
+                if not explicit_cc_agent_id:
+                    vals["contact_center_agent_id"] = False
+            elif explicit_cc_agent_id:
+                if is_api_ticket and cc_emp_user:
+                    vals["user_id"] = cc_emp_user.id
+            elif not self.env.context.get("bunna_third_party_api"):
 
                 cc_agent = self._default_contact_center_agent_id()
 
@@ -8537,7 +8889,16 @@ class HelpdeskTicket(models.Model):
 
                 if not vals.get("user_id"):
 
-                    if self.env.context.get("bunna_third_party_api"):
+                    if is_portal_ticket:
+
+                        # Portal tickets: assign randomly to an eligible
+                        # Contact Center Front Line user with ticket access right.
+
+                        next_user = team._get_random_contact_center_frontline_user(
+                            company_id=vals.get("company_id") or team.company_id.id
+                        )
+
+                    elif is_api_ticket:
 
                         # Third-party API tickets: assign only to an eligible
                         # Contact Center Front Line user with ticket access right.
@@ -8548,6 +8909,16 @@ class HelpdeskTicket(models.Model):
 
                         next_user = team._get_next_user()
 
+                    elif (
+                        not is_frontline
+                        and getattr((team.company_id or self.env.company), "helpdesk_mgmt_ticket_auto_assign", False)
+                        and self.env.user.active
+                        and not self.env.user.share
+                        and self.env.user in team.user_ids
+                    ):
+
+                        next_user = self.env.user
+
                     else:
 
                         next_user = False
@@ -8556,9 +8927,28 @@ class HelpdeskTicket(models.Model):
 
                         vals["user_id"] = next_user.id
 
+                        if is_api_ticket and not explicit_cc_agent_id and not is_portal_ticket:
+                            next_cc_emp_id = self.with_user(next_user)._default_contact_center_agent_id()
+                            if next_cc_emp_id:
+                                vals["contact_center_agent_id"] = next_cc_emp_id
+
                         if not vals.get("assigned_date"):
 
                             vals["assigned_date"] = fields.Datetime.now()
+
+            if is_portal_ticket and not vals.get("user_id"):
+
+                next_user = self.env["helpdesk.ticket.team"]._get_random_contact_center_frontline_user(
+                    company_id=vals.get("company_id") or self.env.company.id
+                )
+
+                if next_user:
+
+                    vals["user_id"] = next_user.id
+
+                    if not vals.get("assigned_date"):
+
+                        vals["assigned_date"] = fields.Datetime.now()
 
             if self.env.context.get("fetchmail_cron_running") and not vals.get("channel_id"):
 
@@ -8719,10 +9109,20 @@ class HelpdeskTicket(models.Model):
 
         for ticket in tickets:
 
+            if ticket.stage_id:
+
+                ticket._sla_mark_reached(ticket.stage_id.id)
+
+        for ticket in tickets:
+
             if not ticket.name or ticket.name in ("/", "New", ticket.number):
                 auto_title = ticket._generate_ticket_title()
                 if auto_title and auto_title != ticket.name:
-                    ticket.with_context(mail_notrack=True, skip_ou_user_constraint=True).write({"name": auto_title})
+                    ticket.with_context(
+                        mail_notrack=True,
+                        skip_ou_user_constraint=True,
+                        bunna_skip_auto_cc_agent=True,
+                    ).write({"name": auto_title})
 
             if ticket.team_id:
 
@@ -8735,6 +9135,8 @@ class HelpdeskTicket(models.Model):
             if ticket.priority in ("2", "3"):
 
                 ticket._notify_ticket_urgent()
+
+        self.env["helpdesk.ticket.team"].sudo()._invalidate_dashboard_cache()
 
         return tickets
 
@@ -8755,6 +9157,40 @@ class HelpdeskTicket(models.Model):
         return res
 
     def write(self, vals):
+
+        if (
+            not vals.get("contact_center_agent_id")
+            and not self.env.su
+            and not self.env.context.get("bunna_allow_portal_without_cbs")
+            and not self.env.context.get("bunna_skip_auto_cc_agent")
+            and not self.env.context.get("mail_notrack")
+            and not self.env.context.get("tracking_disable")
+            and not self.env.context.get("install_mode")
+            and self.env.user
+            and self.env.user.id != 1
+            and not self.env.user.share
+        ):
+            system_only_fields = {
+                "sla_ids", "sla_status", "ola_status", "sla_reached_date",
+                "ola_reached_date", "message_main_attachment_id",
+                "message_follower_ids", "activity_ids",
+            }
+            if vals and not (set(vals.keys()) <= system_only_fields):
+                portal_without_agent = self.filtered(
+                    lambda t: (
+                        (vals.get("channel_type") or t.channel_type) == "web_portal"
+                        and not t.sudo().contact_center_agent_id
+                    )
+                )
+                if portal_without_agent:
+                    editor_emp_id = self._default_contact_center_agent_id()
+                    if editor_emp_id:
+                        if len(portal_without_agent) == len(self):
+                            vals["contact_center_agent_id"] = editor_emp_id
+                        else:
+                            portal_without_agent.with_context(
+                                bunna_skip_auto_cc_agent=True
+                            ).write({"contact_center_agent_id": editor_emp_id})
 
         if "phone_number" in vals and not vals.get("partner_phone"):
 
@@ -8811,11 +9247,31 @@ class HelpdeskTicket(models.Model):
 
                 vals["team_id"] = op.team_id.id
 
+        # Lock escalated tickets for users who are no longer the active assignee
+        if (
+            not self.env.su
+            and not self.env.context.get("bypass_stage_guard")
+            and not self.env.context.get("bunna_allow_portal_without_cbs")
+            and not self.env.context.get("mail_notrack")
+            and not self.env.context.get("tracking_disable")
+            and self.env.user
+            and self.env.user.id != 1
+            and vals
+            and not (set(vals.keys()) <= {
+                "sla_ids", "sla_status", "ola_status", "sla_reached_date",
+                "ola_reached_date", "message_main_attachment_id",
+                "message_follower_ids", "activity_ids",
+            })
+        ):
+            self._check_escalation_action_allowed(_("modify or perform actions on"))
+
         # Front-line resolving ticket redirection: Front-line users cannot directly resolve;
 
         # resolving a ticket moves it to Review stage for Back-Line audit.
 
         if vals.get("stage_id") and not self.env.context.get("bypass_stage_guard"):
+
+            self._check_escalation_action_allowed(_("change the stage of"))
 
             target_stage = self.env["helpdesk.ticket.stage"].browse(vals["stage_id"])
 
@@ -9002,6 +9458,21 @@ class HelpdeskTicket(models.Model):
 
                     target_name = (stage.name or "").lower()
 
+                    is_target_reopen = "reopen" in target_name
+                    is_current_reopenable = (
+                        current_stage.closed
+                        or _ticket.closed
+                        or "done" in curr_name
+                        or "resolv" in curr_name
+                        or "clos" in curr_name
+                        or "reject" in curr_name
+                        or "cancel" in curr_name
+                        or getattr(_ticket, "is_rejected", False)
+                    )
+                    if is_target_reopen and not is_current_reopenable:
+                        raise ValidationError(_(
+                            "Ticket '%s' is in stage '%s'. Only Resolved, Rejected, Cancelled, or Closed tickets can be reopened."
+                        ) % (_ticket.number or _ticket.name, current_stage.name or ""))
                     # 1. Resolved tickets: can only transition to Reopen or Closed
 
                     if "done" in curr_name or "resolved" in curr_name or "resolve" in curr_name:
@@ -9026,7 +9497,15 @@ class HelpdeskTicket(models.Model):
 
                             ) % (_ticket.number or _ticket.name, stage.name))
 
-                    # 2. Closed tickets: can only transition to Reopen
+                    # 2. Cancelled tickets: can only transition to Reopen
+                    elif "cancel" in curr_name:
+                        is_allowed = "reopen" in target_name
+                        if not is_allowed:
+                            raise ValidationError(_(
+                                "Ticket '%s' is Cancelled. Once a ticket is Cancelled, it can only be Reopened. "
+                                "To change its stage to '%s', you must first Reopen the ticket."
+                            ) % (_ticket.number or _ticket.name, stage.name))
+                    # 3. Closed tickets: can only transition to Reopen
 
                     elif "close" in curr_name or current_stage.closed or _ticket.closed:
 
@@ -9042,7 +9521,7 @@ class HelpdeskTicket(models.Model):
 
                             ) % (_ticket.number or _ticket.name, stage.name))
 
-                    # 3. Rejected tickets: can only transition to Reopen
+                    # 4. Rejected tickets: can only transition to Reopen
 
                     elif "reject" in curr_name or getattr(_ticket, "is_rejected", False):
 
@@ -9060,9 +9539,15 @@ class HelpdeskTicket(models.Model):
 
                 vals["last_stage_update"] = now
 
-                if stage.closed:
+                st_lower_pre = (stage.name or "").lower()
+                is_resolved_target = any(w in st_lower_pre for w in ("resolved", "resolve", "done", "solved")) and not any(w in st_lower_pre for w in ("reopen", "reject", "cancel"))
+                if stage.closed or is_resolved_target:
 
-                    vals["closed_date"] = now
+                    vals.setdefault("closed_date", now)
+
+                if is_resolved_target and not stage.closed and "resolved_by_id" not in vals and not any(t.resolved_by_id for t in self):
+
+                    vals["resolved_by_id"] = self.env.user.id
 
                 if stage and "reject" in (stage.name or "").lower():
 
@@ -9090,6 +9575,25 @@ class HelpdeskTicket(models.Model):
 
                         vals["escalated_agent_response"] = False
 
+                if stage:
+                    st_lower = (stage.name or "").lower()
+                    keep_audit = (
+                        not any(t in st_lower for t in ("reopen", "reject", "cancel"))
+                        and (
+                            "review" in st_lower
+                            or "resolve" in st_lower
+                            or "done" in st_lower
+                            or "solved" in st_lower
+                            or "close" in st_lower
+                            or bool(stage.closed)
+                        )
+                    )
+                    if not keep_audit:
+                        vals.setdefault("is_audit_approved", False)
+                        vals.setdefault("is_under_review", False)
+                        if not stage.closed and not any(t in st_lower for t in ("reject", "cancel")):
+                            vals.setdefault("is_resolved", False)
+
             if vals.get("user_id"):
 
                 vals["assigned_date"] = now
@@ -9100,9 +9604,19 @@ class HelpdeskTicket(models.Model):
 
             self._update_ticket_title_if_auto()
 
-        # SLA: re-apply when team/priority/tags change
+        # SLA: re-apply when team/priority/tags/service/operating unit change
 
-        if any(k in vals for k in ("team_id", "priority", "tag_ids")):
+        if any(k in vals for k in (
+            "team_id",
+            "priority",
+            "tag_ids",
+            "service_id",
+            "service_sub_category_id",
+            "operating_unit_id",
+            "parent_operating_unit_id",
+            "sub_service_provider_coach_id",
+            "escalated_to_team_id",
+        )):
 
             self._sla_apply()
 
@@ -9237,6 +9751,9 @@ class HelpdeskTicket(models.Model):
 
                     ticket._notify_ticket_urgent()
 
+        if any(k in vals for k in ("stage_id", "is_resolved", "is_audit_approved", "resolved_by_id", "review_submitted_by_id", "reviewed_by_id", "user_id", "team_id", "priority", "is_escalated", "is_rejected", "closed_date", "active")):
+            self.env["helpdesk.ticket.team"].sudo()._invalidate_dashboard_cache()
+
         return res
 
     def action_duplicate_tickets(self):
@@ -9348,7 +9865,9 @@ class HelpdeskTicket(models.Model):
         # Ticket creator cannot move their own ticket from New to In Progress regardless of privilege.
         if self and self.create_uid and self.create_uid.id == user.id:
             return False
-        if user._is_admin():
+        if self and self._is_locked_by_auto_escalation(user):
+            return False
+        if self._is_true_helpdesk_admin(user):
             return True
         group_xmlids = (
             "bunna_helpdesk.group_helpdesk_manager",
@@ -10734,43 +11253,19 @@ class HelpdeskTicket(models.Model):
 
     def _cron_auto_close_tickets(self):
 
-        """Automatically close tickets in 'Done' stage after the configured grace period following notification."""
+        """Automatically close Resolved/Done tickets after grace period, and close stale inactive tickets if enabled."""
 
         icp = self.env["ir.config_parameter"].sudo()
 
-        enabled = icp.get_param("bunna_helpdesk.auto_close_tickets", "True") == "True"
-
-        if not enabled:
-
-            return
-
-        try:
-
-            delay = int(icp.get_param("bunna_helpdesk.auto_close_delay", "3"))
-
-        except (ValueError, TypeError):
-
-            delay = 3
-
-        unit = icp.get_param("bunna_helpdesk.auto_close_unit", "days")
-
         now = fields.Datetime.now()
 
-        if unit == "hours":
-
-            cutoff = now - timedelta(hours=delay)
-
-        else:
-
-            cutoff = now - timedelta(days=delay)
-
-        # 1. Resolve Target Closed Stage
+        # 1. Resolve fallback Closed stage
 
         closed_stage_id = icp.get_param("bunna_helpdesk.closed_stage_id")
 
         closed_stage = False
 
-        if closed_stage_id:
+        if closed_stage_id and str(closed_stage_id).isdigit():
 
             closed_stage = self.env["helpdesk.ticket.stage"].browse(int(closed_stage_id)).exists()
 
@@ -10788,65 +11283,173 @@ class HelpdeskTicket(models.Model):
 
             ], limit=1)
 
-        if not closed_stage:
+        # ── Part A: Auto-Close Resolved/Done Tickets after Notification Grace Period ──
+
+        enabled = str(icp.get_param("bunna_helpdesk.auto_close_tickets", "True")).strip().lower() in ("true", "1")
+
+        if enabled and closed_stage:
+
+            try:
+
+                delay = max(int(icp.get_param("bunna_helpdesk.auto_close_delay", "3")), 0)
+
+            except (ValueError, TypeError):
+
+                delay = 3
+
+            unit = icp.get_param("bunna_helpdesk.auto_close_unit", "days")
+
+            cutoff = now - timedelta(hours=delay) if unit == "hours" else now - timedelta(days=delay)
+
+            done_stages = self.env["helpdesk.ticket.stage"].search([
+
+                "|", "|", "|",
+
+                ("name", "=ilike", "Done"),
+
+                ("name", "=ilike", "Resolved"),
+
+                ("name", "=ilike", "Resolve"),
+
+                ("name", "=ilike", "Solved"),
+
+                ("id", "!=", closed_stage.id),
+
+            ])
+
+            if done_stages:
+
+                domain = [
+
+                    ("stage_id", "in", done_stages.ids),
+
+                    "|",
+
+                    ("done_notification_date", "<=", cutoff),
+
+                    "&",
+
+                    ("done_notification_date", "=", False),
+
+                    ("last_stage_update", "<=", cutoff),
+
+                ]
+
+                tickets_to_close = self.search(domain)
+
+                _logger.info("Auto-close cron: Found %s resolved tickets to auto-close.", len(tickets_to_close))
+
+                for ticket in tickets_to_close:
+
+                    try:
+                        with self.env.cr.savepoint():
+                            ticket.with_context(bypass_stage_guard=True).write({"stage_id": closed_stage.id})
+
+                            ticket.message_post(
+
+                                body=_(
+
+                                    "<strong>Ticket Auto-Closed:</strong> Automatically moved from Resolved to Closed stage "
+
+                                    "after %s %s following resolution and notification."
+
+                                ) % (delay, unit),
+
+                                subtype_xmlid="mail.mt_note",
+
+                            )
+                    except Exception as err:
+                        _logger.error("Auto-close failed for resolved ticket %s (id %s): %s", ticket.number, ticket.id, err)
+
+        elif enabled and not closed_stage:
 
             _logger.warning("Auto-close cron: No Closed stage found in database.")
 
-            return
+        # ── Part B: Auto-Close Inactive Open Tickets (Company Setting / Auto-Close Policy) ──
 
-        # 2. Done Stage(s)
-
-        done_stages = self.env["helpdesk.ticket.stage"].search([
-
-            ("name", "in", ["Done", "Resolved", "Resolve"]),
-
-            ("id", "!=", closed_stage.id),
-
+        inactive_companies = self.env["res.company"].sudo().search([
+            ("helpdesk_mgmt_auto_close_active", "=", True),
         ])
 
-        if not done_stages:
+        terminal_stages = self.env["helpdesk.ticket.stage"].search([
+            "|", "|", "|", "|", "|", "|", "|", "|", "|", "|",
+            ("closed", "=", True),
+            ("name", "=ilike", "Done"),
+            ("name", "=ilike", "Resolved"),
+            ("name", "=ilike", "Resolve"),
+            ("name", "=ilike", "Solved"),
+            ("name", "=ilike", "Closed"),
+            ("name", "=ilike", "Close"),
+            ("name", "=ilike", "Rejected"),
+            ("name", "=ilike", "Reject"),
+            ("name", "=ilike", "Cancelled"),
+            ("name", "=ilike", "Cancel"),
+        ])
 
-            return
+        for comp in inactive_companies:
 
-        # 3. Candidate tickets: Resolved/Done stage tickets where completion notification (or last stage update) has exceeded grace period
+            days = max(int(comp.helpdesk_mgmt_auto_close_days or 0), 1)
 
-        domain = [
+            target_stage = comp.helpdesk_mgmt_auto_close_stage_id or closed_stage
 
-            ("stage_id", "in", done_stages.ids),
+            if not target_stage or not target_stage.exists():
 
-            "|",
+                continue
 
-            ("done_notification_date", "<=", cutoff),
+            inactivity_cutoff = now - timedelta(days=days)
 
-            "&",
+            stale_tickets = self.search([
 
-            ("done_notification_date", "=", False),
+                ("company_id", "=", comp.id),
 
-            ("last_stage_update", "<=", cutoff),
+                ("closed", "=", False),
 
-        ]
+                ("is_rejected", "=", False),
 
-        tickets_to_close = self.search(domain)
+                ("stage_id", "!=", target_stage.id),
 
-        _logger.info("Auto-close cron: Found %s tickets to auto-close.", len(tickets_to_close))
+                ("stage_id", "not in", terminal_stages.ids),
 
-        for ticket in tickets_to_close:
+                ("stage_id.closed", "=", False),
 
-            ticket.with_context(bypass_stage_guard=True).write({"stage_id": closed_stage.id})
+                "|",
 
-            ticket.message_post(
+                ("last_stage_update", "<=", inactivity_cutoff),
 
-                body=_(
+                "&",
 
-                    "<strong>Ticket Auto-Closed:</strong> Automatically moved from Resolved to Closed stage "
+                ("last_stage_update", "=", False),
 
-                    "after %s %s following resolution and notification."
+                ("write_date", "<=", inactivity_cutoff),
 
-                ) % (delay, unit),
+            ])
 
-                subtype_xmlid="mail.mt_note",
-
+            _logger.info(
+                "Auto-close inactive cron (%s): Found %s inactive tickets after %s days.",
+                comp.name, len(stale_tickets), days,
             )
+
+            for ticket in stale_tickets:
+
+                try:
+                    with self.env.cr.savepoint():
+                        ticket.with_context(bypass_stage_guard=True).write({"stage_id": target_stage.id})
+
+                        ticket.message_post(
+
+                            body=_(
+
+                                "<strong>Ticket Auto-Closed (Inactivity Policy):</strong> Automatically moved to '%s' "
+
+                                "after %s days with no stage update."
+
+                            ) % (target_stage.name, days),
+
+                            subtype_xmlid="mail.mt_note",
+
+                        )
+                except Exception as err:
+                    _logger.error("Auto-close inactive failed for ticket %s (id %s): %s", ticket.number, ticket.id, err)
 
     def _get_batch_close_stage(self):
 
@@ -10909,7 +11512,11 @@ class HelpdeskTicket(models.Model):
 
             return True
 
-        closable = tickets.filtered(lambda t: t.stage_id.id != closed_stage.id and _is_closable(t))
+        closable = tickets.filtered(
+            lambda t: t.stage_id.id != closed_stage.id
+            and _is_closable(t)
+            and not t._is_locked_by_auto_escalation()
+        )
 
         skipped = tickets - closable
 
@@ -11271,7 +11878,13 @@ class HelpdeskTicket(models.Model):
 
     def action_reopen_ticket(self, reason=None):
 
-        """Allow Frontline, Backline, and Managers to reopen a closed/resolved/rejected ticket with a reason."""
+        """Allow Frontline, Backline, and Managers to reopen a Resolved, Rejected, Cancelled, or Closed ticket with a reason."""
+        for ticket in self:
+            ticket._check_escalation_action_allowed(_("reopen"))
+            if not ticket._is_reopenable_ticket():
+                raise UserError(_(
+                    "Ticket '%s' is in stage '%s'. Only Resolved, Rejected, Cancelled, or Closed tickets can be reopened."
+                ) % (ticket.number or ticket.name, ticket.stage_id.name or _("No Stage")))
 
         reopen_stage = self.env["helpdesk.ticket.stage"].search(
 
@@ -11304,6 +11917,16 @@ class HelpdeskTicket(models.Model):
                 "is_rejected": False,
 
                 "is_escalated": False,
+
+                "is_resolved": False,
+
+                "is_audit_approved": False,
+
+                "is_under_review": False,
+
+                "ola_status": "none",
+
+                "ola_deadline": False,
 
                 "escalation_level": 0,
 
@@ -11346,6 +11969,8 @@ class HelpdeskTicket(models.Model):
         """Open wizard to enter rejection reason."""
 
         self.ensure_one()
+
+        self._check_escalation_action_allowed(_("reject"))
 
         if self.env.user.id != 1 and self._is_new_stage(self.stage_id):
 
@@ -11405,6 +12030,8 @@ class HelpdeskTicket(models.Model):
 
         for ticket in self:
 
+            ticket._check_escalation_action_allowed(_("reject"))
+
             stage_name = (ticket.stage_id.name or "").lower() if ticket.stage_id else ""
 
             if ticket.closed or (ticket.stage_id and ticket.stage_id.closed) or any(term in stage_name for term in ("resolve", "resolved", "done", "close", "reject")):
@@ -11432,6 +12059,10 @@ class HelpdeskTicket(models.Model):
             vals = {
 
                 "is_rejected": True,
+
+                "is_audit_approved": False,
+
+                "is_under_review": False,
 
                 "rejection_reason": reason.strip(),
 
@@ -11590,6 +12221,8 @@ class HelpdeskTicket(models.Model):
         """Open Back-Line Review Wizard for tickets in Review stage."""
 
         self.ensure_one()
+
+        self._check_escalation_action_allowed(_("review or audit"))
 
         return {
 

@@ -112,6 +112,8 @@ class HelpdeskTicketController(http.Controller):
             "channel_id": request.env.ref(
                 "bunna_helpdesk.helpdesk_ticket_channel_web", False
             ).id,
+            "channel_type": "web_portal",
+            "contact_center_agent_id": False,
             "partner_id": partner.id,
             "partner_name": partner.name,
             "partner_email": partner.email,
@@ -155,7 +157,7 @@ class HelpdeskTicketController(http.Controller):
         vals["stage_id"] = team._get_applicable_stages()[:1].id
         return vals
 
-    @http.route("/submitted/ticket", type="http", auth="user", website=True, csrf=True)
+    @http.route("/submitted/ticket", type="http", auth="user", methods=["POST"], website=True, csrf=True)
     def submit_ticket(self, **kw):
         vals = self._prepare_submit_ticket_vals(**kw)
         new_ticket = request.env["helpdesk.ticket"].sudo().with_context(
@@ -174,7 +176,13 @@ class HelpdeskTicketController(http.Controller):
                             "res_id": new_ticket.id,
                         }
                     )
-        return werkzeug.utils.redirect(f"/my/ticket/{new_ticket.id}")
+        return request.render(
+            "bunna_helpdesk.ticket_submitted_success",
+            {
+                "ticket": new_ticket,
+                "is_internal": not request.env.user.share,
+            },
+        )
 
 
 from odoo.tools.translate import _

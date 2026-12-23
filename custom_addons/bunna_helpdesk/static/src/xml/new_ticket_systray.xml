@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="bunna_helpdesk.NewTicketSystray">
+        <div class="o_nav_entry d-flex align-items-center me-2">
+            <button
+                type="button"
+                class="btn btn-sm fw-semibold text-white d-inline-flex align-items-center gap-1"
+                style="background: linear-gradient(135deg, #541718 0%, #3a0d0e 100%); border: 1px solid #c17540; border-radius: 6px; padding: 4px 10px; font-size: 12px; white-space: nowrap;"
+                title="Create New Support Ticket"
+                t-on-click="onClickNewTicket"
+            >
+                <i class="fa fa-plus" title="New Ticket" />
+                <span>New Ticket</span>
+            </button>
+        </div>
+    </t>
+</templates>

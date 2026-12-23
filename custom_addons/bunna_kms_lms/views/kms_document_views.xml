@@ -57,6 +57,7 @@
                             <field name="category_id" readonly="state in ('approved', 'archived')"/>
                             <field name="originating_domain_ou_ids" invisible="1"/>
                             <field name="department_id" readonly="state in ('approved', 'archived')"/>
+                            <field name="chief_office_id" readonly="state in ('approved', 'archived')" options="{'no_create': True}"/>
                             <field name="operating_unit_id"
                                    domain="[('id', 'in', originating_domain_ou_ids)] if department_id else []"
                                    readonly="state in ('approved', 'archived')"/>
@@ -195,6 +196,7 @@
                 <field name="document_code"/>
                 <field name="extracted_text" string="Exact Phrase in Document"/>
                 <field name="department_id"/>
+                <field name="chief_office_id"/>
                 <field name="category_id"/>
                 <field name="tacit_source_channel"/>
                 <field name="tag_ids"/>
@@ -206,6 +208,7 @@
                 <separator/>
                 <group>
                     <filter string="Department" name="group_dept" context="{'group_by': 'department_id'}"/>
+                    <filter string="Chief Office" name="group_chief_office" context="{'group_by': 'chief_office_id'}"/>
                     <filter string="Category" name="group_cat" context="{'group_by': 'category_id'}"/>
                     <filter string="Document Type" name="group_doc_type" context="{'group_by': 'doc_type_id'}"/>
                     <filter string="Security Classification" name="group_class" context="{'group_by': 'classification_id'}"/>

@@ -10,8 +10,8 @@
                 <field name="expertise_domain_id"/>
                 <field name="job_id"/>
                 <field name="department_id"/>
-                <field name="skill_ids" widget="many2many_tags" optional="show"/>
-                <field name="competency_ids" widget="many2many_tags" optional="show"/>
+                <field name="skill_ids" widget="many2many_tags" optional="hide"/>
+                <field name="competency_ids" widget="many2many_tags" optional="hide"/>
                 <field name="years_in_banking"/>
                 <field name="willing_to_mentor"/>
                 <field name="endorsements_count"/>
@@ -57,7 +57,10 @@
                             <field name="skills_summary" readonly="not user_can_manage" placeholder="Summary of specialized know-how, system competencies, certifications, and banking experience..."/>
                         </page>
                         <page string="Knowledge Contributions &amp; Debriefs" name="contributions">
-                            <field name="knowledge_capture_ids" readonly="1">
+                            <div class="alert alert-info mb-2" role="alert">
+                                <strong>Auto-Tracked Activity:</strong> Automatically lists Knowledge Capture sessions, post-mortems, and debriefs where this expert participated as a contributor.
+                            </div>
+                            <field name="knowledge_capture_ids" readonly="1" invisible="not id">
                                 <list string="Captured Sessions">
                                     <field name="capture_code"/>
                                     <field name="name"/>
@@ -88,7 +91,7 @@
                 <field name="capture_code"/>
                 <field name="name"/>
                 <field name="capture_type_id"/>
-                <field name="contributor_ids" widget="many2many_tags"/>
+                <field name="contributor_ids" widget="many2many_tags" optional="hide"/>
                 <field name="department_id"/>
                 <field name="capture_date"/>
                 <field name="state" widget="badge"/>

@@ -42,11 +42,6 @@
         <xpath expr="//t[@t-set='force_show']" position="attributes">
             <attribute name="t-value">True</attribute>
         </xpath>
-        <xpath expr="//span[@t-out='title']" position="after">
-            <t t-call="bunna_helpdesk.portal_ticket_new_button">
-                <t t-set="_btn_classes" t-value="'btn-sm'" />
-            </t>
-        </xpath>
     </template>
     <template
         id="portal_my_home"
@@ -427,11 +422,9 @@
     <template id="portal_create_ticket" name="Create Ticket">
         <t t-call="portal.portal_layout">
             <style>
-                /* Import Modern Fonts */
-                @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap');
-
+                /* Use local/Odoo system font stack (no external Google Fonts CDN calls) */
                 .ea-portal-wrapper {
-                    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+                    font-family: 'Inter', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
                     padding: 16px 0;
                     background-color: #f8fafc;
                     min-height: auto;
@@ -864,136 +857,6 @@
                     </div>
                 </div>
             </div>
-
-            <script type="text/javascript">
-                document.addEventListener('DOMContentLoaded', function() {
-                    const uploadZone = document.getElementById('ea_upload_zone');
-                    const fileInput = document.getElementById('attachment');
-                    const fileList = document.getElementById('ea_file_list');
-                    const form = document.getElementById('portal_ticket_form');
-                    const submitBtn = document.getElementById('ea_submit_btn');
-
-                    // Click to select
-                    uploadZone.addEventListener('click', () => fileInput.click());
-
-                    // Drag &amp; drop highlights
-                    ['dragenter', 'dragover'].forEach(eventName => {
-                        uploadZone.addEventListener(eventName, (e) => {
-                            e.preventDefault();
-                            uploadZone.style.borderColor = '#c17540';
-                            uploadZone.style.backgroundColor = '#fdfaf7';
-                        }, false);
-                    });
-
-                    ['dragleave', 'drop'].forEach(eventName => {
-                        uploadZone.addEventListener(eventName, (e) => {
-                            e.preventDefault();
-                            uploadZone.style.borderColor = '#cbd5e1';
-                            uploadZone.style.backgroundColor = '#f8fafc';
-                        }, false);
-                    });
-
-                    // Handle drop
-                    uploadZone.addEventListener('drop', (e) => {
-                        const dt = e.dataTransfer;
-                        const files = dt.files;
-                        fileInput.files = files;
-                        updateFileList();
-                    });
-
-                    // Handle file selection change
-                    fileInput.addEventListener('change', updateFileList);
-
-                    function createSvgIcon(pathD, color) {
-                        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-                        svg.setAttribute('fill', 'none');
-                        svg.setAttribute('viewBox', '0 0 24 24');
-                        svg.setAttribute('stroke', 'currentColor');
-                        svg.setAttribute('width', '16');
-                        svg.setAttribute('height', '16');
-                        if (color) {
-                            svg.style.color = color;
-                        }
-                        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                        path.setAttribute('stroke-linecap', 'round');
-                        path.setAttribute('stroke-linejoin', 'round');
-                        path.setAttribute('stroke-width', '2');
-                        path.setAttribute('d', pathD);
-                        svg.appendChild(path);
-                        return svg;
-                    }
-
-                    function updateFileList() {
-                        fileList.replaceChildren();
-                        const files = fileInput.files;
-                        if (files.length === 0) return;
-
-                        Array.from(files).forEach((file, index) => {
-                            const sizeKB = (file.size / 1024).toFixed(1);
-                            const sizeStr = sizeKB > 1024 ? (sizeKB / 1024).toFixed(1) + ' MB' : sizeKB + ' KB';
-
-                            const item = document.createElement('div');
-                            item.className = 'ea-file-item';
-
-                            const nameWrap = document.createElement('div');
-                            nameWrap.className = 'ea-file-name';
-                            nameWrap.appendChild(
-                                createSvgIcon(
-                                    'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
-                                    '#64748b'
-                                )
-                            );
-
-                            const labelSpan = document.createElement('span');
-                            labelSpan.textContent = `${file.name} `;
-                            const sizeSpan = document.createElement('span');
-                            sizeSpan.style.color = '#94a3b8';
-                            sizeSpan.style.fontWeight = '400';
-                            sizeSpan.style.fontSize = '12px';
-                            sizeSpan.textContent = `(${sizeStr})`;
-                            labelSpan.appendChild(sizeSpan);
-                            nameWrap.appendChild(labelSpan);
-
-                            const removeBtn = document.createElement('button');
-                            removeBtn.type = 'button';
-                            removeBtn.className = 'ea-file-remove';
-                            removeBtn.setAttribute('data-index', String(index));
-                            removeBtn.appendChild(createSvgIcon('M6 18L18 6M6 6l12 12'));
-
-                            item.appendChild(nameWrap);
-                            item.appendChild(removeBtn);
-                            fileList.appendChild(item);
-                        });
-
-                        // Attach remove event listeners
-                        document.querySelectorAll('.ea-file-remove').forEach(btn => {
-                            btn.addEventListener('click', (e) => {
-                                e.stopPropagation();
-                                const idx = parseInt(btn.getAttribute('data-index'));
-                                removeFile(idx);
-                            });
-                        });
-                    }
-
-                    function removeFile(idx) {
-                        const dt = new DataTransfer();
-                        const files = fileInput.files;
-                        for (let i = 0; i &lt; files.length; i++) {
-                            if (i !== idx) {
-                                dt.items.add(files[i]);
-                            }
-                        }
-                        fileInput.files = dt.files;
-                        updateFileList();
-                    }
-
-                    // Disable button on submit
-                    form.addEventListener('submit', function() {
-                        submitBtn.disabled = true;
-                        submitBtn.querySelector('span').textContent = 'Submitting...';
-                    });
-                });
-            </script>
         </t>
     </template>
 
@@ -1104,6 +967,37 @@
                         <a t-att-href="web_base_url" class="btn text-white fw-semibold" style="background-color: #541718;">
                             <i class="fa fa-arrow-left me-1" title="Home"/> Back to Homepage
                         </a>
+                    </div>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="ticket_submitted_success" name="Ticket Submitted Successfully">
+        <t t-call="web.frontend_layout">
+            <t t-set="no_header" t-value="True" />
+            <t t-set="no_footer" t-value="True" />
+            <div class="container py-5" style="max-width: 600px;">
+                <div class="card shadow-sm border-0 rounded-3 overflow-hidden text-center">
+                    <div class="card-header text-white py-3 px-4" style="background: linear-gradient(135deg, #541718 0%, #3a0d0e 60%, #1d2b32 100%); border-bottom: 3px solid #198754;">
+                        <h4 class="mb-0 fw-bold text-white">Ticket Submitted Successfully!</h4>
+                    </div>
+                    <div class="card-body p-4">
+                        <div class="mb-3">
+                            <i class="fa fa-check-circle text-success" style="font-size: 48px;" title="Success" />
+                        </div>
+                        <p class="mb-2 fs-6">
+                            Ticket <strong t-out="ticket.number or ('#%s' % ticket.id)" /> has been submitted successfully.
+                        </p>
+                        <p t-if="ticket.name" class="text-muted small mb-4" t-out="ticket.name" />
+                        <div class="d-flex justify-content-center gap-2 flex-wrap">
+                            <a href="/new/ticket" class="btn btn-outline-secondary fw-semibold">
+                                <i class="fa fa-plus me-1" title="New Ticket" /> Submit Another Ticket
+                            </a>
+                            <a t-att-href="'/odoo' if is_internal else '/my'" class="btn text-white fw-semibold" style="background-color: #541718;">
+                                <i class="fa fa-arrow-left me-1" title="Back" /> <t t-out="'Back to Odoo' if is_internal else 'Back to Portal'" />
+                            </a>
+                        </div>
                     </div>
                 </div>
             </div>

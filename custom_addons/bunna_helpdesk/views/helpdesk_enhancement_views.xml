@@ -300,20 +300,7 @@
         <field name="path">helpdesk-rating-provider</field>
     </record>
 
-    <!-- Menus -->
-    <menuitem id="helpdesk_report_case_menu" name="Case Reports" parent="bunna_helpdesk.helpdesk_ticket_reporting_menu" sequence="30" />
-    <menuitem id="helpdesk_report_menu_resolution" name="Resolution KPIs" parent="helpdesk_report_case_menu" action="helpdesk_report_action_resolution" sequence="1" />
-    <menuitem id="helpdesk_report_menu_agent" name="Agent Performance" parent="helpdesk_report_case_menu" action="helpdesk_report_action_agent" sequence="2" />
-    <menuitem id="helpdesk_report_menu_top_cases" name="Top Case Handling" parent="helpdesk_report_case_menu" action="helpdesk_report_action_top_cases" sequence="3" />
-    <menuitem id="helpdesk_report_menu_provider" name="Case by Service Provider" parent="helpdesk_report_case_menu" action="helpdesk_report_action_provider" sequence="4" />
-    <menuitem id="helpdesk_report_menu_sub_provider" name="Case by Sub-service Provider" parent="helpdesk_report_case_menu" action="helpdesk_report_action_sub_provider" sequence="5" />
-    <menuitem id="helpdesk_report_menu_service" name="Case by Service" parent="helpdesk_report_case_menu" action="helpdesk_report_action_service" sequence="6" />
-    <menuitem id="helpdesk_report_menu_category" name="Classification by Case Category" parent="helpdesk_report_case_menu" action="helpdesk_report_action_category" sequence="7" />
-    <menuitem id="helpdesk_report_menu_channel" name="Case Handling by Channel" parent="helpdesk_report_case_menu" action="helpdesk_report_action_channel" sequence="8" />
-    <menuitem id="helpdesk_report_menu_resolution_time" name="Case Resolution Time by Agent" parent="helpdesk_report_case_menu" action="helpdesk_report_action_resolution_time" sequence="9" />
-    <menuitem id="helpdesk_rating_menu_service" name="Rating by Service" parent="bunna_helpdesk.helpdesk_ticket_reporting_menu" action="helpdesk_rating_action_service" sequence="1" />
-    <menuitem id="helpdesk_rating_menu_channel" name="Rating by Channel" parent="bunna_helpdesk.helpdesk_ticket_reporting_menu" action="helpdesk_rating_action_channel" sequence="2" />
-    <menuitem id="helpdesk_rating_menu_provider" name="Rating by Service Provider" parent="bunna_helpdesk.helpdesk_ticket_reporting_menu" action="helpdesk_rating_action_provider" sequence="3" />
+    <!-- Consolidated Reporting replaces separate Case & Rating Pivot submenus -->
 
     <!-- ═══════════ 6. Knowledge base hierarchy ═══════════ -->
     <record id="view_helpdesk_knowledge_article_tree_hierarchy" model="ir.ui.view">

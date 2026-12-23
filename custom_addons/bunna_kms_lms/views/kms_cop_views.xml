@@ -134,9 +134,9 @@
                             </group>
                         </page>
                         <page string="Practitioner Members" name="members">
-                            <group invisible="not user_can_manage">
-                                <field name="member_ids" widget="many2many_tags" options="{'no_create': True}" string="Manage Members" context="{'kms_employee_select': True}"/>
-                            </group>
+                            <div class="alert alert-info mb-2" role="alert">
+                                <strong>Practitioner Members:</strong> Read-only list of employees who have joined and participated in this Community of Practice.
+                            </div>
                             <field name="public_member_ids" readonly="1">
                                 <list string="Members">
                                     <field name="name"/>

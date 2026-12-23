@@ -423,7 +423,7 @@
         <record id="helpdesk_employee_public_authorized_coach_rule" model="ir.rule">
             <field name="name">Helpdesk: Read Authorized Coach Sub-Service Providers (Public)</field>
             <field name="model_id" ref="hr.model_hr_employee_public" />
-            <field name="domain_force">[('id', 'in', list(user.env['hr.employee'].sudo()._get_cached_all_authorized_coach_ids()))]</field>
+            <field name="domain_force">[('id', 'in', list(user.env['hr.employee'].sudo()._get_cached_all_authorized_coach_ids()) + list(user.env['hr.employee'].sudo()._get_cached_assigned_ssp_employee_ids()))]</field>
             <field name="perm_read" eval="1" />
             <field name="perm_write" eval="0" />
             <field name="perm_create" eval="0" />

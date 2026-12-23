@@ -1,0 +1,1124 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<templates>
+    <t t-inherit="web.ControlPanel" t-inherit-mode="extension">
+        <xpath expr="//t[@t-slot='control-panel-navigation-additional']" position="before">
+            <nav t-if="bunnaReportSection" class="o_cp_switch_buttons bur-cp-switch-buttons d-print-none d-inline-flex btn-group" aria-label="View switcher">
+                <button
+                    type="button"
+                    class="btn btn-secondary o_switch_view o_report"
+                    t-on-click="openBunnaSummaryReport"
+                    data-tooltip="Summary Report View"
+                    aria-label="Summary Report View"
+                >
+                    <i class="oi-fw fa fa-file-text-o" />
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-secondary o_switch_view o_list active"
+                    data-tooltip="List View"
+                    aria-label="List View"
+                >
+                    <i class="oi-fw oi oi-view-list" />
+                </button>
+            </nav>
+        </xpath>
+    </t>
+
+    <t t-name="bunna_helpdesk.HelpdeskUnifiedReport">
+        <div class="o_bunna_unified_report container-fluid p-0">
+            <!-- ── Sticky Banner & Filter Bar ──────────────────────────────── -->
+            <div class="bur-sticky-header">
+                <div class="bur-header-banner d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <div class="d-flex align-items-center gap-3">
+                        <img
+                            src="/bunna_helpdesk/static/src/img/bunna_logo.png"
+                            alt="Bunna Bank"
+                            class="bur-logo-img"
+                        />
+                        <div>
+                            <div class="bur-title" t-esc="sectionHeaderMeta.title" />
+                            <div class="bur-subtitle" t-esc="sectionHeaderMeta.subtitle" />
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap bur-no-print">
+                        <span t-if="state.lastUpdated" class="bur-updated-chip">
+                            <i class="fa fa-clock-o me-1" />
+                            <t t-esc="state.lastUpdated" />
+                        </span>
+                        <button
+                            t-attf-class="btn bur-btn-outline #{ state.showCharts ? 'active' : '' }"
+                            t-on-click="() => { state.showCharts = !state.showCharts; }"
+                            title="Toggle Chart view"
+                        >
+                            <i class="fa fa-bar-chart me-1" /> Charts
+                        </button>
+                        <button class="btn bur-btn-outline" t-on-click="() => this.loadReport()" title="Refresh report">
+                            <i t-attf-class="fa fa-refresh #{ state.loading ? 'fa-spin' : '' } me-1" /> Refresh
+                        </button>
+                        <button class="btn bur-btn-outline" t-on-click="() => this.printReport()" title="Print / Save PDF">
+                            <i class="fa fa-print me-1" /> Print
+                        </button>
+                        <button class="btn bur-btn-action" t-on-click="() => this.exportExcel()" title="Export to Excel">
+                            <i class="fa fa-file-excel-o me-1" /> Export Excel
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Unified Filter Toolbar -->
+                <div class="bur-toolbar bur-no-print">
+                    <div class="bur-filter-group">
+                        <label class="bur-select-box">
+                            <span><i class="fa fa-calendar me-1" /> Period</span>
+                            <select t-att-value="state.period" t-on-change="(ev) => this.onPeriodChange(ev)">
+                                <option value="all">All Time</option>
+                                <option value="today">Today</option>
+                                <option value="week">This Week</option>
+                                <option value="month">This Month</option>
+                                <option value="quarter">Quarter</option>
+                                <option value="year">Year</option>
+                                <option value="custom">Custom Range</option>
+                            </select>
+                        </label>
+
+                        <label class="bur-date-box">
+                            <span>Date From</span>
+                            <input type="date" t-att-value="state.dateFrom" t-on-change="(ev) => this.onDateInputChange('dateFrom', ev)" />
+                        </label>
+                        <label class="bur-date-box">
+                            <span>Date To</span>
+                            <input type="date" t-att-value="state.dateTo" t-on-change="(ev) => this.onDateInputChange('dateTo', ev)" />
+                        </label>
+                    </div>
+
+                    <div class="bur-filter-group">
+                        <label class="bur-select-box">
+                            <span>Filter By</span>
+                            <select t-att-value="state.scopeBy" t-on-change="(ev) => this.onScopeByChange(ev)">
+                                <option value="all">All (Bank / My Scope)</option>
+                                <option value="service_provider">By Service Provider</option>
+                                <option value="sub_service_provider">By Sub-service Provider</option>
+                                <option value="team">By Team</option>
+                                <option value="service">By Service</option>
+                                <option value="channel">By Channel</option>
+                                <option value="case_type">By Case Category</option>
+                                <option value="agent">By Agent</option>
+                            </select>
+                        </label>
+
+                        <label t-if="state.scopeBy !== 'all'" class="bur-select-box bur-select-value">
+                            <span t-esc="scopeLabelText" />
+                            <select t-att-value="state.scopeValue" t-on-change="(ev) => this.onScopeValueChange(ev)">
+                                <option value="">-- Select All --</option>
+                                <t t-foreach="activeScopeOptions" t-as="opt" t-key="opt.id">
+                                    <option t-att-value="opt.id" t-esc="opt.name" />
+                                </t>
+                            </select>
+                        </label>
+
+                        <button class="btn btn-sm btn-outline-secondary" t-on-click="() => this.resetFilters()" title="Reset filters">
+                            <i class="fa fa-undo me-1" /> Reset
+                        </button>
+
+                        <nav class="o_cp_switch_buttons bur-cp-switch-buttons d-print-none d-inline-flex btn-group ms-1" aria-label="View switcher">
+                            <button
+                                type="button"
+                                class="btn btn-secondary o_switch_view o_report active"
+                                title="Summary Report View"
+                                aria-label="Report View"
+                            >
+                                <i class="oi-fw fa fa-file-text-o" />
+                            </button>
+                            <button
+                                type="button"
+                                class="btn btn-secondary o_switch_view o_list"
+                                t-on-click="() => this.openSectionListView()"
+                                title="List View"
+                                aria-label="List View"
+                            >
+                                <i class="oi-fw oi oi-view-list" />
+                            </button>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ── Main Report Body ────────────────────────────────────────── -->
+            <div class="bur-content container-fluid px-3 pb-4" t-att-class="{'bur-loading': state.loading}">
+                <!-- ═══════════════════════════════════════════════════════════
+                     SECTION 1: TICKETS — RESOLUTION RATIO & BREAKDOWNS
+                     ═══════════════════════════════════════════════════════════ -->
+                <section t-if="showSection('tickets')" id="bur-sec-tickets" class="bur-section mb-4">
+
+                    <!-- 1. Resolution Ratio Overview -->
+                    <div class="bur-card mb-3">
+                                <div class="bur-card-header d-flex align-items-center justify-content-between">
+                                    <div>
+                                        <h5 class="mb-0">Resolution Ratio Overview</h5>
+                                        <small class="text-muted">Dashboard report format — 1st Resolution, 2nd Resolution &amp; Pending</small>
+                                    </div>
+                                    <span t-if="state.data.resolution_ratio.void_count > 0" class="badge bg-secondary">
+                                        Excluded Cancelled/Rejected: <t t-esc="state.data.resolution_ratio.void_count" />
+                                    </span>
+                                </div>
+                                <div class="bur-card-body">
+                                    <div class="row g-3 align-items-center">
+                                        <div class="col-12 col-md-8">
+                                            <div class="bur-ratio-tree">
+                                                <div class="bur-tree-top">
+                                                    <div
+                                                        class="bur-tree-node bur-node-total bur-clickable"
+                                                        t-on-click="() => this.openTicketIds(state.data.resolution_ratio.total_ticket_ids, 'Total Cases')"
+                                                    >
+                                                        <div class="bur-node-label">Total case</div>
+                                                        <div class="bur-node-value" t-esc="state.data.resolution_ratio.total_cases" />
+                                                    </div>
+                                                </div>
+
+                                                <div class="bur-tree-connectors" aria-hidden="true">
+                                                    <svg viewBox="0 0 600 58" preserveAspectRatio="none" class="bur-tree-svg">
+                                                        <line x1="300" y1="0" x2="300" y2="24" stroke="#1D2B32" stroke-width="2.2" />
+                                                        <line x1="100" y1="24" x2="500" y2="24" stroke="#1D2B32" stroke-width="2.2" />
+                                                        <line x1="100" y1="24" x2="100" y2="52" stroke="#1D2B32" stroke-width="2.2" />
+                                                        <polyline points="93,43 100,53 107,43" fill="none" stroke="#1D2B32" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                                                        <line x1="300" y1="24" x2="300" y2="52" stroke="#1D2B32" stroke-width="2.2" />
+                                                        <polyline points="293,43 300,53 307,43" fill="none" stroke="#1D2B32" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                                                        <line x1="500" y1="24" x2="500" y2="52" stroke="#1D2B32" stroke-width="2.2" />
+                                                        <polyline points="493,43 500,53 507,43" fill="none" stroke="#1D2B32" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                                                    </svg>
+                                                </div>
+
+                                                <div class="bur-tree-branches">
+                                                    <div
+                                                        class="bur-tree-node bur-node-first bur-clickable"
+                                                        t-on-click="() => this.openTicketIds(state.data.resolution_ratio.first.ticket_ids, '1st Resolution Tickets')"
+                                                    >
+                                                        <div class="bur-node-label">1st resolution</div>
+                                                        <div class="bur-node-value"><t t-esc="state.data.resolution_ratio.first.pct" />%</div>
+                                                        <div class="bur-node-sub"><t t-esc="state.data.resolution_ratio.first.count" /> cases</div>
+                                                    </div>
+                                                    <div
+                                                        class="bur-tree-node bur-node-second bur-clickable"
+                                                        t-on-click="() => this.openTicketIds(state.data.resolution_ratio.second.ticket_ids, '2nd Resolution Tickets')"
+                                                    >
+                                                        <div class="bur-node-label">2<sup>nd</sup> resolution</div>
+                                                        <div class="bur-node-value"><t t-esc="state.data.resolution_ratio.second.pct" />%</div>
+                                                        <div class="bur-node-sub"><t t-esc="state.data.resolution_ratio.second.count" /> cases</div>
+                                                    </div>
+                                                    <div
+                                                        class="bur-tree-node bur-node-pending bur-clickable"
+                                                        t-on-click="() => this.openTicketIds(state.data.resolution_ratio.pending.ticket_ids, 'Pending Tickets')"
+                                                    >
+                                                        <div class="bur-node-label">Pending</div>
+                                                        <div class="bur-node-value"><t t-esc="state.data.resolution_ratio.pending.pct" />%</div>
+                                                        <div class="bur-node-sub">
+                                                            <t t-esc="state.data.resolution_ratio.pending.count" /> cases
+                                                            <span class="d-block text-muted" style="font-size: 0.68rem;">
+                                                                (In Prog: <t t-esc="state.data.resolution_ratio.pending.in_progress + state.data.resolution_ratio.pending.other" /> | Esc: <t t-esc="state.data.resolution_ratio.pending.escalated" />)
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="col-12 col-md-4">
+                                            <div class="bur-chart-box bur-chart-sm">
+                                                <canvas t-ref="ratioChartCanvas" />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                    <!-- 2. Top 4 case handling -->
+                    <div class="bur-card mb-3">
+                                <div class="bur-card-header">
+                                    <h5 class="mb-1">Top 4 case handling</h5>
+                                    <p class="text-muted small mb-0">
+                                        Lists the top 4 cases by volume. It shows the count for each stage (escalated, in progress, resolved, closed) and the total.
+                                    </p>
+                                </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                            <thead>
+                                                <tr>
+                                                    <th>Case type</th>
+                                                    <th class="text-center">Escalated</th>
+                                                    <th class="text-center">In progress</th>
+                                                    <th class="text-center">Resolved</th>
+                                                    <th class="text-center">Closed</th>
+                                                    <th class="text-center">Total</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <t t-if="!state.data.top_4_cases.rows.length">
+                                                    <tr>
+                                                        <td colspan="6" class="text-center text-muted py-4">
+                                                            No cases recorded in the selected date range and filter.
+                                                        </td>
+                                                    </tr>
+                                                </t>
+                                                <t t-foreach="state.data.top_4_cases.rows" t-as="row" t-key="row.name">
+                                                    <tr>
+                                                        <td class="fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)">
+                                                            <t t-esc="row.name" />
+                                                        </td>
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_escalated, row.name + ' — Escalated')">
+                                                            <t t-esc="row.escalated" />
+                                                        </td>
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_in_progress, row.name + ' — In progress')">
+                                                            <t t-esc="row.in_progress" />
+                                                        </td>
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_resolved, row.name + ' — Resolved')">
+                                                            <t t-esc="row.resolved" />
+                                                        </td>
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_closed, row.name + ' — Closed')">
+                                                            <t t-esc="row.closed" />
+                                                        </td>
+                                                        <td class="text-center fw-bold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)">
+                                                            <t t-esc="row.total" />
+                                                        </td>
+                                                    </tr>
+                                                </t>
+                                            </tbody>
+                                            <tfoot>
+                                                <tr class="bur-total-row">
+                                                    <td class="fw-bold">Total</td>
+                                                    <td class="text-center fw-bold" t-esc="state.data.top_4_cases.totals.escalated" />
+                                                    <td class="text-center fw-bold" t-esc="state.data.top_4_cases.totals.in_progress" />
+                                                    <td class="text-center fw-bold" t-esc="state.data.top_4_cases.totals.resolved" />
+                                                    <td class="text-center fw-bold" t-esc="state.data.top_4_cases.totals.closed" />
+                                                    <td class="text-center fw-bold" t-esc="state.data.top_4_cases.totals.total" />
+                                                </tr>
+                                            </tfoot>
+                                        </table>
+                                </div>
+                            </div>
+
+                    <!-- Optional Chart Panel -->
+                    <div t-if="state.showCharts" class="bur-card mb-3">
+                        <div class="bur-card-header"><h6 class="mb-0"><i class="fa fa-bar-chart me-1" /> Tickets Stage Breakdown Chart</h6></div>
+                        <div class="bur-card-body">
+                            <div class="bur-chart-box"><canvas t-ref="ticketsPivotChartCanvas" /></div>
+                        </div>
+                    </div>
+
+                    <!-- 3. Case by service provider -->
+                    <div class="bur-card mb-3">
+                                <div class="bur-card-header">
+                                    <h5 class="mb-1">Case by service provider</h5>
+                                    <p class="text-muted small mb-0">
+                                        Lists cases by service provider, with a breakdown by service. It shows escalated, in progress, resolved, closed and total.
+                                    </p>
+                                </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Service provider</th>
+                                                <th class="text-center">Escalated</th>
+                                                <th class="text-center">In progress</th>
+                                                <th class="text-center">Resolved</th>
+                                                <th class="text-center">Closed</th>
+                                                <th class="text-center">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.tickets.by_service_provider.length">
+                                                <td colspan="6" class="text-center text-muted py-4">No cases recorded in the selected date range and filter.</td>
+                                            </tr>
+                                            <t t-foreach="state.data.tickets.by_service_provider" t-as="row" t-key="row.id">
+                                                <tr>
+                                                    <td class="fw-semibold">
+                                                        <div class="d-flex align-items-center gap-1">
+                                                            <button
+                                                                t-if="row.children and row.children.length"
+                                                                type="button"
+                                                                class="btn btn-sm p-0 px-1 bur-expand-btn"
+                                                                t-on-click="() => this.toggleExpand('expandedSp', row.id)"
+                                                                title="Toggle breakdown by service"
+                                                            >
+                                                                <i t-attf-class="fa #{ isExpanded('expandedSp', row.id) ? 'fa-minus-square-o' : 'fa-plus-square-o' }" />
+                                                            </button>
+                                                            <span class="bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.name" />
+                                                        </div>
+                                                    </td>
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_escalated, row.name + ' — Escalated')" t-esc="row.escalated" />
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_in_progress, row.name + ' — In progress')" t-esc="row.in_progress" />
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_resolved, row.name + ' — Resolved')" t-esc="row.resolved" />
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_closed, row.name + ' — Closed')" t-esc="row.closed" />
+                                                    <td class="text-center fw-bold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.total" />
+                                                </tr>
+                                                <t t-if="isExpanded('expandedSp', row.id) and row.children">
+                                                    <tr t-foreach="row.children" t-as="ch" t-key="ch.id" class="bur-child-row">
+                                                        <td class="ps-4 text-muted bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_all, row.name + ' / ' + ch.name)">
+                                                            <i class="fa fa-level-up fa-rotate-90 me-1" />
+                                                            <t t-esc="ch.name" />
+                                                        </td>
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_escalated, ch.name + ' — Escalated')" t-esc="ch.escalated" />
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_in_progress, ch.name + ' — In progress')" t-esc="ch.in_progress" />
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_resolved, ch.name + ' — Resolved')" t-esc="ch.resolved" />
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_closed, ch.name + ' — Closed')" t-esc="ch.closed" />
+                                                        <td class="text-center fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_all, row.name + ' / ' + ch.name)" t-esc="ch.total" />
+                                                    </tr>
+                                                </t>
+                                            </t>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bur-total-row">
+                                                <td class="fw-bold">Total</td>
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service_provider', 'escalated')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service_provider', 'in_progress')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service_provider', 'resolved')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service_provider', 'closed')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service_provider', 'total')" />
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                    <!-- 4. Case by sub service provider -->
+                    <div class="bur-card mb-3">
+                                <div class="bur-card-header">
+                                    <h5 class="mb-1">Case by sub service provider</h5>
+                                    <p class="text-muted small mb-0">
+                                        Lists cases by sub service provider, with a breakdown by service. It shows escalated, in progress, resolved, closed and total.
+                                    </p>
+                                </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Sub service provider</th>
+                                                <th class="text-center">Escalated</th>
+                                                <th class="text-center">In progress</th>
+                                                <th class="text-center">Resolved</th>
+                                                <th class="text-center">Closed</th>
+                                                <th class="text-center">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.tickets.by_sub_service_provider.length">
+                                                <td colspan="6" class="text-center text-muted py-4">No cases recorded in the selected date range and filter.</td>
+                                            </tr>
+                                            <t t-foreach="state.data.tickets.by_sub_service_provider" t-as="row" t-key="row.id">
+                                                <tr>
+                                                    <td class="fw-semibold">
+                                                        <div class="d-flex align-items-center gap-1">
+                                                            <button
+                                                                t-if="row.children and row.children.length"
+                                                                type="button"
+                                                                class="btn btn-sm p-0 px-1 bur-expand-btn"
+                                                                t-on-click="() => this.toggleExpand('expandedSsp', row.id)"
+                                                                title="Toggle breakdown by service"
+                                                            >
+                                                                <i t-attf-class="fa #{ isExpanded('expandedSsp', row.id) ? 'fa-minus-square-o' : 'fa-plus-square-o' }" />
+                                                            </button>
+                                                            <span class="bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.name" />
+                                                        </div>
+                                                    </td>
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_escalated, row.name + ' — Escalated')" t-esc="row.escalated" />
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_in_progress, row.name + ' — In progress')" t-esc="row.in_progress" />
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_resolved, row.name + ' — Resolved')" t-esc="row.resolved" />
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_closed, row.name + ' — Closed')" t-esc="row.closed" />
+                                                    <td class="text-center fw-bold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.total" />
+                                                </tr>
+                                                <t t-if="isExpanded('expandedSsp', row.id) and row.children">
+                                                    <tr t-foreach="row.children" t-as="ch" t-key="ch.id" class="bur-child-row">
+                                                        <td class="ps-4 text-muted bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_all, row.name + ' / ' + ch.name)">
+                                                            <i class="fa fa-level-up fa-rotate-90 me-1" />
+                                                            <t t-esc="ch.name" />
+                                                        </td>
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_escalated, ch.name + ' — Escalated')" t-esc="ch.escalated" />
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_in_progress, ch.name + ' — In progress')" t-esc="ch.in_progress" />
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_resolved, ch.name + ' — Resolved')" t-esc="ch.resolved" />
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_closed, ch.name + ' — Closed')" t-esc="ch.closed" />
+                                                        <td class="text-center fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_all, row.name + ' / ' + ch.name)" t-esc="ch.total" />
+                                                    </tr>
+                                                </t>
+                                            </t>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bur-total-row">
+                                                <td class="fw-bold">Total</td>
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('sub_service_provider', 'escalated')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('sub_service_provider', 'in_progress')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('sub_service_provider', 'resolved')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('sub_service_provider', 'closed')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('sub_service_provider', 'total')" />
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                    <!-- 5. Case by service -->
+                    <div class="bur-card mb-3">
+                                <div class="bur-card-header">
+                                    <h5 class="mb-1">Case by service</h5>
+                                    <p class="text-muted small mb-0">
+                                        Lists cases by service, with a breakdown by sub service. It shows escalated, in progress, resolved, closed and total.
+                                    </p>
+                                </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Service</th>
+                                                <th class="text-center">Escalated</th>
+                                                <th class="text-center">In progress</th>
+                                                <th class="text-center">Resolved</th>
+                                                <th class="text-center">Closed</th>
+                                                <th class="text-center">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.tickets.by_service.length">
+                                                <td colspan="6" class="text-center text-muted py-4">No cases recorded in the selected date range and filter.</td>
+                                            </tr>
+                                            <t t-foreach="state.data.tickets.by_service" t-as="row" t-key="row.id">
+                                                <tr>
+                                                    <td class="fw-semibold">
+                                                        <div class="d-flex align-items-center gap-1">
+                                                            <button
+                                                                t-if="row.children and row.children.length"
+                                                                type="button"
+                                                                class="btn btn-sm p-0 px-1 bur-expand-btn"
+                                                                t-on-click="() => this.toggleExpand('expandedSrv', row.id)"
+                                                                title="Toggle breakdown by sub service"
+                                                            >
+                                                                <i t-attf-class="fa #{ isExpanded('expandedSrv', row.id) ? 'fa-minus-square-o' : 'fa-plus-square-o' }" />
+                                                            </button>
+                                                            <span class="bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.name" />
+                                                        </div>
+                                                    </td>
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_escalated, row.name + ' — Escalated')" t-esc="row.escalated" />
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_in_progress, row.name + ' — In progress')" t-esc="row.in_progress" />
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_resolved, row.name + ' — Resolved')" t-esc="row.resolved" />
+                                                    <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_closed, row.name + ' — Closed')" t-esc="row.closed" />
+                                                    <td class="text-center fw-bold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.total" />
+                                                </tr>
+                                                <t t-if="isExpanded('expandedSrv', row.id) and row.children">
+                                                    <tr t-foreach="row.children" t-as="ch" t-key="ch.id" class="bur-child-row">
+                                                        <td class="ps-4 text-muted bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_all, row.name + ' / ' + ch.name)">
+                                                            <i class="fa fa-level-up fa-rotate-90 me-1" />
+                                                            <t t-esc="ch.name" />
+                                                        </td>
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_escalated, ch.name + ' — Escalated')" t-esc="ch.escalated" />
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_in_progress, ch.name + ' — In progress')" t-esc="ch.in_progress" />
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_resolved, ch.name + ' — Resolved')" t-esc="ch.resolved" />
+                                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_closed, ch.name + ' — Closed')" t-esc="ch.closed" />
+                                                        <td class="text-center fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(ch.ids_all, row.name + ' / ' + ch.name)" t-esc="ch.total" />
+                                                    </tr>
+                                                </t>
+                                            </t>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bur-total-row">
+                                                <td class="fw-bold">Total</td>
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service', 'escalated')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service', 'in_progress')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service', 'resolved')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service', 'closed')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('service', 'total')" />
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                    <!-- 6. Case handling by channel -->
+                    <div class="bur-card mb-3">
+                                <div class="bur-card-header">
+                                    <h5 class="mb-1">Case handling by channel</h5>
+                                    <p class="text-muted small mb-0">
+                                        Shows each channel (phone, email, chat and so on) split by stage (escalated, in progress, resolved, closed) with the total.
+                                    </p>
+                                </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Channel</th>
+                                                <th class="text-center">Escalated</th>
+                                                <th class="text-center">In progress</th>
+                                                <th class="text-center">Resolved</th>
+                                                <th class="text-center">Closed</th>
+                                                <th class="text-center">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.tickets.by_channel.length">
+                                                <td colspan="6" class="text-center text-muted py-4">No cases recorded in the selected date range and filter.</td>
+                                            </tr>
+                                            <tr t-foreach="state.data.tickets.by_channel" t-as="row" t-key="row.id">
+                                                <td class="fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.name" />
+                                                <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_escalated, row.name + ' — Escalated')" t-esc="row.escalated" />
+                                                <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_in_progress, row.name + ' — In progress')" t-esc="row.in_progress" />
+                                                <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_resolved, row.name + ' — Resolved')" t-esc="row.resolved" />
+                                                <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_closed, row.name + ' — Closed')" t-esc="row.closed" />
+                                                <td class="text-center fw-bold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.total" />
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bur-total-row">
+                                                <td class="fw-bold">Total</td>
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('channel', 'escalated')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('channel', 'in_progress')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('channel', 'resolved')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('channel', 'closed')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('channel', 'total')" />
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                    <!-- 7. Classification by case category -->
+                    <div class="bur-card mb-3">
+                                <div class="bur-card-header">
+                                    <h5 class="mb-1">Classification by case category</h5>
+                                    <p class="text-muted small mb-0">
+                                        Shows each case category split by stage (escalated, in progress, resolved, closed) with the total.
+                                    </p>
+                                </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Classification</th>
+                                                <th class="text-center">Escalated</th>
+                                                <th class="text-center">In progress</th>
+                                                <th class="text-center">Resolved</th>
+                                                <th class="text-center">Closed</th>
+                                                <th class="text-center">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.tickets.by_case_type.length">
+                                                <td colspan="6" class="text-center text-muted py-4">No cases recorded in the selected date range and filter.</td>
+                                            </tr>
+                                            <tr t-foreach="state.data.tickets.by_case_type" t-as="row" t-key="row.id">
+                                                <td class="fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.name" />
+                                                <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_escalated, row.name + ' — Escalated')" t-esc="row.escalated" />
+                                                <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_in_progress, row.name + ' — In progress')" t-esc="row.in_progress" />
+                                                <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_resolved, row.name + ' — Resolved')" t-esc="row.resolved" />
+                                                <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_closed, row.name + ' — Closed')" t-esc="row.closed" />
+                                                <td class="text-center fw-bold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.total" />
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bur-total-row">
+                                                <td class="fw-bold">Total</td>
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('case_type', 'escalated')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('case_type', 'in_progress')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('case_type', 'resolved')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('case_type', 'closed')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotal('case_type', 'total')" />
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                    <!-- 8. Case resolution time by agent -->
+                    <div class="bur-card mb-3">
+                                <div class="bur-card-header">
+                                    <h5 class="mb-1">Case resolution time by agent</h5>
+                                    <p class="text-muted small mb-0">
+                                        Shows each agent, split by resolution time: the total time taken on the agent's resolved cases, and the average time taken per resolved case.
+                                    </p>
+                                </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Agent</th>
+                                                <th class="text-center">Total Taken Time</th>
+                                                <th class="text-center">Average Taken Time</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.tickets.by_agent.length">
+                                                <td colspan="3" class="text-center text-muted py-4">No agent resolution times recorded in the selected date range and filter.</td>
+                                            </tr>
+                                            <tr t-foreach="state.data.tickets.by_agent" t-as="row" t-key="row.id">
+                                                <td class="fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name)" t-esc="row.name" />
+                                                <td class="text-center" t-esc="row.total_taken_label || '0h 00m'" />
+                                                <td class="text-center" t-esc="row.avg_taken_label || '0h 00m'" />
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bur-total-row">
+                                                <td class="fw-bold">Total</td>
+                                                <td class="text-center fw-bold" t-esc="pivotTotalText('agent', 'total_taken_label')" />
+                                                <td class="text-center fw-bold" t-esc="pivotTotalText('agent', 'avg_taken_label')" />
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                    <!-- 9. Agent performance (exact template table) -->
+                    <div class="bur-card mb-3">
+                        <div class="bur-card-header">
+                            <h5 class="mb-1">Agent performance</h5>
+                            <p class="text-muted small mb-0">
+                                Lists every agent handling cases. For each agent it shows the channel, total cases, escalated cases, reopened cases and resolved cases.
+                            </p>
+                        </div>
+                        <div class="bur-card-body bur-table-scroll p-0">
+                            <table class="table table-bordered bur-top4-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Agent</th>
+                                        <th>Channel</th>
+                                        <th class="text-center">Escalated</th>
+                                        <th class="text-center">In progress</th>
+                                        <th class="text-center">Resolved</th>
+                                        <th class="text-center">Closed</th>
+                                        <th class="text-center">Reopened</th>
+                                        <th class="text-center">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-if="!state.data.tickets.by_agent_channel.length">
+                                        <td colspan="8" class="text-center text-muted py-4">No agent cases recorded in the selected date range and filter.</td>
+                                    </tr>
+                                    <tr t-foreach="state.data.tickets.by_agent_channel" t-as="row" t-key="row.id">
+                                        <td class="fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name + ' (' + row.channel_name + ')')" t-esc="row.name" />
+                                        <td t-esc="row.channel_name" />
+                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_escalated, row.name + ' — Escalated')" t-esc="row.escalated" />
+                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_in_progress, row.name + ' — In progress')" t-esc="row.in_progress" />
+                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_resolved, row.name + ' — Resolved')" t-esc="row.resolved" />
+                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_closed, row.name + ' — Closed')" t-esc="row.closed" />
+                                        <td class="text-center bur-clickable" t-on-click="() => this.openTicketIds(row.ids_reopened, row.name + ' — Reopened')" t-esc="row.reopened" />
+                                        <td class="text-center fw-bold bur-clickable" t-on-click="() => this.openTicketIds(row.ids_all, row.name + ' (' + row.channel_name + ')')" t-esc="row.total" />
+                                    </tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr class="bur-total-row">
+                                        <td class="fw-bold">Total</td>
+                                        <td></td>
+                                        <td class="text-center fw-bold" t-esc="pivotTotal('agent_channel', 'escalated')" />
+                                        <td class="text-center fw-bold" t-esc="pivotTotal('agent_channel', 'in_progress')" />
+                                        <td class="text-center fw-bold" t-esc="pivotTotal('agent_channel', 'resolved')" />
+                                        <td class="text-center fw-bold" t-esc="pivotTotal('agent_channel', 'closed')" />
+                                        <td class="text-center fw-bold" t-esc="pivotTotal('agent_channel', 'reopened')" />
+                                        <td class="text-center fw-bold" t-esc="pivotTotal('agent_channel', 'total')" />
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ═══════════════════════════════════════════════════════════
+                     SECTION 2: SLA ANALYSIS
+                     ═══════════════════════════════════════════════════════════ -->
+                <section t-if="showSection('sla')" id="bur-sec-sla" class="bur-section mb-4">
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-6 col-md">
+                            <div class="bur-kpi-card">
+                                <div class="bur-kpi-lbl">SLA Evaluations</div>
+                                <div class="bur-kpi-val" t-esc="state.data.sla.kpi.total" />
+                            </div>
+                        </div>
+                        <div class="col-6 col-md">
+                            <div class="bur-kpi-card bur-kpi-success">
+                                <div class="bur-kpi-lbl">SLA Reached</div>
+                                <div class="bur-kpi-val"><t t-esc="state.data.sla.kpi.reached" /> <small>(<t t-esc="state.data.sla.kpi.reached_pct" />%)</small></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md">
+                            <div class="bur-kpi-card bur-kpi-info">
+                                <div class="bur-kpi-lbl">SLA In Progress</div>
+                                <div class="bur-kpi-val"><t t-esc="state.data.sla.kpi.in_progress" /> <small>(<t t-esc="state.data.sla.kpi.in_progress_pct" />%)</small></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md">
+                            <div class="bur-kpi-card bur-kpi-danger">
+                                <div class="bur-kpi-lbl">SLA Failed / Breached</div>
+                                <div class="bur-kpi-val"><t t-esc="state.data.sla.kpi.failed" /> <small>(<t t-esc="state.data.sla.kpi.failed_pct" />%)</small></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md">
+                            <div class="bur-kpi-card bur-kpi-maroon">
+                                <div class="bur-kpi-lbl">Compliance / OLA Breaches</div>
+                                <div class="bur-kpi-val"><t t-esc="state.data.sla.kpi.compliance_rate" />% <small class="text-danger">(OLA: <t t-esc="state.data.sla.kpi.ola_breached" />)</small></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SLA Summary Breakdown Tables (Vertical Stack) -->
+                    <div class="bur-card mb-3">
+                        <div class="bur-card-header">
+                            <h5 class="mb-0">SLA Performance by Policy</h5>
+                        </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>SLA Policy</th>
+                                                <th class="text-center">Reached</th>
+                                                <th class="text-center">In Progress</th>
+                                                <th class="text-center">Failed</th>
+                                                <th class="text-center">Total</th>
+                                                <th class="text-center">Compliance %</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.sla.by_policy.length">
+                                                <td colspan="6" class="text-center text-muted py-4">No SLA records in the selected date range and filter.</td>
+                                            </tr>
+                                            <tr t-foreach="state.data.sla.by_policy" t-as="srow" t-key="srow.id">
+                                                <td class="fw-semibold" t-esc="srow.name" />
+                                                <td class="text-center text-success fw-semibold" t-esc="srow.reached" />
+                                                <td class="text-center text-info" t-esc="srow.in_progress" />
+                                                <td class="text-center text-danger fw-semibold" t-esc="srow.failed" />
+                                                <td class="text-center fw-bold" t-esc="srow.total" />
+                                                <td class="text-center fw-bold"><t t-esc="srow.compliance_pct" />%</td>
+                                            </tr>
+                                        </tbody>
+                                    <tfoot>
+                                        <tr class="bur-total-row">
+                                            <td class="fw-bold">Total</td>
+                                            <td class="text-center fw-bold" t-esc="slaTotal('policy', 'reached')" />
+                                            <td class="text-center fw-bold" t-esc="slaTotal('policy', 'in_progress')" />
+                                            <td class="text-center fw-bold" t-esc="slaTotal('policy', 'failed')" />
+                                            <td class="text-center fw-bold" t-esc="slaTotal('policy', 'total')" />
+                                            <td class="text-center fw-bold"><t t-esc="slaTotal('policy', 'compliance_pct')" />%</td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </div>
+
+                    <div class="bur-card mb-3">
+                        <div class="bur-card-header">
+                            <h5 class="mb-0">SLA Performance by Service Provider</h5>
+                        </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Service provider</th>
+                                                <th class="text-center">Reached</th>
+                                                <th class="text-center">In Progress</th>
+                                                <th class="text-center">Failed</th>
+                                                <th class="text-center">Total</th>
+                                                <th class="text-center">Compliance %</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.sla.by_service_provider.length">
+                                                <td colspan="6" class="text-center text-muted py-4">No SLA records in the selected date range and filter.</td>
+                                            </tr>
+                                            <tr t-foreach="state.data.sla.by_service_provider" t-as="srow" t-key="srow.id">
+                                                <td class="fw-semibold" t-esc="srow.name" />
+                                                <td class="text-center text-success fw-semibold" t-esc="srow.reached" />
+                                                <td class="text-center text-info" t-esc="srow.in_progress" />
+                                                <td class="text-center text-danger fw-semibold" t-esc="srow.failed" />
+                                                <td class="text-center fw-bold" t-esc="srow.total" />
+                                                <td class="text-center fw-bold"><t t-esc="srow.compliance_pct" />%</td>
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bur-total-row">
+                                                <td class="fw-bold">Total</td>
+                                                <td class="text-center fw-bold" t-esc="slaTotal('service_provider', 'reached')" />
+                                                <td class="text-center fw-bold" t-esc="slaTotal('service_provider', 'in_progress')" />
+                                                <td class="text-center fw-bold" t-esc="slaTotal('service_provider', 'failed')" />
+                                                <td class="text-center fw-bold" t-esc="slaTotal('service_provider', 'total')" />
+                                                <td class="text-center fw-bold"><t t-esc="slaTotal('service_provider', 'compliance_pct')" />%</td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                    <div t-if="state.showCharts" class="bur-card mb-3">
+                        <div class="bur-card-header"><h6 class="mb-0"><i class="fa fa-bar-chart me-1" /> SLA Policy Compliance Chart</h6></div>
+                        <div class="bur-card-body">
+                            <div class="bur-chart-box"><canvas t-ref="slaChartCanvas" /></div>
+                        </div>
+                    </div>
+
+                    <div t-if="state.data.sla.recent_breached.length" class="bur-card">
+                        <div class="bur-card-header"><h6 class="mb-0 text-danger">Recent Breached SLA Tickets</h6></div>
+                        <div class="bur-card-body">
+                            <div class="d-flex flex-wrap gap-2">
+                                <t t-foreach="state.data.sla.recent_breached" t-as="br" t-key="br.id">
+                                    <button class="btn btn-sm btn-outline-danger" t-on-click="() => this.openTicketForm(br.ticket_id)">
+                                        <strong t-esc="br.ticket_number" /> — <t t-esc="br.sla_name" />
+                                    </button>
+                                </t>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ═══════════════════════════════════════════════════════════
+                     SECTION 3: CUSTOMER SATISFACTION
+                     ═══════════════════════════════════════════════════════════ -->
+                <section t-if="showSection('csat')" id="bur-sec-csat" class="bur-section">
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-6 col-md">
+                            <div class="bur-kpi-card bur-kpi-maroon">
+                                <div class="bur-kpi-lbl">Average Rating</div>
+                                <div class="bur-kpi-val"><t t-esc="state.data.satisfaction.kpi.avg_rating" /> <small>/ 5.0 ★</small></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md">
+                            <div class="bur-kpi-card">
+                                <div class="bur-kpi-lbl">Total Responses</div>
+                                <div class="bur-kpi-val" t-esc="state.data.satisfaction.kpi.total_ratings" />
+                            </div>
+                        </div>
+                        <div class="col-4 col-md">
+                            <div class="bur-kpi-card bur-kpi-success">
+                                <div class="bur-kpi-lbl">Satisfied (4–5 ★)</div>
+                                <div class="bur-kpi-val"><t t-esc="state.data.satisfaction.kpi.satisfied_count" /> <small>(<t t-esc="state.data.satisfaction.kpi.satisfied_pct" />%)</small></div>
+                            </div>
+                        </div>
+                        <div class="col-4 col-md">
+                            <div class="bur-kpi-card bur-kpi-info">
+                                <div class="bur-kpi-lbl">Neutral (3 ★)</div>
+                                <div class="bur-kpi-val"><t t-esc="state.data.satisfaction.kpi.neutral_count" /> <small>(<t t-esc="state.data.satisfaction.kpi.neutral_pct" />%)</small></div>
+                            </div>
+                        </div>
+                        <div class="col-4 col-md">
+                            <div class="bur-kpi-card bur-kpi-danger">
+                                <div class="bur-kpi-lbl">Dissatisfied (1–2 ★)</div>
+                                <div class="bur-kpi-val"><t t-esc="state.data.satisfaction.kpi.dissatisfied_count" /> <small>(<t t-esc="state.data.satisfaction.kpi.dissatisfied_pct" />%)</small></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div t-if="state.showCharts" class="bur-card mb-3">
+                        <div class="bur-card-header"><h6 class="mb-0"><i class="fa fa-bar-chart me-1" /> Customer Satisfaction Breakdown Chart</h6></div>
+                        <div class="bur-card-body">
+                            <div class="bur-chart-box"><canvas t-ref="csatChartCanvas" /></div>
+                        </div>
+                    </div>
+
+                    <!-- Satisfaction Template Breakdown Tables (Vertical Stack) -->
+                    <div class="bur-card mb-3">
+                        <div class="bur-card-header">
+                            <h5 class="mb-1">Customer rating by service</h5>
+                                    <p class="text-muted small mb-0">
+                                        Customer-given ratings grouped by service, split by rating stage. Avg rating is on a 1 to 5 scale (Excellent = 5, Very poor = 1).
+                                    </p>
+                                </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Service</th>
+                                                <th class="text-center">Excellent</th>
+                                                <th class="text-center">Good</th>
+                                                <th class="text-center">Average</th>
+                                                <th class="text-center">Poor</th>
+                                                <th class="text-center">Very poor</th>
+                                                <th class="text-center">Total</th>
+                                                <th class="text-center">Avg rating</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.satisfaction.by_service.length">
+                                                <td colspan="8" class="text-center text-muted py-4">No ratings recorded in the selected date range and filter.</td>
+                                            </tr>
+                                            <tr t-foreach="state.data.satisfaction.by_service" t-as="crow" t-key="crow.id">
+                                                <td class="fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(crow.ticket_ids, crow.name)" t-esc="crow.name" />
+                                                <td class="text-center" t-esc="crow.excellent" />
+                                                <td class="text-center" t-esc="crow.good" />
+                                                <td class="text-center" t-esc="crow.average" />
+                                                <td class="text-center" t-esc="crow.poor" />
+                                                <td class="text-center" t-esc="crow.very_poor" />
+                                                <td class="text-center fw-bold" t-esc="crow.total" />
+                                                <td class="text-center fw-bold" t-esc="crow.avg_score" />
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bur-total-row">
+                                                <td class="fw-bold">Total</td>
+                                                <td class="text-center fw-bold" t-esc="csatTotal('service', 'excellent')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('service', 'good')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('service', 'average')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('service', 'poor')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('service', 'very_poor')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('service', 'total')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('service', 'avg_score')" />
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                    <div class="bur-card mb-3">
+                        <div class="bur-card-header">
+                            <h5 class="mb-1">Customer rating by channel</h5>
+                                    <p class="text-muted small mb-0">
+                                        Customer-given ratings grouped by channel, split by rating stage. Avg rating is on a 1 to 5 scale (Excellent = 5, Very poor = 1).
+                                    </p>
+                                </div>
+                                <div class="bur-card-body bur-table-scroll p-0">
+                                    <table class="table table-bordered bur-top4-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Channel</th>
+                                                <th class="text-center">Excellent</th>
+                                                <th class="text-center">Good</th>
+                                                <th class="text-center">Average</th>
+                                                <th class="text-center">Poor</th>
+                                                <th class="text-center">Very poor</th>
+                                                <th class="text-center">Total</th>
+                                                <th class="text-center">Avg rating</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.data.satisfaction.by_channel.length">
+                                                <td colspan="8" class="text-center text-muted py-4">No ratings recorded in the selected date range and filter.</td>
+                                            </tr>
+                                            <tr t-foreach="state.data.satisfaction.by_channel" t-as="crow" t-key="crow.id">
+                                                <td class="fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(crow.ticket_ids, crow.name)" t-esc="crow.name" />
+                                                <td class="text-center" t-esc="crow.excellent" />
+                                                <td class="text-center" t-esc="crow.good" />
+                                                <td class="text-center" t-esc="crow.average" />
+                                                <td class="text-center" t-esc="crow.poor" />
+                                                <td class="text-center" t-esc="crow.very_poor" />
+                                                <td class="text-center fw-bold" t-esc="crow.total" />
+                                                <td class="text-center fw-bold" t-esc="crow.avg_score" />
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bur-total-row">
+                                                <td class="fw-bold">Total</td>
+                                                <td class="text-center fw-bold" t-esc="csatTotal('channel', 'excellent')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('channel', 'good')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('channel', 'average')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('channel', 'poor')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('channel', 'very_poor')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('channel', 'total')" />
+                                                <td class="text-center fw-bold" t-esc="csatTotal('channel', 'avg_score')" />
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                    <div class="bur-card mb-3">
+                        <div class="bur-card-header">
+                            <h5 class="mb-1">Customer rating by service provider</h5>
+                            <p class="text-muted small mb-0">
+                                Customer-given ratings grouped by service provider, split by rating stage. Avg rating is on a 1 to 5 scale (Excellent = 5, Very poor = 1).
+                            </p>
+                        </div>
+                        <div class="bur-card-body bur-table-scroll p-0">
+                            <table class="table table-bordered bur-top4-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Service provider</th>
+                                        <th class="text-center">Excellent</th>
+                                        <th class="text-center">Good</th>
+                                        <th class="text-center">Average</th>
+                                        <th class="text-center">Poor</th>
+                                        <th class="text-center">Very poor</th>
+                                        <th class="text-center">Total</th>
+                                        <th class="text-center">Avg rating</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-if="!state.data.satisfaction.by_service_provider.length">
+                                        <td colspan="8" class="text-center text-muted py-4">No ratings recorded in the selected date range and filter.</td>
+                                    </tr>
+                                    <tr t-foreach="state.data.satisfaction.by_service_provider" t-as="crow" t-key="crow.id">
+                                        <td class="fw-semibold bur-clickable" t-on-click="() => this.openTicketIds(crow.ticket_ids, crow.name)" t-esc="crow.name" />
+                                        <td class="text-center" t-esc="crow.excellent" />
+                                        <td class="text-center" t-esc="crow.good" />
+                                        <td class="text-center" t-esc="crow.average" />
+                                        <td class="text-center" t-esc="crow.poor" />
+                                        <td class="text-center" t-esc="crow.very_poor" />
+                                        <td class="text-center fw-bold" t-esc="crow.total" />
+                                        <td class="text-center fw-bold" t-esc="crow.avg_score" />
+                                    </tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr class="bur-total-row">
+                                        <td class="fw-bold">Total</td>
+                                        <td class="text-center fw-bold" t-esc="csatTotal('service_provider', 'excellent')" />
+                                        <td class="text-center fw-bold" t-esc="csatTotal('service_provider', 'good')" />
+                                        <td class="text-center fw-bold" t-esc="csatTotal('service_provider', 'average')" />
+                                        <td class="text-center fw-bold" t-esc="csatTotal('service_provider', 'poor')" />
+                                        <td class="text-center fw-bold" t-esc="csatTotal('service_provider', 'very_poor')" />
+                                        <td class="text-center fw-bold" t-esc="csatTotal('service_provider', 'total')" />
+                                        <td class="text-center fw-bold" t-esc="csatTotal('service_provider', 'avg_score')" />
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="bur-card mb-3">
+                        <div class="bur-card-header"><h6 class="mb-0">5-Level Rating Distribution</h6></div>
+                        <div class="bur-card-body">
+                            <t t-foreach="state.data.satisfaction.distribution" t-as="d" t-key="d.star">
+                                <div class="mb-2">
+                                    <div class="d-flex justify-content-between small mb-1">
+                                        <span class="fw-semibold" t-esc="d.label" />
+                                        <span><strong t-esc="d.count" /> (<t t-esc="d.pct" />%)</span>
+                                    </div>
+                                    <div class="progress" style="height: 9px;">
+                                        <div
+                                            t-attf-class="progress-bar #{ d.star >= 4 ? 'bg-success' : (d.star === 3 ? 'bg-warning' : 'bg-danger') }"
+                                            t-attf-style="width: {{ d.pct }}%"
+                                        />
+                                    </div>
+                                </div>
+                            </t>
+                        </div>
+                    </div>
+
+                    <div class="bur-card">
+                        <div class="bur-card-header"><h6 class="mb-0">Recent Customer Feedback</h6></div>
+                        <div class="bur-card-body bur-table-scroll p-0">
+                            <table class="table table-sm table-hover mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Ticket</th>
+                                        <th>Customer</th>
+                                        <th>Service Provider</th>
+                                        <th>Service</th>
+                                        <th class="text-center">Rating</th>
+                                        <th>Feedback</th>
+                                        <th>Date</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-if="!state.data.satisfaction.recent_feedback.length">
+                                        <td colspan="7" class="text-center text-muted py-3">No customer feedback in selected range</td>
+                                    </tr>
+                                    <tr t-foreach="state.data.satisfaction.recent_feedback" t-as="fb" t-key="fb.id" class="bur-clickable" t-on-click="() => this.openTicketForm(fb.ticket_id)">
+                                        <td class="fw-semibold" t-esc="fb.ticket_number" />
+                                        <td t-esc="fb.customer_name" />
+                                        <td t-esc="fb.service_provider" />
+                                        <td t-esc="fb.service_name" />
+                                        <td class="text-center">
+                                            <span t-attf-class="badge #{ fb.star >= 4 ? 'bg-success' : (fb.star === 3 ? 'bg-warning text-dark' : 'bg-danger') }">
+                                                <t t-esc="fb.rating" /> / 5 ★
+                                            </span>
+                                        </td>
+                                        <td t-esc="fb.feedback || '—'" />
+                                        <td class="text-muted small" t-esc="fb.rated_on" />
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </t>
+</templates>

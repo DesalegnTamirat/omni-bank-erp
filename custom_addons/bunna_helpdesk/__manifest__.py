@@ -91,6 +91,8 @@ Empowering Bunna Bank's omnichannel contact center with banking intelligence:
             "bunna_helpdesk/static/src/views/**/*.esm.js",
             "bunna_helpdesk/static/src/views/**/*.xml",
             "bunna_helpdesk/static/src/js/escalation_popup_service.esm.js",
+            "bunna_helpdesk/static/src/js/new_ticket_systray.esm.js",
+            "bunna_helpdesk/static/src/xml/new_ticket_systray.xml",
         ],
         "web.assets_unit_tests": [
             "bunna_helpdesk/static/tests/**/*.test.js",

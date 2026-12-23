@@ -41,8 +41,8 @@
                         </div>
                     </div>
 
-                    <field name="target_user_is_on_leave" invisible="1" />
-                    <field name="target_user_leave_status" invisible="1" />
+                    <field name="target_user_is_on_leave" invisible="1" readonly="1" />
+                    <field name="target_user_leave_status" invisible="1" readonly="1" />
                     <field name="target_user_duty_unavailable" invisible="1" />
                     <field name="operating_unit_user_ids" invisible="1" />
                     <div class="alert alert-warning py-2 mb-3" role="alert" invisible="not target_user_is_on_leave">

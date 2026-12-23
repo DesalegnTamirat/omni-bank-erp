@@ -377,14 +377,16 @@
                     <field name="escalation_level" invisible="1" />
                     <field name="is_under_review" invisible="1" />
                     <field name="is_audit_approved" invisible="1" />
+                    <field name="can_confirm_frontline_resolve" invisible="1" />
                     <field name="is_sla_expired" invisible="1" />
+                    <field name="is_auto_escalation_locked" invisible="1" />
                     <button
                         string="Audit &amp; Review Ticket"
                         name="action_open_review_wizard"
                         type="object"
                         class="btn-primary"
                         icon="fa-check-circle"
-                        invisible="not is_under_review"
+                        invisible="not is_under_review or is_auto_escalation_locked"
                         groups="bunna_helpdesk.group_helpdesk_back_line,bunna_helpdesk.group_helpdesk_contact_center_back_line,bunna_helpdesk.group_helpdesk_team_leader,bunna_helpdesk.group_helpdesk_contact_center_team_leader,bunna_helpdesk.group_helpdesk_manager,bunna_helpdesk.group_helpdesk_contact_center_director,base.group_erp_manager"
                         help="Complete Back-line quality audit and provide evaluation/feedback on registration, root cause, and resolution."
                     />
@@ -394,7 +396,7 @@
                         type="object"
                         class="btn-success"
                         icon="fa-check-circle"
-                        invisible="not is_audit_approved or is_resolved or closed"
+                        invisible="not can_confirm_frontline_resolve or is_auto_escalation_locked"
                         groups="bunna_helpdesk.group_helpdesk_front_line,bunna_helpdesk.group_helpdesk_contact_center_front_line,bunna_helpdesk.group_helpdesk_contact_center,bunna_helpdesk.group_helpdesk_team_leader,bunna_helpdesk.group_helpdesk_contact_center_team_leader,base.group_erp_manager"
                         help="Confirm and officially resolve this ticket following Back-line audit approval."
                     />
@@ -404,7 +406,7 @@
                         type="object"
                         class="btn-secondary"
                         icon="fa-undo"
-                        invisible="not id or not (is_resolved or is_rejected or closed or is_closed_or_resolved)"
+                        invisible="not id or is_auto_escalation_locked or not (is_resolved or is_rejected or closed or is_closed_or_resolved)"
                         groups="bunna_helpdesk.group_helpdesk_user_own,base.group_user"
                         help="Reopen this ticket to return it to the active workflow."
                     />
@@ -414,7 +416,7 @@
                         type="object"
                         class="btn-outline-info"
                         icon="fa-star"
-                        invisible="not id or not is_resolved"
+                        invisible="not id or not is_resolved or is_auto_escalation_locked"
                         groups="bunna_helpdesk.group_helpdesk_user_own,bunna_helpdesk.group_helpdesk_user,base.group_user"
                         help="Send or re-send customer satisfaction rating survey for resolved tickets."
                     />
@@ -425,7 +427,7 @@
                     />
                 </header>
                 <sheet>
-                    <div class="alert alert-success d-flex align-items-center justify-content-between p-2 mb-3" role="alert" invisible="not is_audit_approved or is_resolved or closed">
+                    <div class="alert alert-success d-flex align-items-center justify-content-between p-2 mb-3" role="alert" invisible="not can_confirm_frontline_resolve">
                         <div>
                             <i class="fa fa-check-circle me-2" style="font-size: 1.2rem;" title="Audit Approved" aria-label="Audit Approved"/>
                             <strong>Back-Line Audit Approved!</strong> Quality audit confirmed and approved by Contact Center Back-line. Front-line Agent please click <strong>Confirm &amp; Resolve Ticket</strong> above to officially resolve this case.
@@ -498,6 +500,10 @@
                     <div class="alert alert-danger py-2 mb-3" role="alert" invisible="not is_sla_expired">
                         <i class="fa fa-clock-o me-1" title="SLA Expired" aria-label="SLA Expired"/>
                         <strong>⚠️ SLA Escalation Time Expired:</strong> The allowed SLA resolution time ended for this ticket, and it has been automatically escalated to the next higher level.
+                    </div>
+                    <div class="alert alert-warning py-2 mb-3" role="alert" invisible="not is_auto_escalation_locked">
+                        <i class="fa fa-lock me-1" title="Escalation Locked" aria-label="Escalation Locked"/>
+                        <strong>🔒 Action Locked (Already Escalated):</strong> This ticket has already been escalated to <field name="user_id" readonly="1" class="d-inline fw-bold"/>. You can no longer take actions on it.
                     </div>
                     <div class="alert alert-danger py-2 mb-3" role="alert" invisible="not is_rejected or can_act_on_rejected">
                         <i class="fa fa-times-circle me-1" title="Ticket Rejected" aria-label="Ticket Rejected"/>

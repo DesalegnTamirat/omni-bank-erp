@@ -12,7 +12,7 @@
                 <field name="session_date"/>
                 <field name="training_type"/>
                 <field name="attendees_count"/>
-                <field name="state" widget="badge" decoration-info="state == 'draft'" decoration-warning="state == 'scheduled'" decoration-success="state == 'completed'"/>
+                <field name="state" widget="badge" decoration-info="state == 'draft'" decoration-warning="state == 'scheduled'" decoration-primary="state == 'confirmed'" decoration-success="state == 'completed'"/>
             </list>
         </field>
     </record>
@@ -25,10 +25,14 @@
                 <header>
                     <button name="action_schedule" string="Schedule Debrief" type="object" class="oe_highlight" invisible="state != 'draft'"
                             groups="employee_development_system.group_eds_employee,employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                    <button name="action_complete" string="Complete &amp; Verify" type="object" class="oe_highlight" groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin" invisible="state != 'scheduled'"/>
+                    <button name="action_confirm" string="Confirm Participation" type="object" class="oe_highlight" invisible="state != 'scheduled'"
+                            groups="employee_development_system.group_eds_employee,employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <button name="action_complete" string="Complete &amp; Verify" type="object" class="oe_highlight"
+                            groups="employee_development_system.group_eds_employee,employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"
+                            invisible="state != 'confirmed'"/>
                     <button name="action_print_form" string="Print Knowledge Sharing Form" type="object" icon="fa-print"
                             groups="employee_development_system.group_eds_employee,employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                    <field name="state" widget="statusbar" statusbar_visible="draft,scheduled,completed"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,scheduled,confirmed,completed"/>
                 </header>
                 <sheet>
                     <div class="oe_title">

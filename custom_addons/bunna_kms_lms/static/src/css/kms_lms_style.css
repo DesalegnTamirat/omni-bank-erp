@@ -287,3 +287,43 @@
     overflow: visible !important;
     padding: 0.55rem 0.95rem !important;
 }
+
+/* Make tick boxes clearly visible against light backgrounds without jarring contrast (KMS/LMS only) */
+.o_kms_dashboard_root .form-check-input:not([role="switch"]):not(:checked),
+.o_lms_hub_root .form-check-input:not([role="switch"]):not(:checked),
+.o_lms_player_root .form-check-input:not([role="switch"]):not(:checked),
+.o_lms_exam_runner .form-check-input:not([role="switch"]):not(:checked),
+.o_kms_lms_form .form-check-input:not([role="switch"]):not(:checked),
+.o_kms_lms_list .form-check-input:not([role="switch"]):not(:checked) {
+    background-color: #ffffff !important;
+    border: 1.5px solid #7c8591 !important;
+    opacity: 1 !important;
+}
+.o_kms_dashboard_root .form-check-input:not([role="switch"]):checked,
+.o_lms_hub_root .form-check-input:not([role="switch"]):checked,
+.o_lms_player_root .form-check-input:not([role="switch"]):checked,
+.o_lms_exam_runner .form-check-input:not([role="switch"]):checked,
+.o_kms_lms_form .form-check-input:not([role="switch"]):checked,
+.o_kms_lms_list .form-check-input:not([role="switch"]):checked {
+    background-color: #5D291C !important;
+    border-color: #5D291C !important;
+}
+
+/* Ensure green badges/headers/buttons use crisp white text (KMS/LMS only) */
+.o_kms_dashboard_root .bg-success,
+.o_kms_dashboard_root .text-bg-success,
+.o_kms_dashboard_root .btn-success,
+.o_lms_hub_root .bg-success,
+.o_lms_hub_root .text-bg-success,
+.o_lms_hub_root .btn-success,
+.o_lms_player_root .bg-success,
+.o_lms_player_root .text-bg-success,
+.o_lms_player_root .btn-success,
+.o_lms_exam_runner .bg-success,
+.o_lms_exam_runner .text-bg-success,
+.o_lms_exam_runner .btn-success,
+.o_kms_lms_form .btn-success,
+.o_kms_lms_form .text-bg-success,
+.o_kms_lms_form .badge.bg-success {
+    color: #ffffff !important;
+}
