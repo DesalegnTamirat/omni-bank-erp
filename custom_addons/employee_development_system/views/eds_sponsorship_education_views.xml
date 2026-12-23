@@ -77,7 +77,7 @@
                                     <field name="application_date" readonly="state not in ('draft', 'eligibility_check')"/>
                                     <field name="admission_letter_attached" readonly="state not in ('draft', 'eligibility_check')"/>
                                 </group>
-                                <group string="Committee Matrix Scoring (100 Pts)">
+                                <group string="Committee Matrix Scoring (100 Pts)" groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_executive,employee_development_system.group_eds_admin">
                                     <field name="tenure_score" string="Service Score / 30" readonly="state not in ('draft', 'eligibility_check')"/>
                                     <div colspan="2" class="mb-2"
                                          invisible="state not in ('draft', 'eligibility_check')"
@@ -105,7 +105,7 @@
                                 </group>
                             </group>
                         </page>
-                        <page string="Signed Bond &amp; Disbursement">
+                        <page string="Signed Bond &amp; Disbursement" groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_executive,employee_development_system.group_eds_admin">
                             <group>
                                 <group string="Sponsorship &amp; Service Bond Agreement">
                                     <field name="bond_agreement" filename="bond_filename" options="{'accepted_file_extensions': '.pdf,image/*'}" readonly="state != 'approved'"/>
@@ -134,7 +134,7 @@
                                 <field name="waiver_filename" invisible="1"/>
                             </group>
                         </page>
-                        <page string="Repayment / Cost Recovery Lines">
+                        <page string="Repayment / Cost Recovery Lines" groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_executive,employee_development_system.group_eds_admin">
                             <p class="text-muted">A bond breach creates a pending payroll instruction. Payroll handoff and processing are recorded separately; this screen does not deduct salary automatically.</p>
                             <field name="repayment_line_ids">
                                 <list editable="bottom">

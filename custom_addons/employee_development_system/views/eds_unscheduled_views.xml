@@ -68,6 +68,10 @@
                         <button name="action_reject" string="Reject" type="object"
                                 invisible="state not in ('team_leader_review', 'submitted', 'director_review', 'lnd_approved', 'director_approved', 'chief_approval')"
                                 groups="employee_development_system.group_eds_team_leader,employee_development_system.group_eds_director,employee_development_system.group_eds_chief,employee_development_system.group_eds_admin"/>
+                        <button name="action_create_catalog_course" string="Create in Catalog" type="object"
+                                class="btn-secondary" icon="fa-plus"
+                                invisible="course_id or not is_custom_course or not is_lnd_staff or state in ('approved', 'rejected')"
+                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                         <button name="action_print_form" string="Print Request Form" type="object" icon="fa-print"
                                 groups="employee_development_system.group_eds_employee"/>
                         <button name="action_open_provider_sourcing" string="Provider Sourcing" type="object"
@@ -110,7 +114,7 @@
                         <group>
                             <group string="Request &amp; Organization">
                                 <field name="name" readonly="1"/>
-                                <field name="request_source" readonly="state != 'draft'"/>
+                                <field name="request_source" readonly="state != 'draft' or not is_lnd_staff"/>
                                 <field name="department_id" readonly="state != 'draft' or not is_lnd_staff" options="{'no_create': True}"/>
                                 <field name="work_unit_id" domain="[('id', 'in', allowed_work_unit_ids)]"
                                        readonly="state != 'draft'" required="not is_lnd_staff"
@@ -119,7 +123,9 @@
                                 <field name="employee_id" readonly="state != 'draft' or not is_lnd_staff" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
                             </group>
                             <group string="Training Details">
-                                <field name="course_id" readonly="state != 'draft'" options="{'no_create': True}"/>
+                                <field name="is_custom_course" readonly="state != 'draft'"/>
+                                <field name="course_id" readonly="state != 'draft' and not is_lnd_staff" invisible="is_custom_course and not is_lnd_staff" options="{'no_create': True}"/>
+                                <field name="program_name" string="Custom Course / Program Name" readonly="state != 'draft'" invisible="not is_custom_course and not program_name" required="is_custom_course" placeholder="Enter training program name if not in catalog..."/>
                                 <field name="delivery_mode" readonly="state != 'draft'"/>
                                 <field name="delivery_method" readonly="state != 'draft'"/>
                                 <field name="reason" readonly="state != 'draft'"/>

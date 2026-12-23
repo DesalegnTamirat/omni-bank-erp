@@ -98,10 +98,12 @@ class EdsUnscheduledRequest(models.Model):
             self._default_requesting_employee()))
     unit_head_id = fields.Many2one('hr.employee', string='Unit Head')
 
+    is_custom_course = fields.Boolean(
+        string='Course Not in Catalog', default=False, tracking=True)
     course_id = fields.Many2one('eds.course', string='Training Program',
                                 domain=[('status', 'in', ('draft', 'active'))])
     program_name = fields.Char(string='Program Name',
-                               readonly=True, help='Catalog course name retained for reports.')
+                               help='Training program name (from catalog or custom entry).')
     plan_line_ids = fields.One2many(
         'eds.annual.plan.line', 'unscheduled_request_id',
         string='Approved Addendum Programs', readonly=True)
@@ -154,6 +156,42 @@ class EdsUnscheduledRequest(models.Model):
                 'default_company_id': self.company_id.id,
             },
         }
+
+    def action_create_catalog_course(self):
+        """Create (or link existing) eds.course in catalog from a custom unscheduled request."""
+        self.ensure_one()
+        if not self._is_lnd_staff():
+            raise AccessError(_('Only L&D Officer, Manager, or Admin may create a catalog course.'))
+        title = (self.program_name or '').strip()
+        if not title:
+            raise UserError(_('Enter a Custom Course / Program Name before creating a catalog course.'))
+        Course = self.env['eds.course'].sudo()
+        target_course = Course.search([('name', '=ilike', title)], limit=1)
+        if not target_course:
+            code_prefix = 'CRS-'
+            last_course = Course.search([('code', '=like', code_prefix + '%')], order='id desc', limit=1)
+            new_num = (last_course.id + 1) if last_course else 1
+            code = f"{code_prefix}{new_num:04d}"
+            rec_source = (
+                'elearning' if self.delivery_mode in ('e_learning', 'elearning')
+                else (self.delivery_method or 'internal')
+            )
+            course_vals = {
+                'name': title,
+                'code': code,
+                'description': self.justification or False,
+                'status': 'draft',
+                'recommended_source': rec_source,
+                'delivery_method': rec_source,
+                'duration_days': 1,
+            }
+            if self.department_id:
+                course_vals['department_ids'] = [(4, self.department_id.id)]
+            target_course = Course.create(course_vals)
+        self.sudo().write({'course_id': target_course.id})
+        self.message_post(body=_('Linked unscheduled request to catalog course %s (%s).') % (
+            target_course.name, target_course.code or target_course.id))
+        return True
     duration_text = fields.Char(string='Duration (Days / Hours)')
     urgency_category = fields.Selection([
         ('urgent_2weeks', 'Urgent (Within 2 Weeks)'),
@@ -292,6 +330,13 @@ class EdsUnscheduledRequest(models.Model):
                                           readonly=True)
     company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
 
+    @api.onchange('is_custom_course')
+    def _onchange_is_custom_course(self):
+        if self.is_custom_course:
+            self.course_id = False
+        elif self.course_id:
+            self.program_name = self.course_id.name
+
     @api.onchange('course_id')
     def _onchange_course_id(self):
         if self.course_id:
@@ -387,6 +432,9 @@ class EdsUnscheduledRequest(models.Model):
             if not self.env.su and vals.get('state', 'draft') != 'draft':
                 raise AccessError(_('Submit the request through the approval actions.'))
             if not self._is_lnd_staff():
+                if vals.get('request_source') and vals['request_source'] != 'work_unit':
+                    raise AccessError(_('Only L&D Officer, Manager, or Admin may select HR / L&D Initiative.'))
+                vals['request_source'] = 'work_unit'
                 vals.setdefault('employee_id', requester.id)
                 if not vals.get('work_unit_id'):
                     vals['work_unit_id'] = self.env['eds.hr.compat'].get_employee_operating_unit(
@@ -430,9 +478,11 @@ class EdsUnscheduledRequest(models.Model):
             }
             if workflow_fields & vals.keys():
                 raise AccessError(_('Use the unscheduled request approval actions to change its decision.'))
+            if 'request_source' in vals and vals['request_source'] != 'work_unit' and not self._is_lnd_staff():
+                raise AccessError(_('Only L&D Officer, Manager, or Admin may select HR / L&D Initiative.'))
         core_request_fields = {
-            'employee_id', 'contact_phone_email', 'work_unit_id', 'department_id',
-            'job_position_id', 'unit_head_id', 'course_id', 'proposed_dates_text',
+            'request_source', 'employee_id', 'contact_phone_email', 'work_unit_id', 'department_id',
+            'job_position_id', 'unit_head_id', 'is_custom_course', 'program_name', 'proposed_dates_text',
             'preferred_provider', 'duration_text', 'urgency_category', 'urgency_other',
             'justification', 'reason', 'risk_regulatory', 'risk_operational',
             'risk_financial', 'risk_customer', 'risk_reputation', 'risk_other',
@@ -491,12 +541,10 @@ class EdsUnscheduledRequest(models.Model):
                         vals['department_id'] = department.id
             if vals.get('annual_plan_id'):
                 raise AccessError(_('L&D assigns the annual plan for an unscheduled request.'))
-        if 'course_id' in vals:
-            vals['program_name'] = (
-                self.env['eds.course'].browse(vals['course_id']).name
-                if vals['course_id'] else False)
-        else:
-            vals.pop('program_name', None)
+        if 'course_id' in vals and vals['course_id']:
+            vals['program_name'] = self.env['eds.course'].browse(vals['course_id']).name
+        elif 'course_id' in vals and not vals['course_id'] and 'program_name' not in vals and not self.is_custom_course:
+            vals['program_name'] = False
         if 'delivery_method' in vals and 'currency_id' not in vals:
             vals['currency_id'] = currency_for_delivery(self.env, vals['delivery_method']).id
         if {'delivery_method', 'currency_id'} & vals.keys():
@@ -543,8 +591,8 @@ class EdsUnscheduledRequest(models.Model):
                 raise UserError(_('Only draft requests can be submitted.'))
             if not rec.justification:
                 raise UserError(_('A justification is mandatory for unscheduled training requests.'))
-            if not rec.course_id:
-                raise UserError(_('Select a catalog training program before submitting the request.'))
+            if not rec.course_id and not (rec.program_name or '').strip():
+                raise UserError(_('Select a catalog training program or enter a custom Program Name before submitting the request.'))
             if not rec._is_lnd_staff():
                 rec._check_requesting_unit_scope(rec.work_unit_id.id, rec.employee_id.id)
             if rec.employee_ids:
@@ -602,8 +650,8 @@ class EdsUnscheduledRequest(models.Model):
                 raise UserError(_('Segregation of duties: you cannot approve an unscheduled request you created.'))
             if rec._lock_current_state() != 'chief_approval':
                 raise UserError(_('Only requests pending Chief approval can receive final approval.'))
-            if not rec.course_id:
-                raise UserError(_('Add the training program to the course catalog and select it before approving.'))
+            if not rec.course_id and not (rec.program_name or '').strip():
+                raise UserError(_('Select a catalog training program or enter a custom Program Name before approving.'))
             rec._write_workflow_values({
                 'state': 'approved',
                 'chief_id': self.env.user.id,
@@ -647,8 +695,8 @@ class EdsUnscheduledRequest(models.Model):
         plan.action_amend()
         line = self.env['eds.annual.plan.line'].create({
             'plan_id': plan.id,
-            'course_id': self.course_id.id,
-            'program_name': self.course_id.name,
+            'course_id': self.course_id.id if self.course_id else False,
+            'program_name': self.course_id.name if self.course_id else self.program_name,
             'unscheduled_request_id': self.id,
             'delivery_method': self.delivery_method,
             'budget_currency_id': self.currency_id.id,

@@ -569,16 +569,28 @@ class HelpdeskApiController(http.Controller):
         if payload.get("service_sub_category_id") and str(payload["service_sub_category_id"]).isdigit():
             ticket_vals["service_sub_category_id"] = int(payload["service_sub_category_id"])
 
-        # Optional Contact Center Agent (matches hr.employee id/name/email/code -> assigns linked user)
-        raw_cc_agent = payload.get("contact_center_agent_id")
+        # Optional Contact Center Agent (matches identification_id/id/name/email/barcode -> assigns linked user)
+        raw_cc_agent = (
+            payload.get("contact_center_agent_id")
+            if payload.get("contact_center_agent_id") not in (None, False, "")
+            else payload.get("contact_center_agent")
+        )
         if raw_cc_agent in (None, False, ""):
-            raw_cc_agent = payload.get("contact_center_agent")
+            raw_cc_agent = (
+                payload.get("employee_id")
+                or payload.get("identification_id")
+                or payload.get("agent_employee_id")
+            )
         if raw_cc_agent not in (None, False, "", 0, "0"):
             emp_model = request.env["hr.employee"].sudo()
             cc_emp = emp_model.browse()
             raw_cc_str = str(raw_cc_agent).strip()
             if raw_cc_str.isdigit():
-                cc_emp = emp_model.search([("id", "=", int(raw_cc_str)), ("active", "=", True)], limit=1)
+                cc_emp = emp_model.search(
+                    [("identification_id", "=", raw_cc_str), ("active", "=", True)], limit=1
+                ) or emp_model.search(
+                    [("id", "=", int(raw_cc_str)), ("active", "=", True)], limit=1
+                )
             else:
                 cc_emp = emp_model.search([
                     ("active", "=", True),

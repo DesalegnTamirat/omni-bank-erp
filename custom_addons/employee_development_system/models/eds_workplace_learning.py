@@ -52,6 +52,7 @@ class EdsWorkplaceAssignment(models.Model):
         'hr.employee', string='Employee Supervisor',
         related='employee_id.parent_id', store=True, readonly=True)
     can_assignee_decide = fields.Boolean(compute='_compute_can_assignee_decide')
+    can_complete = fields.Boolean(compute='_compute_can_complete')
     state = fields.Selection([
         ('draft', 'Draft'),
         ('pending_acceptance', 'Pending Assignee Acceptance'),
@@ -118,6 +119,16 @@ class EdsWorkplaceAssignment(models.Model):
             rec.can_assignee_decide = bool(
                 rec.state == 'pending_acceptance'
                 and (self.env.su or (assignee_user and assignee_user == self.env.user))
+            )
+
+    @api.depends('state', 'supervisor_id.user_id', 'employee_id.parent_id.user_id')
+    @api.depends_context('uid')
+    def _compute_can_complete(self):
+        for rec in self:
+            sup_user = rec.supervisor_id.sudo().user_id or rec.employee_id.sudo().parent_id.user_id
+            rec.can_complete = bool(
+                rec.state == 'active'
+                and (self.env.su or (sup_user and sup_user == self.env.user))
             )
 
     @api.constrains('employee_id', 'mentor_id')
@@ -274,9 +285,10 @@ class EdsWorkplaceAssignment(models.Model):
 
     def action_complete(self):
         for rec in self:
-            rec._require_assignment_actor()
             if rec.state != 'active':
                 raise UserError(_("Only active assignments can be marked as completed."))
+            if not rec.can_complete:
+                raise AccessError(_("Only the employee's supervisor can mark this assignment as completed."))
             if rec.min_required_sessions > 0:
                 if rec.completed_session_count < rec.min_required_sessions:
                     raise ValidationError(_(
