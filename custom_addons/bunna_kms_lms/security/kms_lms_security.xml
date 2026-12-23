@@ -212,6 +212,16 @@
             <field name="groups" eval="[(4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
         </record>
+        <record id="rule_lms_certificate_line_manager_read" model="ir.rule">
+            <field name="name">LMS Certificates: Direct Line Managers Read Team Certificates</field>
+            <field name="model_id" ref="model_lms_certificate_record"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
 
         <!-- Course Feedback: Employees see own feedback only -->
         <record id="rule_lms_course_feedback_employee" model="ir.rule">
@@ -239,6 +249,16 @@
             <field name="model_id" ref="model_kms_mentoring_assignment"/>
             <field name="groups" eval="[(4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+        <record id="rule_kms_mentoring_line_manager_read" model="ir.rule">
+            <field name="name">KMS Mentoring: Direct Line Managers Read Team Engagements</field>
+            <field name="model_id" ref="model_kms_mentoring_assignment"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">['|', '|', '|', ('mentee_id.parent_id.user_id', '=', user.id), ('mentee_id.coach_id.user_id', '=', user.id), ('additional_mentee_ids.parent_id.user_id', '=', user.id), ('additional_mentee_ids.coach_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
         </record>
 
         <!-- Mentor Profiles: General Employees & Content Owners see ONLY their own profile; KMLID Reviewers, Managers & Auditors see all -->

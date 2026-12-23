@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 import logging
+from urllib.parse import quote
+from markupsafe import Markup, escape
 from odoo import api, fields, models, _
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
@@ -47,6 +50,71 @@ class HrCareerIdp(models.Model):
             }
         return True
 
+    @api.depends('line_ids.activity_type', 'line_ids.is_other_resource', 'line_ids.award_id', 'line_ids.lms_certificate_id')
+    def _compute_has_award_proof(self):
+        for rec in self:
+            rec.has_award_proof = any(
+                l.award_id or l.lms_certificate_id or (l.activity_type == 'training_program' and l.is_other_resource)
+                for l in rec.line_ids
+            )
+
+    def action_submit_proof_to_manager(self):
+        """Employee notifies their manager that HR Award or Earned LMS Certificate proof has been linked."""
+        for rec in self:
+            if rec.state != 'active':
+                raise ValidationError(_("Proof can only be submitted while the Development Plan is Active / In Progress."))
+            other_lines = rec.line_ids.filtered(
+                lambda l: l.activity_type == 'training_program' and l.is_other_resource
+            )
+            for line in other_lines:
+                line._check_other_training_proof()
+
+            award_lines = rec.line_ids.filtered(lambda l: l.award_id or l.lms_certificate_id)
+            if not other_lines and not award_lines:
+                raise ValidationError(_(
+                    "Please select at least one Award / Certificate or LMS Certification before submitting proof to your manager."
+                ))
+            for line in award_lines:
+                line_label = line.name or line.resource_support or _('Activity')
+                if line.lms_certificate_id:
+                    if line.sudo().lms_certificate_id.status not in ('valid', 'expiring_soon'):
+                        raise ValidationError(_(
+                            "The selected LMS Certificate '%(cert)s' for '%(activity)s' is not valid / active."
+                        ) % {'cert': line.sudo().lms_certificate_id.certificate_number, 'activity': line_label})
+                elif line.award_id and not line.award_id.attachment:
+                    raise ValidationError(_(
+                        "The selected Award / Certificate '%(award)s' for '%(activity)s' has no attached certificate file yet."
+                    ) % {'award': line.award_id.display_name, 'activity': line_label})
+
+            rec.sudo().write({'proof_submitted': True})
+            mgr_users = rec._get_career_manager_users()
+            if mgr_users:
+                rec._notify_idp_event(
+                    title=_('IDP Certificate Submitted for Review'),
+                    notify_users=mgr_users,
+                    greeting_name=None,
+                    intro=Markup(
+                        _('%(emp)s has linked completion certificate(s) on IDP (<b>%(idp)s</b>). '
+                          'Please review the certificate(s) and mark as Completed when verified.')
+                    ) % {'emp': escape(rec.employee_id.name or ''), 'idp': escape(rec.name or '')},
+                    toast_title=_('Proof Submitted'),
+                    toast_message=_('Certificate proof submitted to manager for IDP %s.') % rec.name,
+                    toast_type='success',
+                )
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Submitted to Manager'),
+                    'message': _('Your linked certificate(s) have been submitted for manager verification.'),
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                },
+            }
+        return True
+
 
 class HrCareerIdpLine(models.Model):
     _inherit = 'hr.career.idp.line'
@@ -66,21 +134,25 @@ class HrCareerIdpLine(models.Model):
     eligible_course_ids = fields.Many2many(
         'lms.course',
         compute='_compute_eligible_resources',
+        compute_sudo=True,
         string='Eligible LMS Courses',
     )
     eligible_mentoring_ids = fields.Many2many(
         'kms.mentoring.assignment',
         compute='_compute_eligible_resources',
+        compute_sudo=True,
         string='Eligible Mentoring Assignments',
     )
     eligible_document_ids = fields.Many2many(
         'kms.document',
         compute='_compute_eligible_resources',
+        compute_sudo=True,
         string='Eligible Documents / SOPs',
     )
     eligible_library_ids = fields.Many2many(
         'kms.digital.library',
         compute='_compute_eligible_resources',
+        compute_sudo=True,
         string='Eligible E-Books / Library Materials',
     )
 
@@ -109,10 +181,6 @@ class HrCareerIdpLine(models.Model):
         domain="[('id', 'in', eligible_library_ids)]",
         ondelete='set null',
     )
-    is_other_resource = fields.Boolean(
-        string='Other Resource',
-        default=False,
-    )
 
     # Progress & sync metadata
     lms_kms_progress = fields.Float(
@@ -133,6 +201,162 @@ class HrCareerIdpLine(models.Model):
         string='Last Synced',
         readonly=True,
     )
+
+    # Earned LMS Certificate proof linked alongside hr.awards in one dropdown
+    lms_certificate_id = fields.Many2one(
+        'lms.certificate.record',
+        string='Earned LMS Certificate',
+        domain="[('employee_id', '=', idp_employee_id), ('status', 'in', ('valid', 'expiring_soon'))]",
+        ondelete='set null',
+        help='Valid LMS certificate earned by the employee under Earned LMS Certifications.',
+    )
+    proof_display_label = fields.Char(
+        string='Selected Award / Certificate',
+        compute='_compute_proof_metadata',
+        compute_sudo=True,
+    )
+    proof_filename_or_label = fields.Char(
+        string='Proof Filename',
+        compute='_compute_proof_metadata',
+        compute_sudo=True,
+    )
+    proof_preview_url = fields.Char(
+        string='Certificate Preview URL',
+        compute='_compute_proof_metadata',
+        compute_sudo=True,
+    )
+
+    @api.depends(
+        'award_id', 'award_id.attachment_filename',
+        'lms_certificate_id', 'lms_certificate_id.certificate_number',
+        'lms_certificate_id.course_id', 'lms_certificate_id.issue_date',
+    )
+    def _compute_proof_metadata(self):
+        for rec in self:
+            rec_sudo = rec.sudo()
+            if rec_sudo.lms_certificate_id:
+                cert = rec_sudo.lms_certificate_id
+                course_name = cert.course_id.name or ''
+                label = f"{cert.certificate_number} — {course_name}" if course_name else (cert.certificate_number or '')
+                if cert.issue_date:
+                    label = f"{label} ({cert.issue_date})"
+                rec.proof_display_label = label
+                rec.proof_filename_or_label = f"Certificate_{cert.certificate_number}.pdf"
+                rec.proof_preview_url = f"/kms_lms/idp/certificate/preview/{rec.id}#toolbar=0" if isinstance(rec.id, int) else False
+            elif rec_sudo.award_id:
+                award = rec_sudo.award_id
+                rec.proof_display_label = award.display_name or False
+                fn = award.attachment_filename or 'Certificate.pdf'
+                rec.proof_filename_or_label = fn
+                rec.proof_preview_url = (
+                    f"/web/content/hr.awards/{award.id}/attachment?filename={quote(fn)}&download=false#toolbar=0"
+                    if award.attachment else False
+                )
+            else:
+                rec.proof_display_label = False
+                rec.proof_filename_or_label = False
+                rec.proof_preview_url = False
+
+    @api.model
+    def get_eligible_awards_and_certs(self, employee_id, search_term=''):
+        """Return both HR Awards (with attachment) and valid Earned LMS Certificates for the selector dropdown."""
+        if not employee_id:
+            return {'awards': [], 'certs': []}
+        emp = self.env['hr.employee'].sudo().browse(int(employee_id))
+        if not emp.exists():
+            return {'awards': [], 'certs': []}
+
+        user = self.env.user
+        is_privileged = (
+            self.env.su
+            or self.env.is_superuser()
+            or user._is_admin()
+            or user.id in (1, 2)
+            or user.has_group('hr.group_hr_manager')
+            or user.has_group('hr_employee_custom.group_career_path_admin')
+            or user.has_group('hr_employee_custom.group_career_path_officer')
+        )
+        current_emp = user.employee_id
+        is_self = bool(emp.user_id == user or (current_emp and emp.id == current_emp.id))
+        is_mgr = bool(
+            (emp.parent_id and emp.parent_id.user_id == user)
+            or (emp.coach_id and emp.coach_id.user_id == user)
+        )
+        if not (is_privileged or is_self or is_mgr):
+            raise AccessError(_("You are not allowed to view awards and certifications for this employee."))
+
+        term = (search_term or '').strip()
+
+        award_domain = [
+            ('attachment', '!=', False),
+            '|', ('employee_id', '=', emp.id), ('employee_name', '=', emp.id),
+        ]
+        if term:
+            award_domain += [
+                '|', '|', '|',
+                ('award_name.award_name', 'ilike', term),
+                ('institution_name', 'ilike', term),
+                ('ref_num', 'ilike', term),
+                ('award_type', 'ilike', term),
+            ]
+        awards = self.env['hr.awards'].sudo().search(award_domain, order='date_awarded desc, id desc', limit=20)
+
+        cert_domain = [
+            ('employee_id', '=', emp.id),
+            ('status', 'in', ('valid', 'expiring_soon')),
+        ]
+        if term:
+            cert_domain += [
+                '|',
+                ('certificate_number', 'ilike', term),
+                ('course_id.name', 'ilike', term),
+            ]
+        certs = self.env['lms.certificate.record'].sudo().search(cert_domain, order='issue_date desc, id desc', limit=20)
+
+        return {
+            'awards': [{'id': a.id, 'label': a.display_name} for a in awards],
+            'certs': [
+                {
+                    'id': c.id,
+                    'label': (
+                        f"{c.certificate_number} — {c.course_id.name} ({c.issue_date})"
+                        if c.issue_date else f"{c.certificate_number} — {c.course_id.name}"
+                    ),
+                }
+                for c in certs
+            ],
+        }
+
+    def _check_other_training_proof(self):
+        self.ensure_one()
+        line_label = self.name or self.resource_support or _('Other Training')
+        if self.lms_certificate_id:
+            if self.sudo().lms_certificate_id.status not in ('valid', 'expiring_soon'):
+                raise ValidationError(_(
+                    "The selected LMS Certificate '%(cert)s' for '%(activity)s' is no longer valid / active."
+                ) % {'cert': self.sudo().lms_certificate_id.certificate_number, 'activity': line_label})
+            return
+        if not self.award_id:
+            raise ValidationError(_(
+                "Activity '%s' is marked as Other. Please wait for the employee to select the matching Award / Certificate or LMS Certification before marking as Completed."
+            ) % line_label)
+        if not self.award_id.attachment:
+            raise ValidationError(_(
+                "The selected Award / Certificate '%(award)s' for '%(activity)s' does not have an attached certificate file yet."
+            ) % {'award': self.award_id.display_name, 'activity': line_label})
+
+    def action_preview_certificate(self):
+        self.ensure_one()
+        if self.lms_certificate_id:
+            cert = self.sudo().lms_certificate_id
+            if cert.status == 'revoked':
+                raise UserError(_("This LMS certificate has been revoked and cannot be previewed."))
+            return {
+                'type': 'ir.actions.act_url',
+                'url': f'/kms_lms/idp/certificate/preview/{self.id}#toolbar=0',
+                'target': 'new',
+            }
+        return super().action_preview_certificate()
 
     def _get_employee_competency_current_level(self, employee, competency):
         """Return employee's latest evaluated proficiency level (float) for the given competency."""
@@ -302,21 +526,24 @@ class HrCareerIdpLine(models.Model):
                 rec.digital_library_id = False
 
             is_active_idp = bool(rec.idp_id and rec.idp_id.state not in ('draft', 'submitted', 'ppdd_review'))
-            if rec.activity_type == 'training_program':
-                if rec.is_other_resource:
+            if rec.is_other_resource and rec.activity_type in ('training_program', 'mentoring', 'document_sop', 'digital_library'):
+                rec.lms_course_id = False
+                rec.mentoring_id = False
+                rec.kms_document_id = False
+                rec.digital_library_id = False
+                rec.lms_kms_progress = 0.0
+                rec.lms_kms_sync_status = False
+            elif rec.activity_type == 'training_program':
+                eligible = rec._find_eligible_courses(emp, comp, curr_lvl) if (emp and comp) else self.env['lms.course']
+                if rec.lms_course_id and rec.lms_course_id not in eligible:
+                    rec.lms_course_id = False
+                    rec.resource_support = False
                     rec.lms_kms_progress = 0.0
                     rec.lms_kms_sync_status = False
-                else:
-                    eligible = rec._find_eligible_courses(emp, comp, curr_lvl) if (emp and comp) else self.env['lms.course']
-                    if rec.lms_course_id and rec.lms_course_id not in eligible:
-                        rec.lms_course_id = False
-                        rec.resource_support = False
-                        rec.lms_kms_progress = 0.0
-                        rec.lms_kms_sync_status = False
-                    elif not rec.lms_course_id:
-                        rec.resource_support = False
-                        rec.lms_kms_progress = 0.0
-                        rec.lms_kms_sync_status = False
+                elif not rec.lms_course_id:
+                    rec.resource_support = False
+                    rec.lms_kms_progress = 0.0
+                    rec.lms_kms_sync_status = False
             elif rec.activity_type == 'mentoring':
                 matched = rec._find_matching_mentorships(emp, comp) if (emp and comp) else self.env['kms.mentoring.assignment']
                 if matched:
@@ -456,19 +683,57 @@ class HrCareerIdpLine(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
-            if vals.get('activity_type') == 'mentoring' and vals.get('competency_id') and not vals.get('mentoring_id') and vals.get('idp_id'):
+            if vals.get('lms_certificate_id'):
+                vals['award_id'] = False
+            elif vals.get('award_id'):
+                vals['lms_certificate_id'] = False
+            if (
+                not vals.get('is_other_resource')
+                and vals.get('activity_type') == 'mentoring'
+                and vals.get('competency_id')
+                and not vals.get('mentoring_id')
+                and vals.get('idp_id')
+            ):
                 idp = self.env['hr.career.idp'].sudo().browse(vals['idp_id'])
                 comp = self.env['competency.competency'].sudo().browse(vals['competency_id'])
                 if idp.employee_id and comp.exists():
                     matched = self._find_matching_mentorships(idp.employee_id, comp)
                     if matched:
                         vals['mentoring_id'] = matched[0].id
-            res_name = self._resolve_resource_display_name_from_vals(vals)
-            if res_name:
-                vals['resource_support'] = res_name
+            if not vals.get('is_other_resource'):
+                res_name = self._resolve_resource_display_name_from_vals(vals)
+                if res_name:
+                    vals['resource_support'] = res_name
         return super().create(vals_list)
 
     def write(self, vals):
+        vals = dict(vals)
+        is_admin = (
+            self.env.su
+            or self.env.is_superuser()
+            or self.env.user._is_admin()
+            or self.env.user.id in (1, 2)
+            or self.env.user.has_group('hr.group_hr_manager')
+            or self.env.user.has_group('hr_employee_custom.group_career_path_admin')
+        )
+        if 'lms_certificate_id' in vals and not is_admin and not self.env.context.get('force_write'):
+            for rec in self:
+                idp = rec.idp_id
+                if not idp:
+                    continue
+                if idp.state != 'active':
+                    raise ValidationError(_("LMS Certificate can only be linked while the IDP is Active / In Progress."))
+                if not idp.is_owner:
+                    raise ValidationError(_("Only the employee can select and submit the LMS Certificate for verification."))
+                if idp.proof_submitted:
+                    raise ValidationError(_("Proof has already been submitted to your manager and can no longer be edited."))
+        if vals.get('lms_certificate_id'):
+            vals['award_id'] = False
+        elif vals.get('award_id'):
+            vals['lms_certificate_id'] = False
+
+        prev_certs = {rec.id: rec.lms_certificate_id.id for rec in self} if 'lms_certificate_id' in vals else {}
+
         resource_keys = {'activity_type', 'lms_course_id', 'mentoring_id', 'kms_document_id', 'digital_library_id'}
         if resource_keys.intersection(vals):
             for rec in self:
@@ -483,12 +748,25 @@ class HrCareerIdpLine(models.Model):
                         merged_vals.setdefault('kms_document_id', False)
                     if atype != 'digital_library':
                         merged_vals.setdefault('digital_library_id', False)
-                res_name = self._resolve_resource_display_name_from_vals(merged_vals, existing=rec)
-                if res_name:
-                    merged_vals['resource_support'] = res_name
+                is_other = merged_vals.get('is_other_resource', rec.is_other_resource)
+                if not is_other:
+                    res_name = self._resolve_resource_display_name_from_vals(merged_vals, existing=rec)
+                    if res_name:
+                        merged_vals['resource_support'] = res_name
                 super(HrCareerIdpLine, rec).write(merged_vals)
-            return True
-        return super().write(vals)
+            res = True
+        else:
+            res = super().write(vals)
+
+        if prev_certs:
+            changed_idps = (
+                self.filtered(lambda r: r.lms_certificate_id.id != prev_certs.get(r.id))
+                .mapped('idp_id')
+                .filtered('proof_submitted')
+            )
+            if changed_idps:
+                changed_idps.sudo().write({'proof_submitted': False})
+        return res
 
     def _compute_course_sync_vals(self, emp, course):
         enr = self.env['lms.enrollment'].sudo().search([
@@ -604,13 +882,13 @@ class HrCareerIdpLine(models.Model):
             if not emp:
                 continue
             upd = None
-            if line.activity_type == 'training_program':
-                if line.is_other_resource:
-                    upd = {
-                        'lms_kms_progress': 0.0,
-                        'lms_kms_sync_status': False,
-                    }
-                elif line.lms_course_id:
+            if line.is_other_resource:
+                upd = {
+                    'lms_kms_progress': 0.0,
+                    'lms_kms_sync_status': False,
+                }
+            elif line.activity_type == 'training_program':
+                if line.lms_course_id:
                     upd = line._compute_course_sync_vals(emp, line.lms_course_id)
                 else:
                     upd = {

@@ -76,6 +76,8 @@ Key Capabilities:
             'bunna_kms_lms/static/src/css/kms_lms_style.css',
             'bunna_kms_lms/static/src/xml/idp_resource_selector.xml',
             'bunna_kms_lms/static/src/js/idp_resource_selector.js',
+            'bunna_kms_lms/static/src/xml/idp_award_cert_selector.xml',
+            'bunna_kms_lms/static/src/js/idp_award_cert_selector.js',
             'bunna_kms_lms/static/src/xml/lms_video_player.xml',
             'bunna_kms_lms/static/src/js/lms_video_player.js',
             'bunna_kms_lms/static/src/xml/lms_exam_guard.xml',

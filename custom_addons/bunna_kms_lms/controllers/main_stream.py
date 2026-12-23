@@ -1774,6 +1774,36 @@ button {{ background:#2563eb; color:#fff; border:none; padding:10px 18px; border
             ],
         )
 
+    @http.route('/kms_lms/idp/certificate/preview/<int:line_id>', type='http', auth='user', readonly=True)
+    def idp_certificate_preview(self, line_id, **kwargs):
+        """Stream an IDP-linked Earned LMS Certificate PDF inline (without forcing download)."""
+        line = request.env['hr.career.idp.line'].browse(line_id)
+        if not line.exists():
+            return request.not_found()
+        try:
+            line.check_access('read')
+        except Exception:
+            return Response("Access Denied.", status=403)
+        cert = line.sudo().lms_certificate_id
+        if not cert:
+            return request.not_found()
+        if cert.status == 'revoked':
+            return Response("This certificate has been revoked.", status=403)
+        pdf_bytes, _ext = request.env['ir.actions.report'].sudo()._render_qweb_pdf(
+            'bunna_kms_lms.action_report_lms_certificate',
+            res_ids=[cert.id],
+        )
+        safe_name = re.sub(r'[^A-Za-z0-9._-]+', '_', cert.certificate_number or f'LMS_Cert_{cert.id}')
+        return Response(
+            pdf_bytes,
+            headers=[
+                ('Content-Type', 'application/pdf'),
+                ('Content-Disposition', f'inline; filename="Certificate_{safe_name}.pdf"'),
+                ('X-Content-Type-Options', 'nosniff'),
+                ('Cache-Control', 'no-store'),
+            ],
+        )
+
 
 class KmsWatermarkedBinary(Binary):
     """

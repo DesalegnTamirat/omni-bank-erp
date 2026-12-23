@@ -37,11 +37,30 @@
                 <field name="mentoring_id" invisible="1"/>
                 <field name="kms_document_id" invisible="1"/>
                 <field name="digital_library_id" invisible="1"/>
-                <field name="is_other_resource" invisible="1"/>
+                <field name="lms_certificate_id" invisible="1"/>
+                <field name="proof_display_label" invisible="1"/>
+                <field name="proof_filename_or_label" invisible="1"/>
+                <field name="proof_preview_url" invisible="1"/>
             </xpath>
 
             <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='resource_support']" position="attributes">
                 <attribute name="widget">idp_resource_selector</attribute>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='award_id']" position="attributes">
+                <attribute name="widget">idp_award_cert_selector</attribute>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//label[@for='award_attachment_filename']" position="attributes">
+                <attribute name="invisible">not award_id and not lms_certificate_id</attribute>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//div[field[@name='award_attachment_filename']]" position="attributes">
+                <attribute name="invisible">not award_id and not lms_certificate_id</attribute>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//div/field[@name='award_attachment_filename']" position="replace">
+                <field name="proof_filename_or_label" nolabel="1" readonly="1" class="text-muted"/>
             </xpath>
 
             <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='completion_date']" position="after">
@@ -65,10 +84,18 @@
                 <field name="mentoring_id" column_invisible="1"/>
                 <field name="kms_document_id" column_invisible="1"/>
                 <field name="digital_library_id" column_invisible="1"/>
+                <field name="lms_certificate_id" column_invisible="1"/>
+                <field name="proof_display_label" column_invisible="1"/>
+                <field name="proof_filename_or_label" column_invisible="1"/>
+                <field name="proof_preview_url" column_invisible="1"/>
             </xpath>
 
             <xpath expr="//page[@name='activities']/field[@name='line_ids']/list/field[@name='resource_support']" position="attributes">
                 <attribute name="widget">idp_resource_selector</attribute>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/list/field[@name='award_id']" position="attributes">
+                <attribute name="widget">idp_award_cert_selector</attribute>
             </xpath>
 
             <xpath expr="//page[@name='activities']/field[@name='line_ids']/list/field[@name='status']" position="after">

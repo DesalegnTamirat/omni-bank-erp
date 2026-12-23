@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="bunna_kms_lms.IdpAwardCertSelectorField">
+        <t t-if="props.readonly">
+            <span t-if="displayValue" t-esc="displayValue"/>
+        </t>
+        <t t-else="">
+            <div class="d-flex align-items-center gap-1 w-100 o_idp_award_cert_selector">
+                <div class="flex-grow-1 min-w-0">
+                    <AutoComplete
+                        id="props.id"
+                        value="displayValue"
+                        placeholder="placeholderText"
+                        sources="sources"
+                        searchOnInputClick="true"
+                        onChange.bind="onClearIfEmpty"
+                    />
+                </div>
+                <button t-if="hasSelection"
+                        type="button"
+                        class="btn btn-link btn-sm p-0 text-muted flex-shrink-0"
+                        title="Clear selection"
+                        t-on-click.stop.prevent="clearSelection">
+                    <i class="fa fa-times"/>
+                </button>
+            </div>
+        </t>
+    </t>
+</templates>
