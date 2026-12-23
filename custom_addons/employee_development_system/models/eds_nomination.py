@@ -1163,7 +1163,10 @@ class EdsEnrollment(models.Model):
         ])
         for vals in vals_list:
             if self.env.context.get('eds_manual_roster') and not vals.get('nomination_id'):
-                vals['state'] = 'suggested'
+                if vals.get('replaces_enrollment_id') or vals.get('state') == 'replacement':
+                    vals['state'] = 'replacement'
+                else:
+                    vals['state'] = 'suggested'
             if vals.get('name', _('New')) == _('New'):
                 vals['name'] = self.env['ir.sequence'].sudo().next_by_code(
                     'eds.enrollment') or _('New')
