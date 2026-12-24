@@ -270,6 +270,13 @@
         action="bunna_helpdesk.action_helpdesk_unified_report_csat"
         sequence="15"
     />
+    <menuitem
+        id="helpdesk_knowledge_duplicate_menu"
+        name="Duplicate Articles"
+        parent="helpdesk_ticket_reporting_menu"
+        action="bunna_helpdesk.helpdesk_knowledge_duplicate_action"
+        sequence="40"
+    />
 
     <!-- ── Configuration ──────────────────────────────────────────────────────── -->
     <menuitem

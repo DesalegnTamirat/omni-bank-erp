@@ -330,7 +330,7 @@ class HrEmployee(models.Model):
 
     @api.model
     def _get_org_chart_descendant_emp_ids(self, root_emp_ids):
-        """Return active employee IDs for root_emp_ids and all descendants via parent_id or coach_id."""
+        """Return active employee IDs for root_emp_ids and all indirect levels via Manager (parent_id)."""
         if not root_emp_ids:
             return []
         Emp = self.env["hr.employee"].sudo()
@@ -344,9 +344,7 @@ class HrEmployee(models.Model):
             children = Emp.search([
                 ("active", "=", True),
                 ("id", "not in", list(all_ids)),
-                "|",
                 ("parent_id", "in", frontier),
-                ("coach_id", "in", frontier),
             ])
             if not children:
                 break
@@ -380,6 +378,8 @@ class HrEmployee(models.Model):
         except Exception as e:
             _logger.warning("Bunna Helpdesk: hr.employee create OU sync skipped: %s", e)
         self.env.registry.clear_cache()
+        if "helpdesk.ticket.team" in self.env:
+            self.env["helpdesk.ticket.team"]._invalidate_dashboard_cache()
         return records
 
     @api.model
@@ -427,6 +427,8 @@ class HrEmployee(models.Model):
             )
         ):
             self.env.registry.clear_cache()
+            if "helpdesk.ticket.team" in self.env:
+                self.env["helpdesk.ticket.team"]._invalidate_dashboard_cache()
         return res
 
     def unlink(self):
@@ -434,6 +436,8 @@ class HrEmployee(models.Model):
         res = super().unlink()
         self._cleanup_dangling_sub_service_provider_refs(emp_ids)
         self.env.registry.clear_cache()
+        if "helpdesk.ticket.team" in self.env:
+            self.env["helpdesk.ticket.team"]._invalidate_dashboard_cache()
         return res
 
     def _sync_employee_operating_units(self):

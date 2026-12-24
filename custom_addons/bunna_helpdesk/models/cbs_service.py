@@ -523,8 +523,8 @@ def query_cbs_api(env, identifier, id_type="account"):
         _logger.warning("CBS API connection failed to endpoint %s", base_url)
         return False, None, _("Cannot connect to Core Banking System. Please verify network or VPN connection.")
     except Exception as exc:
-        _logger.error("Unexpected error querying CBS API: %s", str(exc))
-        return False, None, _("Error communicating with Core Banking System: %s") % str(exc)
+        _logger.error("Unexpected error querying CBS API (%s)", type(exc).__name__)
+        return False, None, _("Error communicating with Core Banking System (%s).") % type(exc).__name__
 
     if raw_response:
         parsed = parse_cbs_response_customer(raw_response, q, id_type)

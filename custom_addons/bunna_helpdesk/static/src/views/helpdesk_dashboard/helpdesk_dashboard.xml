@@ -146,32 +146,27 @@
                             <span class="text-muted fw-semibold" style="font-size: 0.8rem;">
                                 <i class="fa fa-users me-1" /> Scope:
                             </span>
-                            <t t-if="state.data.is_front_line">
-                                <span class="badge bg-white text-dark border px-3 py-2 fw-semibold d-inline-flex align-items-center gap-1 shadow-sm" style="font-size: 0.82rem; border-color: #d1d5db !important; border-radius: 6px;">
-                                    <i class="fa fa-user text-primary me-1" /> My Tickets
-                                </span>
-                            </t>
-                            <t t-else="">
+                            <t>
                                 <!-- Grouping Mode Dropdown -->
                                 <div class="bunna-dropdown" t-att-class="{ 'dropdown-open': state.activeDropdown === 'grouping' }">
                                     <button
                                         type="button"
                                         class="bunna-dropdown-toggle"
                                         t-on-click="(ev) => this.toggleDropdown('grouping', ev)"
-                                        title="Filter by All Teams or Individual Users"
+                                        title="Filter by Scope"
                                     >
                                         <span t-esc="currentGroupingModeLabel" />
                                         <i class="fa fa-chevron-down bunna-dropdown-arrow" />
                                     </button>
                                     <div t-if="state.activeDropdown === 'grouping'" class="bunna-dropdown-menu">
                                         <button
+                                            t-if="state.data.can_view_bankwide_scope and !state.data.is_front_line"
                                             type="button"
                                             class="bunna-dropdown-item"
                                             t-att-class="{ 'selected': state.groupingMode === 'teams' }"
                                             t-on-click="() => this.selectGroupingMode('teams')"
                                         >
-                                            <span t-if="state.data.active_role === 'back_line'">My Team</span>
-                                            <span t-else="">All Teams</span>
+                                            <span>All Teams</span>
                                             <i t-if="state.groupingMode === 'teams'" class="fa fa-check item-icon" />
                                         </button>
                                         <button
@@ -180,14 +175,43 @@
                                             t-att-class="{ 'selected': state.groupingMode === 'individual' }"
                                             t-on-click="() => this.selectGroupingMode('individual')"
                                         >
-                                            <span t-if="state.data.active_role === 'back_line'">My Tickets</span>
+                                            <span t-if="state.data.is_front_line or state.data.active_role === 'back_line'">My Tickets</span>
                                             <span t-else="">Individual</span>
                                             <i t-if="state.groupingMode === 'individual'" class="fa fa-check item-icon" />
+                                        </button>
+                                        <button
+                                            t-if="state.data.can_view_bankwide_scope and !state.data.is_front_line"
+                                            type="button"
+                                            class="bunna-dropdown-item"
+                                            t-att-class="{ 'selected': state.groupingMode === 'head_office' }"
+                                            t-on-click="() => this.selectGroupingMode('head_office')"
+                                        >
+                                            <span>Head Office</span>
+                                            <i t-if="state.groupingMode === 'head_office'" class="fa fa-check item-icon" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="bunna-dropdown-item"
+                                            t-att-class="{ 'selected': state.groupingMode === 'my_team' }"
+                                            t-on-click="() => this.selectGroupingMode('my_team')"
+                                        >
+                                            <span>My Team</span>
+                                            <i t-if="state.groupingMode === 'my_team'" class="fa fa-check item-icon" />
+                                        </button>
+                                        <button
+                                            t-if="state.data.can_view_bankwide_scope and !state.data.is_front_line"
+                                            type="button"
+                                            class="bunna-dropdown-item"
+                                            t-att-class="{ 'selected': state.groupingMode === 'branch' }"
+                                            t-on-click="() => this.selectGroupingMode('branch')"
+                                        >
+                                            <span>Branch</span>
+                                            <i t-if="state.groupingMode === 'branch'" class="fa fa-check item-icon" />
                                         </button>
                                     </div>
                                 </div>
 
-                                <!-- Dynamic Dropdown for Teams or Individual Users -->
+                                <!-- Dynamic Dropdown for Teams, Individual Users, My Team, Head Office, or Branch -->
                                 <t t-if="state.groupingMode === 'teams'">
                                     <div class="bunna-dropdown" t-att-class="{ 'dropdown-open': state.activeDropdown === 'team' }">
                                         <button
@@ -214,7 +238,59 @@
                                         </div>
                                     </div>
                                 </t>
-                                <t t-if="state.groupingMode === 'individual'">
+                                <t t-if="state.groupingMode === 'my_team'">
+                                    <div class="bunna-dropdown" t-att-class="{ 'dropdown-open': state.activeDropdown === 'team' }">
+                                        <button
+                                            type="button"
+                                            class="bunna-dropdown-toggle"
+                                            t-on-click="(ev) => this.toggleDropdown('team', ev)"
+                                            title="Select My Team"
+                                        >
+                                            <span t-esc="currentTeamOrUserLabel" />
+                                            <i class="fa fa-chevron-down bunna-dropdown-arrow" />
+                                        </button>
+                                        <div t-if="state.activeDropdown === 'team'" class="bunna-dropdown-menu">
+                                            <t t-foreach="state.data.my_teams || []" t-as="team" t-key="team.id">
+                                                <button
+                                                    type="button"
+                                                    class="bunna-dropdown-item"
+                                                    t-att-class="{ 'selected': state.teamId === team.id }"
+                                                    t-on-click="() => this.selectTeam(team.id)"
+                                                >
+                                                    <span t-esc="team.name" />
+                                                    <i t-if="state.teamId === team.id" class="fa fa-check item-icon" />
+                                                </button>
+                                            </t>
+                                        </div>
+                                    </div>
+                                </t>
+                                <t t-if="state.groupingMode === 'head_office' or state.groupingMode === 'branch'">
+                                    <div class="bunna-dropdown" t-att-class="{ 'dropdown-open': state.activeDropdown === 'unit' }">
+                                        <button
+                                            type="button"
+                                            class="bunna-dropdown-toggle"
+                                            t-on-click="(ev) => this.toggleDropdown('unit', ev)"
+                                            title="Select Operating Unit"
+                                        >
+                                            <span t-esc="currentTeamOrUserLabel" />
+                                            <i class="fa fa-chevron-down bunna-dropdown-arrow" />
+                                        </button>
+                                        <div t-if="state.activeDropdown === 'unit'" class="bunna-dropdown-menu">
+                                            <t t-foreach="(state.groupingMode === 'head_office' ? state.data.head_office_units : state.data.branch_units) || []" t-as="unit" t-key="unit.id">
+                                                <button
+                                                    type="button"
+                                                    class="bunna-dropdown-item"
+                                                    t-att-class="{ 'selected': state.unitId === unit.id }"
+                                                    t-on-click="() => this.selectUnit(unit.id)"
+                                                >
+                                                    <span t-esc="unit.name" />
+                                                    <i t-if="state.unitId === unit.id" class="fa fa-check item-icon" />
+                                                </button>
+                                            </t>
+                                        </div>
+                                    </div>
+                                </t>
+                                <t t-if="state.groupingMode === 'individual' and !state.data.is_front_line">
                                     <div class="bunna-dropdown" t-att-class="{ 'dropdown-open': state.activeDropdown === 'user' }">
                                         <button
                                             type="button"

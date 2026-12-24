@@ -36,95 +36,26 @@ class HelpdeskUnifiedReport(models.Model):
         """Build base role/hierarchy ticket domain and filter scope info for current user."""
         user = self.env.user
         emp = self.env["hr.employee"].sudo().search([("user_id", "=", user.id)], limit=1)
-
-        is_admin = user._is_admin()
-        role_code = getattr(user, "helpdesk_role", "") or ""
-
-        is_cc_director = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director") or role_code == "contact_center_director"
-        is_cc_tl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader") or role_code == "contact_center_team_leader"
-        is_cc_bl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line") or role_code == "contact_center_back_line"
-        is_cc_fl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line") or role_code in ("contact_center_front_line", "contact_center")
+        rflags = user._get_helpdesk_role_flags() if hasattr(user, "_get_helpdesk_role_flags") else set()
+        is_admin = "admin" in rflags or user._is_admin()
+        is_any_cc = bool(rflags & {"cc_bl", "cc_tl", "cc_dir"})
         is_cc_fl_pure = (
             user._is_contact_center_frontline_only()
             if hasattr(user, "_is_contact_center_frontline_only")
-            else (is_cc_fl and not (is_cc_director or is_cc_tl or is_cc_bl))
+            else ("cc_fl" in rflags and not is_any_cc and not is_admin)
         )
-        is_any_cc = is_cc_director or is_cc_tl or is_cc_bl
-
-        is_full_bank_mgr = (
-            is_admin
-            or user.has_group("bunna_helpdesk.group_helpdesk_manager")
-            or role_code == "admin"
-            or is_any_cc
-        )
+        is_full_bank_mgr = is_admin or is_any_cc
         is_subordinate_scoped = not is_full_bank_mgr and not is_cc_fl_pure
 
-        subordinate_ou_ids, subordinate_user_ids = (
-            self._get_subordinate_ou_and_user_ids(user)
-            if is_subordinate_scoped
-            else (set(), set())
+        has_all_ous, vis_ou_ids = (
+            user._get_helpdesk_visible_ou_scope_cached()
+            if hasattr(user, "_get_helpdesk_visible_ou_scope_cached")
+            else (is_full_bank_mgr, ())
         )
-        user_ou_ids = user._get_helpdesk_access_ou_ids() if hasattr(user, "_get_helpdesk_access_ou_ids") else []
-
+        subordinate_ou_ids = set(vis_ou_ids) if not has_all_ous else set()
+        subordinate_user_ids = set(user._get_helpdesk_visible_user_ids()) if hasattr(user, "_get_helpdesk_visible_user_ids") else {user.id}
+        user_ou_ids = list(subordinate_ou_ids)
         domain = [("company_id", "in", self.env.companies.ids)]
-
-        if is_cc_fl_pure:
-            agent_clause = [("contact_center_agent_id", "=", emp.id)] if emp else []
-            base_or = [
-                ("user_id", "=", user.id),
-                ("create_uid", "=", user.id),
-                ("escalated_to_user_id", "=", user.id),
-                ("escalated_to_level_3_user_id", "=", user.id),
-                ("review_submitted_by_id", "=", user.id),
-                ("resolved_by_id", "=", user.id),
-            ]
-            clauses = base_or + agent_clause
-            if len(clauses) > 1:
-                domain += ["|"] * (len(clauses) - 1) + clauses
-            else:
-                domain += clauses
-        elif is_subordinate_scoped:
-            sub_user_list = list(subordinate_user_ids) or [user.id]
-            sub_emp_list = (
-                user._get_helpdesk_access_emp_ids()
-                if hasattr(user, "_get_helpdesk_access_emp_ids")
-                else (emp.ids if emp else [])
-            )
-            if not sub_emp_list and emp:
-                sub_emp_list = emp.ids
-
-            sub_tree_clauses = [
-                ("user_id", "in", sub_user_list),
-                ("create_uid", "in", sub_user_list),
-                ("escalated_to_user_id", "in", sub_user_list),
-                ("escalated_to_level_3_user_id", "in", sub_user_list),
-                ("escalation_history_ids.escalated_by_user_id", "in", sub_user_list),
-                ("escalation_history_ids.previous_user_id", "in", sub_user_list),
-                ("escalation_history_ids.new_user_id", "in", sub_user_list),
-                ("review_submitted_by_id", "in", sub_user_list),
-                ("resolved_by_id", "in", sub_user_list),
-                ("reviewed_by_id", "in", sub_user_list),
-            ]
-            if sub_emp_list:
-                sub_tree_clauses.extend([
-                    ("contact_center_agent_id", "in", sub_emp_list),
-                    ("sub_service_provider_coach_id", "in", sub_emp_list),
-                    ("service_id.sub_service_provider_id", "in", sub_emp_list),
-                ])
-
-            all_scope_clauses = list(sub_tree_clauses)
-            if subordinate_ou_ids:
-                ou_list = list(subordinate_ou_ids)
-                all_scope_clauses.extend([
-                    ("operating_unit_id", "in", ou_list),
-                    ("parent_operating_unit_id", "in", ou_list),
-                    ("directorate_operating_unit_id", "in", ou_list),
-                    ("executive_operating_unit_id", "in", ou_list),
-                ])
-            if len(all_scope_clauses) > 1:
-                domain += ["|"] * (len(all_scope_clauses) - 1) + all_scope_clauses
-            else:
-                domain += all_scope_clauses
 
         return {
             "user": user,
@@ -353,41 +284,28 @@ class HelpdeskUnifiedReport(models.Model):
         channel_options = [{"id": key, "name": label} for key, label in (chan_sel or [])]
         channel_label_map = {key: label for key, label in (chan_sel or [])}
 
+        ous = self.env["operating.unit"].search(
+            [("active", "=", True), ("company_id", "in", self.env.companies.ids)],
+            order="name",
+        )
+        teams = self.search([("company_id", "in", self.env.companies.ids), ("active", "=", True)], order="name")
         if scope_ctx["is_full_bank_scope"]:
-            ous = self.env["operating.unit"].sudo().search(
-                [("active", "=", True), ("company_id", "in", self.env.companies.ids)],
-                order="name",
-            )
-            teams = self.search([("company_id", "in", self.env.companies.ids)], order="name")
             services = self.env["helpdesk.service"].sudo().search([("active", "=", True)], order="name")
             case_types = self.env["helpdesk.ticket.case.type"].sudo().search([("active", "=", True)], order="name")
-            agents = self.env["res.users"].sudo().search(
-                [("active", "=", True), ("share", "=", False), ("id", "not in", (1, 2))],
-                order="name",
-            )
         else:
-            allowed_ou_ids = set(scope_ctx["subordinate_ou_ids"] or []) | set(scope_ctx["user_ou_ids"] or [])
-            for t in scoped_no_date_tickets:
-                if t.operating_unit_id:
-                    allowed_ou_ids.add(t.operating_unit_id.id)
-            ous = self.env["operating.unit"].sudo().browse(sorted(allowed_ou_ids)).exists().sorted("name") if allowed_ou_ids else self.env["operating.unit"].browse()
-
-            team_ids = {t.team_id.id for t in scoped_no_date_tickets if t.team_id}
-            teams = self.browse(sorted(team_ids)).exists().sorted("name") if team_ids else self.browse()
-
             service_ids = {t.service_id.id for t in scoped_no_date_tickets if t.service_id}
             services = self.env["helpdesk.service"].sudo().browse(sorted(service_ids)).exists().sorted("name") if service_ids else self.env["helpdesk.service"].browse()
-
             case_type_ids = {t.case_type_id.id for t in scoped_no_date_tickets if t.case_type_id}
             case_types = self.env["helpdesk.ticket.case.type"].sudo().browse(sorted(case_type_ids)).exists().sorted("name") if case_type_ids else self.env["helpdesk.ticket.case.type"].browse()
 
-            allowed_user_ids = set(scope_ctx["subordinate_user_ids"] or [scope_ctx["user"].id])
-            for t in scoped_no_date_tickets:
-                if t.user_id:
-                    allowed_user_ids.add(t.user_id.id)
-            agents = self.env["res.users"].sudo().browse(sorted(allowed_user_ids)).filtered(
-                lambda u: u.exists() and u.active and not u.share and u.id not in (1, 2)
-            ).sorted("name")
+        allowed_user_ids = sorted(scope_ctx["subordinate_user_ids"] or [scope_ctx["user"].id])
+        agents = (
+            self.env["res.users"]
+            .sudo()
+            .browse(allowed_user_ids)
+            .filtered(lambda u: u.exists() and u.active and not u.share and u.id not in (1, 2))
+            .sorted("name")
+        )
 
         ssp_ids = sorted({
             t.sub_service_provider_coach_id.id

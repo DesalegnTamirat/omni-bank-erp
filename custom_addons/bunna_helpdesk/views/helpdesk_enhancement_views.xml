@@ -354,7 +354,4 @@
         <field name="state">code</field>
         <field name="code">action = model.action_duplicate_report()</field>
     </record>
-    <menuitem id="helpdesk_knowledge_duplicate_menu" name="Duplicate Articles"
-              parent="bunna_helpdesk.helpdesk_ticket_reporting_menu"
-              action="helpdesk_knowledge_duplicate_action" sequence="40" />
 </odoo>

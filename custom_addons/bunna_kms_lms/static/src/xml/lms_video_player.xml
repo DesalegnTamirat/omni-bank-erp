@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="bunna_kms_lms.LmsVideoPlayerField">
-        <div class="o_lms_video_container p-2" t-if="videoId" t-on-contextmenu.prevent="() => {}">
+        <div class="o_lms_video_container p-2" t-ref="playerContainer" t-if="videoId" t-on-contextmenu.prevent="() => {}">
             <div class="d-flex justify-content-between align-items-center text-white mb-2 px-2">
                 <small class="text-warning"><t t-esc="watermarkLabel"/></small>
                 <div class="d-flex align-items-center gap-2">
@@ -21,6 +21,7 @@
                        disablePictureInPicture="1"
                        t-att-src="streamUrl"
                        t-on-click="onTogglePlay"
+                       t-on-dblclick="onToggleFullscreen"
                        t-on-loadedmetadata="onLoadedMetadata"
                        t-on-play="onPlay"
                        t-on-pause="onPause"
@@ -43,6 +44,9 @@
                     <small class="text-light text-nowrap" t-esc="state.vidTimeLabel"/>
                     <button type="button" class="btn btn-sm btn-outline-light" t-on-click="onToggleMute">
                         <t t-esc="state.vidMuted ? '🔇' : '🔊'"/>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-light" t-on-click="onToggleFullscreen" t-att-title="state.isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'">
+                        <t t-esc="state.isFullscreen ? '🗗' : '⛶'"/>
                     </button>
                     <span class="badge bg-warning text-dark">1x Sequential</span>
                 </div>

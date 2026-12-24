@@ -56,9 +56,10 @@
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">2</field>
             <field name="implied_ids" eval="[
-                (4, ref('group_helpdesk_contact_center')),
-                (4, ref('group_helpdesk_user_team')),
-                (4, ref('group_helpdesk_user'))
+                (6, 0, [
+                    ref('group_helpdesk_user_own'),
+                    ref('analytic.group_analytic_accounting')
+                ])
             ]" />
         </record>
 
@@ -68,8 +69,10 @@
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">3</field>
             <field name="implied_ids" eval="[
-                (4, ref('group_helpdesk_contact_center_front_line')),
-                (4, ref('group_helpdesk_user'))
+                (6, 0, [
+                    ref('group_helpdesk_contact_center_front_line'),
+                    ref('group_helpdesk_user')
+                ])
             ]" />
         </record>
 
@@ -79,8 +82,10 @@
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">4</field>
             <field name="implied_ids" eval="[
-                (4, ref('group_helpdesk_front_line')),
-                (4, ref('group_helpdesk_user'))
+                (6, 0, [
+                    ref('group_helpdesk_front_line'),
+                    ref('group_helpdesk_user')
+                ])
             ]" />
         </record>
 
@@ -90,7 +95,7 @@
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">5</field>
             <field name="implied_ids" eval="[
-                (4, ref('group_helpdesk_contact_center_back_line'))
+                (6, 0, [ref('group_helpdesk_contact_center_back_line')])
             ]" />
         </record>
 
@@ -100,7 +105,7 @@
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">6</field>
             <field name="implied_ids" eval="[
-                (4, ref('group_helpdesk_back_line'))
+                (6, 0, [ref('group_helpdesk_back_line')])
             ]" />
         </record>
 
@@ -110,7 +115,7 @@
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">7</field>
             <field name="implied_ids" eval="[
-                (4, ref('group_helpdesk_contact_center_team_leader'))
+                (6, 0, [ref('group_helpdesk_contact_center_team_leader')])
             ]" />
         </record>
 
@@ -120,7 +125,7 @@
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">8</field>
             <field name="implied_ids" eval="[
-                (4, ref('group_helpdesk_team_leader'))
+                (6, 0, [ref('group_helpdesk_team_leader')])
             ]" />
         </record>
 
@@ -133,7 +138,7 @@
         </record>
         <record id="group_helpdesk_deputy_chief" model="res.groups">
             <field name="name">Deputy Chief</field>
-            <field name="implied_ids" eval="[(4, ref('group_helpdesk_executive'))]" />
+            <field name="implied_ids" eval="[(6, 0, [ref('group_helpdesk_executive')])]"/>
         </record>
 
         <!-- 10. Chief (CIDO / C-Level Officer) -->
@@ -141,7 +146,7 @@
             <field name="name">Chief (C-Level Officer)</field>
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">10</field>
-            <field name="implied_ids" eval="[(4, ref('group_helpdesk_deputy_chief'))]" />
+            <field name="implied_ids" eval="[(6, 0, [ref('group_helpdesk_deputy_chief')])]"/>
         </record>
 
         <!-- 11. Chief Executive Officer (CEO) -->
@@ -149,7 +154,7 @@
             <field name="name">Chief Executive Officer (CEO)</field>
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">11</field>
-            <field name="implied_ids" eval="[(4, ref('group_helpdesk_chief'))]" />
+            <field name="implied_ids" eval="[(6, 0, [ref('group_helpdesk_chief')])]"/>
         </record>
 
         <!-- 12. Helpdesk Administrator (Combines all Helpdesk Privileges & Full Access) -->
@@ -158,23 +163,25 @@
             <field name="privilege_id" ref="res_groups_privilege_helpdesk" />
             <field name="sequence">12</field>
             <field name="implied_ids" eval="[
-                (4, ref('group_helpdesk_ceo')),
-                (4, ref('group_helpdesk_chief')),
-                (4, ref('group_helpdesk_deputy_chief')),
-                (4, ref('group_helpdesk_executive')),
-                (4, ref('group_helpdesk_contact_center_director')),
-                (4, ref('group_helpdesk_director')),
-                (4, ref('group_helpdesk_contact_center_team_leader')),
-                (4, ref('group_helpdesk_team_leader')),
-                (4, ref('group_helpdesk_contact_center_back_line')),
-                (4, ref('group_helpdesk_back_line')),
-                (4, ref('group_helpdesk_contact_center_front_line')),
-                (4, ref('group_helpdesk_front_line')),
-                (4, ref('group_helpdesk_contact_center')),
-                (4, ref('group_helpdesk_user')),
-                (4, ref('group_helpdesk_user_team')),
-                (4, ref('group_helpdesk_user_own')),
-                (4, ref('analytic.group_analytic_accounting'))
+                (6, 0, [
+                    ref('group_helpdesk_ceo'),
+                    ref('group_helpdesk_chief'),
+                    ref('group_helpdesk_deputy_chief'),
+                    ref('group_helpdesk_executive'),
+                    ref('group_helpdesk_contact_center_director'),
+                    ref('group_helpdesk_director'),
+                    ref('group_helpdesk_contact_center_team_leader'),
+                    ref('group_helpdesk_team_leader'),
+                    ref('group_helpdesk_contact_center_back_line'),
+                    ref('group_helpdesk_back_line'),
+                    ref('group_helpdesk_contact_center_front_line'),
+                    ref('group_helpdesk_front_line'),
+                    ref('group_helpdesk_contact_center'),
+                    ref('group_helpdesk_user'),
+                    ref('group_helpdesk_user_team'),
+                    ref('group_helpdesk_user_own'),
+                    ref('analytic.group_analytic_accounting')
+                ])
             ]" />
             <field
                 name="user_ids"
@@ -182,108 +189,43 @@
             />
         </record>
 
+        <!-- Deactivate legacy widening rules so lower/other-unit roles are never broadened via OR -->
         <record id="helpdesk_ticket_personal_rule" model="ir.rule">
-            <field name="name">Personal Tickets</field>
+            <field name="name">Personal Tickets (Deprecated)</field>
             <field ref="model_helpdesk_ticket" name="model_id" />
-            <field
-                name="domain_force"
-            >['|', '|', '|', '|', '|', '|', '|', '|', '|', '|',
-                ('user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('create_uid', 'in', user._get_helpdesk_access_user_ids()),
-                ('contact_center_agent_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalated_to_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('escalated_to_level_3_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('review_submitted_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalation_history_ids', 'any', ['|', '|', ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
-            ]</field>
-            <field name="perm_create" eval="False" />
-            <field name="groups" eval="[(4, ref('group_helpdesk_user_own'))]" />
+            <field name="active" eval="False" />
+            <field name="domain_force">[(0, '=', 1)]</field>
+            <field name="groups" eval="[(6, 0, [])]" />
         </record>
         <record id="helpdesk_ticket_team_rule" model="ir.rule">
-            <field name="name">Team Tickets: Operating Unit &amp; Assigned</field>
+            <field name="name">Team Tickets: Operating Unit &amp; Assigned (Deprecated)</field>
             <field ref="model_helpdesk_ticket" name="model_id" />
-            <field
-                name="domain_force"
-            >['|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|',
-                ('operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('parent_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('directorate_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('executive_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('escalated_to_team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('escalated_to_level_3_team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('create_uid', 'in', user._get_helpdesk_access_user_ids()),
-                ('contact_center_agent_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalated_to_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('escalated_to_level_3_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('review_submitted_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalation_history_ids', 'any', ['|', '|', '|', ('current_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()), ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
-            ]</field>
-            <field name="perm_create" eval="False" />
-            <field name="groups" eval="[(4, ref('group_helpdesk_user_team'))]" />
+            <field name="active" eval="False" />
+            <field name="domain_force">[(0, '=', 1)]</field>
+            <field name="groups" eval="[(6, 0, [])]" />
         </record>
         <record id="helpdesk_ticket_user_rule" model="ir.rule">
-            <field name="name">Helpdesk User: Operating Unit &amp; Assigned Tickets</field>
+            <field name="name">Helpdesk User: Operating Unit &amp; Assigned Tickets (Deprecated)</field>
             <field ref="model_helpdesk_ticket" name="model_id" />
-            <field
-                name="domain_force"
-            >['|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|',
-                ('operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('parent_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('directorate_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('executive_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('escalated_to_team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('escalated_to_level_3_team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('create_uid', 'in', user._get_helpdesk_access_user_ids()),
-                ('contact_center_agent_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalated_to_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('escalated_to_level_3_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('review_submitted_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalation_history_ids', 'any', ['|', '|', '|', ('current_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()), ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
-            ]</field>
-            <field name="groups" eval="[(4, ref('group_helpdesk_user'))]" />
+            <field name="active" eval="False" />
+            <field name="domain_force">[(0, '=', 1)]</field>
+            <field name="groups" eval="[(6, 0, [])]" />
         </record>
-        <record id="helpdesk_ticket_director_rule" model="ir.rule">
-            <field name="name">Helpdesk Director: Directorate &amp; Subordinate Operating Units</field>
+        <record id="helpdesk_ticket_executive_rule" model="ir.rule">
+            <field name="name">Helpdesk Executive / Chief / CEO (Deprecated)</field>
             <field ref="model_helpdesk_ticket" name="model_id" />
-            <field
-                name="domain_force"
-            >['|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|',
-                ('operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('parent_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('directorate_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('executive_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('escalated_to_team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('escalated_to_level_3_team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('create_uid', 'in', user._get_helpdesk_access_user_ids()),
-                ('contact_center_agent_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalated_to_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('escalated_to_level_3_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('review_submitted_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalation_history_ids', 'any', ['|', '|', '|', ('current_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()), ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
-            ]</field>
-            <field name="groups" eval="[(4, ref('group_helpdesk_director'))]" />
+            <field name="active" eval="False" />
+            <field name="domain_force">[(0, '=', 1)]</field>
+            <field name="groups" eval="[(6, 0, [])]" />
+        </record>
+
+        <!-- Contact Center Roles -->
+        <record id="helpdesk_ticket_cc_frontline_rule" model="ir.rule">
+            <field name="name">Helpdesk Contact Center Frontline: Own Created or Assigned</field>
+            <field ref="model_helpdesk_ticket" name="model_id" />
+            <field name="domain_force">user._get_cc_frontline_ticket_domain()</field>
+            <field name="perm_create" eval="False" />
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_contact_center'), ref('group_helpdesk_contact_center_front_line')])]"/>
         </record>
         <record id="helpdesk_ticket_contact_center_all_rule" model="ir.rule">
             <field name="name">Helpdesk Contact Center: All Tickets</field>
@@ -297,43 +239,58 @@
                 ])
             ]" />
         </record>
-        <record id="helpdesk_ticket_executive_rule" model="ir.rule">
-            <field name="name">Helpdesk Executive / Chief / CEO: HR Org Chart Subordinates</field>
+
+        <!-- Other Units Roles (HR Parent Manager & Operating Unit Hierarchy) -->
+        <record id="helpdesk_ticket_other_frontline_rule" model="ir.rule">
+            <field name="name">Helpdesk Frontline: Assigned Within Own Division</field>
             <field ref="model_helpdesk_ticket" name="model_id" />
-            <field
-                name="domain_force"
-            >['|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|', '|',
-                ('operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('parent_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('directorate_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('executive_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()),
-                ('team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('escalated_to_team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('escalated_to_level_3_team_id', 'in', user._get_helpdesk_access_team_ids()),
-                ('user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('create_uid', 'in', user._get_helpdesk_access_user_ids()),
-                ('contact_center_agent_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalated_to_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('escalated_to_level_3_user_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('review_submitted_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('resolved_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('reviewed_by_id', 'in', user._get_helpdesk_access_user_ids()),
-                ('sub_service_provider_coach_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('service_sub_service_provider_id', 'in', user._get_helpdesk_access_emp_ids()),
-                ('escalation_history_ids', 'any', ['|', '|', '|', ('current_operating_unit_id', 'in', user._get_helpdesk_access_ou_ids()), ('escalated_by_user_id', 'in', user._get_helpdesk_access_user_ids()), ('previous_user_id', 'in', user._get_helpdesk_access_user_ids()), ('new_user_id', 'in', user._get_helpdesk_access_user_ids())])
-            ]</field>
-            <field name="groups" eval="[
-                (4, ref('group_helpdesk_executive')),
-                (4, ref('group_helpdesk_deputy_chief')),
-                (4, ref('group_helpdesk_chief')),
-                (4, ref('group_helpdesk_ceo'))
-            ]" />
+            <field name="domain_force">user._get_other_frontline_ticket_domain()</field>
+            <field name="perm_create" eval="False" />
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_front_line')])]"/>
+        </record>
+        <record id="helpdesk_ticket_other_backline_rule" model="ir.rule">
+            <field name="name">Helpdesk Backline: Assigned + Frontline Subordinates</field>
+            <field ref="model_helpdesk_ticket" name="model_id" />
+            <field name="domain_force">user._get_other_backline_ticket_domain()</field>
+            <field name="perm_create" eval="False" />
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_back_line')])]"/>
+        </record>
+        <record id="helpdesk_ticket_other_team_leader_rule" model="ir.rule">
+            <field name="name">Helpdesk Team Leader: Assigned + Frontline &amp; Backline Subordinates</field>
+            <field ref="model_helpdesk_ticket" name="model_id" />
+            <field name="domain_force">user._get_other_team_leader_ticket_domain()</field>
+            <field name="perm_create" eval="False" />
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_team_leader')])]"/>
+        </record>
+        <record id="helpdesk_ticket_director_rule" model="ir.rule">
+            <field name="name">Helpdesk Director: Unit, Divisions &amp; All Subordinates</field>
+            <field ref="model_helpdesk_ticket" name="model_id" />
+            <field name="domain_force">user._get_director_ticket_domain()</field>
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_director')])]"/>
+        </record>
+        <record id="helpdesk_ticket_deputy_rule" model="ir.rule">
+            <field name="name">Helpdesk Deputy: Child Operating Units &amp; Users</field>
+            <field ref="model_helpdesk_ticket" name="model_id" />
+            <field name="domain_force">user._get_deputy_ticket_domain()</field>
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_executive'), ref('group_helpdesk_deputy_chief')])]"/>
+        </record>
+        <record id="helpdesk_ticket_chief_rule" model="ir.rule">
+            <field name="name">Helpdesk Chief: All Descendant Units, Users &amp; Tickets</field>
+            <field ref="model_helpdesk_ticket" name="model_id" />
+            <field name="domain_force">user._get_chief_ticket_domain()</field>
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_chief')])]"/>
+        </record>
+        <record id="helpdesk_ticket_ceo_rule" model="ir.rule">
+            <field name="name">Helpdesk CEO: Everything Under CEO in Hierarchy</field>
+            <field ref="model_helpdesk_ticket" name="model_id" />
+            <field name="domain_force">user._get_ceo_ticket_domain()</field>
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_ceo')])]"/>
         </record>
         <record id="helpdesk_ticket_manager_rule" model="ir.rule">
             <field name="name">Helpdesk Administrator: All Tickets</field>
             <field ref="model_helpdesk_ticket" name="model_id" />
             <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="groups" eval="[(4, ref('group_helpdesk_manager'))]" />
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_manager')])]"/>
         </record>
         <!-- Company Rules -->
         <record id="helpdesk_ticket_comp_rule" model="ir.rule">
@@ -391,24 +348,32 @@
             <field name="domain_force">[('visibility', '=', 'portal')]</field>
             <field name="groups" eval="[(4, ref('base.group_portal'))]" />
         </record>
-        <!-- Internal users: cannot see private teams they are not members of -->
+        <!-- Internal users: team visibility scoped by Helpdesk role hierarchy -->
         <record id="helpdesk_ticket_team_private_rule" model="ir.rule">
-            <field name="name">Helpdesk Team Private Rule</field>
+            <field name="name">Helpdesk Team Role Visibility Rule</field>
             <field name="model_id" ref="model_helpdesk_ticket_team" />
-            <field name="domain_force">['|',
-                ('visibility', '!=', 'private'),
-                ('user_ids', 'in', [user.id])]</field>
-            <field name="groups" eval="[(4, ref('group_helpdesk_user_own'))]" />
+            <field name="domain_force">user._get_helpdesk_team_rule_domain()</field>
+            <field name="perm_write" eval="False" />
+            <field name="perm_create" eval="False" />
+            <field name="perm_unlink" eval="False" />
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_user_own')])]"/>
+        </record>
+        <record id="helpdesk_operating_unit_visibility_rule" model="ir.rule">
+            <field name="name">Helpdesk Operating Unit Role Visibility Rule</field>
+            <field name="model_id" ref="model_operating_unit" />
+            <field name="domain_force">user._get_helpdesk_ou_rule_domain()</field>
+            <field name="perm_write" eval="False" />
+            <field name="perm_create" eval="False" />
+            <field name="perm_unlink" eval="False" />
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_user_own')])]"/>
         </record>
         <record id="helpdesk_ticket_rule_internal_user" model="ir.rule">
-            <field name="name">Internal Tickets</field>
+            <field name="name">Internal Tickets (Non-Helpdesk Fallback)</field>
             <field name="model_id" ref="model_helpdesk_ticket" />
-            <field name="domain_force">['|',
-                ('create_uid', '=', user.id),
-                ('user_id', '=', user.id)]</field>
+            <field name="domain_force">user._get_internal_user_fallback_ticket_domain()</field>
             <field name="perm_create" eval="False" />
             <field name="perm_write" eval="False" />
-            <field name="groups" eval="[(4, ref('base.group_user'))]" />
+            <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
         </record>
         <!-- Portal for helpdesk -->
         <record id="helpdesk_ticket_rule_portal" model="ir.rule">

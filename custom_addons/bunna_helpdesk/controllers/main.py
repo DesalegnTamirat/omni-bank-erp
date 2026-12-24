@@ -164,18 +164,21 @@ class HelpdeskTicketController(http.Controller):
             bunna_allow_portal_without_cbs=True
         ).create(vals)
         new_ticket.message_subscribe(partner_ids=request.env.user.partner_id.ids)
-        if kw.get("attachment"):
-            for c_file in request.httprequest.files.getlist("attachment"):
+        uploaded_files = request.httprequest.files.getlist("attachment")
+        if uploaded_files:
+            for c_file in uploaded_files:
                 data = c_file.read()
                 if c_file.filename:
-                    request.env["ir.attachment"].sudo().create(
+                    att = request.env["ir.attachment"].sudo().create(
                         {
                             "name": c_file.filename,
+                            "res_name": new_ticket.number or new_ticket.name,
                             "datas": base64.b64encode(data),
                             "res_model": "helpdesk.ticket",
                             "res_id": new_ticket.id,
                         }
                     )
+                    att.generate_access_token()
         return request.render(
             "bunna_helpdesk.ticket_submitted_success",
             {

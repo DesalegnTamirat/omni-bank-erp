@@ -39,9 +39,10 @@ export class HelpdeskDashboard extends Component {
             period: "today",
             dateFrom: "",
             dateTo: "",
-            groupingMode: "teams", // "teams" or "individual"
+            groupingMode: "teams", // "teams", "individual", "head_office", "my_team", "branch"
             teamId: 0,
             userId: 0,
+            unitId: 0,
             roleView: "auto",      // "auto", "manager", "back_line", "front_line"
             loading: true,         // true until the first data load finishes
             initialLoading: true,  // drives the soft "loading" look of the first paint
@@ -56,6 +57,7 @@ export class HelpdeskDashboard extends Component {
                 can_switch_role: false,
                 can_view_frontline: true,
                 can_view_backline: true,
+                can_view_bankwide_scope: false,
                 is_front_line: false,
                 base_domain: [],
                 team_agent_activities: false,
@@ -82,6 +84,9 @@ export class HelpdeskDashboard extends Component {
                 csat: { rating_avg: 0.0, rating_count: 0, breakdown: [] },
                 kpi: { total: 0, open: 0, unassigned: 0, unattended: 0, urgent: 0, sla_failed: 0, nbe_complaints: 0, escalated: 0, internal: 0, external: 0, rating_avg: 0.0, rating_count: 0, total_hours: 0 },
                 teams: [{id: 0, name: "All Teams"}],
+                my_teams: [{id: 0, name: "My Team"}],
+                head_office_units: [{id: 0, name: "All Head Office"}],
+                branch_units: [{id: 0, name: "All Branches"}],
                 users: [],
                 case_status: { labels: [], data: [], colors: [] },
                 trend: { labels: [], created: [], closed: [], breached: [], total_created: 0, total_closed: 0, total_breached: 0 },
@@ -175,8 +180,9 @@ export class HelpdeskDashboard extends Component {
     async loadData() {
         this.state.loading = true;
         try {
-            const teamIdParam = (this.state.groupingMode === "teams" && this.state.teamId) ? Number(this.state.teamId) : false;
+            const teamIdParam = (["teams", "my_team"].includes(this.state.groupingMode) && this.state.teamId) ? Number(this.state.teamId) : false;
             const userIdParam = (this.state.groupingMode === "individual" && this.state.userId) ? Number(this.state.userId) : false;
+            const unitIdParam = (["head_office", "branch"].includes(this.state.groupingMode) && this.state.unitId) ? Number(this.state.unitId) : false;
             const res = await this.orm.call(
                 "helpdesk.ticket.team",
                 "retrieve_dashboard",
@@ -185,6 +191,7 @@ export class HelpdeskDashboard extends Component {
                     period: this.state.period,
                     team_id: teamIdParam,
                     user_id: userIdParam,
+                    unit_id: unitIdParam,
                     grouping_mode: this.state.groupingMode,
                     role_view: this.state.roleView,
                     date_from: this.state.period === "custom" ? (this.state.dateFrom || false) : false,
@@ -193,10 +200,11 @@ export class HelpdeskDashboard extends Component {
             );
             if (res) {
                 this.state.data = res;
-                if (res.is_front_line) {
-                    this.state.groupingMode = "individual";
+                if (res.effective_grouping_mode && res.effective_grouping_mode !== this.state.groupingMode) {
+                    this.state.groupingMode = res.effective_grouping_mode;
                     this.state.userId = 0;
                     this.state.teamId = 0;
+                    this.state.unitId = 0;
                 }
                 // Stamp the last-updated time
                 const now = new Date();
@@ -817,11 +825,9 @@ export class HelpdeskDashboard extends Component {
         this.state.activeDropdown = null;
         if (this.state.groupingMode === mode) return;
         this.state.groupingMode = mode;
-        if (this.state.groupingMode === "teams") {
-            this.state.userId = 0;
-        } else {
-            this.state.teamId = 0;
-        }
+        this.state.userId = 0;
+        this.state.teamId = 0;
+        this.state.unitId = 0;
         await this.loadData();
     }
 
@@ -837,26 +843,43 @@ export class HelpdeskDashboard extends Component {
         await this.loadData();
     }
 
+    async selectUnit(unitId) {
+        this.state.activeDropdown = null;
+        this.state.unitId = Number(unitId) || 0;
+        await this.loadData();
+    }
+
     get currentGroupingModeLabel() {
-        if (this.state.data.is_front_line) {
-            return "My Tickets";
+        switch (this.state.groupingMode) {
+            case "head_office":
+                return "Head Office";
+            case "my_team":
+                return "My Team";
+            case "branch":
+                return "Branch";
+            case "individual":
+                return (this.state.data.is_front_line || this.state.data.active_role === "back_line") ? "My Tickets" : "Individual";
+            default:
+                return this.state.data.is_front_line ? "My Tickets" : "All Teams";
         }
-        if (this.state.data.active_role === "back_line") {
-            return this.state.groupingMode === "individual" ? "My Tickets" : "My Team";
-        }
-        return this.state.groupingMode === "individual" ? "Individual" : "All Teams";
     }
 
     get currentTeamOrUserLabel() {
-        if (this.state.data.is_front_line) {
-            return "My Tickets";
-        }
         if (this.state.groupingMode === "teams") {
             const team = (this.state.data.teams || []).find((t) => t.id === this.state.teamId);
             if (this.state.data.active_role === "back_line") {
                 return team ? team.name : (this.state.data.teams?.[0]?.name || "My Team");
             }
             return team ? team.name : "All Teams";
+        } else if (this.state.groupingMode === "my_team") {
+            const team = (this.state.data.my_teams || []).find((t) => t.id === this.state.teamId);
+            return team ? team.name : (this.state.data.my_teams?.[0]?.name || "My Team");
+        } else if (this.state.groupingMode === "head_office") {
+            const unit = (this.state.data.head_office_units || []).find((u) => u.id === this.state.unitId);
+            return unit ? unit.name : "All Head Office";
+        } else if (this.state.groupingMode === "branch") {
+            const unit = (this.state.data.branch_units || []).find((u) => u.id === this.state.unitId);
+            return unit ? unit.name : "All Branches";
         } else {
             if (this.state.data.active_role === "back_line") {
                 if (this.state.userId === 0) return "My Tickets";
@@ -1426,8 +1449,9 @@ export class HelpdeskDashboard extends Component {
 
     async exportDashboardReport() {
         try {
-            const teamIdParam = (this.state.groupingMode === "teams" && this.state.teamId) ? Number(this.state.teamId) : 0;
+            const teamIdParam = (["teams", "my_team"].includes(this.state.groupingMode) && this.state.teamId) ? Number(this.state.teamId) : 0;
             const userIdParam = (this.state.groupingMode === "individual" && this.state.userId) ? Number(this.state.userId) : 0;
+            const unitIdParam = (["head_office", "branch"].includes(this.state.groupingMode) && this.state.unitId) ? Number(this.state.unitId) : 0;
             const action = await this.orm.call(
                 "helpdesk.ticket.team",
                 "action_export_dashboard_excel",
@@ -1436,6 +1460,7 @@ export class HelpdeskDashboard extends Component {
                     period: this.state.period,
                     team_id: teamIdParam,
                     user_id: userIdParam,
+                    unit_id: unitIdParam,
                     grouping_mode: this.state.groupingMode,
                     date_from: this.state.period === "custom" ? (this.state.dateFrom || false) : false,
                     date_to: this.state.period === "custom" ? (this.state.dateTo || false) : false,

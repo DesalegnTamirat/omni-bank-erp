@@ -15,9 +15,16 @@ from odoo.addons.base.models.res_users import (
     KEY_CRYPT_CONTEXT,
 )
 
-from .security_utils import check_rate_limit, get_client_ip, parse_json_object
+from .security_utils import (
+    SensitiveDataLogFilter,
+    check_rate_limit,
+    get_client_ip,
+    parse_json_object,
+)
 
 _logger = logging.getLogger(__name__)
+if not any(isinstance(f, SensitiveDataLogFilter) for f in _logger.filters):
+    _logger.addFilter(SensitiveDataLogFilter())
 
 
 class HelpdeskApiController(http.Controller):
@@ -109,7 +116,11 @@ class HelpdeskApiController(http.Controller):
                 request.update_env(user=user.id, su=False)
                 return user, None, 200
         except Exception as e:
-            _logger.warning("Error verifying API key: %s", type(e).__name__)
+            _logger.warning(
+                "REST credential verification failed (%s) from client=%s",
+                type(e).__name__,
+                client_ip,
+            )
 
         return None, "Invalid or expired API key.", 401
 
@@ -211,7 +222,12 @@ class HelpdeskApiController(http.Controller):
             )
             request.env.cr.commit()
         except Exception as e:
-            _logger.exception("Failed to insert API key into database: %s", type(e).__name__)
+            request.env.cr.rollback()
+            _logger.error(
+                "REST credential persistence failed (%s) for user_id=%s",
+                type(e).__name__,
+                user.id,
+            )
             return self._json_error("Failed to generate API key.", status=500)
 
         base_url = request.httprequest.host_url.rstrip("/")
@@ -632,7 +648,7 @@ class HelpdeskApiController(http.Controller):
                 ticket._sync_customer_type_id()
             request.env.cr.commit()
         except Exception as e:
-            _logger.exception("Failed to create helpdesk ticket via API: %s", type(e).__name__)
+            _logger.error("REST ticket creation failed (%s) for user_id=%s", type(e).__name__, user.id)
             return self._json_error("Failed to create ticket.", status=500)
 
         # Auto-fetch CBS customer & account info when a phone number is sent without account/CIF
@@ -641,7 +657,7 @@ class HelpdeskApiController(http.Controller):
                 ticket._lookup_and_apply_cbs(phone, "phone", mark_searched=True)
                 request.env.cr.commit()
             except Exception as cbs_err:
-                _logger.warning("Auto CBS lookup failed for ticket %s (phone=%s): %s", ticket.id, phone, str(cbs_err))
+                _logger.warning("Auto CBS lookup failed for ticket_id=%s (%s)", ticket.id, type(cbs_err).__name__)
                 request.env.cr.rollback()
 
         # Handle base64 attachments if provided

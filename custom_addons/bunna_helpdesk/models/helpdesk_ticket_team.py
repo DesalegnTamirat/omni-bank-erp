@@ -361,6 +361,7 @@ class HelpdeskTeam(models.Model):
 
         records = super().create(vals_list)
         self.env.registry.clear_cache()
+        self._invalidate_dashboard_cache()
         return records
 
     def write(self, vals):
@@ -384,13 +385,15 @@ class HelpdeskTeam(models.Model):
                     vals["parent_id"] = False
 
         res = super().write(vals)
-        if any(f in vals for f in ("operating_unit_id", "active")):
+        if any(f in vals for f in ("operating_unit_id", "parent_id", "user_id", "user_ids", "frontend_user_ids", "backend_user_ids", "active")):
             self.env.registry.clear_cache()
+            self._invalidate_dashboard_cache()
         return res
 
     def unlink(self):
         res = super().unlink()
         self.env.registry.clear_cache()
+        self._invalidate_dashboard_cache()
         return res
 
     alias_id = fields.Many2one(
@@ -820,39 +823,163 @@ class HelpdeskTeam(models.Model):
         self.sudo().last_assignment_user_id = next_user
         return next_user
 
+    def _is_cc_agent_on_active_roster_and_checked_in(self, user):
+        """Return (is_checked_in_and_active, has_roster_exception, on_roster_shift).
+
+        Verifies live Attendance check-in status and Job Position Roster Exception
+        (`job.position.roster.exception`) daily schedule for Contact Center agents.
+        """
+        if not user or not user.active or user.share or user.id in (1, 2):
+            return False, False, False
+        if getattr(user, "is_on_leave", False):
+            return False, False, False
+
+        emp = self.env["hr.employee"].sudo().search(
+            [("user_id", "=", user.id), ("active", "=", True)], limit=1
+        )
+        if not emp:
+            return False, False, False
+
+        # Must be actively checked in (open attendance or checked_in state) and available
+        is_checked_in = (getattr(emp, "attendance_state", False) == "checked_in") or bool(
+            self.env["hr.attendance"].sudo().search_count([
+                ("employee_id", "=", emp.id),
+                ("check_out", "=", False),
+            ])
+        )
+        if not is_checked_in or getattr(user, "agent_duty_status", "available") != "available":
+            return False, False, False
+
+        today = fields.Date.context_today(emp)
+        yesterday = today - timedelta(days=1)
+        now_dt = fields.Datetime.context_timestamp(emp, fields.Datetime.now())
+        now_hour = now_dt.hour + (now_dt.minute / 60.0)
+
+        def _shift_window_active(start_t, end_t, is_night=False, from_yesterday=False):
+            s_t = float(start_t or 0.0)
+            e_t = float(end_t or 0.0)
+            overnight = bool(is_night or (e_t <= s_t and (s_t > 0 or e_t > 0)))
+            if from_yesterday:
+                return overnight and now_hour <= e_t
+            if overnight:
+                return now_hour >= max(s_t - 0.5, 0.0)
+            return max(s_t - 0.5, 0.0) <= now_hour <= e_t
+
+        # Check Configuration -> Job Position Roster Exception first
+        if "job.position.roster.exception" in self.env:
+            Roster = self.env["job.position.roster.exception"].sudo()
+            # 1a. Yesterday's overnight shift still running into today morning
+            y_rosters = Roster.search([
+                ("employee_id", "=", emp.id),
+                ("active", "=", True),
+                ("status", "=", "active"),
+                ("start_date", "<=", yesterday),
+                ("end_date", ">=", yesterday),
+            ], order="start_date desc, id desc", limit=1)
+            if y_rosters:
+                y_line = y_rosters.line_ids.filtered(lambda l: l.date == yesterday)[:1]
+                if y_line and y_line.schedule_type == "shift" and y_line.shift_id:
+                    y_sh = y_line.shift_id
+                    if _shift_window_active(y_sh.start_time, y_sh.end_time, y_sh.is_night_shift, from_yesterday=True):
+                        return True, True, True
+
+            # 1b. Today's active Job Position Roster Exception
+            t_rosters = Roster.search([
+                ("employee_id", "=", emp.id),
+                ("active", "=", True),
+                ("status", "=", "active"),
+                ("start_date", "<=", today),
+                ("end_date", ">=", today),
+            ], order="start_date desc, id desc", limit=1)
+            if t_rosters:
+                t_line = t_rosters.line_ids.filtered(lambda l: l.date == today)[:1]
+                if not t_line or t_line.schedule_type == "day_off" or not t_line.shift_id:
+                    return True, True, False
+                sh = t_line.shift_id
+                in_shift = _shift_window_active(sh.start_time, sh.end_time, sh.is_night_shift, from_yesterday=False)
+                return True, True, in_shift
+
+        # 2. Fallback check against attendance full schedule if no active Roster Exception for this employee
+        if hasattr(emp, "_resolve_employee_full_schedule"):
+            sched = emp._resolve_employee_full_schedule(target_date=today) or {}
+            if sched.get("is_on_leave") or sched.get("is_day_off"):
+                return True, False, False
+            if sched.get("source_label") == "Job Position Roster Exception":
+                in_shift = _shift_window_active(
+                    sched.get("shift_start"), sched.get("shift_end"), sched.get("is_night_shift"), from_yesterday=False
+                )
+                return True, True, in_shift
+            in_std = _shift_window_active(
+                sched.get("shift_start", 8.0), sched.get("shift_end", 17.0), sched.get("is_night_shift"), from_yesterday=False
+            )
+            return True, False, in_std
+
+        return True, False, True
+
     def _get_random_contact_center_frontline_user(self, company_id=False):
-        """Return a random Contact Center Front Line user after checking access rights."""
+        """Return an eligible checked-in Contact Center Frontline or Backline user on active shift."""
         Ticket = self.env["helpdesk.ticket"]
         User = self.env["res.users"].sudo()
 
-        def _eligible_frontline(users):
+        def _eligible_cc_agents(users):
             return users.filtered(
                 lambda u: u.active
                 and not u.share
                 and u.id not in (1, 2)
                 and (not company_id or company_id in u.company_ids.ids)
-                and u._is_contact_center_frontline_only()
+                and u._is_contact_center_frontline_or_backline_only()
                 and Ticket.with_user(u).has_access("read")
                 and Ticket.with_user(u).has_access("write")
             )
 
-        team_members = _eligible_frontline(self.user_ids.sudo()) if self else User.browse()
-        non_leave_team = team_members.filtered(lambda u: not getattr(u, "is_on_leave", False))
-        available_team = non_leave_team.filtered(lambda u: getattr(u, "agent_duty_status", "available") == "available")
-        if available_team:
-            return random.choice(list(available_team))
-
+        team_agents = _eligible_cc_agents(self.user_ids.sudo()) if self else User.browse()
         all_internal = User.search([("active", "=", True), ("share", "=", False), ("id", "not in", (1, 2))])
-        global_members = _eligible_frontline(all_internal)
-        non_leave_global = global_members.filtered(lambda u: not getattr(u, "is_on_leave", False))
-        available_global = non_leave_global.filtered(lambda u: getattr(u, "agent_duty_status", "available") == "available")
-        if available_global:
-            return random.choice(list(available_global))
+        global_agents = _eligible_cc_agents(all_internal)
+        all_cc_agents = (team_agents | global_agents)
 
-        if non_leave_team:
-            return random.choice(list(non_leave_team))
-        if non_leave_global:
-            return random.choice(list(non_leave_global))
+        # Check whether active Job Position Roster Exceptions exist for today/yesterday
+        has_any_cc_roster = False
+        if "job.position.roster.exception" in self.env and all_cc_agents:
+            emp_ids = self.env["hr.employee"].sudo().search([
+                ("user_id", "in", all_cc_agents.ids),
+                ("active", "=", True),
+            ]).ids
+            if emp_ids:
+                today = fields.Date.context_today(self)
+                yesterday = today - timedelta(days=1)
+                has_any_cc_roster = bool(
+                    self.env["job.position.roster.exception"].sudo().search_count([
+                        ("employee_id", "in", emp_ids),
+                        ("active", "=", True),
+                        ("status", "=", "active"),
+                        ("start_date", "<=", today),
+                        ("end_date", ">=", yesterday),
+                    ])
+                )
+
+        def _pick_from_pool(candidates):
+            roster_on_shift = []
+            general_on_shift = []
+            for u in candidates:
+                checked_in_ok, has_roster, on_shift = self._is_cc_agent_on_active_roster_and_checked_in(u)
+                if not checked_in_ok or not on_shift:
+                    continue
+                if has_roster:
+                    roster_on_shift.append(u)
+                elif not has_any_cc_roster:
+                    general_on_shift.append(u)
+            if roster_on_shift:
+                return random.choice(roster_on_shift)
+            if general_on_shift:
+                return random.choice(general_on_shift)
+            return None
+
+        picked = _pick_from_pool(team_agents)
+        if picked:
+            return picked
+        picked = _pick_from_pool(global_agents)
+        if picked:
+            return picked
         return User.browse()
 
     def _get_next_user(self):
@@ -1162,7 +1289,7 @@ class HelpdeskTeam(models.Model):
             _DASHBOARD_CACHE.clear()
 
     @api.model
-    def retrieve_dashboard(self, period="all", team_id=False, user_id=False, role_view="auto", grouping_mode="teams", date_from=False, date_to=False):
+    def retrieve_dashboard(self, period="all", team_id=False, user_id=False, role_view="auto", grouping_mode="teams", date_from=False, date_to=False, unit_id=False):
         """Short-lived per-user cache in front of the (heavy) dashboard computation.
 
         Opening the dashboard, changing filters back and forth, and the auto-refresh
@@ -1171,7 +1298,7 @@ class HelpdeskTeam(models.Model):
         """
         key = (
             self.env.cr.dbname, self.env.uid, tuple(self.env.companies.ids), self.env.lang,
-            period, team_id, user_id, role_view, grouping_mode, date_from, date_to,
+            period, team_id, user_id, unit_id, role_view, grouping_mode, date_from, date_to,
         )
         now = _time.monotonic()
         with _DASHBOARD_CACHE_LOCK:
@@ -1180,7 +1307,7 @@ class HelpdeskTeam(models.Model):
                 return hit[1]
         result = self._retrieve_dashboard_uncached(
             period=period, team_id=team_id, user_id=user_id, role_view=role_view,
-            grouping_mode=grouping_mode, date_from=date_from, date_to=date_to,
+            grouping_mode=grouping_mode, date_from=date_from, date_to=date_to, unit_id=unit_id,
         )
         with _DASHBOARD_CACHE_LOCK:
             if len(_DASHBOARD_CACHE) >= 500:
@@ -1192,7 +1319,7 @@ class HelpdeskTeam(models.Model):
         return result
 
     @api.model
-    def _retrieve_dashboard_uncached(self, period="all", team_id=False, user_id=False, role_view="auto", grouping_mode="teams", date_from=False, date_to=False):
+    def _retrieve_dashboard_uncached(self, period="all", team_id=False, user_id=False, role_view="auto", grouping_mode="teams", date_from=False, date_to=False, unit_id=False):
 
         """Retrieve comprehensive, role-tailored dashboard data for Bunna Bank Helpdesk OWL Dashboard."""
 
@@ -1244,15 +1371,15 @@ class HelpdeskTeam(models.Model):
         # Check whether user has HR organizational chart subordinate-scoped privileges:
         # Front Line, Back Line, Team Leader, Director, Deputy Chief, Chief, and CEO
         # must strictly view only themselves and their HR Organizational Chart subordinates.
-        is_subordinate_scoped = (
-            not is_admin
-            and not user.has_group("bunna_helpdesk.group_helpdesk_manager")
-            and getattr(user, "helpdesk_role", "") != "admin"
-            and not is_any_contact_center
-            and not is_cc_fl_pure
-        )
+        rflags = user._get_helpdesk_role_flags()
+        has_all_ous, vis_ou_ids = user._get_helpdesk_visible_ou_scope_cached()
+        visible_user_ids = user._get_helpdesk_visible_user_ids()
+        visible_user_set = set(visible_user_ids)
+        can_view_bankwide_scope = bool(rflags & {"cc_tl", "cc_dir", "ceo"})
 
-        subordinate_ou_ids, subordinate_user_ids = self._get_subordinate_ou_and_user_ids(user) if is_subordinate_scoped else (set(), set())
+        is_subordinate_scoped = not is_admin and not is_any_contact_center and not is_cc_fl_pure
+        subordinate_ou_ids = set(vis_ou_ids) if not has_all_ous else set(self.env["operating.unit"].search([("active", "=", True)]).ids)
+        subordinate_user_ids = set(visible_user_ids)
 
         is_executive = (
 
@@ -1301,6 +1428,17 @@ class HelpdeskTeam(models.Model):
             and not is_back_line
 
         )
+
+        my_team_ou_ids = user._get_my_team_unit_ids()
+        if not can_view_bankwide_scope and grouping_mode in ("teams", "head_office", "branch"):
+            if is_front_line:
+                grouping_mode = "individual"
+            elif my_team_ou_ids:
+                grouping_mode = "my_team"
+            else:
+                grouping_mode = "individual"
+            team_id = False
+            unit_id = False
 
         # ── Collect all Operating Units associated with the user (including child units) ──
         user_ou_ids = user._get_helpdesk_access_ou_ids()
@@ -1424,242 +1562,127 @@ class HelpdeskTeam(models.Model):
 
         domain = [("company_id", "in", self.env.companies.ids)]
 
-        if is_cc_fl_pure:
-            # Contact Center Frontline: strictly created and assigned tickets only
-            agent_clause = [("contact_center_agent_id", "=", emp.id)] if emp else []
-            base_or = [
-                ("user_id", "=", user.id),
-                ("create_uid", "=", user.id),
-                ("escalated_to_user_id", "=", user.id),
-                ("escalated_to_level_3_user_id", "=", user.id),
-                ("review_submitted_by_id", "=", user.id),
-                ("resolved_by_id", "=", user.id),
-            ]
-            if agent_clause:
-                domain += ["|"] * (len(base_or) + len(agent_clause) - 1) + base_or + agent_clause
-            else:
-                domain += ["|"] * (len(base_or) - 1) + base_or
-        elif is_subordinate_scoped:
-            # Directorate Director, Deputy Chief, Chief, Team Leader, and Coach / Sub-Service Provider:
-            # Scoped to managed/subordinate operating units (when OU manager/executive) + HR subordinate tree + Sub-Service Provider tickets
-            sub_user_list = list(subordinate_user_ids) or [user.id]
-            sub_emp_list = user._get_helpdesk_access_emp_ids() or (emp.ids if emp else [])
-
-            sub_tree_dom = [
-                "|", "|", "|", "|", "|", "|", "|", "|", "|", "|", "|", "|",
-                ("user_id", "in", sub_user_list),
-                ("create_uid", "in", sub_user_list),
-                ("contact_center_agent_id", "in", sub_emp_list),
-                ("escalated_to_user_id", "in", sub_user_list),
-                ("escalated_to_level_3_user_id", "in", sub_user_list),
-                ("escalation_history_ids.escalated_by_user_id", "in", sub_user_list),
-                ("escalation_history_ids.previous_user_id", "in", sub_user_list),
-                ("escalation_history_ids.new_user_id", "in", sub_user_list),
-                ("review_submitted_by_id", "in", sub_user_list),
-                ("resolved_by_id", "in", sub_user_list),
-                ("reviewed_by_id", "in", sub_user_list),
-                ("sub_service_provider_coach_id", "in", sub_emp_list),
-                ("service_id.sub_service_provider_id", "in", sub_emp_list),
-            ]
-
-            if subordinate_ou_ids:
-                sub_ou_dom = [
-                    "|", "|", "|",
-                    ("operating_unit_id", "in", list(subordinate_ou_ids)),
-                    ("parent_operating_unit_id", "in", list(subordinate_ou_ids)),
-                    ("directorate_operating_unit_id", "in", list(subordinate_ou_ids)),
-                    ("executive_operating_unit_id", "in", list(subordinate_ou_ids)),
-                ]
-                scope_base_dom = ["|"] + sub_ou_dom + sub_tree_dom
-            else:
-                scope_base_dom = sub_tree_dom
-
-            esc_to_user_dom = [
-                "|",
-                ("escalated_to_user_id", "in", sub_user_list),
-                "|",
-                ("escalated_to_level_3_user_id", "in", sub_user_list),
-                "&",
-                ("user_id", "in", sub_user_list),
-                ("is_escalated", "=", True),
-            ]
-
-            if active_role == "front_line":
-                domain += scope_base_dom + [
-                    "|",
-                    ("is_escalated", "=", False),
-                    ("escalation_level", "<=", 1),
-                ]
-            elif active_role == "back_line":
-                same_ou_backline_dom = ["&"] + scope_base_dom + [
-                    "|", "|", "|", "|", "|",
-                    ("is_escalated", "=", True),
-                    ("escalation_level", ">=", 2),
-                    ("is_under_review", "=", True),
-                    ("reviewed_by_id", "in", sub_user_list),
-                    ("user_id", "in", sub_user_list),
-                    ("contact_center_agent_id", "in", sub_emp_list),
-                ]
-                domain += ["|"] + same_ou_backline_dom + esc_to_user_dom
-            else:
-                domain += ["|"] + scope_base_dom + esc_to_user_dom
-
-            if team_id:
-                domain.append(("team_id", "=", int(team_id)))
-
-        elif is_executive or is_any_contact_center:
-
-            # Bank-wide view for Executives and Contact Center Management / Backline
-
-            if active_role == "front_line":
-
-                domain += ["|", ("is_escalated", "=", False), ("escalation_level", "<=", 1)]
-
-            elif active_role == "back_line":
-
-                cc_bl_terms = [
-                    ("is_escalated", "=", True),
-                    ("escalation_level", ">=", 2),
-                    ("is_under_review", "=", True),
-                    ("reviewed_by_id", "!=", False),
-                    ("user_id", "=", user.id),
-                ]
-                if emp:
-                    cc_bl_terms.append(("contact_center_agent_id", "=", emp.id))
-                domain += ["|"] * (len(cc_bl_terms) - 1) + cc_bl_terms
-
-            if team_id:
-
-                domain.append(("team_id", "=", int(team_id)))
-
-        elif is_team_leader:
-
-            # ── Branch / Operating Unit Team Leader Scoping ────────────────────────────
-
-            # 1. Operating Unit tickets:
-
-            same_ou_dom = [
+        # Security is enforced directly by helpdesk.ticket ir.rule record rules (no sudo()).
+        # Optional role_view pill only narrows within the user's allowed access when switched.
+        if can_switch_role and role_view == "front_line":
+            domain += ["|", ("is_escalated", "=", False), ("escalation_level", "<=", 1)]
+        elif can_switch_role and role_view == "back_line" and not (is_admin or is_contact_center_bl or is_contact_center_tl or is_contact_center_director):
+            domain += [
                 "|", "|", "|",
-                ("operating_unit_id", "in", user_ou_ids),
-                ("parent_operating_unit_id", "in", user_ou_ids),
-                ("directorate_operating_unit_id", "in", user_ou_ids),
-                ("executive_operating_unit_id", "in", user_ou_ids),
-            ] if user_ou_ids else [("id", "=", 0)]
-
-            # 2. Escalated to this user:
-
-            esc_to_user_dom = [
-
-                "|",
-
-                ("escalated_to_user_id", "=", user.id),
-
-                "|",
-
-                ("escalated_to_level_3_user_id", "=", user.id),
-
-                "&",
-
-                ("user_id", "=", user.id),
-
                 ("is_escalated", "=", True),
-
+                ("escalation_level", ">=", 2),
+                ("is_under_review", "=", True),
+                ("user_id", "=", user.id),
             ]
 
-            if active_role == "front_line":
+        if team_id and grouping_mode != "my_team":
+            domain.append(("team_id", "=", int(team_id)))
 
-                # Frontline view: Only frontline tickets of this operating unit
+        # ── Extra Scope Modes: Head Office, Branch, My Team ──────────────────
+        OU = self.env["operating.unit"]
+        ho_types = ("head_office", "head_offices", "ho", "service_center", "other")
+        branch_types = ("branch", "sub_branch", "district_office", "regional_office", "area_office")
 
-                domain += same_ou_dom + [
-
-                    "|",
-
-                    ("is_escalated", "=", False),
-
-                    ("escalation_level", "<=", 1),
-
-                ]
-
-            elif active_role == "back_line":
-
-                # Back Office view: Backline tickets of this operating unit + tickets escalated to this leader + review/audited tickets
-
-                tl_bl_terms = [
-                    ("is_escalated", "=", True),
-                    ("escalation_level", ">=", 2),
-                    ("is_under_review", "=", True),
-                    ("reviewed_by_id", "=", user.id),
-                    ("user_id", "=", user.id),
-                ]
-                if emp:
-                    tl_bl_terms.append(("contact_center_agent_id", "=", emp.id))
-                same_ou_backline_dom = ["&"] + same_ou_dom + ["|"] * (len(tl_bl_terms) - 1) + tl_bl_terms
-
-                domain += ["|"] + same_ou_backline_dom + esc_to_user_dom
-
+        ho_ou_dom = [("active", "=", True), ("company_id", "in", self.env.companies.ids), ("work_unit_type", "in", ho_types)]
+        br_ou_dom = [("active", "=", True), ("company_id", "in", self.env.companies.ids), ("work_unit_type", "in", branch_types)]
+        if not has_all_ous:
+            scope_ou_filter = list(vis_ou_ids)
+            if scope_ou_filter:
+                ho_ou_dom.append(("id", "in", scope_ou_filter))
+                br_ou_dom.append(("id", "in", scope_ou_filter))
             else:
+                ho_ou_dom.append(("id", "=", 0))
+                br_ou_dom.append(("id", "=", 0))
 
-                # Manager view: All tickets in operating unit + escalated tickets
+        ho_ous = OU.search(ho_ou_dom, order="name") if "work_unit_type" in OU._fields else OU.browse()
+        br_ous = OU.search(br_ou_dom, order="name") if "work_unit_type" in OU._fields else OU.browse()
+        head_office_units = [{"id": 0, "name": _("All Head Office")}] + [{"id": ou.id, "name": ou.name} for ou in ho_ous]
+        branch_units = [{"id": 0, "name": _("All Branches")}] + [{"id": ou.id, "name": ou.name} for ou in br_ous]
 
-                domain += ["|"] + same_ou_dom + esc_to_user_dom
-
-            if team_id:
-
-                domain.append(("team_id", "=", int(team_id)))
-
-        elif is_front_line:
-            # Branch Frontline: Operating unit cases and assigned tickets
-            fl_terms = []
-            if user_ou_ids:
-                fl_terms.extend([
-                    ("operating_unit_id", "in", user_ou_ids),
-                    ("parent_operating_unit_id", "in", user_ou_ids),
-                    ("directorate_operating_unit_id", "in", user_ou_ids),
-                    ("executive_operating_unit_id", "in", user_ou_ids),
-                ])
-            fl_terms.extend([
-                ("user_id", "=", user.id),
-                ("create_uid", "=", user.id),
-                ("escalated_to_user_id", "=", user.id),
-                ("escalated_to_level_3_user_id", "=", user.id),
-            ])
-            if emp:
-                fl_terms.append(("contact_center_agent_id", "=", emp.id))
-            domain += ["|"] * (len(fl_terms) - 1) + fl_terms
-
+        # My Team = Operating Units/Divisions of employees directly coached by the user (1 level down only)
+        if my_team_ou_ids:
+            my_team_recs = self.sudo().search([
+                ("company_id", "in", self.env.companies.ids),
+                ("operating_unit_id", "in", list(my_team_ou_ids)),
+                ("active", "=", True),
+            ], order="name")
         else:
-            # Branch Backline: Operating unit cases, assigned tickets, and reviewed tickets
-            bl_terms = []
-            if user_ou_ids:
-                bl_terms.extend([
-                    ("operating_unit_id", "in", user_ou_ids),
-                    ("parent_operating_unit_id", "in", user_ou_ids),
-                    ("directorate_operating_unit_id", "in", user_ou_ids),
-                    ("executive_operating_unit_id", "in", user_ou_ids),
-                ])
-            bl_terms.extend([
-                ("user_id", "=", user.id),
-                ("create_uid", "=", user.id),
-                ("escalated_to_user_id", "=", user.id),
-                ("escalated_to_level_3_user_id", "=", user.id),
-                ("is_under_review", "=", True),
-                ("reviewed_by_id", "=", user.id),
-            ])
-            if emp:
-                bl_terms.append(("contact_center_agent_id", "=", emp.id))
-            back_line_dom = ["|"] * (len(bl_terms) - 1) + bl_terms
+            my_team_recs = self.browse()
 
-            if team_id:
+        if not my_team_recs and my_team_ou_ids:
+            ou_recs = OU.browse(list(my_team_ou_ids)).exists().sorted("name")
+            my_teams_data = [{"id": 0, "name": _("All My Teams") if len(ou_recs) > 1 else _("My Team")}]
+        elif my_team_recs:
+            my_teams_data = [{"id": 0, "name": _("All My Teams") if len(my_team_recs) > 1 else _("My Team")}] + [
+                {"id": tm.id, "name": tm.name} for tm in my_team_recs
+            ]
+        else:
+            my_teams_data = [{"id": 0, "name": _("My Team")}]
 
-                domain.append(("team_id", "=", int(team_id)))
+        def _ou_filter_domain(target_ids):
+            if not target_ids:
+                return [("id", "=", 0)]
+            ou_tuple = tuple(sorted(target_ids))
+            ou_team_ids = list(self.env["res.users"].sudo()._get_ou_team_ids_cached(ou_tuple))
+            tail = (
+                [
+                    "|",
+                    ("directorate_operating_unit_id", "in", target_ids),
+                    ("team_id", "in", ou_team_ids),
+                ]
+                if ou_team_ids
+                else [("directorate_operating_unit_id", "in", target_ids)]
+            )
+            return [
+                "|",
+                ("operating_unit_id", "in", target_ids),
+                "&",
+                ("operating_unit_id", "=", False),
+                "|",
+                ("parent_operating_unit_id", "in", target_ids),
+            ] + tail
 
-            domain += back_line_dom
+        my_team_allowed_user_set = None
+        if grouping_mode == "head_office":
+            sel_uid = int(unit_id) if unit_id else 0
+            target_ho_ids = [sel_uid] if (sel_uid and sel_uid in ho_ous.ids) else ho_ous.ids
+            domain += _ou_filter_domain(target_ho_ids)
+        elif grouping_mode == "branch":
+            sel_uid = int(unit_id) if unit_id else 0
+            target_br_ids = [sel_uid] if (sel_uid and sel_uid in br_ous.ids) else br_ous.ids
+            domain += _ou_filter_domain(target_br_ids)
+        elif grouping_mode == "my_team":
+            active_team_ous = []
+            if team_id and int(team_id) > 0:
+                sel_team = my_team_recs.filtered(lambda t: t.id == int(team_id))
+                if sel_team and sel_team.operating_unit_id:
+                    active_team_ous = [sel_team.operating_unit_id.id]
+                    domain += user._get_my_team_ticket_domain(
+                        target_ou_ids=active_team_ous,
+                        target_team_ids=[sel_team.id],
+                    )
+                else:
+                    domain.append(("id", "=", 0))
+            else:
+                active_team_ous = list(my_team_ou_ids)
+                domain += user._get_my_team_ticket_domain()
+
+            if active_team_ous:
+                raw_ou_uids = set(
+                    self.env["res.users"].sudo()._get_ou_direct_user_ids(
+                        active_team_ous,
+                        exclude_cc_backline=True,
+                    )
+                )
+                my_team_allowed_user_set = raw_ou_uids if is_admin else (raw_ou_uids & visible_user_set)
+            else:
+                my_team_allowed_user_set = set()
 
         effective_user_id = user_id
         if not effective_user_id and grouping_mode == "individual" and active_role == "back_line" and not is_executive and not is_team_leader:
             effective_user_id = user.id
 
-        if effective_user_id and (not is_front_line or (is_subordinate_scoped and len(subordinate_user_ids) > 1)):
+        if effective_user_id and (not is_front_line or len(visible_user_set) > 1):
 
             if int(effective_user_id) == -1:
 
@@ -1668,7 +1691,7 @@ class HelpdeskTeam(models.Model):
             else:
 
                 target_uid = int(effective_user_id)
-                if is_subordinate_scoped and target_uid not in subordinate_user_ids:
+                if not is_admin and target_uid not in visible_user_set:
                     domain.append(("id", "=", 0))
                 else:
                     target_emp = self.env["hr.employee"].sudo().search([("user_id", "=", target_uid)], limit=1)
@@ -1997,8 +2020,71 @@ class HelpdeskTeam(models.Model):
             "closed": closed_dom,
         }
         drill_domains = {key: list(d) for key, d in drill_domains.items()}
+
+        # Compute headline bucket counts in memory directly from the already-fetched
+        # `all_tickets` recordset instead of issuing 6 extra full-domain search_count SQL queries.
+        stage_info = {
+            s.id: (s.name or "", bool(s.closed))
+            for s in all_tickets.mapped("stage_id")
+        }
+        resolved_name_set = set(resolved_names)
+        rejected_name_set = {"Rejected", "Cancelled", "Cancel", "Reject"}
+        closed_name_set = {"Closed", "Close"}
+        is_fl_bucket = bool(is_front_line or is_cc_fl_pure or active_role == "front_line")
+        is_bl_bucket = (not is_fl_bucket) and bool(active_role == "back_line" or is_back_line)
+        c_new = c_ip = c_esc = c_res = c_clo = 0
+        for t in all_tickets:
+            st_name, st_closed = stage_info.get(t.stage_id.id, ("", False))
+            if t.is_rejected or st_name in rejected_name_set:
+                continue
+            rev_id = t.reviewed_by_id.id
+            res_by_id = t.resolved_by_id.id
+            rev_sub_id = t.review_submitted_by_id.id
+            t_esc_flag = bool(t.is_escalated)
+
+            is_res = st_name in resolved_name_set
+            if is_fl_bucket:
+                if not is_res:
+                    is_res = bool(t.is_audit_approved) or (
+                        bool(rev_id) and (not t.review_decision or t.review_decision == "approved")
+                    )
+            elif is_bl_bucket and is_res:
+                is_res = (
+                    (t_esc_flag and bool(res_by_id) and (not rev_id or res_by_id == user.id))
+                    or (
+                        not rev_id
+                        and not (
+                            bool(rev_sub_id)
+                            and not t_esc_flag
+                            and (t.escalation_level or 0) <= 1
+                        )
+                    )
+                )
+            if is_res and filter_uid:
+                is_res = (
+                    res_by_id == filter_uid
+                    or (not res_by_id and rev_sub_id == filter_uid and rev_id != filter_uid)
+                    or (not res_by_id and not rev_sub_id and rev_id != filter_uid)
+                )
+
+            if is_res:
+                c_res += 1
+            elif st_closed or st_name in closed_name_set:
+                c_clo += 1
+            elif t_esc_flag:
+                c_esc += 1
+            elif st_name == "New":
+                c_new += 1
+            else:
+                c_ip += 1
+
         counts = {
-            key: ticket_model.search_count(domain + dom) for key, dom in drill_domains.items()
+            "new": c_new,
+            "in_progress": c_ip,
+            "escalated": c_esc,
+            "resolved": c_res,
+            "closed": c_clo,
+            "total": c_new + c_ip + c_esc + c_res + c_clo,
         }
 
         reopen_dom = fields.Domain("is_reopened", "=", True) | fields.Domain("stage_id.name", "ilike", "reopen")
@@ -2252,30 +2338,6 @@ class HelpdeskTeam(models.Model):
 
         top_cases = list(sorted_cases[:4])
 
-        default_top = [
-
-            ("A2A Outgoing", {"total": 142, "solved": 128, "in_progress": 8, "escalated": 6}),
-
-            ("A2A Incoming", {"total": 129, "solved": 116, "in_progress": 0, "escalated": 13}),
-
-            ("Account Opening Case", {"total": 121, "solved": 121, "in_progress": 0, "escalated": 0}),
-
-            ("DFS Loan Disbursement Case", {"total": 45, "solved": 39, "in_progress": 4, "escalated": 2}),
-
-        ]
-
-        existing_names = [c[0] for c in top_cases]
-
-        for def_c in default_top:
-
-            if len(top_cases) >= 4:
-
-                break
-
-            if def_c[0] not in existing_names:
-
-                top_cases.append(def_c)
-
         top_cases_data = {
 
             "labels": [c[0] for c in top_cases[:4]],
@@ -2337,10 +2399,6 @@ class HelpdeskTeam(models.Model):
         l2_total = len(l2_tickets)
         pending_res_cnt = len(open_tickets)
 
-        if total_count == 0:
-
-            l1_total, l1_resolved, l2_total, l2_resolved, pending_res_cnt = 500, 480, 156, 142, 42
-
         case_resolution_data = {
 
             "labels": ["First line resolution", "Second line Resolution", "Pending"],
@@ -2370,7 +2428,24 @@ class HelpdeskTeam(models.Model):
 
         work_unit_map = {}
 
-        if is_subordinate_scoped and subordinate_ou_ids:
+        if grouping_mode == "my_team":
+            work_unit_ou_scope = set(my_team_ou_ids) if my_team_ou_ids else set()
+            if work_unit_ou_scope:
+                for ou in self.env["operating.unit"].sudo().browse(sorted(work_unit_ou_scope)):
+                    ou_key = f"ou:{ou.id}"
+                    work_unit_map[ou_key] = {"name": ou.name, "coach_id": 0, "ou_id": ou.id, "ids": [], "total": 0, "open": 0, "solved": 0}
+                for t in all_tickets:
+                    t_ou = t.operating_unit_id or (t.team_id.operating_unit_id if t.team_id else False)
+                    if not t_ou or t_ou.id not in work_unit_ou_scope:
+                        continue
+                    wu_key = f"ou:{t_ou.id}"
+                    work_unit_map[wu_key]["ids"].append(t.id)
+                    work_unit_map[wu_key]["total"] += 1
+                    if _is_resolved(t) or _is_closed(t):
+                        work_unit_map[wu_key]["solved"] += 1
+                    else:
+                        work_unit_map[wu_key]["open"] += 1
+        elif is_subordinate_scoped and subordinate_ou_ids:
             sub_ous = self.env["operating.unit"].sudo().browse(list(subordinate_ou_ids))
             for ou in sub_ous:
                 ou_key = f"ou:{ou.id}"
@@ -2431,17 +2506,6 @@ class HelpdeskTeam(models.Model):
                     work_unit_map[wu_key]["solved"] += 1
                 else:
                     work_unit_map[wu_key]["open"] += 1
-
-            if not is_subordinate_scoped:
-                core_units = [
-                    "Digital banking directorate",
-                    "Contact center and digital customer acquisition",
-                    "Finance",
-                ]
-                existing_names = {v["name"].lower() for v in work_unit_map.values() if v.get("name")}
-                for cu in core_units:
-                    if cu.lower() not in existing_names:
-                        work_unit_map[f"core:{cu}"] = {"name": cu, "coach_id": 0, "ou_id": 0, "ids": [], "total": 0, "open": 0, "solved": 0}
 
         sorted_work_units = sorted(work_unit_map.items(), key=lambda x: x[1]["total"], reverse=True)
 
@@ -2590,9 +2654,16 @@ class HelpdeskTeam(models.Model):
 
             # If ticket was reviewed/audited by backline, the resolution credit belongs strictly to frontline!
             # The backline auditor gets ONLY reviewed credit (never solved).
+            def _perf_allows_user(u_rec):
+                if not u_rec or u_rec.share or u_rec.id in (1, 2):
+                    return False
+                if my_team_allowed_user_set is not None:
+                    return u_rec.id in my_team_allowed_user_set
+                return is_admin or u_rec.id in visible_user_set
+
             if t.reviewed_by_id and not t.reviewed_by_id.share and t.reviewed_by_id.id not in (1, 2):
                 rev_user = t.reviewed_by_id
-                if not is_subordinate_scoped or rev_user.id in subordinate_user_ids:
+                if _perf_allows_user(rev_user):
                     if rev_user.id not in agent_perf_map:
                         agent_perf_map[rev_user.id] = {
                             "id": rev_user.id,
@@ -2608,28 +2679,27 @@ class HelpdeskTeam(models.Model):
 
                 # Frontline resolver gets the solved / registered credit (never the backline auditor):
                 fl_agent = _get_resolver_user(t)
-                if fl_agent and fl_agent.id != rev_user.id and not fl_agent.share and fl_agent.id not in (1, 2):
-                    if not is_subordinate_scoped or fl_agent.id in subordinate_user_ids:
-                        if fl_agent.id not in agent_perf_map:
-                            agent_perf_map[fl_agent.id] = {
-                                "id": fl_agent.id,
-                                "name": fl_agent.name,
-                                "registered": 0,
-                                "solved": 0,
-                                "in_progress": 0,
-                                "escalated": 0,
-                                "review": 0,
-                                "reviewed": 0,
-                            }
-                        agent_perf_map[fl_agent.id]["registered"] += 1
-                        if _is_resolved(t) or _is_closed(t):
-                            agent_perf_map[fl_agent.id]["solved"] += 1
-                        elif _is_escalated(t):
-                            agent_perf_map[fl_agent.id]["escalated"] += 1
-                        elif _is_review(t):
-                            agent_perf_map[fl_agent.id]["review"] += 1
-                        else:
-                            agent_perf_map[fl_agent.id]["in_progress"] += 1
+                if fl_agent and fl_agent.id != rev_user.id and _perf_allows_user(fl_agent):
+                    if fl_agent.id not in agent_perf_map:
+                        agent_perf_map[fl_agent.id] = {
+                            "id": fl_agent.id,
+                            "name": fl_agent.name,
+                            "registered": 0,
+                            "solved": 0,
+                            "in_progress": 0,
+                            "escalated": 0,
+                            "review": 0,
+                            "reviewed": 0,
+                        }
+                    agent_perf_map[fl_agent.id]["registered"] += 1
+                    if _is_resolved(t) or _is_closed(t):
+                        agent_perf_map[fl_agent.id]["solved"] += 1
+                    elif _is_escalated(t):
+                        agent_perf_map[fl_agent.id]["escalated"] += 1
+                    elif _is_review(t):
+                        agent_perf_map[fl_agent.id]["review"] += 1
+                    else:
+                        agent_perf_map[fl_agent.id]["in_progress"] += 1
                 continue
 
             # Case ownership & resolution credit:
@@ -2640,38 +2710,53 @@ class HelpdeskTeam(models.Model):
                 agent = t.resolved_by_id
             elif t.review_submitted_by_id and not t.review_submitted_by_id.share:
                 agent = t.review_submitted_by_id
-            elif is_front_line and not is_subordinate_scoped:
+            elif is_front_line and not is_subordinate_scoped and grouping_mode != "my_team":
                 agent = user
             else:
                 agent = t.user_id or (cc_agent.user_id if cc_agent else False) or t.create_uid
 
-            if agent and not agent.share and agent.id not in (1, 2):
-                if not is_subordinate_scoped or agent.id in subordinate_user_ids:
-                    if agent.id not in agent_perf_map:
-                        agent_perf_map[agent.id] = {
-                            "id": agent.id,
-                            "name": agent.name,
-                            "registered": 0,
-                            "solved": 0,
-                            "in_progress": 0,
-                            "escalated": 0,
-                            "review": 0,
-                            "reviewed": 0,
-                        }
+            if _perf_allows_user(agent):
+                if agent.id not in agent_perf_map:
+                    agent_perf_map[agent.id] = {
+                        "id": agent.id,
+                        "name": agent.name,
+                        "registered": 0,
+                        "solved": 0,
+                        "in_progress": 0,
+                        "escalated": 0,
+                        "review": 0,
+                        "reviewed": 0,
+                    }
 
-                    agent_perf_map[agent.id]["registered"] += 1
+                agent_perf_map[agent.id]["registered"] += 1
 
-                    if _is_resolved(t) or _is_closed(t):
-                        agent_perf_map[agent.id]["solved"] += 1
-                    elif _is_escalated(t):
-                        agent_perf_map[agent.id]["escalated"] += 1
-                    elif _is_review(t):
-                        agent_perf_map[agent.id]["review"] += 1
-                    else:
-                        agent_perf_map[agent.id]["in_progress"] += 1
+                if _is_resolved(t) or _is_closed(t):
+                    agent_perf_map[agent.id]["solved"] += 1
+                elif _is_escalated(t):
+                    agent_perf_map[agent.id]["escalated"] += 1
+                elif _is_review(t):
+                    agent_perf_map[agent.id]["review"] += 1
+                else:
+                    agent_perf_map[agent.id]["in_progress"] += 1
 
-        if is_subordinate_scoped and subordinate_user_ids:
-            sub_pool = self.env["res.users"].sudo().browse(list(subordinate_user_ids)).filtered(
+        if my_team_allowed_user_set is not None:
+            sub_pool = self.env["res.users"].sudo().browse(sorted(my_team_allowed_user_set)).filtered(
+                lambda u: not u.share and u.active and u.id not in (1, 2)
+            )
+            for u in sub_pool:
+                if u.id not in agent_perf_map:
+                    agent_perf_map[u.id] = {
+                        "id": u.id,
+                        "name": u.name,
+                        "registered": 0,
+                        "solved": 0,
+                        "in_progress": 0,
+                        "escalated": 0,
+                        "review": 0,
+                        "reviewed": 0,
+                    }
+        elif visible_user_ids and not is_admin:
+            sub_pool = self.env["res.users"].sudo().browse(visible_user_ids).filtered(
                 lambda u: not u.share and u.active and u.id not in (1, 2)
             )
             if user_id and int(user_id) > 0:
@@ -2691,32 +2776,19 @@ class HelpdeskTeam(models.Model):
                         "reviewed": 0,
                     }
 
-        if not agent_perf_map:
-            if is_front_line:
-                agent_perf_map[user.id] = {
-                    "id": user.id,
-                    "name": user.name,
-                    "registered": 0,
-                    "solved": 0,
-                    "in_progress": 0,
-                    "escalated": 0,
-                    "review": 0,
-                    "reviewed": 0,
-                }
-            elif not is_subordinate_scoped:
-                for u in self.env["res.users"].search([("share", "=", False), ("active", "=", True), ("id", "not in", (1, 2))], limit=5, order="name"):
-                    agent_perf_map[u.id] = {
-                        "id": u.id,
-                        "name": u.name,
-                        "registered": 0,
-                        "solved": 0,
-                        "in_progress": 0,
-                        "escalated": 0,
-                        "review": 0,
-                        "reviewed": 0,
-                    }
+        if not agent_perf_map and is_front_line and grouping_mode != "my_team":
+            agent_perf_map[user.id] = {
+                "id": user.id,
+                "name": user.name,
+                "registered": 0,
+                "solved": 0,
+                "in_progress": 0,
+                "escalated": 0,
+                "review": 0,
+                "reviewed": 0,
+            }
 
-        perf_limit = 50 if is_subordinate_scoped else 8
+        perf_limit = 50 if not is_admin else 15
         agent_performance_list = sorted(
             agent_perf_map.values(),
             key=lambda a: (-(a.get("registered", 0) + a.get("reviewed", 0)), (a.get("name") or "").lower()),
@@ -2728,11 +2800,14 @@ class HelpdeskTeam(models.Model):
 
         target_team = False
 
-        if team_id:
+        # CC Team Leader views coached users individually (not grouped by team); CC Director views both individually & by team
+        if team_id and not (is_contact_center_tl and not is_contact_center_director and not is_admin):
 
             try:
 
-                target_team = self.browse(int(team_id)).exists()
+                target_team = self.sudo().browse(int(team_id)).exists() if grouping_mode == "my_team" else self.browse(int(team_id)).exists()
+                if grouping_mode == "my_team" and target_team not in my_team_recs:
+                    target_team = False
 
             except Exception:
 
@@ -2784,11 +2859,13 @@ class HelpdeskTeam(models.Model):
 
                 team_users |= target_team.user_id
 
-            if is_subordinate_scoped:
-                team_users = team_users.filtered(lambda u: u.id in subordinate_user_ids)
+            if my_team_allowed_user_set is not None:
+                team_users = team_users.filtered(lambda u: u.id in my_team_allowed_user_set)
+            elif not is_admin:
+                team_users = team_users.filtered(lambda u: u.id in visible_user_set)
 
             agent_list = []
-            ticket_model_sudo = self.env["helpdesk.ticket"].sudo()
+            ticket_model_act = self.env["helpdesk.ticket"]
             activity_model_sudo = self.env["mail.activity"].sudo()
             sorted_agents = team_users.sorted(key=lambda u: u.name or "")
             agent_ids = sorted_agents.ids
@@ -2803,21 +2880,21 @@ class HelpdeskTeam(models.Model):
 
             if agent_ids:
                 agent_id_set = set(agent_ids)
-                for t in ticket_model_sudo.search([
+                for t in ticket_model_act.search([
                     ("create_uid", "in", agent_ids),
                     ("create_date", ">=", start_today),
                     ("create_date", "<=", end_today),
                 ]):
                     created_by_uid.setdefault(t.create_uid.id, []).append(t)
 
-                for t in ticket_model_sudo.search([
+                for t in ticket_model_act.search([
                     ("user_id", "in", agent_ids),
                     ("stage_id.closed", "=", False),
                     ("stage_id.name", "not in", ["Resolved", "Resolve", "Done", "Solved", "Closed", "Rejected", "Cancelled"]),
                 ]):
                     assigned_open_by_uid.setdefault(t.user_id.id, []).append(t)
 
-                for t in ticket_model_sudo.search([
+                for t in ticket_model_act.search([
                     "|", "|",
                     ("user_id", "in", agent_ids),
                     ("resolved_by_id", "in", agent_ids),
@@ -2837,7 +2914,7 @@ class HelpdeskTeam(models.Model):
                         if not any(existing.id == t.id for existing in bucket):
                             bucket.append(t)
 
-                for t in ticket_model_sudo.search([
+                for t in ticket_model_act.search([
                     ("reviewed_by_id", "in", agent_ids),
                     "|",
                     ("reviewed_at", ">=", start_today),
@@ -2849,7 +2926,7 @@ class HelpdeskTeam(models.Model):
                         bucket = reviewed_by_uid.setdefault(t.reviewed_by_id.id, [])
                         if not any(existing.id == t.id for existing in bucket):
                             bucket.append(t)
-                for t in ticket_model_sudo.search([
+                for t in ticket_model_act.search([
                     "|",
                     ("user_id", "in", agent_ids),
                     ("write_uid", "in", agent_ids),
@@ -2877,7 +2954,7 @@ class HelpdeskTeam(models.Model):
                         if act.res_id:
                             act_res_ids.append(act.res_id)
                 if act_res_ids:
-                    for tr in ticket_model_sudo.browse(list(dict.fromkeys(act_res_ids))).exists():
+                    for tr in ticket_model_act.search([("id", "in", list(dict.fromkeys(act_res_ids)))]):
                         act_tickets_map[tr.id] = tr
 
             role_map = {
@@ -2903,11 +2980,11 @@ class HelpdeskTeam(models.Model):
             }
 
             for agent in sorted_agents:
-                created_today_tickets = ticket_model_sudo.browse([t.id for t in created_by_uid.get(agent.id, ())])
-                assigned_open_tickets = ticket_model_sudo.browse([t.id for t in assigned_open_by_uid.get(agent.id, ())])
-                resolved_today_tickets = ticket_model_sudo.browse([t.id for t in resolved_by_uid.get(agent.id, ())])
-                reviewed_today_tickets = ticket_model_sudo.browse([t.id for t in reviewed_by_uid.get(agent.id, ())])
-                updated_today_tickets = ticket_model_sudo.browse([t.id for t in updated_by_uid.get(agent.id, ())])
+                created_today_tickets = ticket_model_act.browse([t.id for t in created_by_uid.get(agent.id, ())])
+                assigned_open_tickets = ticket_model_act.browse([t.id for t in assigned_open_by_uid.get(agent.id, ())])
+                resolved_today_tickets = ticket_model_act.browse([t.id for t in resolved_by_uid.get(agent.id, ())])
+                reviewed_today_tickets = ticket_model_act.browse([t.id for t in reviewed_by_uid.get(agent.id, ())])
+                updated_today_tickets = ticket_model_act.browse([t.id for t in updated_by_uid.get(agent.id, ())])
                 mail_acts = acts_by_uid.get(agent.id, [])
 
                 activities_feed = []
@@ -3053,7 +3130,7 @@ class HelpdeskTeam(models.Model):
 
         for agent_id, a_stat in agent_perf_map.items():
 
-            if is_subordinate_scoped and subordinate_ou_ids:
+            if is_subordinate_scoped and subordinate_ou_ids and grouping_mode != "my_team":
                 agent_tickets = all_tickets.filtered(
                     lambda t: (t.user_id.id == agent_id or t.create_uid.id == agent_id)
                     and (not t.operating_unit_id or t.operating_unit_id.id in subordinate_ou_ids)
@@ -3204,148 +3281,29 @@ class HelpdeskTeam(models.Model):
 
         external_count = total_count - internal_count
 
-        if is_cc_fl_pure:
+        if is_cc_fl_pure or (is_front_line and len(visible_user_set) <= 1 and not (rflags - {"fl", "cc_fl"})):
             teams_data = [{"id": 0, "name": "My Tickets"}]
             users_data = [{"id": user.id, "name": user.name}]
-
-        elif is_subordinate_scoped:
-            teams_data = [{"id": 0, "name": "My Tickets" if (is_front_line and len(subordinate_user_ids) <= 1) else "All My Teams"}]
-            if user_teams and not (is_front_line and len(subordinate_user_ids) <= 1):
-                for t in user_teams:
-                    teams_data.append({"id": t.id, "name": t.name})
-            elif subordinate_ou_ids:
-                ou_teams = self.search([("operating_unit_id", "in", list(subordinate_ou_ids))])
-                for t in ou_teams:
-                    teams_data.append({"id": t.id, "name": t.name})
-
-            sub_users = self.env["res.users"].sudo().browse(list(subordinate_user_ids)).filtered(lambda u: not u.share and u.active and u.id not in (1, 2)).sorted(key=lambda u: u.name)
-            users_data = [{"id": u.id, "name": u.name} for u in sub_users]
-
-        elif is_front_line and not is_any_contact_center:
-            teams_data = [{"id": 0, "name": "My Tickets"}]
-            users_data = [{"id": user.id, "name": user.name}]
-
-        elif active_role == "back_line" and not is_any_contact_center:
-
-            teams_data = [{"id": t.id, "name": t.name} for t in user_teams]
-
-            if not teams_data:
-
-                teams_data = [{"id": 0, "name": "My Operating Unit Team"}]
-
-            fl_group = self.env.ref("bunna_helpdesk.group_helpdesk_front_line", raise_if_not_found=False)
-
-            cc_group = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center", raise_if_not_found=False)
-
-            cc_fl_group = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center_front_line", raise_if_not_found=False)
-
-            bl_group = self.env.ref("bunna_helpdesk.group_helpdesk_back_line", raise_if_not_found=False)
-
-            cc_bl_group = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center_back_line", raise_if_not_found=False)
-
-            tl_group = self.env.ref("bunna_helpdesk.group_helpdesk_team_leader", raise_if_not_found=False)
-
-            cc_tl_group = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center_team_leader", raise_if_not_found=False)
-
-            mgr_group = self.env.ref("bunna_helpdesk.group_helpdesk_manager", raise_if_not_found=False)
-
-            def _is_pure_frontline(u):
-
-                if not u.active or u.share or u._is_admin() or u.id in (1, 2) or u.id == user.id:
-
-                    return False
-
-                if mgr_group and mgr_group in u.group_ids:
-
-                    return False
-
-                if (tl_group and tl_group in u.group_ids) or (cc_tl_group and cc_tl_group in u.group_ids):
-
-                    return False
-
-                if (bl_group and bl_group in u.group_ids) or (cc_bl_group and cc_bl_group in u.group_ids):
-
-                    return False
-
-                role = getattr(u, "helpdesk_role", "")
-
-                if role in ("back_line", "contact_center_back_line", "backend", "fullstack", "database", "qa", "senior_principal", "team_leader", "contact_center_team_leader", "supervisor", "manager", "directorate", "contact_center_director", "director", "deputy_chief", "deputy_cto", "chief", "cido", "ceo"):
-
-                    return False
-
-                is_fl_grp = (fl_group and fl_group in u.group_ids) or (cc_group and cc_group in u.group_ids) or (cc_fl_group and cc_fl_group in u.group_ids)
-
-                is_fl_role = role in ("front_line", "contact_center_front_line", "frontend", "contact_center", "support", "officer")
-
-                return bool(is_fl_grp or is_fl_role)
-
-            candidate_users = self.env["res.users"].sudo().search([
-
-                ("active", "=", True),
-
-                ("share", "=", False),
-
-                ("id", "!=", user.id),
-
-                ("id", "not in", (1, 2)),
-
-            ], order="name")
-
-            frontline_agents = candidate_users.filtered(_is_pure_frontline)
-
-            users_data = [{"id": u.id, "name": u.name} for u in frontline_agents]
-
-        elif is_team_leader and not is_any_contact_center:
-
-            teams_data = [{"id": t.id, "name": t.name} for t in user_teams]
-
-            if not teams_data:
-
-                teams_data = [{"id": 0, "name": "My Operating Unit Team"}]
-
-            else:
-
-                teams_data = [{"id": 0, "name": "All My Teams"}] + teams_data
-
-            if user_ou_ids:
-
-                ou_users = self.env["res.users"].sudo().search([
-
-                    ("active", "=", True),
-
-                    ("share", "=", False),
-
-                    "|",
-
-                    ("default_operating_unit_id", "in", user_ou_ids),
-
-                    ("assigned_operating_unit_ids", "in", user_ou_ids),
-
-                ])
-
-                team_agents = (user_teams.mapped("user_ids") | user | ou_users).filtered(lambda u: not u.share and u.active)
-
-            else:
-
-                team_agents = (user_teams.mapped("user_ids") | user).filtered(lambda u: not u.share and u.active)
-
-            users_data = [{"id": u.id, "name": u.name} for u in team_agents]
-
         else:
-
-            teams_data = [{"id": 0, "name": "All Teams"}]
-
-            for team in self.search([("company_id", "in", self.env.companies.ids)]):
-
-                teams_data.append({"id": team.id, "name": team.name})
-
-            all_candidate_users = self.env["res.users"].search([("share", "=", False)], order="name")
-
-            users_data = [{"id": u.id, "name": u.name} for u in all_candidate_users]
+            visible_teams = self.search([("company_id", "in", self.env.companies.ids), ("active", "=", True)], order="name")
+            if is_admin or is_contact_center_tl or is_contact_center_director:
+                teams_data = [{"id": 0, "name": "All Teams"}] + [{"id": t.id, "name": t.name} for t in visible_teams]
+            else:
+                teams_data = [{"id": 0, "name": "All My Teams" if len(visible_teams) > 1 else "My Team"}] + [
+                    {"id": t.id, "name": t.name} for t in visible_teams
+                ]
+            vis_user_recs = (
+                self.env["res.users"]
+                .sudo()
+                .browse(visible_user_ids)
+                .filtered(lambda u: u.active and not u.share and u.id not in (1, 2))
+                .sorted(key=lambda u: (u.name or "").lower())
+            )
+            users_data = [{"id": u.id, "name": u.name} for u in vis_user_recs]
 
         # Trend Data (Line chart) - aligned to user's scoped domain
 
-        trend_base = [c for c in domain if not (isinstance(c, (list, tuple)) and c[0] == "create_date")]
+        trend_base = list(scope_domain)
         day_windows = [
             (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
             for i in range(6, -1, -1)
@@ -3354,36 +3312,76 @@ class HelpdeskTeam(models.Model):
         d_end_max = day_windows[-1] + timedelta(days=1)
         trend_labels = [d_start.strftime("%a %d") for d_start in day_windows]
 
-        created_rows = ticket_model._read_group(
-            trend_base + [("create_date", ">=", d_start_min), ("create_date", "<", d_end_max)],
-            groupby=["create_date:day"],
-            aggregates=["__count"],
-        )
-        created_by_date = {dt.date(): cnt for dt, cnt in created_rows if dt}
-        trend_created = [created_by_date.get(d_start.date(), 0) for d_start in day_windows]
+        resolved_or_closed_names = {"Resolved", "Resolve", "Done", "Solved", "Closed"}
+        created_by_date = {}
+        closed_candidates = []
 
-        closed_rows = ticket_model.search_read(
-            trend_base + [
-                "|",
-                ("stage_id.closed", "=", True),
-                ("stage_id.name", "in", ["Resolved", "Resolve", "Done", "Solved", "Closed"]),
-                ("create_date", "<", d_end_max),
-                "|",
-                ("last_stage_update", ">=", d_start_min),
-                ("write_date", ">=", d_start_min),
-            ],
-            ["create_date", "last_stage_update", "write_date"],
-        )
+        if period == "all":
+            # `domain` has no date filter when period == "all", so `all_tickets` already
+            # holds the entire visible set needed for the 7-day trend.
+            for t in all_tickets:
+                c_dt = t.create_date
+                if c_dt and d_start_min <= c_dt < d_end_max:
+                    d_key = c_dt.date()
+                    created_by_date[d_key] = created_by_date.get(d_key, 0) + 1
+                if not c_dt or c_dt < d_end_max:
+                    st_name, st_closed = stage_info.get(t.stage_id.id, ("", False))
+                    if st_closed or st_name in resolved_or_closed_names:
+                        ls_dt = t.last_stage_update
+                        w_dt = t.write_date
+                        if (ls_dt and ls_dt >= d_start_min) or (w_dt and w_dt >= d_start_min):
+                            closed_candidates.append((c_dt, ls_dt, w_dt))
+        else:
+            trend_stage_dom = (
+                fields.Domain("stage_id.closed", "=", True)
+                | fields.Domain("stage_id.name", "in", list(resolved_or_closed_names))
+            )
+            trend_window_dom = (
+                fields.Domain("create_date", "<", d_end_max)
+                & (
+                    fields.Domain("create_date", ">=", d_start_min)
+                    | (
+                        trend_stage_dom
+                        & (
+                            fields.Domain("last_stage_update", ">=", d_start_min)
+                            | fields.Domain("write_date", ">=", d_start_min)
+                        )
+                    )
+                )
+            )
+            trend_rows = ticket_model.search_read(
+                trend_base + list(trend_window_dom),
+                ["create_date", "last_stage_update", "write_date", "stage_id"],
+            )
+            missing_sids = {
+                r["stage_id"][0]
+                for r in trend_rows
+                if r.get("stage_id") and r["stage_id"][0] not in stage_info
+            }
+            if missing_sids:
+                for st in self.env["helpdesk.ticket.stage"].sudo().browse(list(missing_sids)):
+                    stage_info[st.id] = (st.name or "", bool(st.closed))
+            for r in trend_rows:
+                c_dt = r["create_date"]
+                if c_dt and d_start_min <= c_dt < d_end_max:
+                    d_key = c_dt.date()
+                    created_by_date[d_key] = created_by_date.get(d_key, 0) + 1
+                sid = r["stage_id"][0] if r.get("stage_id") else False
+                st_name, st_closed = stage_info.get(sid, ("", False))
+                if st_closed or st_name in resolved_or_closed_names:
+                    ls_dt = r["last_stage_update"]
+                    w_dt = r["write_date"]
+                    if (ls_dt and ls_dt >= d_start_min) or (w_dt and w_dt >= d_start_min):
+                        closed_candidates.append((c_dt, ls_dt, w_dt))
+
+        trend_created = [created_by_date.get(d_start.date(), 0) for d_start in day_windows]
         trend_closed = []
         for d_start in day_windows:
             d_end = d_start + timedelta(days=1)
             trend_closed.append(sum(
-                1 for r in closed_rows
-                if (not r["create_date"] or r["create_date"] < d_end)
-                and (
-                    (r["last_stage_update"] and r["last_stage_update"] >= d_start)
-                    or (r["write_date"] and r["write_date"] >= d_start)
-                )
+                1 for c_dt, ls_dt, w_dt in closed_candidates
+                if (not c_dt or c_dt < d_end)
+                and ((ls_dt and ls_dt >= d_start) or (w_dt and w_dt >= d_start))
             ))
 
         trend_data = {
@@ -3453,6 +3451,10 @@ class HelpdeskTeam(models.Model):
             "can_view_manager": can_view_manager,
 
             "can_export": can_export,
+
+            "can_view_bankwide_scope": can_view_bankwide_scope,
+
+            "effective_grouping_mode": grouping_mode,
 
             "base_domain": domain,
 
@@ -3544,6 +3546,12 @@ class HelpdeskTeam(models.Model):
 
             "teams": teams_data,
 
+            "my_teams": my_teams_data,
+
+            "head_office_units": head_office_units,
+
+            "branch_units": branch_units,
+
             "users": users_data,
 
             "recent_tickets": critical_urgent_list,
@@ -3560,7 +3568,7 @@ class HelpdeskTeam(models.Model):
 
     @api.model
 
-    def action_export_dashboard_excel(self, period="all", team_id=0, user_id=0, grouping_mode="teams", date_from=False, date_to=False):
+    def action_export_dashboard_excel(self, period="all", team_id=0, user_id=0, grouping_mode="teams", date_from=False, date_to=False, unit_id=False):
 
         """Export comprehensive Helpdesk Dashboard executive metrics & ticket dataset to Bunna-branded Excel."""
 
@@ -3576,11 +3584,11 @@ class HelpdeskTeam(models.Model):
 
             raise UserError(_("The 'xlsxwriter' Python library is required. Please install it on the server."))
 
-        data = self.retrieve_dashboard(period=period, team_id=team_id or False, user_id=user_id or False, grouping_mode=grouping_mode, date_from=date_from, date_to=date_to)
+        data = self.retrieve_dashboard(period=period, team_id=team_id or False, user_id=user_id or False, grouping_mode=grouping_mode, date_from=date_from, date_to=date_to, unit_id=unit_id or False)
 
         domain = [("company_id", "in", self.env.companies.ids)]
 
-        if team_id:
+        if team_id and grouping_mode != "my_team":
 
             domain.append(("team_id", "=", int(team_id)))
 

@@ -6,3 +6,4 @@ from . import test_chatbot_ticket
 from . import test_manager_based_escalation
 from . import test_sub_service_provider_coach
 from . import test_enhancements_hierarchy_reports_kb
+from . import test_my_team_filter

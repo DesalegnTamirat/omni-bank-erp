@@ -64,6 +64,9 @@ class KmsDigitalLibrary(models.Model):
     file_name = fields.Char(string='File Name')
     external_url = fields.Char(string='External Regulatory / Online Link', help='Official external reference source if hosted outside.')
     video_asset_id = fields.Many2one('lms.video.asset', string='Shared Internal Reference Video', domain="[('usage_scope', 'in', ('kms', 'both'))]")
+    attachment_ids = fields.One2many('kms.digital.library.attachment', 'library_id', string='Additional Attachments (Multiple PDFs / Files)')
+    video_ids = fields.One2many('kms.digital.library.video', 'library_id', string='Additional Videos (Playlist)')
+    link_ids = fields.One2many('kms.digital.library.link', 'library_id', string='Additional Reference Links')
     
     view_only = fields.Boolean(
         string='View-Only (Restricted Download)', 
@@ -145,10 +148,10 @@ class KmsDigitalLibrary(models.Model):
                         "Validation Error: Publication Year (%s) must be between 1800 and the current year (%s)."
                     ) % (rec.publication_year, current_year))
 
-    @api.constrains('file_binary', 'external_url', 'video_asset_id')
+    @api.constrains('file_binary', 'external_url', 'video_asset_id', 'attachment_ids', 'video_ids', 'link_ids')
     def _check_content_source(self):
         for rec in self:
-            if not rec.file_binary and not rec.external_url and not rec.video_asset_id:
+            if not (rec.file_binary or rec.external_url or rec.video_asset_id or rec.attachment_ids or rec.video_ids or rec.link_ids):
                 raise ValidationError(_("Validation Error: Please upload a reference file, link a shared video asset, or provide an authorized external URL."))
             if rec.file_binary:
                 company = rec.company_id or self.env.company
@@ -324,8 +327,102 @@ class KmsDigitalLibrary(models.Model):
                 rec._create_library_version(next_v, _('Updated material file'))
         return res
 
+    @staticmethod
+    def _is_video_filename(filename):
+        ext = (filename or '').strip().lower()
+        return ext.endswith(('.mp4', '.webm', '.mov', '.m4v', '.avi', '.mkv', '.ogg', '.ogv'))
+
+    def _get_all_file_items(self, include_binary=True):
+        self.ensure_one()
+        rec_sudo = self.sudo()
+        items = []
+        if rec_sudo.file_binary:
+            fn = rec_sudo.file_name or rec_sudo.title or f"library_{rec_sudo.id}"
+            items.append({
+                'file_binary': rec_sudo.file_binary if include_binary else False,
+                'file_name': fn,
+                'label': fn,
+                'record': rec_sudo,
+                'field_name': 'file_binary',
+            })
+        for att in rec_sudo.attachment_ids.sorted(key=lambda a: (a.sequence, a.id)):
+            if att.file_binary:
+                fn = att.file_name or att.name or f"attachment_{att.id}"
+                items.append({
+                    'file_binary': att.file_binary if include_binary else False,
+                    'file_name': fn,
+                    'label': att.name or fn,
+                    'record': att,
+                    'field_name': 'file_binary',
+                })
+        return items
+
+    def _get_all_video_items(self, include_binary=True):
+        self.ensure_one()
+        rec_sudo = self.sudo()
+        videos = []
+        seen_asset_ids = set()
+        for fitem in self._get_all_file_items(include_binary=include_binary):
+            if self._is_video_filename(fitem['file_name']):
+                videos.append({
+                    'title': fitem['label'],
+                    'file_binary': fitem['file_binary'],
+                    'file_name': fitem['file_name'],
+                    'asset_id': False,
+                    'record': fitem['record'],
+                    'field_name': fitem['field_name'],
+                })
+        if rec_sudo.video_asset_id and (rec_sudo.video_asset_id.video_filename or rec_sudo.video_asset_id.video_file):
+            seen_asset_ids.add(rec_sudo.video_asset_id.id)
+            videos.append({
+                'title': rec_sudo.video_asset_id.name or rec_sudo.title,
+                'file_binary': rec_sudo.video_asset_id.video_file if include_binary else False,
+                'file_name': rec_sudo.video_asset_id.video_filename or f"{rec_sudo.title}.mp4",
+                'asset_id': rec_sudo.video_asset_id.id,
+                'record': rec_sudo.video_asset_id,
+                'field_name': 'video_file',
+            })
+        for vline in rec_sudo.video_ids.sorted(key=lambda v: (v.sequence, v.id)):
+            asset = vline.video_asset_id
+            if asset and asset.id not in seen_asset_ids and (asset.video_filename or asset.video_file):
+                seen_asset_ids.add(asset.id)
+                videos.append({
+                    'title': vline.name or asset.name or rec_sudo.title,
+                    'file_binary': asset.video_file if include_binary else False,
+                    'file_name': asset.video_filename or f"{asset.name}.mp4",
+                    'asset_id': asset.id,
+                    'record': asset,
+                    'field_name': 'video_file',
+                })
+        return videos
+
+    def _get_all_link_items(self):
+        self.ensure_one()
+        rec_sudo = self.sudo()
+        links = []
+        ext = (rec_sudo.external_url or '').strip()
+        if ext:
+            if not ext.startswith(('http://', 'https://', '/')):
+                ext = f'https://{ext}'
+            links.append({'title': rec_sudo.title or _('Primary Reference Link'), 'url': ext, 'description': ''})
+        for ln in rec_sudo.link_ids.sorted(key=lambda l: (l.sequence, l.id)):
+            u = (ln.url or '').strip()
+            if not u:
+                continue
+            if not u.startswith(('http://', 'https://', '/')):
+                u = f'https://{u}'
+            links.append({'title': ln.name or u, 'url': u, 'description': ln.description or ''})
+        return links
+
+    def _is_video_content(self):
+        self.ensure_one()
+        file_items = self._get_all_file_items()
+        if any(not self._is_video_filename(f['file_name']) for f in file_items):
+            return False
+        return bool(self._get_all_video_items())
+
     def action_read_material(self):
-        """Logs consultative reading access for analytics and opens file/URL."""
+        """Logs consultative reading access for analytics and opens file/video/links viewer."""
         self.ensure_one()
         allowed, reason = self._check_library_access(check_download=False)
         if not allowed:
@@ -346,17 +443,13 @@ class KmsDigitalLibrary(models.Model):
             details=f"Digital Library material accessed by {self.env.user.name}."
         )
 
-        if self.video_asset_id and not self.file_binary:
+        file_items = self._get_all_file_items()
+        video_items = self._get_all_video_items()
+        link_items = self._get_all_link_items()
+        if not file_items and not video_items and len(link_items) == 1:
             return {
                 'type': 'ir.actions.act_url',
-                'url': f'/kms_lms/video/open/{self.video_asset_id.id}?source=kms',
-                'target': 'new',
-            }
-
-        if self.external_url and not self.file_binary:
-            return {
-                'type': 'ir.actions.act_url',
-                'url': self.external_url,
+                'url': link_items[0]['url'],
                 'target': 'new',
             }
 
@@ -376,7 +469,7 @@ class KmsDigitalLibrary(models.Model):
             )
             raise UserError(_("Download Restricted: %s") % reason)
 
-        if self.is_encrypted:
+        if self.is_encrypted and not self._is_video_content():
             wiz = self.env['kms.document.download.wizard'].create({
                 'library_id': self.id,
             })
@@ -429,3 +522,56 @@ class KmsDigitalLibraryVersion(models.Model):
     ], string='Version Status', default='approved', index=True)
     uploaded_by = fields.Many2one('res.users', string='Uploaded By', readonly=True)
     version_date = fields.Datetime(string='Version Date', default=fields.Datetime.now, readonly=True)
+
+
+class KmsDigitalLibraryAttachment(models.Model):
+    _name = 'kms.digital.library.attachment'
+    _description = 'Digital Library Additional Attachment'
+    _order = 'sequence, id'
+
+    library_id = fields.Many2one('kms.digital.library', string='Library Material', required=True, ondelete='cascade')
+    sequence = fields.Integer(string='Order', default=10)
+    name = fields.Char(string='Attachment Title')
+    file_binary = fields.Binary(string='File', attachment=False, required=True)
+    file_name = fields.Char(string='File Name')
+
+
+class KmsDigitalLibraryVideo(models.Model):
+    _name = 'kms.digital.library.video'
+    _description = 'Digital Library Video Playlist Item'
+    _order = 'sequence, id'
+
+    library_id = fields.Many2one('kms.digital.library', string='Library Material', required=True, ondelete='cascade')
+    sequence = fields.Integer(string='Order', default=10)
+    name = fields.Char(string='Video Title')
+    video_asset_id = fields.Many2one('lms.video.asset', string='Video Asset', required=True, ondelete='restrict', domain="[('usage_scope', 'in', ('kms', 'both'))]")
+
+
+class KmsDigitalLibraryLink(models.Model):
+    _name = 'kms.digital.library.link'
+    _description = 'Digital Library Reference Link'
+    _order = 'sequence, id'
+
+    library_id = fields.Many2one('kms.digital.library', string='Library Material', required=True, ondelete='cascade')
+    sequence = fields.Integer(string='Order', default=10)
+    name = fields.Char(string='Link Title', required=True)
+    url = fields.Char(string='Reference URL', required=True)
+    description = fields.Char(string='Notes / Description')
+
+    def action_open_link(self):
+        self.ensure_one()
+        lib = self.library_id
+        allowed, reason = lib._check_library_access(check_download=False)
+        if not allowed:
+            raise UserError(reason)
+        url = (self.url or '').strip()
+        if not url:
+            raise UserError(_("No URL is configured on this link."))
+        if not url.startswith(('http://', 'https://', '/')):
+            url = f'https://{url}'
+        lib.sudo().write({'access_count': lib.access_count + 1})
+        return {
+            'type': 'ir.actions.act_url',
+            'url': url,
+            'target': 'new',
+        }

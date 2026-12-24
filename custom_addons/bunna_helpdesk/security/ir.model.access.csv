@@ -35,7 +35,7 @@ access_helpdesk_ticket_category_portal,helpdesk.ticket.category.portal,model_hel
 access_helpdesk_ticket_category_public,helpdesk.ticket.category.public,model_helpdesk_ticket_category,base.group_public,1,0,0,0
 access_helpdesk_ticket_duplicate_wizard,helpdesk.ticket.duplicate.wizard,model_helpdesk_ticket_duplicate_wizard,group_helpdesk_user_own,1,1,1,1
 access_helpdesk_sla_manager,helpdesk.sla.manager,model_helpdesk_sla,group_helpdesk_manager,1,1,1,1
-access_helpdesk_sla_user,helpdesk.sla.user,model_helpdesk_sla,group_helpdesk_user,1,0,0,0
+access_helpdesk_sla_user,helpdesk.sla.user,model_helpdesk_sla,group_helpdesk_user_own,1,0,0,0
 access_helpdesk_sla_internal,helpdesk.sla.internal,model_helpdesk_sla,base.group_user,1,0,0,0
 access_helpdesk_sla_status_manager,helpdesk.sla.status.manager,model_helpdesk_sla_status,group_helpdesk_manager,1,1,1,1
 access_helpdesk_sla_status_user,helpdesk.sla.status.user,model_helpdesk_sla_status,group_helpdesk_user_own,1,1,1,1
@@ -51,7 +51,7 @@ access_helpdesk_service_user,helpdesk.service.user,model_helpdesk_service,base.g
 access_helpdesk_service_sub_category_manager,helpdesk.service.sub.category.manager,model_helpdesk_service_sub_category,group_helpdesk_manager,1,1,1,1
 access_helpdesk_service_sub_category_user,helpdesk.service.sub.category.user,model_helpdesk_service_sub_category,base.group_user,1,0,0,0
 access_helpdesk_ola_manager,helpdesk.ola.manager,model_helpdesk_ola,group_helpdesk_manager,1,1,1,1
-access_helpdesk_ola_user,helpdesk.ola.user,model_helpdesk_ola,group_helpdesk_user,1,0,0,0
+access_helpdesk_ola_user,helpdesk.ola.user,model_helpdesk_ola,group_helpdesk_user_own,1,0,0,0
 access_helpdesk_ola_internal,helpdesk.ola.internal,model_helpdesk_ola,base.group_user,1,0,0,0
 access_helpdesk_knowledge_article_manager,helpdesk.knowledge.article.manager,model_helpdesk_knowledge_article,group_helpdesk_manager,1,1,1,1
 access_helpdesk_knowledge_article_user,helpdesk.knowledge.article.user,model_helpdesk_knowledge_article,group_helpdesk_user_own,1,1,1,0

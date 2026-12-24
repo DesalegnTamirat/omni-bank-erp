@@ -54,7 +54,17 @@ class HelpdeskKnowledgeArticleHierarchy(models.Model):
     def _compute_duplicate_key(self):
         for rec in self:
             text = re.sub(r"\s+", " ", (rec.agent_response or "").strip().lower())
-            rec.duplicate_key = hashlib.md5(text.encode()).hexdigest() if len(text) >= 20 else False
+            rec.duplicate_key = hashlib.sha256(text.encode("utf-8")).hexdigest() if len(text) >= 20 else False
+
+    def init(self):
+        super().init()
+        # Migrate any existing stored legacy hashes (e.g. 32-char MD5) to 64-char SHA-256
+        legacy_articles = self.sudo().search([
+            ("duplicate_key", "!=", False),
+        ]).filtered(lambda a: len(a.duplicate_key or "") != 64)
+        if legacy_articles:
+            legacy_articles._compute_duplicate_key()
+            legacy_articles.flush_recordset(["duplicate_key"])
 
     def _compute_duplicate_count(self):
         keys = [k for k in self.mapped("duplicate_key") if k]

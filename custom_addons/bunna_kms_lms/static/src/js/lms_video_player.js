@@ -13,6 +13,7 @@ export class LmsVideoPlayerField extends Component {
     };
 
     setup() {
+        this.playerContainerRef = useRef("playerContainer");
         this.videoRef = useRef("videoEl");
         this.syncTimer = null;
         this.state = useState({
@@ -22,13 +23,19 @@ export class LmsVideoPlayerField extends Component {
             progressPct: 0,
             vidPaused: true,
             vidMuted: false,
+            isFullscreen: false,
             vidCurPct: 0,
             vidMaxPct: 0,
             vidTimeLabel: "0:00 / 0:00",
         });
 
         this._lastWallMs = Date.now();
+        this._onFullscreenChange = () => {
+            const container = this.playerContainerRef.el;
+            this.state.isFullscreen = Boolean(document.fullscreenElement && container && document.fullscreenElement === container);
+        };
         onMounted(() => {
+            document.addEventListener("fullscreenchange", this._onFullscreenChange);
             this.syncTimer = setInterval(() => this.syncProgress(false), 5000);
             this._rateInterval = setInterval(() => {
                 this.onRateChange();
@@ -36,6 +43,7 @@ export class LmsVideoPlayerField extends Component {
             }, 250);
         });
         onWillUnmount(() => {
+            document.removeEventListener("fullscreenchange", this._onFullscreenChange);
             if (this.syncTimer) {
                 clearInterval(this.syncTimer);
             }
@@ -125,6 +133,16 @@ export class LmsVideoPlayerField extends Component {
         if (!el) return;
         el.muted = !el.muted;
         this._refreshVideoUi();
+    }
+
+    onToggleFullscreen() {
+        const container = this.playerContainerRef.el || this.videoRef.el;
+        if (!container) return;
+        if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+        } else if (container.requestFullscreen) {
+            container.requestFullscreen().catch(() => {});
+        }
     }
 
     onSeekTrackClick(ev) {

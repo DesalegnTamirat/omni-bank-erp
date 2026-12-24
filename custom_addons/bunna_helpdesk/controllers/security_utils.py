@@ -1,11 +1,63 @@
 # -*- coding: utf-8 -*-
 import collections
 import json
+import logging
 import re
 import threading
 import time
 
 from odoo.http import request
+
+_SENSITIVE_VALUE_RE = re.compile(
+    r"(?i)"
+    r"((?:authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|bearer|token|secret|password|passwd|pwd)"
+    r"\s*[:=]\s*(?:bearer\s+)?)"
+    r"(['\"]?[^\s,;'\"]+['\"]?)"
+)
+_BEARER_RE = re.compile(r"(?i)(bearer\s+)([A-Za-z0-9._\-~+/=]{6,})")
+
+
+def mask_secret(value, keep_prefix=0, keep_suffix=0):
+    """Mask sensitive values before writing to diagnostic logs."""
+    if value is None:
+        return "***"
+    text = str(value)
+    if not text:
+        return "***"
+    if len(text) <= keep_prefix + keep_suffix + 2:
+        return "***"
+    prefix = text[:keep_prefix] if keep_prefix > 0 else ""
+    suffix = text[-keep_suffix:] if keep_suffix > 0 else ""
+    return f"{prefix}***{suffix}"
+
+
+def redact_sensitive_text(text):
+    """Redact credentials, tokens, API keys, and passwords from log strings."""
+    if not text:
+        return ""
+    cleaned = _BEARER_RE.sub(r"\1***", str(text))
+    cleaned = _SENSITIVE_VALUE_RE.sub(r"\1***", cleaned)
+    return cleaned
+
+
+class SensitiveDataLogFilter(logging.Filter):
+    """Logging filter that masks secrets in log messages and args."""
+
+    def filter(self, record):
+        if isinstance(record.msg, str):
+            record.msg = redact_sensitive_text(record.msg)
+        if record.args:
+            if isinstance(record.args, tuple):
+                record.args = tuple(
+                    redact_sensitive_text(a) if isinstance(a, str) else a
+                    for a in record.args
+                )
+            elif isinstance(record.args, dict):
+                record.args = {
+                    k: redact_sensitive_text(v) if isinstance(v, str) else v
+                    for k, v in record.args.items()
+                }
+        return True
 
 _RATE_LOCK = threading.Lock()
 _RATE_BUCKETS = {}

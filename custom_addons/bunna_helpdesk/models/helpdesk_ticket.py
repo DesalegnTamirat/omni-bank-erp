@@ -358,6 +358,45 @@ class HelpdeskTicket(models.Model):
 
             return ["!", "&", "&", ("user_id", "=", uid), ("escalated_to_user_id", "=", uid), ("escalated_to_level_3_user_id", "=", uid)]
 
+    def _compute_is_my_team_ticket(self):
+        my_ous = set(self.env.user._get_my_team_unit_ids())
+        if not my_ous:
+            for ticket in self:
+                ticket.is_my_team_ticket = False
+            return
+        for ticket in self:
+            if ticket.operating_unit_id:
+                ticket.is_my_team_ticket = ticket.operating_unit_id.id in my_ous
+            elif ticket.team_id and ticket.team_id.operating_unit_id:
+                ticket.is_my_team_ticket = ticket.team_id.operating_unit_id.id in my_ous
+            else:
+                ticket.is_my_team_ticket = False
+
+    def _search_is_my_team_ticket(self, operator, value):
+        if operator in ("in", "not in"):
+            vals = set(value)
+            if operator == "in":
+                if True in vals and False in vals:
+                    return []
+                if not vals or (True not in vals and False not in vals):
+                    return [("id", "=", 0)]
+                is_true = True in vals
+            else:
+                if True in vals and False in vals:
+                    return [("id", "=", 0)]
+                if not vals or (True not in vals and False not in vals):
+                    return []
+                is_true = False in vals
+        else:
+            is_true = (operator in ("=", "==") and bool(value)) or (operator in ("!=", "<>") and not bool(value))
+
+        my_dom = self.env.user._get_my_team_ticket_domain()
+        if is_true:
+            return my_dom
+        if my_dom == [("id", "=", 0)]:
+            return []
+        return list(~fields.Domain(my_dom))
+
     @api.model
 
     def _read_group_stage_ids(self, stages, domain):
@@ -501,6 +540,18 @@ class HelpdeskTicket(models.Model):
         search="_search_is_assigned_to_me",
 
         help="Indicates whether the ticket is assigned or escalated to the current user.",
+
+    )
+
+    is_my_team_ticket = fields.Boolean(
+
+        string="My Team Tickets",
+
+        compute="_compute_is_my_team_ticket",
+
+        search="_search_is_my_team_ticket",
+
+        help="Indicates whether the ticket belongs to operating units/divisions of employees coached directly by the current user.",
 
     )
 

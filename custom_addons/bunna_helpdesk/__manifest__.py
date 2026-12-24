@@ -78,8 +78,8 @@ Empowering Bunna Bank's omnichannel contact center with banking intelligence:
         "wizards/helpdesk_ticket_review_wizard_views.xml",
         "views/helpdesk_ticket_policy_views.xml",
         "views/helpdesk_ticket_escalation_popup_views.xml",
-        "views/helpdesk_ticket_menu.xml",
         "views/helpdesk_enhancement_views.xml",
+        "views/helpdesk_ticket_menu.xml",
     ],
     "demo": ["demo/helpdesk_demo.xml"],
     "assets": {

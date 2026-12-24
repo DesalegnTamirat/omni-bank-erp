@@ -180,6 +180,18 @@ class KmsDocument(models.Model):
         string='External / Reference Link (URL)',
         help='Optional external or intranet URL; users with access are redirected here to read/view.',
     )
+    attachment_ids = fields.One2many(
+        'kms.document.attachment', 'document_id',
+        string='Additional Document Attachments (PDF / DOCX / Video)',
+    )
+    video_ids = fields.One2many(
+        'kms.document.video', 'document_id',
+        string='Video Playlist Attachments',
+    )
+    link_ids = fields.One2many(
+        'kms.document.link', 'document_id',
+        string='Additional Reference Links',
+    )
     extracted_text = fields.Text(string='Indexed Full-Text Content', copy=False)
     fulltext_search = fields.Char(string='Keyword & Content Search', store=False, search='_search_fulltext_tokens')
 
@@ -669,8 +681,11 @@ class KmsDocument(models.Model):
         return bool(
             rec_sudo.active_file
             or self.current_version_id
+            or rec_sudo.attachment_ids
             or rec_sudo.video_asset_id
+            or rec_sudo.video_ids
             or (rec_sudo.external_url or '').strip()
+            or rec_sudo.link_ids
         )
 
     def action_submit_for_review(self):
@@ -904,7 +919,7 @@ class KmsDocument(models.Model):
             )
 
     def action_open_external_link(self):
-        """Item #1: Redirect authorized users to the governed external/reference link."""
+        """Redirect authorized users to the governed external/reference link (or links viewer if multiple)."""
         self.ensure_one()
         allowed, reason = self._check_document_access(check_download=False)
         if not allowed:
@@ -913,11 +928,16 @@ class KmsDocument(models.Model):
                 res_id=self.id, document_name=self.name, company_id=self.company_id.id, details=reason,
             )
             raise UserError(reason)
-        url = (self.external_url or '').strip()
-        if not url:
+        links = self._get_all_link_items()
+        if not links:
             raise UserError(_("No external link is configured on this document."))
-        if not url.startswith(('http://', 'https://', '/')):
-            url = f'https://{url}'
+        if len(links) > 1:
+            return {
+                'type': 'ir.actions.act_url',
+                'url': f'/kms/document/view/{self.id}?tab=links',
+                'target': 'new',
+            }
+        url = links[0]['url']
         self.sudo().write({'view_count': self.view_count + 1})
         self.env['kms.lms.audit.log'].log_event(
             action='view',
@@ -935,8 +955,137 @@ class KmsDocument(models.Model):
             'target': 'new',
         }
 
+    @staticmethod
+    def _is_video_filename(filename):
+        ext = (filename or '').strip().lower()
+        return ext.endswith(('.mp4', '.webm', '.mov', '.m4v', '.avi', '.mkv', '.ogg', '.ogv'))
+
+    def _get_all_file_items(self, include_binary=True):
+        """Return list of dicts {'file_binary': b64|False, 'file_name': str, 'label': str, 'record': record}."""
+        self.ensure_one()
+        rec_sudo = self.sudo()
+        items = []
+        if self.state in ('draft', 'review') and rec_sudo.active_file_name or (self.state in ('draft', 'review') and rec_sudo.active_file):
+            has_primary = bool(rec_sudo.active_file)
+            primary_bin = rec_sudo.active_file if (include_binary and has_primary) else has_primary
+            primary_name = rec_sudo.active_file_name or f"{rec_sudo.document_code}_{rec_sudo.name}"
+            primary_rec = rec_sudo
+        elif rec_sudo.current_version_id:
+            v_sudo = rec_sudo.current_version_id.sudo()
+            has_primary = bool(v_sudo.file_binary)
+            primary_bin = v_sudo.file_binary if (include_binary and has_primary) else has_primary
+            primary_name = v_sudo.file_name or rec_sudo.active_file_name or f"{rec_sudo.document_code}_{rec_sudo.name}"
+            primary_rec = v_sudo
+        elif rec_sudo.active_file:
+            primary_bin = rec_sudo.active_file if include_binary else True
+            primary_name = rec_sudo.active_file_name or f"{rec_sudo.document_code}_{rec_sudo.name}"
+            primary_rec = rec_sudo
+        else:
+            primary_bin = False
+            primary_name = False
+            primary_rec = False
+
+        if primary_bin:
+            items.append({
+                'file_binary': primary_bin if include_binary else False,
+                'file_name': primary_name,
+                'label': primary_name or rec_sudo.name,
+                'record': primary_rec,
+                'field_name': 'file_binary' if (primary_rec and primary_rec._name == 'kms.document.version') else 'active_file',
+            })
+
+        for att in rec_sudo.attachment_ids.sorted(key=lambda a: (a.sequence, a.id)):
+            if att.file_binary:
+                fn = att.file_name or att.name or f"attachment_{att.id}"
+                items.append({
+                    'file_binary': att.file_binary if include_binary else False,
+                    'file_name': fn,
+                    'label': att.name or fn,
+                    'record': att,
+                    'field_name': 'file_binary',
+                })
+        return items
+
+    def _get_all_video_items(self, include_binary=True):
+        """Return ordered list of video dicts from attached video files, primary video_asset_id, and video_ids."""
+        self.ensure_one()
+        rec_sudo = self.sudo()
+        videos = []
+        seen_asset_ids = set()
+
+        for fitem in self._get_all_file_items(include_binary=include_binary):
+            if self._is_video_filename(fitem['file_name']):
+                videos.append({
+                    'title': fitem['label'],
+                    'file_binary': fitem['file_binary'],
+                    'file_name': fitem['file_name'],
+                    'asset_id': False,
+                    'record': fitem['record'],
+                    'field_name': fitem['field_name'],
+                })
+
+        if rec_sudo.video_asset_id and (rec_sudo.video_asset_id.video_filename or rec_sudo.video_asset_id.video_file):
+            seen_asset_ids.add(rec_sudo.video_asset_id.id)
+            videos.append({
+                'title': rec_sudo.video_asset_id.name or rec_sudo.name,
+                'file_binary': rec_sudo.video_asset_id.video_file if include_binary else False,
+                'file_name': rec_sudo.video_asset_id.video_filename or f"{rec_sudo.name}.mp4",
+                'asset_id': rec_sudo.video_asset_id.id,
+                'record': rec_sudo.video_asset_id,
+                'field_name': 'video_file',
+            })
+
+        for vline in rec_sudo.video_ids.sorted(key=lambda v: (v.sequence, v.id)):
+            asset = vline.video_asset_id
+            if asset and asset.id not in seen_asset_ids and (asset.video_filename or asset.video_file):
+                seen_asset_ids.add(asset.id)
+                videos.append({
+                    'title': vline.name or asset.name or rec_sudo.name,
+                    'file_binary': asset.video_file if include_binary else False,
+                    'file_name': asset.video_filename or f"{asset.name}.mp4",
+                    'asset_id': asset.id,
+                    'record': asset,
+                    'field_name': 'video_file',
+                })
+        return videos
+
+    def _get_all_link_items(self):
+        """Return ordered list of reference link dicts {'title': str, 'url': str, 'description': str}."""
+        self.ensure_one()
+        rec_sudo = self.sudo()
+        links = []
+        ext = (rec_sudo.external_url or '').strip()
+        if ext:
+            if not ext.startswith(('http://', 'https://', '/')):
+                ext = f'https://{ext}'
+            links.append({
+                'title': rec_sudo.name or _('Primary Reference Link'),
+                'url': ext,
+                'description': '',
+            })
+        for ln in rec_sudo.link_ids.sorted(key=lambda l: (l.sequence, l.id)):
+            u = (ln.url or '').strip()
+            if not u:
+                continue
+            if not u.startswith(('http://', 'https://', '/')):
+                u = f'https://{u}'
+            links.append({
+                'title': ln.name or u,
+                'url': u,
+                'description': ln.description or '',
+            })
+        return links
+
+    def _is_video_content(self):
+        self.ensure_one()
+        file_items = self._get_all_file_items()
+        non_video_files = [f for f in file_items if not self._is_video_filename(f['file_name'])]
+        if non_video_files:
+            return False
+        return bool(self._get_all_video_items())
+
     def action_view_secure_document(self):
-        """Opens the document inside the secure watermarked in-browser viewer, or redirects to video/link."""
+        """Opens the document inside the secure watermarked in-browser viewer (supports multiple PDFs, Videos, and Links)."""
         self.ensure_one()
         allowed, reason = self._check_document_access(check_download=False)
         if not allowed:
@@ -945,17 +1094,13 @@ class KmsDocument(models.Model):
                 res_id=self.id, document_name=self.name, company_id=self.company_id.id, details=reason,
             )
             raise UserError(reason)
-        rec_sudo = self.sudo()
-        if not rec_sudo.active_file and not (self.current_version_id and self.current_version_id.sudo().file_binary):
-            if (self.external_url or '').strip():
-                return self.action_open_external_link()
-            if rec_sudo.video_asset_id:
-                self.sudo().write({'view_count': self.view_count + 1})
-                return {
-                    'type': 'ir.actions.act_url',
-                    'url': f'/web/content/lms.video.asset/{rec_sudo.video_asset_id.id}/video_file',
-                    'target': 'new',
-                }
+        if not self._has_content_source():
+            raise UserError(_("No document file, video, or reference link is attached."))
+        file_items = self._get_all_file_items()
+        video_items = self._get_all_video_items()
+        link_items = self._get_all_link_items()
+        if not file_items and not video_items and len(link_items) == 1:
+            return self.action_open_external_link()
         self.sudo().write({'view_count': self.view_count + 1})
         self.env['kms.lms.audit.log'].log_event(
             action='view',
@@ -974,7 +1119,7 @@ class KmsDocument(models.Model):
         }
 
     def action_download_watermarked_file(self):
-        """Triggers secure watermarked download, prompting for password if document encryption is enabled."""
+        """Triggers secure watermarked download, prompting for password if PDF document encryption is enabled."""
         self.ensure_one()
         allowed, reason = self._check_document_access(check_download=True)
         if not allowed:
@@ -984,7 +1129,7 @@ class KmsDocument(models.Model):
             )
             raise UserError(_("Access Restriction: %s") % reason)
 
-        if self.is_encrypted:
+        if self.is_encrypted and not self._is_video_content():
             wiz = self.env['kms.document.download.wizard'].create({
                 'document_id': self.id,
             })
@@ -1234,3 +1379,59 @@ class KmsDocumentCompetencyLine(models.Model):
     def unlink(self):
         self._check_parent_editable(self.mapped('document_id'))
         return super().unlink()
+
+
+class KmsDocumentAttachment(models.Model):
+    """Additional PDF/Document/Video attachments on a governed KMS Document."""
+    _name = 'kms.document.attachment'
+    _description = 'KMS Document Additional Attachment'
+    _order = 'sequence, id'
+
+    document_id = fields.Many2one('kms.document', string='Document', required=True, ondelete='cascade')
+    sequence = fields.Integer(string='Order', default=10)
+    name = fields.Char(string='Attachment Title')
+    file_binary = fields.Binary(string='File', attachment=False, required=True)
+    file_name = fields.Char(string='File Name')
+
+
+class KmsDocumentVideo(models.Model):
+    """Additional video playlist items attached to a governed KMS Document."""
+    _name = 'kms.document.video'
+    _description = 'KMS Document Video Playlist Item'
+    _order = 'sequence, id'
+
+    document_id = fields.Many2one('kms.document', string='Document', required=True, ondelete='cascade')
+    sequence = fields.Integer(string='Order', default=10)
+    name = fields.Char(string='Video Title')
+    video_asset_id = fields.Many2one('lms.video.asset', string='Video Asset', required=True, ondelete='restrict')
+
+
+class KmsDocumentLink(models.Model):
+    """Additional external or intranet reference links on a governed KMS Document."""
+    _name = 'kms.document.link'
+    _description = 'KMS Document Reference Link'
+    _order = 'sequence, id'
+
+    document_id = fields.Many2one('kms.document', string='Document', required=True, ondelete='cascade')
+    sequence = fields.Integer(string='Order', default=10)
+    name = fields.Char(string='Link Title', required=True)
+    url = fields.Char(string='Reference URL', required=True)
+    description = fields.Char(string='Notes / Description')
+
+    def action_open_link(self):
+        self.ensure_one()
+        doc = self.document_id
+        allowed, reason = doc._check_document_access(check_download=False)
+        if not allowed:
+            raise UserError(reason)
+        url = (self.url or '').strip()
+        if not url:
+            raise UserError(_("No URL is configured on this link."))
+        if not url.startswith(('http://', 'https://', '/')):
+            url = f'https://{url}'
+        doc.sudo().write({'view_count': doc.view_count + 1})
+        return {
+            'type': 'ir.actions.act_url',
+            'url': url,
+            'target': 'new',
+        }

@@ -72,6 +72,8 @@ class OperatingUnit(models.Model):
         except Exception as e:
             _logger.warning("Bunna Helpdesk: operating.unit create team sync skipped: %s", e)
         self.env.registry.clear_cache()
+        if "helpdesk.ticket.team" in self.env:
+            self.env["helpdesk.ticket.team"]._invalidate_dashboard_cache()
         return records
 
     def write(self, vals):
@@ -81,8 +83,17 @@ class OperatingUnit(models.Model):
                 self._sync_helpdesk_teams()
             except Exception as e:
                 _logger.warning("Bunna Helpdesk: operating.unit write team sync skipped: %s", e)
-        if any(f in vals for f in ("manager_id", "parent_unit", "active", "user_ids")):
+        if any(f in vals for f in ("manager_id", "parent_unit", "work_unit_type", "active", "user_ids", "company_id")):
             self.env.registry.clear_cache()
+            if "helpdesk.ticket.team" in self.env:
+                self.env["helpdesk.ticket.team"]._invalidate_dashboard_cache()
+        return res
+
+    def unlink(self):
+        res = super().unlink()
+        self.env.registry.clear_cache()
+        if "helpdesk.ticket.team" in self.env:
+            self.env["helpdesk.ticket.team"]._invalidate_dashboard_cache()
         return res
 
     def _sync_helpdesk_teams(self):
