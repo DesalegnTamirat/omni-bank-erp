@@ -128,10 +128,10 @@ class KmsKnowledgeCapture(models.Model):
     qa_allowed_contributor_ids = fields.Many2many('hr.employee', compute='_compute_qa_allowed_contributors', store=False)
 
     state = fields.Selection([
-        ('draft', 'Draft Capture (Open for Contributors)'),
+        ('draft', 'Draft'),
         ('reviewed', 'Synthesizing / Governance Review'),
-        ('published', 'Published Explicit Knowledge'),
-        ('converted', 'Converted to Official SOP / Policy')
+        ('published', 'Published (Open for Sharing)'),
+        ('converted', 'Converted to Explicit Document')
     ], string='Status', default='draft', tracking=True)
 
     attachment_file = fields.Binary(string='Attachment / Evidence File (PDF/DOCX/Audio/Video)', attachment=False)
@@ -252,7 +252,7 @@ class KmsKnowledgeCapture(models.Model):
             edited = set(vals.keys()) - {'message_follower_ids', 'activity_ids', 'promoted_document_id'} - always_editable_scope
             if edited:
                 for rec in self:
-                    if rec.state in ('published', 'converted'):
+                    if rec.state == 'converted':
                         raise UserError(_(
                             "Locked Knowledge Asset: '%s' is '%s' and cannot be modified directly.")
                             % (rec.name, rec.state))
@@ -273,22 +273,14 @@ class KmsKnowledgeCapture(models.Model):
     def unlink(self):
         if not self.env.su:
             for rec in self:
-                if rec.state in ('published', 'converted'):
-                    raise UserError(_("Published or converted knowledge captures cannot be deleted."))
+                if rec.state == 'converted':
+                    raise UserError(_("Converted knowledge captures cannot be deleted."))
         return super().unlink()
 
     def action_validate(self):
+        """Publish & open the session so employees/target group can view and still contribute ideas/attachments."""
         self.ensure_one()
-        self.with_context(kms_tacit_workflow=True).write({'state': 'reviewed'})
-        self.env['kms.lms.audit.log'].notify_users(
-            self,
-            (self.contributor_ids | self.expert_id | self.facilitator_id).mapped('user_id') | self.create_uid,
-            subject=_("Knowledge Capture Validated: %s") % self.name,
-            message_text=_("Knowledge Capture '%s' (%s) was validated by %s.") % (
-                self.name, self.capture_code, self.env.user.name
-            ),
-            toast_type='info',
-        )
+        return self.action_publish()
 
     def action_publish(self):
         self.ensure_one()

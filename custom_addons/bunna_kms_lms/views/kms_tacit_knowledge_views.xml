@@ -105,32 +105,31 @@
         <field name="arch" type="xml">
             <form string="Knowledge Capture &amp; Lessons Learned">
                 <header>
-                    <button name="action_validate" string="Validate Knowledge Asset" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_publish" string="Publish to Knowledge Base" type="object" class="btn-success" invisible="state != 'reviewed'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_promote_to_governed_doc" string="Promote to Governed SOP" type="object" class="btn-primary" invisible="state != 'published'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <field name="state" widget="statusbar" statusbar_visible="draft,reviewed,published,converted"/>
+                    <button name="action_publish" string="Open for Sharing" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_promote_to_governed_doc" string="Change to Explicit" type="object" class="btn-primary" invisible="state not in ('reviewed', 'published')" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,published,converted"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
                         <span class="o_form_label">Knowledge Capture Code</span>
                         <h1><field name="capture_code" readonly="1"/></h1>
                         <label for="name" string="Session / Case Study Title"/>
-                        <h2><field name="name" readonly="state in ('published', 'converted')" placeholder="e.g. Mitigating Letter of Credit Discrepancies in Trade Services"/></h2>
+                        <h2><field name="name" readonly="state == 'converted'" placeholder="e.g. Mitigating Letter of Credit Discrepancies in Trade Services"/></h2>
                     </div>
                     <group>
                         <group string="Contributors &amp; Methodology">
-                            <field name="capture_type_id" readonly="state in ('published', 'converted')"/>
-                            <field name="contributor_ids" widget="many2many_tags" context="{'kms_employee_select': True}" readonly="state in ('published', 'converted')"/>
-                            <field name="expert_id" context="{'kms_employee_select': True}" readonly="state in ('published', 'converted')"/>
-                            <field name="facilitator_id" context="{'kms_employee_select': True}" readonly="state in ('published', 'converted')"/>
+                            <field name="capture_type_id" readonly="state == 'converted'"/>
+                            <field name="contributor_ids" widget="many2many_tags" context="{'kms_employee_select': True}" readonly="state == 'converted'"/>
+                            <field name="expert_id" context="{'kms_employee_select': True}" readonly="state == 'converted'"/>
+                            <field name="facilitator_id" context="{'kms_employee_select': True}" readonly="state == 'converted'"/>
                         </group>
                         <group string="Scope">
-                            <field name="department_id" readonly="state in ('published', 'converted')"/>
-                            <field name="capture_date" readonly="state in ('published', 'converted')"/>
-                            <field name="attachment_file" filename="attachment_filename"/>
+                            <field name="department_id" readonly="state == 'converted'"/>
+                            <field name="capture_date" readonly="state == 'converted'"/>
+                            <field name="attachment_file" filename="attachment_filename" readonly="state == 'converted'"/>
                             <field name="attachment_filename" invisible="1"/>
-                            <field name="attachment_ids" widget="many2many_binary" string="Additional Files / Videos"/>
-                            <field name="video_asset_ids" widget="many2many_tags" string="Captured Video Assets"/>
+                            <field name="attachment_ids" widget="many2many_binary" string="Additional Files / Videos" readonly="state == 'converted'"/>
+                            <field name="video_asset_ids" widget="many2many_tags" string="Captured Video Assets" readonly="state == 'converted'"/>
                             <field name="promoted_document_id" invisible="not promoted_document_id"/>
                         </group>
                     </group>
