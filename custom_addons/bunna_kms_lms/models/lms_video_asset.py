@@ -97,6 +97,52 @@ class LmsVideoAsset(models.Model):
             rec.stream_endpoint = f"/lms/video/stream/{rec.id}"
             rec.kms_viewer_link = f"/kms_lms/video/open/{rec.id}"
 
+    def action_kms_preview_video(self):
+        """Open video preview in the secure viewer, enforcing parent Document/Library ACLs when invoked from one."""
+        self.ensure_one()
+        doc_id = self.env.context.get('kms_document_id')
+        lib_id = self.env.context.get('kms_library_id')
+        if doc_id:
+            return {
+                'type': 'ir.actions.act_url',
+                'url': f'/kms/document/view/{int(doc_id)}?video_id={self.id}',
+                'target': 'new',
+            }
+        if lib_id:
+            return {
+                'type': 'ir.actions.act_url',
+                'url': f'/kms/library/view/{int(lib_id)}?video_id={self.id}',
+                'target': 'new',
+            }
+        return {
+            'type': 'ir.actions.act_url',
+            'url': f'/kms_lms/video/open/{self.id}?source=kms',
+            'target': 'new',
+        }
+
+    def action_kms_download_video(self):
+        """Download video through the parent Document/Library permission-checked endpoint."""
+        self.ensure_one()
+        doc_id = self.env.context.get('kms_document_id')
+        lib_id = self.env.context.get('kms_library_id')
+        if doc_id:
+            return {
+                'type': 'ir.actions.act_url',
+                'url': f'/kms/document/video/download/{int(doc_id)}/{self.id}',
+                'target': 'self',
+            }
+        if lib_id:
+            return {
+                'type': 'ir.actions.act_url',
+                'url': f'/kms/library/video/download/{int(lib_id)}/{self.id}',
+                'target': 'self',
+            }
+        return {
+            'type': 'ir.actions.act_url',
+            'url': f'/lms/video/stream/{self.id}',
+            'target': 'self',
+        }
+
     def _effective_duration_seconds(self):
         """Return actual media duration in seconds, extracting & persisting MP4 metadata if still at default 300s."""
         self.ensure_one()

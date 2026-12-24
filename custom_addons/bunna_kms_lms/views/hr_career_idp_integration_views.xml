@@ -59,10 +59,6 @@
                 <attribute name="invisible">not award_id and not lms_certificate_id</attribute>
             </xpath>
 
-            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//div/field[@name='award_attachment_filename']" position="replace">
-                <field name="proof_filename_or_label" nolabel="1" readonly="1" class="text-muted"/>
-            </xpath>
-
             <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='completion_date']" position="after">
                 <field name="lms_kms_progress"
                        string="LMS/KMS Progress"

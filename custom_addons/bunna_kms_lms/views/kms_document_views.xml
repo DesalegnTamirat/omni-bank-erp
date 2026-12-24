@@ -33,16 +33,25 @@
                     <button name="action_return_with_feedback" string="Return with Feedback" type="object" class="btn-danger" invisible="state != 'review' or not user_can_review"/>
                     <button name="action_new_revision" string="Revise / New Version" type="object" class="btn-secondary" invisible="state != 'approved'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_archive_document" string="Archive / Supersede" type="object" invisible="state != 'approved'" groups="bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_view_secure_document" string="Secure In-Browser View" type="object" class="btn-secondary" invisible="state not in ('review', 'approved') or (not active_file and not current_version_id and not video_asset_id)"/>
-                    <button name="action_open_external_link" string="Open Reference Link" type="object" class="btn-info" invisible="state not in ('review', 'approved') or not external_url"/>
-                    <button name="action_download_watermarked_file" string="Download" type="object" class="btn-primary" invisible="state != 'approved' or not user_can_download or (not active_file and not current_version_id) or is_encrypted"/>
-                    <button name="action_download_watermarked_file" string="Secure Download (Protected PDF)" type="object" class="btn-primary" invisible="state != 'approved' or not user_can_download or (not active_file and not current_version_id) or not is_encrypted"/>
+                    <button name="action_view_secure_document" string="Secure In-Browser View" type="object" class="btn-secondary" invisible="state not in ('review', 'approved') or (not has_file_content and not has_video_content)"/>
+                    <button name="action_open_external_link" string="Open Reference Link" type="object" class="btn-info" invisible="state not in ('review', 'approved') or not has_link_content"/>
+                    <button name="action_download_watermarked_file" string="Download" type="object" class="btn-primary" invisible="state != 'approved' or not user_can_download or not has_file_content or is_encrypted or is_multi_file"/>
+                    <button name="action_download_watermarked_file" string="Download All (ZIP)" type="object" class="btn-primary" icon="fa-file-archive-o" invisible="state != 'approved' or not user_can_download or not is_multi_file or is_encrypted"/>
+                    <button name="action_download_watermarked_file" string="Secure Download (Protected PDF)" type="object" class="btn-primary" invisible="state != 'approved' or not user_can_download or not has_file_content or not is_encrypted or is_multi_file"/>
+                    <button name="action_download_watermarked_file" string="Secure Download All (ZIP)" type="object" class="btn-primary" icon="fa-file-archive-o" invisible="state != 'approved' or not user_can_download or not is_multi_file or not is_encrypted"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,review,approved,archived"/>
                 </header>
                 <sheet>
                     <field name="active" invisible="1"/>
                     <field name="is_creator" invisible="1"/>
                     <field name="user_can_review" invisible="1"/>
+                    <field name="has_file_content" invisible="1"/>
+                    <field name="has_video_content" invisible="1"/>
+                    <field name="has_link_content" invisible="1"/>
+                    <field name="is_multi_file" invisible="1"/>
+                    <field name="attachment_count" invisible="1"/>
+                    <field name="video_count" invisible="1"/>
+                    <field name="link_count" invisible="1"/>
                     <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
                     <div class="oe_title">
                         <span class="o_form_label">Governed Document Code</span>
@@ -82,15 +91,14 @@
                             <group>
                                 <field name="summary" placeholder="Provide a concise executive summary outlining the purpose, scope, and applicability of this document..." readonly="state in ('approved', 'archived')"/>
                             </group>
-                            <group string="Document File, Video &amp; Link (Draft / Revision)" invisible="state in ('review', 'approved', 'archived')">
-                                <field name="active_file" filename="active_file_name" readonly="state in ('approved', 'archived')"/>
+                            <group string="Document Files, Videos &amp; Links">
+                                <field name="attachment_ids" widget="many2many_binary" string="Document Files" readonly="state in ('review', 'approved', 'archived')"/>
+                                <field name="video_asset_ids" widget="many2many_tags" string="Video Attachments" readonly="state in ('approved', 'archived')" context="{'kms_document_id': id}" placeholder="Add one or more videos..."/>
+                                <field name="external_link_ids" widget="many2many_tags" string="External Links" readonly="state in ('approved', 'archived')" placeholder="Paste a URL and press Enter..."/>
+                                <field name="active_file" filename="active_file_name" invisible="1"/>
                                 <field name="active_file_name" invisible="1"/>
-                                <field name="video_asset_id" readonly="state in ('approved', 'archived')"/>
-                                <field name="external_url" widget="url" placeholder="https://..." readonly="state in ('approved', 'archived')"/>
-                            </group>
-                            <group string="Linked Video &amp; Reference URL" invisible="state not in ('review', 'approved', 'archived') or (not video_asset_id and not external_url)">
-                                <field name="video_asset_id" readonly="1" invisible="not video_asset_id"/>
-                                <field name="external_url" widget="url" readonly="1" invisible="not external_url"/>
+                                <field name="video_asset_id" invisible="1"/>
+                                <field name="external_url" widget="url" readonly="1" invisible="not external_url or external_link_ids or link_ids"/>
                             </group>
                             <group string="Reviewer Feedback" invisible="state != 'review' and not review_feedback">
                                 <field name="review_feedback" readonly="state != 'review'" placeholder="Enter revision instructions or approval notes..."/>
@@ -221,7 +229,7 @@
 
     <!-- Action -->
     <record id="action_kms_document" model="ir.actions.act_window">
-        <field name="name">Document Repository (SOPs &amp; Policies)</field>
+        <field name="name">Document Repository</field>
         <field name="res_model">kms.document</field>
         <field name="view_mode">list,form</field>
         <field name="context">{'search_default_approved': 1}</field>

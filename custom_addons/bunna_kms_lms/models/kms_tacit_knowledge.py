@@ -134,8 +134,24 @@ class KmsKnowledgeCapture(models.Model):
         ('converted', 'Converted to Official SOP / Policy')
     ], string='Status', default='draft', tracking=True)
 
-    attachment_file = fields.Binary(string='Attachment / Evidence File (PDF/DOCX/Audio)', attachment=False)
+    attachment_file = fields.Binary(string='Attachment / Evidence File (PDF/DOCX/Audio/Video)', attachment=False)
     attachment_filename = fields.Char(string='Attachment Filename')
+    attachment_ids = fields.Many2many(
+        'ir.attachment',
+        'kms_capture_attachment_rel',
+        'capture_id',
+        'attachment_id',
+        string='Additional Files / Videos',
+        help='Upload multiple PDFs, documents, audio, or video files captured in this session.',
+    )
+    video_asset_ids = fields.Many2many(
+        'lms.video.asset',
+        'kms_capture_video_rel',
+        'capture_id',
+        'video_id',
+        string='Captured Video Assets',
+        help='Optional internal video assets linked to this knowledge capture session.',
+    )
 
     @api.depends('target_department_ids', 'target_branch_ids', 'target_job_ids')
     def _compute_target_domains(self):
@@ -347,6 +363,15 @@ class KmsKnowledgeCapture(models.Model):
                 att_file = with_att.attachment_file
                 att_name = with_att.attachment_filename
 
+        extra_atts = rec_s.attachment_ids
+        video_assets = rec_s.video_asset_ids
+        media_summary = []
+        if att_name:
+            media_summary.append(att_name)
+        media_summary.extend(extra_atts.mapped('name'))
+        media_summary.extend([l.attachment_filename for l in rec_s.qa_line_ids if l.attachment_file and l.attachment_filename])
+        media_summary.extend(video_assets.mapped('name'))
+
         return {
             'document_title': f"SOP: {rec_s.name}",
             'department_id': rec_s.department_id.id if rec_s.department_id else False,
@@ -355,6 +380,7 @@ class KmsKnowledgeCapture(models.Model):
             'attachment_file': att_file,
             'attachment_filename': att_name,
             'source_reference': f"Knowledge Capture ({rec_s.capture_code}): {rec_s.name}",
+            'source_media_summary': ', '.join(dict.fromkeys(m for m in media_summary if m)) or False,
         }
 
     def _finalize_explicit_conversion(self, doc):

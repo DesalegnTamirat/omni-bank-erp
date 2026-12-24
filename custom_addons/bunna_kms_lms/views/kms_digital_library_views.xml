@@ -26,11 +26,17 @@
             <form string="Digital Library Reference Material">
                 <header>
                     <button name="action_read_material" string="Read in In-App Reader / Open Link" type="object" class="btn-primary"/>
-                    <button name="action_download_material" string="Download" type="object" class="btn-secondary" invisible="not user_can_download or is_encrypted"/>
-                    <button name="action_download_material" string="Secure Download (Protected PDF)" type="object" class="btn-secondary" invisible="not user_can_download or not is_encrypted"/>
+                    <button name="action_download_material" string="Download" type="object" class="btn-secondary" invisible="not user_can_download or not has_file_content or is_encrypted or is_multi_file"/>
+                    <button name="action_download_material" string="Download All (ZIP)" type="object" class="btn-secondary" icon="fa-file-archive-o" invisible="not user_can_download or not is_multi_file or is_encrypted"/>
+                    <button name="action_download_material" string="Secure Download (Protected PDF)" type="object" class="btn-secondary" invisible="not user_can_download or not has_file_content or not is_encrypted or is_multi_file"/>
+                    <button name="action_download_material" string="Secure Download All (ZIP)" type="object" class="btn-secondary" icon="fa-file-archive-o" invisible="not user_can_download or not is_multi_file or not is_encrypted"/>
                 </header>
                 <sheet>
                     <field name="user_can_download" invisible="1"/>
+                    <field name="has_file_content" invisible="1"/>
+                    <field name="has_video_content" invisible="1"/>
+                    <field name="has_link_content" invisible="1"/>
+                    <field name="is_multi_file" invisible="1"/>
                     <div class="oe_title">
                         <label for="title" string="Material Title"/>
                         <h1><field name="title" placeholder="e.g. Credit Risk Analysis: Modern Banking Perspectives"/></h1>
@@ -61,11 +67,16 @@
                                 <field name="abstract" placeholder="Abstract, executive summary, or chapter guide..."/>
                             </group>
                             <group string="Digital Content Source">
-                                <field name="file_binary" filename="file_name" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="attachment_ids" widget="many2many_binary" string="Reference Files" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="attachment_ids" widget="many2many_binary" readonly="1" string="Reference Files" invisible="not attachment_ids" groups="!bunna_kms_lms.group_kms_lms_content_owner,!bunna_kms_lms.group_kms_lms_kmlid,!bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="video_asset_ids" widget="many2many_tags" string="Reference Videos" context="{'kms_library_id': id}" placeholder="Add one or more videos..." groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="video_asset_ids" widget="many2many_tags" readonly="1" string="Reference Videos" context="{'kms_library_id': id}" invisible="not video_asset_ids" groups="!bunna_kms_lms.group_kms_lms_content_owner,!bunna_kms_lms.group_kms_lms_kmlid,!bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="external_link_ids" widget="many2many_tags" string="External Links" placeholder="Paste a URL and press Enter..." groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="external_link_ids" widget="many2many_tags" readonly="1" string="External Links" invisible="not external_link_ids" groups="!bunna_kms_lms.group_kms_lms_content_owner,!bunna_kms_lms.group_kms_lms_kmlid,!bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="file_binary" filename="file_name" invisible="1"/>
                                 <field name="file_name" invisible="1"/>
-                                <field name="video_asset_id" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                                <field name="external_url" widget="url" placeholder="https://..." invisible="not external_url" groups="!bunna_kms_lms.group_kms_lms_content_owner,!bunna_kms_lms.group_kms_lms_kmlid,!bunna_kms_lms.group_kms_lms_manager"/>
-                                <field name="external_url" widget="url" placeholder="https://..." groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="video_asset_id" invisible="1"/>
+                                <field name="external_url" widget="url" readonly="1" invisible="not external_url or external_link_ids or link_ids"/>
                             </group>
                         </page>
                         <page string="Access Control &amp; Distribution Scope" name="access_scope" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor">
@@ -140,7 +151,7 @@
     </record>
 
     <record id="action_kms_digital_library" model="ir.actions.act_window">
-        <field name="name">Digital Library (E-Books &amp; Research)</field>
+        <field name="name">Digital Library</field>
         <field name="res_model">kms.digital.library</field>
         <field name="view_mode">list,form</field>
         <field name="help" type="html">

@@ -129,6 +129,8 @@
                             <field name="capture_date" readonly="state in ('published', 'converted')"/>
                             <field name="attachment_file" filename="attachment_filename"/>
                             <field name="attachment_filename" invisible="1"/>
+                            <field name="attachment_ids" widget="many2many_binary" string="Additional Files / Videos"/>
+                            <field name="video_asset_ids" widget="many2many_tags" string="Captured Video Assets"/>
                             <field name="promoted_document_id" invisible="not promoted_document_id"/>
                         </group>
                     </group>
@@ -309,6 +311,7 @@
                         <field name="classification_id"/>
                         <field name="attachment_file" filename="attachment_filename"/>
                         <field name="attachment_filename" invisible="1"/>
+                        <field name="source_media_summary" readonly="1" invisible="not source_media_summary"/>
                     </group>
                 </group>
                 <group string="Explicit Summary / Key Takeaways">

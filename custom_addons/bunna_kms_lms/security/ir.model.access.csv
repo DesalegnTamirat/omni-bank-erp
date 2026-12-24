@@ -397,3 +397,13 @@ access_lms_training_record_wiz_sme,lms.training.record.report.wizard.sme,model_l
 access_lms_training_record_wiz_kmlid,lms.training.record.report.wizard.kmlid,model_lms_training_record_report_wizard,group_kms_lms_kmlid,1,1,1,1
 access_lms_training_record_wiz_mgr,lms.training.record.report.wizard.mgr,model_lms_training_record_report_wizard,group_kms_lms_manager,1,1,1,1
 access_lms_training_record_wiz_auditor,lms.training.record.report.wizard.auditor,model_lms_training_record_report_wizard,group_kms_lms_auditor,1,1,1,1
+access_kms_doc_link_emp,kms.document.link.emp,model_kms_document_link,group_kms_lms_employee,1,0,0,0
+access_kms_doc_link_sme,kms.document.link.sme,model_kms_document_link,group_kms_lms_content_owner,1,1,1,1
+access_kms_doc_link_kmlid,kms.document.link.kmlid,model_kms_document_link,group_kms_lms_kmlid,1,1,1,1
+access_kms_doc_link_mgr,kms.document.link.mgr,model_kms_document_link,group_kms_lms_manager,1,1,1,1
+access_kms_doc_link_auditor,kms.document.link.auditor,model_kms_document_link,group_kms_lms_auditor,1,0,0,0
+access_kms_lib_link_emp,kms.digital.library.link.emp,model_kms_digital_library_link,group_kms_lms_employee,1,0,0,0
+access_kms_lib_link_sme,kms.digital.library.link.sme,model_kms_digital_library_link,group_kms_lms_content_owner,1,1,1,1
+access_kms_lib_link_kmlid,kms.digital.library.link.kmlid,model_kms_digital_library_link,group_kms_lms_kmlid,1,1,1,1
+access_kms_lib_link_mgr,kms.digital.library.link.mgr,model_kms_digital_library_link,group_kms_lms_manager,1,1,1,1
+access_kms_lib_link_auditor,kms.digital.library.link.auditor,model_kms_digital_library_link,group_kms_lms_auditor,1,0,0,0

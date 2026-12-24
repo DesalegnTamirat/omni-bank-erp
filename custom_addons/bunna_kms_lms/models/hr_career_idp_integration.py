@@ -81,7 +81,7 @@ class HrCareerIdp(models.Model):
                         raise ValidationError(_(
                             "The selected LMS Certificate '%(cert)s' for '%(activity)s' is not valid / active."
                         ) % {'cert': line.sudo().lms_certificate_id.certificate_number, 'activity': line_label})
-                elif line.award_id and not line.award_id.attachment:
+                elif line.award_id and not line._get_award_certificate_info(line.award_id)[0]:
                     raise ValidationError(_(
                         "The selected Award / Certificate '%(award)s' for '%(activity)s' has no attached certificate file yet."
                     ) % {'award': line.award_id.display_name, 'activity': line_label})
@@ -121,8 +121,8 @@ class HrCareerIdpLine(models.Model):
 
     activity_type = fields.Selection(
         selection_add=[
-            ('document_sop', 'Document Repository (SOPs & Policies)'),
-            ('digital_library', 'Digital Library (E-Books & Research)'),
+            ('document_sop', 'Document Repository'),
+            ('digital_library', 'Digital Library'),
         ],
         ondelete={
             'document_sop': 'set default',
@@ -246,11 +246,11 @@ class HrCareerIdpLine(models.Model):
             elif rec_sudo.award_id:
                 award = rec_sudo.award_id
                 rec.proof_display_label = award.display_name or False
-                fn = award.attachment_filename or 'Certificate.pdf'
+                has_doc, doc_field, fn = rec._get_award_certificate_info(award)
                 rec.proof_filename_or_label = fn
                 rec.proof_preview_url = (
-                    f"/web/content/hr.awards/{award.id}/attachment?filename={quote(fn)}&download=false#toolbar=0"
-                    if award.attachment else False
+                    f"/web/content/hr.awards/{award.id}/{doc_field}?filename={quote(fn)}&download=false#toolbar=0"
+                    if has_doc else False
                 )
             else:
                 rec.proof_display_label = False
@@ -287,10 +287,14 @@ class HrCareerIdpLine(models.Model):
 
         term = (search_term or '').strip()
 
+        AwardModel = self.env['hr.awards'].sudo()
         award_domain = [
-            ('attachment', '!=', False),
             '|', ('employee_id', '=', emp.id), ('employee_name', '=', emp.id),
         ]
+        if 'certificate_attachment_id' in AwardModel._fields:
+            award_domain = [('certificate_attachment_id', '!=', False)] + award_domain
+        elif 'attachment' in AwardModel._fields:
+            award_domain = [('attachment', '!=', False)] + award_domain
         if term:
             award_domain += [
                 '|', '|', '|',
@@ -299,7 +303,7 @@ class HrCareerIdpLine(models.Model):
                 ('ref_num', 'ilike', term),
                 ('award_type', 'ilike', term),
             ]
-        awards = self.env['hr.awards'].sudo().search(award_domain, order='date_awarded desc, id desc', limit=20)
+        awards = AwardModel.search(award_domain, order='date_awarded desc, id desc', limit=20)
 
         cert_domain = [
             ('employee_id', '=', emp.id),
@@ -340,10 +344,26 @@ class HrCareerIdpLine(models.Model):
             raise ValidationError(_(
                 "Activity '%s' is marked as Other. Please wait for the employee to select the matching Award / Certificate or LMS Certification before marking as Completed."
             ) % line_label)
-        if not self.award_id.attachment:
+        if not self._get_award_certificate_info(self.award_id)[0]:
             raise ValidationError(_(
                 "The selected Award / Certificate '%(award)s' for '%(activity)s' does not have an attached certificate file yet."
             ) % {'award': self.award_id.display_name, 'activity': line_label})
+
+    @api.model
+    def _get_award_certificate_info(self, award):
+        """Return (has_doc, doc_field, filename) for an hr.awards record across schema variants."""
+        if not award:
+            return False, 'certificate_document', 'Certificate.pdf'
+        award_s = award.sudo()
+        if 'certificate_document' in award_s._fields:
+            doc = award_s.certificate_document
+            fn = getattr(award_s, 'certificate_filename', False) or 'Certificate.pdf'
+            return bool(doc), 'certificate_document', fn
+        if 'attachment' in award_s._fields:
+            doc = award_s.attachment
+            fn = getattr(award_s, 'attachment_filename', False) or 'Certificate.pdf'
+            return bool(doc), 'attachment', fn
+        return False, 'certificate_document', 'Certificate.pdf'
 
     def action_preview_certificate(self):
         self.ensure_one()

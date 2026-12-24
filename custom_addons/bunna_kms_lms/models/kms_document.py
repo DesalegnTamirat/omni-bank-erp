@@ -10,6 +10,14 @@ import zipfile
 
 _logger = logging.getLogger(__name__)
 
+VIDEO_EXTENSIONS = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.ogg', '.ogv', '.3gp')
+
+
+def _is_video_filename(filename, mimetype=''):
+    fname = (filename or '').strip().lower()
+    mime = (mimetype or '').strip().lower()
+    return fname.endswith(VIDEO_EXTENSIONS) or mime.startswith('video/')
+
 
 def _extract_document_text(file_binary):
     """Best-effort PDF, DOCX, and plain-text extraction for full-text search indexing."""
@@ -171,15 +179,52 @@ class KmsDocument(models.Model):
     # Active working file in Draft (Stored directly as base64 in database)
     active_file = fields.Binary(string='Document File (PDF / DOCX)', attachment=False)
     active_file_name = fields.Char(string='File Name')
+    attachment_ids = fields.Many2many(
+        'ir.attachment',
+        'kms_document_attachment_rel',
+        'doc_id',
+        'attachment_id',
+        string='Document Files (Multiple PDF / DOCX / Video / Media)',
+        help='Upload one or more files (PDF, DOCX, images, videos, etc.). Uploading additional files retains all existing attachments.',
+    )
     video_asset_id = fields.Many2one(
         'lms.video.asset',
         string='Video Attachment',
         help='Optional video asset when this repository item is a video or includes video.',
     )
+    video_asset_ids = fields.Many2many(
+        'lms.video.asset',
+        'kms_document_video_rel',
+        'doc_id',
+        'video_id',
+        string='Video Attachments',
+        help='Attach one or more internal video assets to this document.',
+    )
     external_url = fields.Char(
         string='External / Reference Link (URL)',
         help='Optional external or intranet URL; users with access are redirected here to read/view.',
     )
+    link_ids = fields.One2many(
+        'kms.document.link',
+        'document_id',
+        string='External / Reference Links',
+        copy=True,
+    )
+    external_link_ids = fields.Many2many(
+        'kms.document.link',
+        'kms_document_external_link_rel',
+        'doc_id',
+        'link_id',
+        string='External Links',
+        help='Paste one or more URLs and press Enter to add each link.',
+    )
+    attachment_count = fields.Integer(string='File Count', compute='_compute_media_counts')
+    video_count = fields.Integer(string='Video Count', compute='_compute_media_counts')
+    link_count = fields.Integer(string='Link Count', compute='_compute_media_counts')
+    has_file_content = fields.Boolean(string='Has File Content', compute='_compute_media_counts')
+    has_video_content = fields.Boolean(string='Has Video Content', compute='_compute_media_counts')
+    has_link_content = fields.Boolean(string='Has Link Content', compute='_compute_media_counts')
+    is_multi_file = fields.Boolean(string='Has Multiple Files', compute='_compute_media_counts')
     extracted_text = fields.Text(string='Indexed Full-Text Content', copy=False)
     fulltext_search = fields.Char(string='Keyword & Content Search', store=False, search='_search_fulltext_tokens')
 
@@ -556,7 +601,8 @@ class KmsDocument(models.Model):
                 vals['document_code'] = f"{org_prefix}/{doc_type_code}/{seq_num}"
         records = super().create(vals_list)
         for doc in records:
-            if doc.active_file:
+            doc._validate_and_sync_attachments(sync_legacy=True)
+            if doc.sudo().active_file or doc.sudo().attachment_ids:
                 # Create initial draft version
                 doc._create_new_version(version_num='v1.0', summary=_('Initial document creation'))
             self.env['kms.lms.audit.log'].log_event(
@@ -612,6 +658,8 @@ class KmsDocument(models.Model):
         if vals.get('active_file'):
             vals['extracted_text'] = _extract_document_text(vals['active_file'])
         res = super().write(vals)
+        if any(k in vals for k in ('attachment_ids', 'video_asset_id', 'video_asset_ids', 'link_ids', 'external_link_ids')):
+            self._validate_and_sync_attachments(sync_legacy=('attachment_ids' in vals))
         return res
 
     def read(self, fields=None, load='_classic_read'):
@@ -636,7 +684,8 @@ class KmsDocument(models.Model):
         doc_sudo = self.sudo()
         vals = {
             'file_binary': doc_sudo.active_file,
-            'file_name': self.active_file_name or f"{self.name}_{version_num}.pdf",
+            'file_name': self.active_file_name or (doc_sudo.attachment_ids[:1].name if doc_sudo.attachment_ids else f"{self.name}_{version_num}.pdf"),
+            'attachment_ids': [(6, 0, doc_sudo.attachment_ids.ids)],
             'change_summary': summary,
             'state': 'approved' if is_approved else 'draft',
             'approved_by': self.env.user.id if is_approved else False,
@@ -663,14 +712,187 @@ class KmsDocument(models.Model):
     # -------------------------------------------------------------------------
     # WORKFLOW ACTIONS WITH RIGOROUS VALIDATIONS & NOTIFICATIONS
     # -------------------------------------------------------------------------
+    @api.depends(
+        'active_file', 'active_file_name', 'attachment_ids',
+        'video_asset_id', 'video_asset_ids',
+        'external_url', 'link_ids', 'external_link_ids', 'current_version_id',
+    )
+    def _compute_media_counts(self):
+        for rec in self:
+            rec_s = rec.sudo()
+            atts = rec_s.attachment_ids
+            has_legacy_file = bool(
+                rec_s.active_file
+                or (rec_s.current_version_id and rec_s.current_version_id.file_binary)
+            )
+            file_count = len(atts) if atts else (1 if has_legacy_file else 0)
+            video_assets = rec_s.video_asset_ids | rec_s.video_asset_id
+            video_atts = atts.filtered(lambda a: _is_video_filename(a.name, a.mimetype))
+            has_legacy_vid = bool(not atts and rec_s.active_file_name and _is_video_filename(rec_s.active_file_name))
+            all_links = rec_s._get_all_links()
+            link_count = len(all_links)
+
+            rec.attachment_count = file_count
+            rec.video_count = len(video_assets) + len(video_atts) + (1 if has_legacy_vid else 0)
+            rec.link_count = link_count
+            rec.has_file_content = file_count > 0
+            rec.has_video_content = rec.video_count > 0
+            rec.has_link_content = link_count > 0
+            rec.is_multi_file = file_count > 1
+
+    def _get_all_video_assets(self):
+        self.ensure_one()
+        rec_s = self.sudo()
+        return rec_s.video_asset_ids | rec_s.video_asset_id
+
+    def _get_all_links(self):
+        self.ensure_one()
+        rec_s = self.sudo()
+        links = []
+        seen = set()
+        for lnk in (rec_s.external_link_ids | rec_s.link_ids):
+            u = (lnk.url or '').strip()
+            if u and u not in seen:
+                seen.add(u)
+                links.append({'label': lnk.name or u, 'url': u})
+        legacy_u = (rec_s.external_url or '').strip()
+        if legacy_u and legacy_u not in seen:
+            links.append({'label': legacy_u, 'url': legacy_u})
+        return links
+
+    def _get_all_download_items(self, use_version=None, include_datas=True):
+        """Return list of downloadable file dicts for this document (from attachment_ids or legacy binary)."""
+        self.ensure_one()
+        rec_s = self.sudo()
+        items = []
+        atts = False
+        if use_version:
+            atts = use_version.sudo().attachment_ids
+        elif rec_s.state in ('draft', 'review'):
+            atts = rec_s.attachment_ids
+        else:
+            atts = (rec_s.current_version_id and rec_s.current_version_id.attachment_ids) or rec_s.attachment_ids
+
+        if atts:
+            for att in atts:
+                data = att.datas if include_datas else True
+                if data:
+                    items.append({
+                        'kind': 'attachment',
+                        'id': att.id,
+                        'name': att.name or f'file_{att.id}',
+                        'datas': att.datas if include_datas else None,
+                        'mimetype': att.mimetype or 'application/octet-stream',
+                        'is_video': _is_video_filename(att.name, att.mimetype),
+                    })
+        if not items:
+            if use_version and (use_version.sudo().with_context(bin_size=True).file_binary if not include_datas else use_version.sudo().file_binary):
+                items.append({
+                    'kind': 'version',
+                    'id': use_version.id,
+                    'name': use_version.file_name or f"{rec_s.document_code}_{use_version.version_number}",
+                    'datas': use_version.sudo().file_binary if include_datas else None,
+                    'mimetype': 'application/octet-stream',
+                    'is_video': _is_video_filename(use_version.file_name),
+                })
+            elif rec_s.state in ('draft', 'review') and (rec_s.with_context(bin_size=True).active_file if not include_datas else rec_s.active_file):
+                fname = rec_s.active_file_name or f"{rec_s.document_code}_{rec_s.name}"
+                items.append({
+                    'kind': 'legacy',
+                    'id': rec_s.id,
+                    'name': fname,
+                    'datas': rec_s.active_file if include_datas else None,
+                    'mimetype': 'application/octet-stream',
+                    'is_video': _is_video_filename(fname),
+                })
+            else:
+                ver = rec_s.current_version_id
+                has_ver_bin = bool(ver and (ver.with_context(bin_size=True).file_binary if not include_datas else ver.file_binary))
+                if has_ver_bin:
+                    fname = ver.file_name or rec_s.active_file_name or f"{rec_s.document_code}_{rec_s.name}"
+                    items.append({
+                        'kind': 'version',
+                        'id': ver.id,
+                        'name': fname,
+                        'datas': ver.file_binary if include_datas else None,
+                        'mimetype': 'application/octet-stream',
+                        'is_video': _is_video_filename(fname),
+                    })
+                elif (rec_s.with_context(bin_size=True).active_file if not include_datas else rec_s.active_file):
+                    fname = rec_s.active_file_name or f"{rec_s.document_code}_{rec_s.name}"
+                    items.append({
+                        'kind': 'legacy',
+                        'id': rec_s.id,
+                        'name': fname,
+                        'datas': rec_s.active_file if include_datas else None,
+                        'mimetype': 'application/octet-stream',
+                        'is_video': _is_video_filename(fname),
+                    })
+        return items
+
+    def _validate_and_sync_attachments(self, sync_legacy=True):
+        """Ensure attachments have valid size/encryption, link res_model/res_id, and sync legacy fields."""
+        for rec in self:
+            rec_s = rec.sudo()
+            company = rec_s.company_id or self.env.company
+            max_mb = company.kms_max_upload_size_mb or 50
+            text_parts = []
+            for att in rec_s.attachment_ids:
+                if att.res_model != 'kms.document' or att.res_id != rec.id:
+                    att.sudo().write({'res_model': 'kms.document', 'res_id': rec.id})
+                if att.datas:
+                    try:
+                        raw_len = len(base64.b64decode(att.datas))
+                        if raw_len > max_mb * 1024 * 1024:
+                            raise ValidationError(_(
+                                "Upload Rejected: File '%s' exceeds the configured maximum of %s MB."
+                            ) % (att.name or 'Attachment', max_mb))
+                    except ValidationError:
+                        raise
+                    except Exception:
+                        pass
+                    if not _is_video_filename(att.name, att.mimetype):
+                        rec._validate_unencrypted_pdf(att.datas)
+                        txt = _extract_document_text(att.datas)
+                        if txt:
+                            text_parts.append(txt)
+            updates = {}
+            if sync_legacy and rec_s.attachment_ids:
+                primary = rec_s.attachment_ids.filtered(lambda a: not _is_video_filename(a.name, a.mimetype))[:1] or rec_s.attachment_ids[:1]
+                if primary and primary.datas and not rec_s.active_file:
+                    updates['active_file'] = primary.datas
+                    updates['active_file_name'] = primary.name
+            if text_parts:
+                combined = "\n\n---\n\n".join(text_parts)[:150000]
+                if combined and (not rec_s.extracted_text or len(combined) > len(rec_s.extracted_text or '')):
+                    updates['extracted_text'] = combined
+            if rec_s.video_asset_id and rec_s.video_asset_id not in rec_s.video_asset_ids:
+                updates['video_asset_ids'] = [(4, rec_s.video_asset_id.id)]
+            elif not rec_s.video_asset_id and rec_s.video_asset_ids:
+                updates['video_asset_id'] = rec_s.video_asset_ids[:1].id
+            if rec_s.external_link_ids:
+                for lnk in rec_s.external_link_ids:
+                    if not lnk.document_id:
+                        lnk.sudo().write({'document_id': rec.id})
+                if not rec_s.external_url:
+                    updates['external_url'] = rec_s.external_link_ids[:1].url
+            elif rec_s.link_ids and not rec_s.external_url:
+                updates['external_url'] = rec_s.link_ids[:1].url
+            if updates:
+                super(KmsDocument, rec.with_context(kms_doc_workflow=True).sudo()).write(updates)
+
     def _has_content_source(self):
         self.ensure_one()
         rec_sudo = self.sudo()
         return bool(
             rec_sudo.active_file
+            or rec_sudo.attachment_ids
             or self.current_version_id
             or rec_sudo.video_asset_id
+            or rec_sudo.video_asset_ids
             or (rec_sudo.external_url or '').strip()
+            or rec_sudo.link_ids
+            or rec_sudo.external_link_ids
         )
 
     def action_submit_for_review(self):
@@ -913,7 +1135,8 @@ class KmsDocument(models.Model):
                 res_id=self.id, document_name=self.name, company_id=self.company_id.id, details=reason,
             )
             raise UserError(reason)
-        url = (self.external_url or '').strip()
+        links = self._get_all_links()
+        url = links[0]['url'] if links else ''
         if not url:
             raise UserError(_("No external link is configured on this document."))
         if not url.startswith(('http://', 'https://', '/')):
@@ -946,16 +1169,11 @@ class KmsDocument(models.Model):
             )
             raise UserError(reason)
         rec_sudo = self.sudo()
-        if not rec_sudo.active_file and not (self.current_version_id and self.current_version_id.sudo().file_binary):
-            if (self.external_url or '').strip():
-                return self.action_open_external_link()
-            if rec_sudo.video_asset_id:
-                self.sudo().write({'view_count': self.view_count + 1})
-                return {
-                    'type': 'ir.actions.act_url',
-                    'url': f'/web/content/lms.video.asset/{rec_sudo.video_asset_id.id}/video_file',
-                    'target': 'new',
-                }
+        items = rec_sudo._get_all_download_items()
+        videos = rec_sudo._get_all_video_assets()
+        links = rec_sudo._get_all_links()
+        if not items and not videos and links:
+            return self.action_open_external_link()
         self.sudo().write({'view_count': self.view_count + 1})
         self.env['kms.lms.audit.log'].log_event(
             action='view',
@@ -1071,6 +1289,13 @@ class KmsDocumentVersion(models.Model):
     version_number = fields.Char(string='Version Number', required=True, default='v1.0')
     file_binary = fields.Binary(string='Version File Binary', required=False, attachment=False)
     file_name = fields.Char(string='File Name')
+    attachment_ids = fields.Many2many(
+        'ir.attachment',
+        'kms_doc_version_attachment_rel',
+        'version_id',
+        'attachment_id',
+        string='Version Attachments',
+    )
     change_summary = fields.Text(string='Summary of Changes')
     active = fields.Boolean(string='Active', default=True, tracking=True, index=True)
     state = fields.Selection([
@@ -1234,3 +1459,48 @@ class KmsDocumentCompetencyLine(models.Model):
     def unlink(self):
         self._check_parent_editable(self.mapped('document_id'))
         return super().unlink()
+
+
+class KmsDocumentLink(models.Model):
+    """Multiple external / reference links attached to a governed KMS document."""
+    _name = 'kms.document.link'
+    _description = 'KMS Document Reference Link'
+    _rec_name = 'url'
+    _order = 'id asc'
+
+    document_id = fields.Many2one('kms.document', string='Document', required=False, ondelete='cascade')
+    name = fields.Char(string='Link Title / Label')
+    url = fields.Char(string='URL', required=True)
+    description = fields.Char(string='Description')
+
+    def action_open_link(self):
+        self.ensure_one()
+        doc = self.document_id
+        allowed, reason = doc._check_document_access(check_download=False)
+        if not allowed:
+            self.env['kms.lms.audit.log'].log_event(
+                action='denied', subsystem='kms_doc', res_model='kms.document',
+                res_id=doc.id, document_name=doc.name, company_id=doc.company_id.id, details=reason,
+            )
+            raise UserError(reason)
+        url = (self.url or '').strip()
+        if not url:
+            raise UserError(_("No URL is specified on this link."))
+        if not url.startswith(('http://', 'https://', '/')):
+            url = f'https://{url}'
+        doc.sudo().write({'view_count': doc.view_count + 1})
+        self.env['kms.lms.audit.log'].log_event(
+            action='view',
+            subsystem='kms_doc',
+            res_model='kms.document',
+            res_id=doc.id,
+            document_name=doc.name,
+            version_label=doc.current_version_number or 'Draft',
+            company_id=doc.company_id.id,
+            details=f"Opened reference link '{self.name or url}' by {self.env.user.name}."
+        )
+        return {
+            'type': 'ir.actions.act_url',
+            'url': url,
+            'target': 'new',
+        }
