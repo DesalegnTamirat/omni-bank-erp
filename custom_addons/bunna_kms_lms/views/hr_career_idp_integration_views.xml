@@ -51,12 +51,16 @@
                 <attribute name="widget">idp_award_cert_selector</attribute>
             </xpath>
 
-            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='award_attachment']" position="attributes">
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//label[@for='award_attachment_filename']" position="attributes">
                 <attribute name="invisible">not award_id and not lms_certificate_id</attribute>
             </xpath>
 
-            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='award_attachment']" position="after">
-                <field name="proof_filename_or_label" string="Proof / Certificate" readonly="1" class="text-muted" invisible="not award_id and not lms_certificate_id"/>
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//div[field[@name='award_attachment_filename']]" position="attributes">
+                <attribute name="invisible">not award_id and not lms_certificate_id</attribute>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//div/field[@name='award_attachment_filename']" position="replace">
+                <field name="proof_filename_or_label" nolabel="1" readonly="1" class="text-muted"/>
             </xpath>
 
             <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='completion_date']" position="after">

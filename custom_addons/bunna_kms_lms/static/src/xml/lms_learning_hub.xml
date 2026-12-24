@@ -699,7 +699,7 @@
                                 </div>
                             </div>
 
-                            <div t-if="les.lesson_type === 'video' and les.video_asset_id" class="mb-3 o_lms_hub_video_wrap" t-ref="playerVideoContainer">
+                            <div t-if="les.lesson_type === 'video' and les.video_asset_id" class="mb-3">
                                 <t t-if="les.can_skip">
                                     <video controls="controls"
                                            controlsList="nodownload"
@@ -720,7 +720,6 @@
                                            t-attf-src="/lms/video/stream/#{les.video_asset_id}?quality=720p"
                                            t-ref="playerVideo"
                                            t-on-click="onTogglePlay"
-                                           t-on-dblclick="onToggleFullscreen"
                                            t-on-loadedmetadata="onVideoLoadedMetadata"
                                            t-on-play="onVideoPlay"
                                            t-on-pause="onVideoPause"
@@ -743,9 +742,6 @@
                                         <small class="text-light text-nowrap" t-esc="state.vidTimeLabel"/>
                                         <button type="button" class="btn btn-sm btn-outline-light" t-on-click="onToggleMute">
                                             <t t-esc="state.vidMuted ? '🔇' : '🔊'"/>
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-outline-light" t-on-click="onToggleFullscreen" t-att-title="state.isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'">
-                                            <t t-esc="state.isFullscreen ? '🗗' : '⛶'"/>
                                         </button>
                                         <span class="badge bg-warning text-dark">1x Sequential</span>
                                     </div>

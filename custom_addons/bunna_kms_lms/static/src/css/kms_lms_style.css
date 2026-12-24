@@ -45,29 +45,6 @@
     overflow: hidden;
 }
 
-.o_lms_video_container:fullscreen,
-.o_lms_hub_video_wrap:fullscreen {
-    width: 100vw !important;
-    height: 100vh !important;
-    background-color: #000 !important;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding: 12px !important;
-}
-
-.o_lms_video_container:fullscreen video {
-    max-height: calc(100vh - 115px) !important;
-    height: calc(100vh - 115px) !important;
-    object-fit: contain;
-}
-
-.o_lms_hub_video_wrap:fullscreen video {
-    max-height: calc(100vh - 76px) !important;
-    height: calc(100vh - 76px) !important;
-    object-fit: contain;
-}
-
 .o_lms_progress_bar_custom {
     height: 20px;
     font-size: 13px;

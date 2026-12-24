@@ -121,8 +121,8 @@ class HrCareerIdpLine(models.Model):
 
     activity_type = fields.Selection(
         selection_add=[
-            ('document_sop', 'Document Repository'),
-            ('digital_library', 'Digital Library'),
+            ('document_sop', 'Document Repository (SOPs & Policies)'),
+            ('digital_library', 'Digital Library (E-Books & Research)'),
         ],
         ondelete={
             'document_sop': 'set default',

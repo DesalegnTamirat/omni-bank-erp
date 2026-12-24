@@ -827,62 +827,9 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
             allow_download_url=allow_download_url, auto_unlocked_for=auto_unlocked_for,
         )
 
-    @staticmethod
-    def _detect_video_mimetype(filename, raw_bytes=b''):
-        ext_map = {
-            '.mp4': 'video/mp4',
-            '.m4v': 'video/mp4',
-            '.webm': 'video/webm',
-            '.mov': 'video/quicktime',
-            '.avi': 'video/x-msvideo',
-            '.mkv': 'video/x-matroska',
-            '.ogg': 'video/ogg',
-            '.ogv': 'video/ogg',
-        }
-        lower_name = (filename or '').strip().lower()
-        for ext, mime in ext_map.items():
-            if lower_name.endswith(ext):
-                return True, mime
-        if raw_bytes and len(raw_bytes) >= 12:
-            if raw_bytes[4:8] == b'ftyp':
-                return True, 'video/mp4'
-            if raw_bytes.startswith(b'\x1a\x45\xdf\xa3'):
-                return True, 'video/webm'
-        return False, ''
-
-    @staticmethod
-    def _stream_video_bytes(raw_bytes, mimetype='video/mp4'):
-        total = len(raw_bytes)
-        max_chunk = 4 * 1024 * 1024
-        range_header = request.httprequest.headers.get('Range', '')
-        if range_header and range_header.startswith('bytes='):
-            try:
-                spec = range_header.split('=', 1)[1].split(',')[0].strip()
-                start_s, end_s = spec.split('-', 1)
-                start = int(start_s) if start_s else 0
-                end = int(end_s) if end_s else min(total - 1, start + max_chunk - 1)
-                end = min(end, total - 1, start + max_chunk - 1)
-                if start <= end < total:
-                    chunk = raw_bytes[start:end + 1]
-                    return Response(chunk, status=206, headers=[
-                        ('Content-Type', mimetype),
-                        ('Content-Range', f'bytes {start}-{end}/{total}'),
-                        ('Accept-Ranges', 'bytes'),
-                        ('Content-Length', len(chunk)),
-                        ('Cache-Control', 'no-store'),
-                    ])
-            except Exception:
-                pass
-        return Response(raw_bytes, status=200, headers=[
-            ('Content-Type', mimetype),
-            ('Accept-Ranges', 'bytes'),
-            ('Content-Length', total),
-            ('Cache-Control', 'no-store'),
-        ])
-
     @http.route('/kms/document/view/<int:doc_id>', type='http', auth='user')
     def view_secure_document(self, doc_id, raw_inline=0, **kwargs):
-        """Secure browser viewer for governed documents (supports multiple PDFs/Office docs, Video Playlists, and Links)."""
+        """Secure browser viewer for governed documents (supports non-downloadable View-Only rendering)."""
         doc = request.env['kms.document'].sudo().browse(doc_id)
         if not doc.exists():
             return request.not_found()
@@ -895,139 +842,21 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
             )
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
 
+        if doc.state in ('draft', 'review') and doc.active_file:
+            file_binary = doc.active_file
+        else:
+            file_binary = (doc.current_version_id and doc.current_version_id.file_binary) or doc.active_file
+        if not file_binary:
+            return request.not_found()
+
+        raw_bytes = base64.b64decode(file_binary)
         company = doc.company_id or request.env.company
         wm_text = self._build_watermark_text(
             company, doc.classification_id.name if doc.classification_id else 'GOVERNED', doc.name, request.env.user
         )
-        can_dl, _dl_reason = doc._check_document_access(user=request.env.user, check_download=True)
-        embed = str(kwargs.get('embed', '0')) == '1'
-
-        file_items = doc._get_all_file_items(include_binary=False)
-        doc_items = [f for f in file_items if not doc._is_video_filename(f['file_name'])]
-
-        video_items = doc._get_all_video_items(include_binary=False)
-        link_items = doc._get_all_link_items()
-
-        if str(kwargs.get('raw_video', '0')) == '1':
-            if not video_items:
-                return request.not_found()
-            try:
-                v_idx = max(0, min(len(video_items) - 1, int(kwargs.get('video_idx', 0))))
-            except (TypeError, ValueError):
-                v_idx = 0
-            v_item = video_items[v_idx]
-            if v_item.get('asset_id'):
-                return self.stream_internal_video(v_item['asset_id'])
-            v_b64 = v_item['record'][v_item['field_name']]
-            if not v_b64:
-                return request.not_found()
-            v_bytes = base64.b64decode(v_b64)
-            _is_v, v_mime = self._detect_video_mimetype(v_item['file_name'], v_bytes)
-            return self._stream_video_bytes(v_bytes, mimetype=v_mime or 'video/mp4')
-
-        tab = (kwargs.get('tab') or '').strip().lower()
-        if not tab:
-            if 'video_idx' in kwargs and video_items:
-                tab = 'videos'
-            elif doc_items:
-                tab = 'docs'
-            elif video_items:
-                tab = 'videos'
-            elif link_items:
-                tab = 'links'
-            else:
-                return request.not_found()
-
-        if tab == 'links' and link_items:
-            request.env['kms.lms.audit.log'].log_event(
-                action='view', subsystem='kms_doc', res_model='kms.document',
-                res_id=doc.id, document_name=doc.name, version_label=doc.current_version_number or 'Draft',
-                company_id=company.id, details="Opened reference links viewer.",
-            )
-            page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_links_viewer', {
-                'embed': embed,
-                'doc_id': doc.id,
-                'doc_title': doc.name or '',
-                'wm_text': wm_text,
-                'can_download': bool(can_dl),
-                'has_docs': bool(doc_items),
-                'has_videos': bool(video_items),
-                'links': link_items,
-                'summary': doc.summary or '',
-            })
-            return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
-
-        if tab == 'videos' and video_items:
-            try:
-                v_idx = max(0, min(len(video_items) - 1, int(kwargs.get('video_idx', 0))))
-            except (TypeError, ValueError):
-                v_idx = 0
-            cur_vid = video_items[v_idx]
-            _is_v, v_mime = self._detect_video_mimetype(cur_vid['file_name'])
-            v_src = f"/lms/video/stream/{cur_vid['asset_id']}" if cur_vid.get('asset_id') else f"/kms/document/view/{doc.id}?raw_video=1&video_idx={v_idx}"
-            playlist = [{
-                'idx': i,
-                'title': v['title'],
-                'active': i == v_idx,
-                'url': f"/kms/document/view/{doc.id}?tab=videos&video_idx={i}" + ("&embed=1" if embed else ""),
-            } for i, v in enumerate(video_items)]
-            request.env['kms.lms.audit.log'].log_event(
-                action='view', subsystem='kms_doc', res_model='kms.document',
-                res_id=doc.id, document_name=doc.name, version_label=doc.current_version_number or 'Draft',
-                company_id=company.id, details=f"Opened captured knowledge video viewer ({cur_vid['title']}).",
-            )
-            page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_video_viewer', {
-                'embed': embed,
-                'doc_id': doc.id,
-                'doc_title': doc.name or '',
-                'wm_text': wm_text,
-                'video_title': cur_vid['title'],
-                'video_src': v_src,
-                'video_mimetype': v_mime or 'video/mp4',
-                'playlist': playlist,
-                'next_video_url': playlist[v_idx + 1]['url'] if v_idx + 1 < len(playlist) else '',
-                'can_download': bool(can_dl),
-                'has_docs': bool(doc_items),
-                'has_links': bool(link_items),
-                'summary': doc.summary or '',
-            })
-            return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
-
-        if not doc_items:
-            return request.not_found()
-
-        try:
-            f_idx = max(0, min(len(doc_items) - 1, int(kwargs.get('file_idx', 0))))
-        except (TypeError, ValueError):
-            f_idx = 0
-        cur_doc = doc_items[f_idx]
-        cur_b64 = cur_doc['record'][cur_doc['field_name']]
-        raw_bytes = base64.b64decode(cur_b64) if cur_b64 else b''
-        src_name = cur_doc['file_name']
-        is_vid_bytes, vid_mime_bytes = self._detect_video_mimetype(src_name, raw_bytes)
-        if is_vid_bytes:
-            if str(raw_inline) == '1':
-                return self._stream_video_bytes(raw_bytes, mimetype=vid_mime_bytes or 'video/mp4')
-            page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_video_viewer', {
-                'embed': embed,
-                'doc_id': lib.id,
-                'doc_title': lib.title or '',
-                'wm_text': wm_text,
-                'video_title': cur_doc['label'],
-                'video_src': f"{base_view_url}?raw_inline=1&file_idx={f_idx}",
-                'video_mimetype': vid_mime_bytes or 'video/mp4',
-                'playlist': [],
-                'next_video_url': '',
-                'can_download': bool(can_dl),
-                'has_docs': False,
-                'has_links': bool(link_items),
-                'summary': lib.abstract or '',
-                'base_view_url': base_view_url,
-                'download_url': download_url,
-            })
-            return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
 
         # Enforce View-Only rasterized viewer whenever download is restricted
+        can_dl, _dl_reason = doc._check_document_access(user=request.env.user, check_download=True)
         if not can_dl:
             if str(raw_inline) == '1':
                 request.env['kms.lms.audit.log'].log_event(
@@ -1040,13 +869,12 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
                 action='view', subsystem='kms_doc', res_model='kms.document',
                 res_id=doc.id, document_name=doc.name, version_label=doc.current_version_number or 'Draft',
                 company_id=company.id,
-                details=f"Opened secure rasterized browser viewer ({src_name}).",
+                details="Opened secure rasterized browser viewer.",
             )
             page_html = self._render_view_only_html(
-                f"{doc.name} — {cur_doc['label']}" if len(doc_items) > 1 else doc.name,
-                wm_text, raw_bytes, fallback_text=doc.extracted_text or doc.summary,
-                company=company, filename=src_name or doc.name,
-                allow_download_url='',
+                doc.name, wm_text, raw_bytes, fallback_text=doc.extracted_text or doc.summary,
+                company=company, filename=doc.active_file_name or doc.name,
+                allow_download_url=(f"/kms/document/download/{doc.id}" if can_dl else ''),
             )
             return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
 
@@ -1056,8 +884,8 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
                 wm_text if company.kms_enable_download_watermark else '',
                 encrypt=False,
                 company=company,
-                filename=src_name or doc.name,
-                title=cur_doc['label'] or doc.name,
+                filename=doc.active_file_name or doc.name,
+                title=doc.name,
                 fallback_text=doc.extracted_text or doc.summary,
             )
             headers = [
@@ -1071,16 +899,11 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
         request.env['kms.lms.audit.log'].log_event(
             action='view', subsystem='kms_doc', res_model='kms.document',
             res_id=doc.id, document_name=doc.name, version_label=doc.current_version_number or 'Draft',
-            company_id=company.id, details=f"Opened standard secure viewer ({src_name}).")
+            company_id=company.id, details="Opened standard secure viewer.")
 
-        file_tabs = [{
-            'idx': i,
-            'label': f['label'],
-            'active': i == f_idx,
-            'url': f"/kms/document/view/{doc.id}?tab=docs&file_idx={i}" + ("&embed=1" if embed else ""),
-        } for i, f in enumerate(doc_items)]
-        viewer_src = f"/kms/document/view/{doc.id}?raw_inline=1&file_idx={f_idx}#toolbar=0&navpanes=0"
-        iframe_h = 'calc(100vh - 30px)' if embed else ('calc(100vh - 124px)' if (len(file_tabs) > 1 or video_items or link_items) else 'calc(100vh - 82px)')
+        embed = str(kwargs.get('embed', '0')) == '1'
+        viewer_src = f"/kms/document/view/{doc.id}?raw_inline=1#toolbar=0&navpanes=0"
+        iframe_h = 'calc(100vh - 30px)' if embed else 'calc(100vh - 82px)'
         page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_secure_viewer', {
             'embed': embed,
             'doc_id': doc.id,
@@ -1088,10 +911,6 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
             'wm_text': wm_text,
             'viewer_src': viewer_src,
             'iframe_h': iframe_h,
-            'file_tabs': file_tabs,
-            'has_videos': bool(video_items),
-            'has_links': bool(link_items),
-            'multi_download': (len(doc_items) + len(video_items)) > 1,
         })
         return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8')])
 
@@ -1170,146 +989,32 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
     @http.route('/kms/document/download/<int:doc_id>', type='http', auth='user', methods=['GET', 'POST'])
     def download_watermarked_document(self, doc_id, dl_token='', **kwargs):
         """
-        Access-verified download:
-        - If 1 file is attached: delivers 1 watermarked (and optionally encrypted) PDF or 1 video file.
-        - If multiple files/videos are attached: watermarks & encrypts all PDF/Office files and bundles all into a single .zip archive.
+        KMS #2: Access-verified download.
+        If document.is_encrypted is True, requires user-set PDF open password (via wizard token or web prompt)
+        and locks the PDF with AES-256 user_pw. If False, delivers unencrypted watermarked PDF.
         """
         doc = request.env['kms.document'].sudo().browse(doc_id)
         if not doc.exists():
             return request.not_found()
 
-        download_items = list(doc._get_all_file_items())
-        for v in doc._get_all_video_items():
-            if v.get('asset_id'):
-                download_items.append({
-                    'file_binary': v['file_binary'],
-                    'file_name': v['file_name'],
-                    'label': v['title'],
-                })
-
-        if not download_items:
+        if doc.state in ('draft', 'review') and doc.active_file:
+            file_binary = doc.active_file
+            src_name = doc.active_file_name or f"{doc.document_code}_{doc.name}"
+        else:
+            file_binary = (doc.current_version_id and doc.current_version_id.file_binary) or doc.active_file
+            src_name = (doc.current_version_id and doc.current_version_id.file_name) or doc.active_file_name or f"{doc.document_code}_{doc.name}"
+        if not file_binary:
             return request.not_found()
 
-        if len(download_items) == 1:
-            single = download_items[0]
-            return self._serve_document_download(
-                doc,
-                single['file_binary'],
-                single['file_name'],
-                version_label=doc.current_version_number or 'v1.0',
-                dl_token=dl_token,
-                fallback_text=doc.extracted_text or doc.summary,
-                **kwargs,
-            )
-
-        return self._serve_multi_document_zip_download(
+        return self._serve_document_download(
             doc,
-            download_items,
+            file_binary,
+            src_name,
             version_label=doc.current_version_number or 'v1.0',
             dl_token=dl_token,
             fallback_text=doc.extracted_text or doc.summary,
             **kwargs,
         )
-
-    def _serve_multi_document_zip_download(self, doc, download_items, version_label='v1.0', dl_token='', fallback_text='', **kwargs):
-        """Bundle multiple watermarked/encrypted files (and any attached videos) into a single ZIP download."""
-        allowed, reason = doc._check_document_access(user=request.env.user, check_download=True)
-        if not allowed:
-            request.env['kms.lms.audit.log'].log_event(
-                action='denied', subsystem='kms_doc', res_model='kms.document',
-                res_id=doc.id, document_name=doc.name, version_label=version_label,
-                company_id=doc.company_id.id, details=reason,
-            )
-            return Response(f"Access Denied: {html.escape(reason)}", status=403)
-
-        has_non_video = any(
-            not doc._is_video_filename(it['file_name'])
-            for it in download_items
-        )
-        action_url = f'/kms/document/download/{doc.id}'
-        user_pw = ''
-        if doc.is_encrypted and has_non_video:
-            if dl_token:
-                tok = request.env['kms.document.download.token'].sudo().search([
-                    ('token', '=', dl_token),
-                    ('document_id', '=', doc.id),
-                    ('user_id', '=', request.env.user.id),
-                ], limit=1)
-                if tok:
-                    user_pw = tok.pdf_password
-            elif request.httprequest.method == 'POST':
-                pw1 = kwargs.get('pdf_password', '')
-                pw2 = kwargs.get('confirm_password', '')
-                err = ''
-                if not pw1 or len(pw1) < 4:
-                    err = 'Password must be at least 4 characters long.'
-                elif pw1 != pw2:
-                    err = 'Passwords do not match.'
-                if err:
-                    csrf_val = html.escape(request.csrf_token())
-                    return Response(self._render_password_prompt_html(doc.name, err, csrf_val, action_url=action_url), headers=[('Content-Type', 'text/html; charset=utf-8')])
-                user_pw = pw1
-            if not user_pw:
-                csrf_val = html.escape(request.csrf_token())
-                return Response(self._render_password_prompt_html(doc.name, '', csrf_val, action_url=action_url), headers=[('Content-Type', 'text/html; charset=utf-8')])
-
-        company = doc.company_id or request.env.company
-        wm_text = self._build_watermark_text(
-            company, doc.classification_id.name if doc.classification_id else 'CONTROLLED', doc.name, request.env.user
-        )
-        wm_active = bool(company and company.kms_enable_download_watermark)
-
-        zip_buf = io.BytesIO()
-        used_names = set()
-        stored_exts = ('.pdf', '.mp4', '.m4v', '.webm', '.mov', '.avi', '.mkv', '.ogg', '.ogv', '.docx', '.xlsx', '.pptx', '.zip', '.jpg', '.jpeg', '.png')
-        with zipfile.ZipFile(zip_buf, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
-            for idx, item in enumerate(download_items, start=1):
-                raw_bytes = base64.b64decode(item['file_binary'])
-                src_name = item['file_name'] or f"attachment_{idx}"
-                is_vid, _vm = self._detect_video_mimetype(src_name, raw_bytes)
-                if is_vid:
-                    out_bytes = raw_bytes
-                    out_name = re.sub(r'[^A-Za-z0-9._-]+', '_', src_name)
-                else:
-                    out_bytes = self._apply_watermark_and_encryption(
-                        raw_bytes,
-                        wm_text if wm_active else '',
-                        encrypt=user_pw if doc.is_encrypted else False,
-                        company=company,
-                        filename=src_name,
-                        title=item.get('label') or doc.name,
-                        fallback_text=fallback_text,
-                    )
-                    is_pdf_out = bool(out_bytes and out_bytes.startswith(b'%PDF'))
-                    out_name = self._pdf_download_filename(src_name, f"{doc.document_code or doc.id}_{idx}") if is_pdf_out else re.sub(r'[^A-Za-z0-9._-]+', '_', src_name)
-
-                base_n = out_name
-                if base_n in used_names:
-                    stem, dot, ext = base_n.rpartition('.')
-                    out_name = f"{stem}_{idx}.{ext}" if dot else f"{base_n}_{idx}"
-                used_names.add(out_name)
-                comp_type = zipfile.ZIP_STORED if out_name.lower().endswith(stored_exts) else zipfile.ZIP_DEFLATED
-                zf.writestr(out_name, out_bytes, compress_type=comp_type)
-
-        zip_bytes = zip_buf.getvalue()
-        safe_zip_name = re.sub(r'[^A-Za-z0-9._-]+', '_', f"{doc.document_code or 'KMS'}_{doc.name}_files") + ".zip"
-        doc.sudo().write({'download_count': doc.download_count + 1})
-        request.env['kms.lms.audit.log'].log_event(
-            action='download',
-            subsystem='kms_doc',
-            res_model='kms.document',
-            res_id=doc.id,
-            document_name=doc.name,
-            version_label=version_label or doc.current_version_number or 'v1.0',
-            company_id=company.id,
-            details=f"Downloaded {len(download_items)} attachments as ZIP by {request.env.user.name} (encrypted={bool(doc.is_encrypted)}, watermark={wm_active}).",
-        )
-        return Response(zip_bytes, headers=[
-            ('Content-Type', 'application/zip'),
-            ('Content-Disposition', f'attachment; filename="{safe_zip_name}"'),
-            ('Content-Length', len(zip_bytes)),
-            ('Cache-Control', 'no-store'),
-        ])
 
     def _serve_document_download(self, doc, file_binary, src_name, version_label='v1.0', version_id=None, dl_token='', fallback_text='', **kwargs):
         """Shared download pipeline enforcing ACLs, optional password encryption, dynamic watermarking, and audit logging."""
@@ -1326,29 +1031,6 @@ body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1b
                 details=reason,
             )
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
-
-        raw_bytes_preview = base64.b64decode(file_binary)
-        is_video, video_mime = self._detect_video_mimetype(src_name, raw_bytes_preview)
-        if is_video:
-            company = doc.company_id or request.env.company
-            safe_fn = re.sub(r'[^A-Za-z0-9._-]+', '_', src_name or f"KMS_Video_{doc.id}.mp4")
-            doc.sudo().write({'download_count': doc.download_count + 1})
-            request.env['kms.lms.audit.log'].log_event(
-                action='download',
-                subsystem='kms_doc',
-                res_model='kms.document',
-                res_id=doc.id,
-                document_name=doc.name,
-                version_label=version_label or doc.current_version_number or 'v1.0',
-                company_id=company.id,
-                details=f"Downloaded attached video by {request.env.user.name} (version={version_label}).",
-            )
-            return Response(raw_bytes_preview, headers=[
-                ('Content-Type', video_mime),
-                ('Content-Disposition', f'attachment; filename="{safe_fn}"'),
-                ('Content-Length', len(raw_bytes_preview)),
-                ('Cache-Control', 'no-store'),
-            ])
 
         action_url = f'/kms/document/version/download/{version_id}' if version_id else f'/kms/document/download/{doc.id}'
         user_pw = ''
@@ -1457,139 +1139,21 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
             )
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
 
+        if not lib.file_binary:
+            if lib.external_url:
+                return request.redirect(lib.external_url)
+            return request.not_found()
+
+        raw_bytes = base64.b64decode(lib.file_binary)
         company = lib.company_id or request.env.company
         wm_text = self._build_watermark_text(company, 'DIGITAL LIBRARY', lib.title, request.env.user)
         can_dl_lib, _dl_reason = lib._check_library_access(user=request.env.user, check_download=True)
-        can_dl = bool(not lib.view_only and can_dl_lib)
-        embed = str(kwargs.get('embed', '0')) == '1'
-
-        file_items = lib._get_all_file_items(include_binary=False)
-        doc_items = [f for f in file_items if not lib._is_video_filename(f['file_name'])]
-        video_items = lib._get_all_video_items(include_binary=False)
-        link_items = lib._get_all_link_items()
-
-        if str(kwargs.get('raw_video', '0')) == '1':
-            if not video_items:
-                return request.not_found()
-            try:
-                v_idx = max(0, min(len(video_items) - 1, int(kwargs.get('video_idx', 0))))
-            except (TypeError, ValueError):
-                v_idx = 0
-            v_item = video_items[v_idx]
-            if v_item.get('asset_id'):
-                return self.stream_internal_video(v_item['asset_id'])
-            v_b64 = v_item['record'][v_item['field_name']]
-            if not v_b64:
-                return request.not_found()
-            v_bytes = base64.b64decode(v_b64)
-            _is_v, v_mime = self._detect_video_mimetype(v_item['file_name'], v_bytes)
-            return self._stream_video_bytes(v_bytes, mimetype=v_mime or 'video/mp4')
-
-        tab = (kwargs.get('tab') or '').strip().lower()
-        if not tab:
-            if 'video_idx' in kwargs and video_items:
-                tab = 'videos'
-            elif doc_items:
-                tab = 'docs'
-            elif video_items:
-                tab = 'videos'
-            elif link_items:
-                tab = 'links'
-            else:
-                return request.not_found()
-
-        base_view_url = f"/kms/library/view/{lib.id}"
-        download_url = f"/kms/library/download/{lib.id}"
-
-        if tab == 'links' and link_items:
-            page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_links_viewer', {
-                'embed': embed,
-                'doc_id': lib.id,
-                'doc_title': lib.title or '',
-                'wm_text': wm_text,
-                'can_download': can_dl,
-                'has_docs': bool(doc_items),
-                'has_videos': bool(video_items),
-                'links': link_items,
-                'summary': lib.abstract or '',
-                'base_view_url': base_view_url,
-            })
-            return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
-
-        if tab == 'videos' and video_items:
-            try:
-                v_idx = max(0, min(len(video_items) - 1, int(kwargs.get('video_idx', 0))))
-            except (TypeError, ValueError):
-                v_idx = 0
-            cur_vid = video_items[v_idx]
-            _is_v, v_mime = self._detect_video_mimetype(cur_vid['file_name'])
-            v_src = f"/lms/video/stream/{cur_vid['asset_id']}" if cur_vid.get('asset_id') else f"{base_view_url}?raw_video=1&video_idx={v_idx}"
-            playlist = [{
-                'idx': i,
-                'title': v['title'],
-                'active': i == v_idx,
-                'url': f"{base_view_url}?tab=videos&video_idx={i}" + ("&embed=1" if embed else ""),
-            } for i, v in enumerate(video_items)]
-            page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_video_viewer', {
-                'embed': embed,
-                'doc_id': lib.id,
-                'doc_title': lib.title or '',
-                'wm_text': wm_text,
-                'video_title': cur_vid['title'],
-                'video_src': v_src,
-                'video_mimetype': v_mime or 'video/mp4',
-                'playlist': playlist,
-                'next_video_url': playlist[v_idx + 1]['url'] if v_idx + 1 < len(playlist) else '',
-                'can_download': can_dl,
-                'has_docs': bool(doc_items),
-                'has_links': bool(link_items),
-                'summary': lib.abstract or '',
-                'base_view_url': base_view_url,
-                'download_url': download_url,
-            })
-            return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
-
-        if not doc_items:
-            return request.not_found()
-
-        try:
-            f_idx = max(0, min(len(doc_items) - 1, int(kwargs.get('file_idx', 0))))
-        except (TypeError, ValueError):
-            f_idx = 0
-        cur_doc = doc_items[f_idx]
-        cur_b64 = cur_doc['record'][cur_doc['field_name']]
-        raw_bytes = base64.b64decode(cur_b64) if cur_b64 else b''
-        src_name = cur_doc['file_name']
-        is_vid_bytes, vid_mime_bytes = self._detect_video_mimetype(src_name, raw_bytes)
-        if is_vid_bytes:
-            if str(raw_inline) == '1':
-                return self._stream_video_bytes(raw_bytes, mimetype=vid_mime_bytes or 'video/mp4')
-            page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_video_viewer', {
-                'embed': embed,
-                'doc_id': lib.id,
-                'doc_title': lib.title or '',
-                'wm_text': wm_text,
-                'video_title': cur_doc['label'],
-                'video_src': f"{base_view_url}?raw_inline=1&file_idx={f_idx}",
-                'video_mimetype': vid_mime_bytes or 'video/mp4',
-                'playlist': [],
-                'next_video_url': '',
-                'can_download': bool(can_dl),
-                'has_docs': False,
-                'has_links': bool(link_items),
-                'summary': lib.abstract or '',
-                'base_view_url': base_view_url,
-                'download_url': download_url,
-            })
-            return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
-
-        if not can_dl:
+        if lib.view_only or not can_dl_lib:
             if str(raw_inline) == '1':
                 return Response("Access Denied: Raw unencrypted PDF stream is disabled.", status=403)
             page_html = self._render_view_only_html(
-                f"{lib.title} — {cur_doc['label']}" if len(doc_items) > 1 else lib.title,
-                wm_text, raw_bytes, fallback_text=lib.extracted_text or lib.abstract,
-                company=company, filename=src_name or lib.title,
+                lib.title, wm_text, raw_bytes, fallback_text=lib.extracted_text or lib.abstract,
+                company=company, filename=lib.file_name or lib.title,
                 allow_download_url='',
             )
             return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
@@ -1600,8 +1164,8 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
                 wm_text if company.kms_enable_download_watermark else '',
                 encrypt=False,
                 company=company,
-                filename=src_name or lib.title,
-                title=cur_doc['label'] or lib.title,
+                filename=lib.file_name or lib.title,
+                title=lib.title,
                 fallback_text=lib.extracted_text or lib.abstract,
             )
             headers = [
@@ -1611,34 +1175,17 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
             ]
             return Response(rendered_pdf, headers=headers)
 
-        file_tabs = [{
-            'idx': i,
-            'label': f['label'],
-            'active': i == f_idx,
-            'url': f"{base_view_url}?tab=docs&file_idx={i}" + ("&embed=1" if embed else ""),
-        } for i, f in enumerate(doc_items)]
-        viewer_src = f"{base_view_url}?raw_inline=1&file_idx={f_idx}#toolbar=0&navpanes=0"
-        iframe_h = 'calc(100vh - 30px)' if embed else ('calc(100vh - 124px)' if (len(file_tabs) > 1 or video_items or link_items) else 'calc(100vh - 82px)')
-        page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_secure_viewer', {
-            'embed': embed,
-            'doc_id': lib.id,
-            'doc_title': lib.title or '',
+        page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_library_secure_viewer', {
+            'lib_id': lib.id,
+            'lib_title': lib.title or '',
             'wm_text': wm_text,
-            'viewer_src': viewer_src,
-            'iframe_h': iframe_h,
-            'file_tabs': file_tabs,
-            'has_videos': bool(video_items),
-            'has_links': bool(link_items),
-            'multi_download': (len(doc_items) + len(video_items)) > 1,
-            'base_view_url': base_view_url,
-            'download_url': download_url,
         })
         return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8')])
 
     @http.route('/kms/library/download/<int:lib_id>', type='http', auth='user', methods=['GET', 'POST'])
     def download_library_material(self, lib_id, dl_token='', **kwargs):
         lib = request.env['kms.digital.library'].sudo().browse(lib_id)
-        if not lib.exists():
+        if not lib.exists() or not lib.file_binary:
             return request.not_found()
 
         allowed, reason = lib._check_library_access(user=request.env.user, check_download=True)
@@ -1649,20 +1196,8 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
             )
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
 
-        download_items = list(lib._get_all_file_items())
-        for v in lib._get_all_video_items():
-            if v.get('asset_id'):
-                download_items.append({
-                    'file_binary': v['file_binary'],
-                    'file_name': v['file_name'],
-                    'label': v['title'],
-                })
-        if not download_items:
-            return request.not_found()
-
-        has_non_video = any(not lib._is_video_filename(it['file_name']) for it in download_items)
         user_pw = ''
-        if lib.is_encrypted and has_non_video:
+        if lib.is_encrypted:
             action_url = f'/kms/library/download/{lib.id}'
             if dl_token:
                 tok = request.env['kms.document.download.token'].sudo().search([
@@ -1688,96 +1223,36 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
                 csrf_val = html.escape(request.csrf_token())
                 return Response(self._render_password_prompt_html(lib.title, '', csrf_val, action_url=action_url), headers=[('Content-Type', 'text/html; charset=utf-8')])
 
+        raw_bytes = base64.b64decode(lib.file_binary)
         company = lib.company_id or request.env.company
         wm_text = self._build_watermark_text(company, 'DIGITAL LIBRARY', lib.title, request.env.user)
+        src_name = lib.file_name or lib.title
         wm_active = bool(company and company.kms_enable_download_watermark)
-
-        if len(download_items) == 1:
-            single = download_items[0]
-            raw_bytes = base64.b64decode(single['file_binary'])
-            src_name = single['file_name'] or lib.title
-            is_vid, video_mime = self._detect_video_mimetype(src_name, raw_bytes)
-            if is_vid:
-                safe_fn = re.sub(r'[^A-Za-z0-9._-]+', '_', src_name)
-                lib.sudo().write({'download_count': lib.download_count + 1})
-                request.env['kms.lms.audit.log'].log_event(
-                    action='download', subsystem='kms_lib', res_model='kms.digital.library',
-                    res_id=lib.id, document_name=lib.title, company_id=company.id,
-                    details=f"Digital library video downloaded by {request.env.user.name}.",
-                )
-                return Response(raw_bytes, headers=[
-                    ('Content-Type', video_mime),
-                    ('Content-Disposition', f'attachment; filename="{safe_fn}"'),
-                    ('Content-Length', len(raw_bytes)),
-                    ('Cache-Control', 'no-store'),
-                ])
-            output_bytes = self._apply_watermark_and_encryption(
-                raw_bytes,
-                wm_text if wm_active else '',
-                encrypt=user_pw if lib.is_encrypted else False,
-                company=company,
-                filename=src_name,
-                title=lib.title,
-                fallback_text=lib.extracted_text or lib.abstract,
-            )
-            is_pdf_out = bool(output_bytes and output_bytes.startswith(b'%PDF'))
-            filename = self._pdf_download_filename(src_name, f'library_{lib.id}') if is_pdf_out else src_name
-            lib.sudo().write({'download_count': lib.download_count + 1})
-            request.env['kms.lms.audit.log'].log_event(
-                action='download', subsystem='kms_lib', res_model='kms.digital.library',
-                res_id=lib.id, document_name=lib.title, company_id=company.id,
-                details=f"Digital library material downloaded by {request.env.user.name}.",
-            )
-            return Response(output_bytes, headers=[
-                ('Content-Type', 'application/pdf' if is_pdf_out else 'application/octet-stream'),
-                ('Content-Disposition', f'attachment; filename="{filename}"'),
-                ('Content-Length', len(output_bytes)),
-            ])
-
-        zip_buf = io.BytesIO()
-        used_names = set()
-        stored_exts = ('.pdf', '.mp4', '.m4v', '.webm', '.mov', '.avi', '.mkv', '.ogg', '.ogv', '.docx', '.xlsx', '.pptx', '.zip', '.jpg', '.jpeg', '.png')
-        with zipfile.ZipFile(zip_buf, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
-            for idx, item in enumerate(download_items, start=1):
-                raw_bytes = base64.b64decode(item['file_binary'])
-                src_name = item['file_name'] or f"library_{lib.id}_{idx}"
-                is_vid, _vm = self._detect_video_mimetype(src_name, raw_bytes)
-                if is_vid:
-                    out_bytes = raw_bytes
-                    out_name = re.sub(r'[^A-Za-z0-9._-]+', '_', src_name)
-                else:
-                    out_bytes = self._apply_watermark_and_encryption(
-                        raw_bytes,
-                        wm_text if wm_active else '',
-                        encrypt=user_pw if lib.is_encrypted else False,
-                        company=company,
-                        filename=src_name,
-                        title=item.get('label') or lib.title,
-                        fallback_text=lib.extracted_text or lib.abstract,
-                    )
-                    is_pdf_out = bool(out_bytes and out_bytes.startswith(b'%PDF'))
-                    out_name = self._pdf_download_filename(src_name, f"library_{lib.id}_{idx}") if is_pdf_out else re.sub(r'[^A-Za-z0-9._-]+', '_', src_name)
-                base_n = out_name
-                if base_n in used_names:
-                    stem, dot, ext = base_n.rpartition('.')
-                    out_name = f"{stem}_{idx}.{ext}" if dot else f"{base_n}_{idx}"
-                used_names.add(out_name)
-                comp_type = zipfile.ZIP_STORED if out_name.lower().endswith(stored_exts) else zipfile.ZIP_DEFLATED
-                zf.writestr(out_name, out_bytes, compress_type=comp_type)
-
-        zip_bytes = zip_buf.getvalue()
-        safe_zip_name = re.sub(r'[^A-Za-z0-9._-]+', '_', f"library_{lib.id}_{lib.title}_files") + ".zip"
+        output_bytes = self._apply_watermark_and_encryption(
+            raw_bytes,
+            wm_text if wm_active else '',
+            encrypt=user_pw if lib.is_encrypted else False,
+            company=company,
+            filename=src_name,
+            title=lib.title,
+            fallback_text=lib.extracted_text or lib.abstract,
+        )
+        is_pdf_out = bool(output_bytes and output_bytes.startswith(b'%PDF'))
+        filename = self._pdf_download_filename(src_name, f'library_{lib.id}') if is_pdf_out else src_name
         lib.sudo().write({'download_count': lib.download_count + 1})
         request.env['kms.lms.audit.log'].log_event(
-            action='download', subsystem='kms_lib', res_model='kms.digital.library',
-            res_id=lib.id, document_name=lib.title, company_id=company.id,
-            details=f"Downloaded {len(download_items)} Digital Library attachments as ZIP by {request.env.user.name}.",
+            action='download',
+            subsystem='kms_lib',
+            res_model='kms.digital.library',
+            res_id=lib.id,
+            document_name=lib.title,
+            company_id=company.id,
+            details=f"Digital library material downloaded by {request.env.user.name}.",
         )
-        return Response(zip_bytes, headers=[
-            ('Content-Type', 'application/zip'),
-            ('Content-Disposition', f'attachment; filename="{safe_zip_name}"'),
-            ('Content-Length', len(zip_bytes)),
-            ('Cache-Control', 'no-store'),
+        return Response(output_bytes, headers=[
+            ('Content-Type', 'application/pdf' if is_pdf_out else 'application/octet-stream'),
+            ('Content-Disposition', f'attachment; filename="{filename}"'),
+            ('Content-Length', len(output_bytes)),
         ])
 
     @http.route('/lms/video/stream/<int:video_id>', type='http', auth='user')

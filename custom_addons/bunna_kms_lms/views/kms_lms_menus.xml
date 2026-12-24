@@ -26,13 +26,13 @@
               sequence="10"/>
 
     <menuitem id="menu_kms_document_repo"
-              name="Document Repository"
+              name="Document Repository (SOPs &amp; Policies)"
               parent="menu_kms_grp_docs"
               action="action_kms_document"
               sequence="10"/>
 
     <menuitem id="menu_kms_digital_library"
-              name="Digital Library"
+              name="Digital Library (E-Books &amp; Research)"
               parent="menu_kms_grp_docs"
               action="action_kms_digital_library"
               sequence="20"/>

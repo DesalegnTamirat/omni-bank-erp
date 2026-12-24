@@ -124,7 +124,6 @@ export class LmsCoursePlayer extends Component {
         this.orm = useService("orm");
         this.action = useService("action");
         this.notification = useService("notification");
-        this.playerContainerRef = useRef("playerVideoContainer");
         this.videoRef = useRef("playerVideo");
         const params = (this.props.action && this.props.action.params) || {};
         const ctx = (this.props.action && this.props.action.context) || {};
@@ -139,7 +138,6 @@ export class LmsCoursePlayer extends Component {
             maxWatched: 0,
             vidPaused: true,
             vidMuted: false,
-            isFullscreen: false,
             vidCurPct: 0,
             vidMaxPct: 0,
             vidTimeLabel: "0:00 / 0:00",
@@ -151,12 +149,7 @@ export class LmsCoursePlayer extends Component {
             await this.refreshPlayer();
         });
         this._onPageHide = () => this._sendVideoBeacon();
-        this._onFullscreenChange = () => {
-            const container = this.playerContainerRef.el;
-            this.state.isFullscreen = Boolean(document.fullscreenElement && container && document.fullscreenElement === container);
-        };
         window.addEventListener("pagehide", this._onPageHide);
-        document.addEventListener("fullscreenchange", this._onFullscreenChange);
         this._rateInterval = setInterval(() => {
             this.onVideoRateChange();
             this._refreshVideoUi();
@@ -164,7 +157,6 @@ export class LmsCoursePlayer extends Component {
         onWillUnmount(() => {
             this._sendVideoBeacon();
             window.removeEventListener("pagehide", this._onPageHide);
-            document.removeEventListener("fullscreenchange", this._onFullscreenChange);
             if (this._rateInterval) {
                 clearInterval(this._rateInterval);
             }
@@ -330,16 +322,6 @@ export class LmsCoursePlayer extends Component {
         if (!vid) return;
         vid.muted = !vid.muted;
         this._refreshVideoUi();
-    }
-
-    onToggleFullscreen() {
-        const container = this.playerContainerRef.el || this.videoRef.el;
-        if (!container) return;
-        if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
-        } else if (container.requestFullscreen) {
-            container.requestFullscreen().catch(() => {});
-        }
     }
 
     onSeekTrackClick(ev) {

@@ -11,9 +11,6 @@
                     <style>
                         body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1f242d; color:#fff; user-select:none; }
                         .topbar { display:flex; align-items:center; justify-content:space-between; padding:10px 18px; background:#151921; border-bottom:1px solid #303846; }
-                        .subbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 18px; background:#1b2029; border-bottom:1px solid #303846; }
-                        .tab-btn { color:#cbd5e1; background:#262d38; padding:4px 10px; border-radius:4px; text-decoration:none; font-size:12px; border:1px solid #374151; }
-                        .tab-btn.active { background:#0d6efd; color:#fff; border-color:#0d6efd; font-weight:600; }
                         .wm-banner { background:#262d38; color:#f0b429; padding:5px 18px; font-size:12px; text-align:center; border-bottom:1px solid #303846; }
                         iframe { width:100%; border:none; background:#fff; }
                         @media print { body { display:none !important; } }
@@ -23,176 +20,16 @@
                     <t t-if="not embed">
                         <div class="topbar">
                             <strong><t t-esc="doc_title"/></strong>
-                            <div style="display:flex;gap:8px;align-items:center;">
-                                <t t-set="_bvu" t-value="base_view_url or ('/kms/document/view/%s' % doc_id)"/>
-                                <t t-set="_dlu" t-value="download_url or ('/kms/document/download/%s' % doc_id)"/>
-                                <t t-if="has_videos">
-                                    <a t-att-href="'%s?tab=videos' % _bvu" class="tab-btn">Videos</a>
-                                </t>
-                                <t t-if="has_links">
-                                    <a t-att-href="'%s?tab=links' % _bvu" class="tab-btn">Reference Links</a>
-                                </t>
-                                <a t-att-href="_dlu"
+                            <div>
+                                <a t-att-href="'/kms/document/download/%s' % doc_id"
                                    style="color:#fff;background:#0d6efd;padding:6px 12px;border-radius:4px;text-decoration:none;font-size:13px;">
-                                    <t t-esc="'Download All (ZIP)' if multi_download else 'Download Protected PDF'"/>
+                                    Download Protected PDF
                                 </a>
                             </div>
                         </div>
-                        <t t-if="(file_tabs and len(file_tabs) &gt; 1) or has_videos or has_links">
-                            <div class="subbar">
-                                <span style="font-size:12px;color:#94a3b8;">Documents:</span>
-                                <t t-foreach="file_tabs or []" t-as="ft">
-                                    <a t-att-href="ft['url']"
-                                       t-att-class="'tab-btn active' if ft['active'] else 'tab-btn'">
-                                        <t t-esc="ft['label']"/>
-                                    </a>
-                                </t>
-                            </div>
-                        </t>
                     </t>
                     <div class="wm-banner"><t t-esc="wm_text"/></div>
                     <iframe t-att-src="viewer_src" t-att-style="'height:%s;' % iframe_h"/>
-                </body>
-            </html>
-        </template>
-
-        <template id="kms_document_video_viewer">
-            <t t-raw="'&lt;!DOCTYPE html&gt;'"/>
-            <html>
-                <head>
-                    <meta charset="utf-8"/>
-                    <title><t t-esc="doc_title"/> - Video Viewer</title>
-                    <style>
-                        body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:#141820; color:#fff; user-select:none; }
-                        .topbar { display:flex; align-items:center; justify-content:space-between; padding:10px 18px; background:#151921; border-bottom:1px solid #303846; }
-                        .wm-banner { background:#262d38; color:#f0b429; padding:6px 18px; font-size:12px; text-align:center; border-bottom:1px solid #303846; }
-                        .tab-btn { color:#cbd5e1; background:#262d38; padding:5px 10px; border-radius:4px; text-decoration:none; font-size:12px; border:1px solid #374151; }
-                        .layout { max-width:1280px; margin:18px auto; padding:0 16px; display:flex; gap:16px; align-items:flex-start; }
-                        .player-col { flex:1; min-width:0; }
-                        .playlist-col { width:300px; flex-shrink:0; background:#1c222d; border:1px solid #303846; border-radius:8px; padding:12px; }
-                        .pl-item { display:block; padding:8px 10px; margin-bottom:6px; border-radius:6px; text-decoration:none; color:#cbd5e1; background:#232a37; font-size:13px; }
-                        .pl-item.active { background:#0d6efd; color:#fff; font-weight:600; }
-                        video { width:100%; max-height:74vh; background:#000; border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.45); }
-                        .summary-box { margin-top:16px; padding:14px 16px; background:#1c222d; border:1px solid #303846; border-radius:8px; font-size:13px; color:#cbd5e1; white-space:pre-wrap; line-height:1.5; }
-                        @media (max-width: 900px) { .layout { flex-direction:column; } .playlist-col { width:100%; } }
-                        @media print { body { display:none !important; } }
-                    </style>
-                </head>
-                <body oncontextmenu="return false;">
-                    <t t-if="not embed">
-                        <div class="topbar">
-                            <strong><t t-esc="doc_title"/></strong>
-                            <div style="display:flex;gap:8px;align-items:center;">
-                                <t t-set="_bvu" t-value="base_view_url or ('/kms/document/view/%s' % doc_id)"/>
-                                <t t-set="_dlu" t-value="download_url or ('/kms/document/download/%s' % doc_id)"/>
-                                <t t-if="has_docs">
-                                    <a t-att-href="'%s?tab=docs' % _bvu" class="tab-btn">Documents</a>
-                                </t>
-                                <t t-if="has_links">
-                                    <a t-att-href="'%s?tab=links' % _bvu" class="tab-btn">Reference Links</a>
-                                </t>
-                                <t t-if="can_download">
-                                    <a t-att-href="_dlu"
-                                       style="color:#fff;background:#0d6efd;padding:6px 12px;border-radius:4px;text-decoration:none;font-size:13px;">
-                                        Download
-                                    </a>
-                                </t>
-                                <t t-else="">
-                                    <span style="color:#fbbf24;font-size:12px;">View-Only (Download Restricted)</span>
-                                </t>
-                            </div>
-                        </div>
-                    </t>
-                    <div class="wm-banner"><t t-esc="wm_text"/></div>
-                    <div class="layout">
-                        <div class="player-col">
-                            <t t-if="video_title">
-                                <div style="font-size:15px;font-weight:600;margin-bottom:8px;"><t t-esc="video_title"/></div>
-                            </t>
-                            <video id="kmsDocVideo" controls="controls" autoplay="autoplay" preload="metadata"
-                                   t-att-controlsList="'nodownload' if not can_download else ''"
-                                   oncontextmenu="return false;">
-                                <source t-att-src="video_src" t-att-type="video_mimetype"/>
-                                Your browser does not support HTML5 video playback.
-                            </video>
-                            <t t-if="next_video_url">
-                                <script type="text/javascript">
-                                    document.getElementById('kmsDocVideo').addEventListener('ended', function() {
-                                        window.location.href = "<t t-esc="next_video_url"/>";
-                                    });
-                                </script>
-                            </t>
-                            <t t-if="summary">
-                                <div class="summary-box">
-                                    <div style="font-weight:600;color:#fff;margin-bottom:6px;">Executive Summary</div>
-                                    <t t-esc="summary"/>
-                                </div>
-                            </t>
-                        </div>
-                        <t t-if="playlist and len(playlist) &gt; 1">
-                            <div class="playlist-col">
-                                <div style="font-weight:600;font-size:13px;margin-bottom:10px;color:#f8fafc;">
-                                    Video Playlist (<t t-esc="len(playlist)"/>)
-                                </div>
-                                <t t-foreach="playlist" t-as="pv">
-                                    <a t-att-href="pv['url']"
-                                       t-att-class="'pl-item active' if pv['active'] else 'pl-item'">
-                                        <t t-esc="pv['idx'] + 1"/>. <t t-esc="pv['title']"/>
-                                    </a>
-                                </t>
-                            </div>
-                        </t>
-                    </div>
-                </body>
-            </html>
-        </template>
-
-        <template id="kms_document_links_viewer">
-            <t t-raw="'&lt;!DOCTYPE html&gt;'"/>
-            <html>
-                <head>
-                    <meta charset="utf-8"/>
-                    <title><t t-esc="doc_title"/> - Reference Links</title>
-                    <style>
-                        body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:#141820; color:#fff; }
-                        .topbar { display:flex; align-items:center; justify-content:space-between; padding:10px 18px; background:#151921; border-bottom:1px solid #303846; }
-                        .wm-banner { background:#262d38; color:#f0b429; padding:6px 18px; font-size:12px; text-align:center; border-bottom:1px solid #303846; }
-                        .tab-btn { color:#cbd5e1; background:#262d38; padding:5px 10px; border-radius:4px; text-decoration:none; font-size:12px; border:1px solid #374151; }
-                        .wrap { max-width:900px; margin:24px auto; padding:0 16px; }
-                        .link-card { display:flex; align-items:center; justify-content:space-between; gap:12px; background:#1c222d; border:1px solid #303846; border-radius:8px; padding:14px 16px; margin-bottom:10px; }
-                        .open-btn { color:#fff; background:#0d6efd; padding:7px 14px; border-radius:5px; text-decoration:none; font-size:13px; white-space:nowrap; }
-                    </style>
-                </head>
-                <body>
-                    <t t-if="not embed">
-                        <div class="topbar">
-                            <strong><t t-esc="doc_title"/> — Reference Links</strong>
-                            <div style="display:flex;gap:8px;align-items:center;">
-                                <t t-set="_bvu" t-value="base_view_url or ('/kms/document/view/%s' % doc_id)"/>
-                                <t t-if="has_docs">
-                                    <a t-att-href="'%s?tab=docs' % _bvu" class="tab-btn">Documents</a>
-                                </t>
-                                <t t-if="has_videos">
-                                    <a t-att-href="'%s?tab=videos' % _bvu" class="tab-btn">Videos</a>
-                                </t>
-                            </div>
-                        </div>
-                    </t>
-                    <div class="wm-banner"><t t-esc="wm_text"/></div>
-                    <div class="wrap">
-                        <t t-foreach="links" t-as="ln">
-                            <div class="link-card">
-                                <div>
-                                    <div style="font-weight:600;font-size:14px;"><t t-esc="ln['title']"/></div>
-                                    <div style="font-size:12px;color:#93c5fd;word-break:break-all;"><t t-esc="ln['url']"/></div>
-                                    <t t-if="ln['description']">
-                                        <div style="font-size:12px;color:#cbd5e1;margin-top:4px;"><t t-esc="ln['description']"/></div>
-                                    </t>
-                                </div>
-                                <a t-att-href="ln['url']" target="_blank" rel="noopener noreferrer" class="open-btn">Open Link</a>
-                            </div>
-                        </t>
-                    </div>
                 </body>
             </html>
         </template>
