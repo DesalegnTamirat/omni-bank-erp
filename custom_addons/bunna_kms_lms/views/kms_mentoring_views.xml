@@ -239,8 +239,8 @@
                             </field>
                             <group string="Stage 5: Closure Review &amp; Mutual Feedback">
                                 <field name="continuation_plan" readonly="state in ('completed', 'terminated')"/>
-                                <field name="closure_feedback_mentor" readonly="state in ('completed', 'terminated')"/>
-                                <field name="closure_feedback_mentee" readonly="state in ('completed', 'terminated')"/>
+                                <field name="closure_feedback_mentor" readonly="state in ('completed', 'terminated') or not is_current_mentor" invisible="not is_current_mentor and (is_current_mentee or not is_hr_km_manager)"/>
+                                <field name="closure_feedback_mentee" readonly="state in ('completed', 'terminated') or not is_current_mentee" invisible="not is_current_mentee and (is_current_mentor or not is_hr_km_manager)"/>
                                 <field name="final_evaluation" placeholder="Final confirmation of learning &amp; competency reassessment readiness..." readonly="state in ('completed', 'terminated')"/>
                             </group>
                         </page>

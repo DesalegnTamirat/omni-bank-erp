@@ -27,6 +27,7 @@
                 <header>
                     <button name="action_endorse_expert" string="Endorse Expert" type="object" class="btn-primary" invisible="user_has_endorsed or is_own_profile"/>
                     <button name="action_endorse_expert" string="Endorsed" icon="fa-check" type="object" class="btn-success" disabled="disabled" invisible="not user_has_endorsed"/>
+                    <button name="action_unendorse_expert" string="Un-Endorse" icon="fa-times" type="object" class="btn-secondary" invisible="not user_has_endorsed or is_own_profile"/>
                 </header>
                 <sheet>
                     <field name="user_can_manage" invisible="1"/>

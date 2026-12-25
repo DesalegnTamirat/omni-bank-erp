@@ -81,11 +81,22 @@ class KmsExpertDirectory(models.Model):
         self.ensure_one()
         if self.sudo().employee_id.user_id == self.env.user:
             raise UserError(_("You cannot endorse your own SME profile."))
-        if self.env.user in self.endorsed_by_ids:
+        if self.env.user in self.sudo().endorsed_by_ids:
             raise UserError(_("You have already endorsed this Subject Matter Expert."))
         self.sudo().write({
             'endorsed_by_ids': [(4, self.env.user.id)],
-            'endorsements_count': self.endorsements_count + 1,
+            'endorsements_count': (self.endorsements_count or 0) + 1,
+        })
+
+    def action_unendorse_expert(self):
+        self.ensure_one()
+        if self.sudo().employee_id.user_id == self.env.user:
+            raise UserError(_("You cannot un-endorse your own SME profile."))
+        if self.env.user not in self.sudo().endorsed_by_ids:
+            raise UserError(_("You have not endorsed this Subject Matter Expert yet."))
+        self.sudo().write({
+            'endorsed_by_ids': [(3, self.env.user.id)],
+            'endorsements_count': max(0, (self.endorsements_count or 0) - 1),
         })
 
 

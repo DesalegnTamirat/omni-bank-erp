@@ -386,6 +386,18 @@ class KmsMentoringAssignment(models.Model):
                     raise AccessError(_("Only the assigned Mentor, Mentee, or HR/KM Managers can update this mentoring engagement."))
                 if not rec._is_hr_km_user() and any(f in vals for f in system_only_fields):
                     raise AccessError(_("Workflow status fields must be updated through the workflow action buttons."))
+                if (
+                    'closure_feedback_mentor' in vals
+                    and (vals.get('closure_feedback_mentor') or '') != (rec.closure_feedback_mentor or '')
+                    and not rec.is_current_mentor
+                ):
+                    raise AccessError(_("Only the assigned Mentor can write in the Mentor Final Reflection / Feedback section."))
+                if (
+                    'closure_feedback_mentee' in vals
+                    and (vals.get('closure_feedback_mentee') or '') != (rec.closure_feedback_mentee or '')
+                    and not rec.is_current_mentee
+                ):
+                    raise AccessError(_("Only the assigned Mentee can write in the Mentee Final Reflection / Feedback section."))
                 if rec.state != 'draft' and ('mentor_id' in vals or 'mentee_id' in vals):
                     raise ValidationError(_("Mentor and Primary Mentee cannot be changed after leaving Stage 1 (Match & Mutual Consent)."))
         return super().write(vals)
