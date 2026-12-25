@@ -117,7 +117,7 @@ class HelpdeskApiController(http.Controller):
                 return user, None, 200
         except Exception as e:
             _logger.warning(
-                "REST credential verification failed (%s) from client=%s",
+                "REST auth check failed (%s) from client=%s",
                 type(e).__name__,
                 client_ip,
             )
@@ -224,7 +224,7 @@ class HelpdeskApiController(http.Controller):
         except Exception as e:
             request.env.cr.rollback()
             _logger.error(
-                "REST credential persistence failed (%s) for user_id=%s",
+                "REST auth persistence failed (%s) for user_id=%s",
                 type(e).__name__,
                 user.id,
             )

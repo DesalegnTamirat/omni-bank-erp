@@ -37,9 +37,9 @@ bunna_odoo19_uat and bunna_odoo19_prod.
 License: LGPL-3
 """
 
+import json
 import logging
 import os
-import pickle
 import time
 
 from odoo.tools import config as odoo_config
@@ -362,7 +362,7 @@ def _patch_session_store():
                         session['_idle_last_activity'] = now
                 self._fs.save(session)  # always keep a local copy
                 try:
-                    data = pickle.dumps(dict(session))
+                    data = json.dumps(dict(session), default=str).encode('utf-8')
                 except Exception as exc:
                     _logger.error("Cannot serialize session for Redis: %s", exc)
                     return
@@ -380,7 +380,10 @@ def _patch_session_store():
                     data = _call(_master, lambda r: r.get(key))
                 if data and data is not _SKIP:
                     try:
-                        return self.session_class(pickle.loads(data), sid=sid)
+                        raw_text = data.decode('utf-8') if isinstance(data, (bytes, bytearray)) else data
+                        payload = json.loads(raw_text)
+                        if isinstance(payload, dict):
+                            return self.session_class(payload, sid=sid)
                     except Exception as exc:
                         _logger.error("Failed to deserialize session: %s", exc)
                 # Redis miss, error, or down -> Odoo's filesystem store
