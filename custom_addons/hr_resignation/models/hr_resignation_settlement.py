@@ -778,6 +778,7 @@ class HrResignationSettlement(models.Model):
     cbs_indemnity_amount = fields.Float(string='Calculated Indemnity Amount', readonly=True, copy=False)
     cbs_indemnity_balance = fields.Float(string='Cash Indemnity Balance', readonly=True, copy=False)
     cbs_sync_status = fields.Char(string='Verification Status', readonly=True, copy=False)
+    cbs_indemnity_calculated = fields.Boolean(string='Cash Indemnity Calculated', default=False, copy=False, readonly=True)
     
     # CBS Provident Fund Integration
     cbs_pf_account = fields.Char(
@@ -1037,6 +1038,12 @@ class HrResignationSettlement(models.Model):
         compute='_compute_guarantor_summary',
         store=False,
     )
+    guarantee_verification_state = fields.Selection([
+        ('pending', 'Awaiting Officer Confirmation'),
+        ('confirmed', 'Confirmed'),
+    ], string='Guarantee Status', default='pending', copy=False, tracking=True, readonly=True)
+    guarantee_verified_by_id = fields.Many2one('res.users', string='Guarantee Confirmed By', copy=False, readonly=True)
+    guarantee_verified_date = fields.Datetime(string='Guarantee Confirmed At', copy=False, readonly=True)
     
     outstanding_debt_deduction = fields.Float(string='Total Outstanding Debt', compute='_compute_outstanding_debt', store=True, readonly=True, digits=(16, 2))
     income_tax_deduction = fields.Float(string='Income Tax Deduction', compute='_compute_salary_deductions', store=True, readonly=True, digits=(16, 2))
@@ -2752,6 +2759,14 @@ class HrResignationSettlement(models.Model):
 
         leave_tax_added = False
         sev_tax_added = False
+        pf_acc = (
+            self.cbs_pf_account
+            or (ver and getattr(ver, 'pf_account', False))
+            or self._resolve_payroll_account_and_flag(
+                'Provident Fund', line_type='earning', sol_id=sol_id, is_ifb=is_ifb, cache=cache, side='debit'
+            )[0]
+            or (f"{sol_id}0155010140" if sol_id else '0155010140')
+        )
         journal_vals = []
 
         for line in self.line_ids.sorted(key=lambda l: (l.sequence, l.id)):
@@ -2854,14 +2869,6 @@ class HrResignationSettlement(models.Model):
         )
 
         pf_eligible_amt = round(self.pf_amount or 0.0, 2) if (self.pf_eligible == 'yes' and (self.pf_amount or 0.0) >= 0.01) else 0.0
-        pf_acc = (
-            self.cbs_pf_account
-            or (ver and getattr(ver, 'pf_account', False))
-            or self._resolve_payroll_account_and_flag(
-                'Provident Fund', line_type='earning', sol_id=sol_id, is_ifb=is_ifb, cache=cache, side='debit'
-            )[0]
-            or (f"{sol_id}0155010140" if sol_id else '0155010140')
-        )
 
         if (od_total + guar_total) < 0.01:
             recommended_mode = 'salary_only'
@@ -3585,9 +3592,6 @@ class HrResignationSettlement(models.Model):
                     else f"CBS Staged Provident Fund ({rec.service_duration_display or f'{rec.service_years:.2f} yrs'} service): {rec.pf_amount:,.2f}"
                 )
                 add_line('Provident Fund', rec.pf_amount, line_type='earning', is_taxable=False, notes=pf_note)
-            else:
-                reason = rec.pf_ineligible_reason or 'Not Eligible for Provident Fund'
-                add_line('Provident Fund', 0.0, line_type='earning', is_taxable=False, notes=f"Not Eligible: {reason}", allow_zero=True)
 
             accrued_w = (rec.resignation_id.total_accrued_leave or 0.0) if rec.resignation_id else 0.0
             sched_w = (rec.resignation_id.total_scheduled_leave or 0.0) if rec.resignation_id else 0.0
@@ -3667,7 +3671,7 @@ class HrResignationSettlement(models.Model):
             contract = rec._resolve_employee_contract()
             on_probation = bool(contract and contract.state == 'probation')
             pension_11_amt = 0.0 if on_probation else round(basic_amt * 0.11, 2)
-            pf_2_amt = 0.0 if on_probation else round(basic_amt * 0.02, 2)
+            pf_2_amt = 0.0 if (on_probation or rec.pf_eligible != 'yes') else round(basic_amt * 0.02, 2)
             if pension_11_amt > 0:
                 add_line(
                     'Pension Deduction (11%)',
@@ -3991,6 +3995,10 @@ class HrResignationSettlement(models.Model):
             rec.paid_date = False
             rec.cbs_indemnity_amount = 0.0
             rec.cbs_indemnity_balance = 0.0
+            rec.cbs_indemnity_calculated = False
+            rec.guarantee_verification_state = 'pending'
+            rec.guarantee_verified_by_id = False
+            rec.guarantee_verified_date = False
             rec.pf_amount = 0.0
             rec.cbs_sync_status = False
             rec.cbs_pf_sync_status = False
@@ -4105,6 +4113,8 @@ class HrResignationSettlement(models.Model):
         all_errors = []
         items_by_id = {}
         for rec in self:
+            old_debt = rec.debt_guaranteed_loan or 0.0
+            old_notes = rec.debt_guaranteed_notes or ''
             guaranteed_debt, items, error_notes = Resignation._scan_transferred_guarantee_debt(
                 rec.employee_id,
                 timeout=(2.0, 5.0),
@@ -4121,6 +4131,11 @@ class HrResignationSettlement(models.Model):
             else:
                 rec.debt_guaranteed_loan = guaranteed_debt
                 rec.debt_guaranteed_notes = "; ".join(guarantee_notes) if guarantee_notes else False
+            new_notes = rec.debt_guaranteed_notes or ''
+            if error_notes or abs((rec.debt_guaranteed_loan or 0.0) - old_debt) >= 0.01 or new_notes != old_notes:
+                rec.guarantee_verification_state = 'pending'
+                rec.guarantee_verified_by_id = False
+                rec.guarantee_verified_date = False
         if return_items:
             return all_errors, items_by_id
         return all_errors
@@ -4187,6 +4202,85 @@ class HrResignationSettlement(models.Model):
                 rec.guaranteed_other_status = '; '.join(given_notes) if given_notes else 'None'
             else:
                 rec.guaranteed_other_status = 'None'
+
+    def _check_guarantee_verify_access(self):
+        """Ensure only authorized settlement officers (and not own settlement) can verify guarantee status."""
+        self._check_not_own_settlement('verify guarantee status on your own settlement')
+        user = self.env.user
+        is_authorized = (
+            user.has_group('hr_resignation.group_pomd_officer')
+            or user.has_group('hr_resignation.group_resignation_hr_manager')
+            or user.has_group('hr_resignation.group_resignation_admin')
+            or user.has_group('base.group_system')
+        )
+        if not is_authorized:
+            raise UserError(_('Only a POMD Officer, HR Manager, or Administrator can verify guarantee status.'))
+
+    def action_confirm_guarantee_data(self):
+        """Confirm that Transferred Guarantee Debt (ETB) and Loans Guaranteed for Others are accurate."""
+        self._check_guarantee_verify_access()
+        now = fields.Datetime.now()
+        for rec in self:
+            if rec.state != 'draft':
+                raise UserError(_('Guarantee status can only be confirmed while the settlement is in Draft state.'))
+            if rec.debt_guaranteed_notes and 'CBS verification failed/timed out' in rec.debt_guaranteed_notes:
+                raise UserError(_(
+                    'Cannot confirm while CBS verification timed out or failed.\n\n'
+                    'Please check the connection and click "Refresh Live Guarantee Data (RESL & CBS)" first.'
+                ))
+            rec.write({
+                'guarantee_verification_state': 'confirmed',
+                'guarantee_verified_by_id': self.env.user.id,
+                'guarantee_verified_date': now,
+            })
+            rec.message_post(
+                body=_(
+                    "<b>Guarantee Debt &amp; Status Confirmed</b> by <b>%(user)s</b>.<br/>"
+                    "• <b>Transferred Guarantee Debt:</b> %(debt).2f ETB<br/>"
+                    "• <b>Loans Guaranteed for Others:</b> %(status)s"
+                ) % {
+                    'user': self.env.user.name,
+                    'debt': rec.debt_guaranteed_loan or 0.0,
+                    'status': rec.guaranteed_other_status or 'None',
+                },
+                message_type='notification',
+            )
+        return self._show_success_message(_('Guarantee status confirmed as correct.'))
+
+    def action_refresh_guarantee_data(self):
+        """Re-check RESL guarantees and live CBS borrower balances without wiping other lines."""
+        self._check_guarantee_verify_access()
+        all_warnings = []
+        for rec in self:
+            if rec.state != 'draft':
+                raise UserError(_('Guarantee data can only be refreshed while the settlement is in Draft state.'))
+            errs = rec._sync_guaranteed_loan_liability()
+            if errs:
+                all_warnings.extend(errs)
+            rec._compute_outstanding_debt()
+            rec._compute_guarantor_summary()
+            rec.write({
+                'guarantee_verification_state': 'pending',
+                'guarantee_verified_by_id': False,
+                'guarantee_verified_date': False,
+            })
+            if rec.is_processed:
+                rec.action_generate_lines()
+                rec._sync_salary_summary_lines()
+                rec._compute_total()
+        if all_warnings:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Guarantee Refresh Warning'),
+                    'message': '; '.join(all_warnings),
+                    'type': 'warning',
+                    'sticky': True,
+                    'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
+                },
+            }
+        return self._show_success_message(_('Live guarantee data refreshed from RESL & CBS. Please review and confirm.'))
 
     def action_fetch_cbs_employee_accounts(self):
         """Fetch all CBS accounts (Provident Fund, Cash Indemnity) in a single API call
@@ -4371,6 +4465,7 @@ class HrResignationSettlement(models.Model):
             if not salary_allowed:
                 rec.cbs_indemnity_amount = 0.0
                 rec.cbs_sync_status = f"Not Eligible: {salary_reason}"
+                rec.cbs_indemnity_calculated = True
                 rec._upsert_cash_indemnity_line(0.0, salary_reason)
                 rec._refresh_salary_income_tax_line()
                 rec._sync_salary_summary_lines()
@@ -4380,6 +4475,7 @@ class HrResignationSettlement(models.Model):
             if not rec._has_payroll_cash_indemnity_allowance():
                 rec.cbs_indemnity_amount = 0.0
                 rec.cbs_sync_status = "Not Eligible: No Cash Indemnity Allowance assigned in payroll."
+                rec.cbs_indemnity_calculated = True
                 rec._upsert_cash_indemnity_line(0.0, "Not Eligible: No Cash Indemnity Allowance assigned in payroll")
                 rec._refresh_salary_income_tax_line()
                 rec._sync_salary_summary_lines()
@@ -4393,6 +4489,7 @@ class HrResignationSettlement(models.Model):
             if not cbs_user_id:
                 rec.cbs_indemnity_amount = 0.0
                 rec.cbs_sync_status = "No CBS Employee ID on profile."
+                rec.cbs_indemnity_calculated = True
                 continue
 
             # 1. Start Date = Resignation Applied Date, End Date = Release Date
@@ -4442,6 +4539,7 @@ class HrResignationSettlement(models.Model):
                             api_msg = cia_data.get('message') or "No account number on file for this employee."
                             rec.cbs_indemnity_amount = 0.0
                             rec.cbs_sync_status = api_msg
+                            rec.cbs_indemnity_calculated = True
                             # Remove indemnity line if exists
                             existing_line = rec.line_ids.filtered(lambda l: l.name == 'Cash Indemnity')
                             if existing_line:
@@ -4454,6 +4552,7 @@ class HrResignationSettlement(models.Model):
                 _logger.warning("CBS check account error before indemnity calculation: %s", e)
 
             # 3. Call CBS Cash Indemnity Calculation Endpoint
+            indemnity_calc_ok = False
             try:
                 base_url, token = self._get_cbs_api_token("Cash Indemnity")
                 fetch_url = f"{base_url.rstrip('/')}/api/cbs/cash-indemnity"
@@ -4474,6 +4573,7 @@ class HrResignationSettlement(models.Model):
                     resp = requests.get(fetch_url, params=params, headers=headers, timeout=(5.0, 30.0))
 
                 if resp.status_code == 200:
+                    indemnity_calc_ok = True
                     data = resp.json() or {}
                     safe_data = {k.lower(): v for k, v in data.items()} if isinstance(data, dict) else {}
                     fetched_amount = data.get('AMOUNT') if 'AMOUNT' in data else (safe_data.get('amount') or safe_data.get('computedindemnity') or safe_data.get('indemnityamount') or 0.0)
@@ -4494,6 +4594,7 @@ class HrResignationSettlement(models.Model):
                         rec.cbs_sync_status = api_msg or "No cash indemnity amount calculated for this period."
 
                 elif resp.status_code == 404:
+                    indemnity_calc_ok = True
                     rec.cbs_indemnity_amount = 0.0
                     api_msg = False
                     try:
@@ -4525,6 +4626,8 @@ class HrResignationSettlement(models.Model):
                 clean_err = str(e).replace("\n", " ")[:60]
                 rec.cbs_sync_status = f"CBS Notice: {clean_err}"
 
+            rec.cbs_indemnity_calculated = indemnity_calc_ok
+
             # 4. Insert or Update the Line in the Settlement Breakdown
             if rec.cbs_indemnity_amount > 0:
                 rec._upsert_cash_indemnity_line(
@@ -4544,6 +4647,18 @@ class HrResignationSettlement(models.Model):
                 and not self.env.user.has_group('hr_resignation.group_resignation_admin')):
             raise UserError(_('Only a POMD Officer or HR Manager can confirm the settlement amount.'))
         for rec in self:
+            if not rec.cbs_indemnity_calculated and (rec.cbs_indemnity_amount or 0.0) <= 0.0:
+                raise UserError(_(
+                    'Cash Indemnity must be calculated before proceeding.\n\n'
+                    'Please open the "Indemnity, PF & Loans" tab and click "Calculate Cash Indemnity" first.'
+                ))
+            if rec.guarantee_verification_state != 'confirmed':
+                raise UserError(_(
+                    'Guaranteed Loan & Guarantee Status must be confirmed before proceeding.\n\n'
+                    'Please open the "Indemnity, PF & Loans" tab, check "Transferred Guarantee Debt (ETB)" '
+                    'and "Loans Guaranteed for Others" against the employee data (Employee Master / RESL / CBS), '
+                    'and click "Transferred Guarantee Debt and Loans Guaranteed for Others Above is Correct" first.'
+                ))
             if rec.resignation_id and rec.resignation_id.release_date and rec.settlement_date != rec.resignation_id.release_date:
                 rec.settlement_date = rec.resignation_id.release_date
             if rec.outstanding_debt_deduction > 0 and not (rec.settlement_authorized or rec.is_debt_offsetting):

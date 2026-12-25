@@ -805,32 +805,32 @@ class JobVacancy(models.Model):
         plan_cnt += self._get_exceptional_approved_count(ou_id, job_id)
         return plan_cnt
 
+    def _get_allowed_job_ids_for_ous(self, target_ous):
+        """Return active hr.job IDs allowed for the given operating units (or all active jobs if unmapped/empty)."""
+        if target_ous:
+            lines = self.env['operating.unit.job.position'].sudo().search([
+                ('operating_unit_id', 'in', target_ous.ids),
+                ('active', '=', True),
+            ])
+            job_ids = lines.mapped('job_position_id').filtered(lambda j: j.active).ids
+            if job_ids:
+                return job_ids
+        return self.env['hr.job'].sudo().search([('active', '=', True)]).ids
+
     @api.depends('hiring_operating_unit_ids', 'operating_unit_id')
     def _compute_allowed_job_ids(self):
-        OUJob = self.env['operating.unit.job.position'].sudo()
-        HrJob = self.env['hr.job'].sudo()
         for rec in self:
             target_ous = rec.hiring_operating_unit_ids | rec.operating_unit_id
-            if target_ous:
-                lines = OUJob.search([
-                    ('operating_unit_id', 'in', target_ous.ids),
-                    ('active', '=', True)
-                ])
-                job_ids = lines.mapped('job_position_id').filtered(lambda j: j.active).ids
-                if not job_ids:
-                    job_ids = HrJob.search([('active', '=', True)]).ids
-                rec.allowed_job_ids = [(6, 0, job_ids)]
-            else:
-                rec.allowed_job_ids = [(6, 0, HrJob.search([('active', '=', True)]).ids)]
+            rec.allowed_job_ids = [(6, 0, rec._get_allowed_job_ids_for_ous(target_ous))]
 
     @api.onchange('hiring_operating_unit_ids', 'operating_unit_id')
     def _onchange_operating_unit_filter_jobs(self):
-        domain = {'job_position': []}
+        domain = {}
         origin_id = self._origin.id if self._origin else False
         used_requests = self.env['job.vacancy'].search([
             ('id', '!=', origin_id),
             ('recruitment_request_id', '!=', False),
-            ('active', '=', True)
+            ('active', '=', True),
         ]).mapped('recruitment_request_id')
 
         rr_domain = [('state', '=', 'approved'), ('vacancy_id', '=', False)]
@@ -838,29 +838,20 @@ class JobVacancy(models.Model):
             rr_domain.append(('id', 'not in', used_requests.ids))
 
         target_ous = self.hiring_operating_unit_ids | self.operating_unit_id
+        job_ids = self._get_allowed_job_ids_for_ous(target_ous)
+        self.allowed_job_ids = [(6, 0, job_ids)]
+        domain['job_position'] = [('id', 'in', job_ids)]
+
         if target_ous:
             primary_ou = target_ous[0]
             is_hr_it = self._is_hr_it_workunit(primary_ou)
             self.full_non_banking_credit = is_hr_it
             self.non_banking_exp_weight = 1.0 if is_hr_it else 0.5
-            lines = self.env['operating.unit.job.position'].sudo().search([
-                ('operating_unit_id', 'in', target_ous.ids),
-                ('active', '=', True)
-            ])
-            job_ids = lines.mapped('job_position_id').filtered(lambda j: j.active).ids
-            if not job_ids:
-                job_ids = self.env['hr.job'].sudo().search([('active', '=', True)]).ids
-            self.allowed_job_ids = [(6, 0, job_ids)]
             if self.job_position and self.job_position.id not in job_ids:
                 self.job_position = False
-            domain['job_position'] = [('id', 'in', job_ids)]
             rr_domain.append(('operating_unit_id', 'in', target_ous.ids))
             if self.recruitment_request_id and self.recruitment_request_id.operating_unit_id not in target_ous:
                 self.recruitment_request_id = False
-        else:
-            all_jobs = self.env['hr.job'].sudo().search([('active', '=', True)]).ids
-            self.allowed_job_ids = [(6, 0, all_jobs)]
-            domain['job_position'] = [('id', 'in', all_jobs)]
 
         domain['recruitment_request_id'] = rr_domain
         return {'domain': domain}

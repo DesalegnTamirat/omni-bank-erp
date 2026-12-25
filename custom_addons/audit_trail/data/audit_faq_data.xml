@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="faq_seed_system_outage" model="audit.faq">
+        <field name="sequence">10</field>
+        <field name="question">How do I report a system outage?</field>
+        <field name="answer">Please contact the IT Helpdesk immediately via your internal dashboard or by calling the extension 9030. Provide your terminal ID and a screenshot of the error.</field>
+        <field name="is_published" eval="True"/>
+    </record>
+    <record id="faq_seed_odoo_migration" model="audit.faq">
+        <field name="sequence">20</field>
+        <field name="question">When will the Odoo 19 migration be complete?</field>
+        <field name="answer">The migration is currently in the validation phase. We expect full implementation by the end of Q3 2026. Updates will be posted on the portal homepage.</field>
+        <field name="is_published" eval="True"/>
+    </record>
+    <record id="faq_seed_payroll_docs" model="audit.faq">
+        <field name="sequence">30</field>
+        <field name="question">How do I access my payroll documents?</field>
+        <field name="answer">Payroll slips are available through the "Employee Services" dropdown in the main navigation menu under the dedicated HR portal link.</field>
+        <field name="is_published" eval="True"/>
+    </record>
+</odoo>

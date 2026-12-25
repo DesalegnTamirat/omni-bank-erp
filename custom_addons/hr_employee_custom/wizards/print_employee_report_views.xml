@@ -8,7 +8,8 @@
             <form string="Print Employee Report">
                 <group>
                     <group>
-                        <field name="employee_id"/>
+                        <field name="can_select_any_employee" invisible="1"/>
+                        <field name="employee_id" readonly="not can_select_any_employee" force_save="1"/>
                         <field name="report_type" readonly="1"/>
                     </group>
                 </group>

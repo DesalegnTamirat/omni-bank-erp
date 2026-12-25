@@ -23,6 +23,7 @@ export class BunnaSurveyDashboard extends Component {
                 my_surveys: [],
                 survey_kpis: {},
                 survey_breakdown: [],
+                public_breakdown: [],
                 department_participation: [],
                 feedback_kpis: {},
                 feedback_by_category: [],
@@ -78,6 +79,9 @@ export class BunnaSurveyDashboard extends Component {
     // ------------------------------------------------------------------
     openSurveys(stateFilter = null) {
         const domain = [];
+        if (this.state.data.permissions.is_survey_creator_only) {
+            domain.push(["create_uid", "=", user.userId]);
+        }
         if (stateFilter) {
             domain.push(["bunna_state", "=", stateFilter]);
         }
@@ -117,6 +121,9 @@ export class BunnaSurveyDashboard extends Component {
 
     openAssignments(filterKind = "all") {
         const domain = [["bunna_assigned", "=", true], ["test_entry", "=", false]];
+        if (this.state.data.permissions.is_survey_creator_only) {
+            domain.push(["survey_id.create_uid", "=", user.userId]);
+        }
         if (this.state.selectedSurveyId) {
             domain.push(["survey_id", "=", parseInt(this.state.selectedSurveyId, 10)]);
         }
@@ -133,6 +140,32 @@ export class BunnaSurveyDashboard extends Component {
         this.action.doAction({
             type: "ir.actions.act_window",
             name: "Survey Assignments",
+            res_model: "survey.user_input",
+            view_mode: "list,form",
+            views: [[false, "list"], [false, "form"]],
+            domain,
+            context: { create: false },
+        });
+    }
+
+    openPublicResponses(stateFilter = null, surveyId = null) {
+        const domain = [["bunna_assigned", "=", false], ["test_entry", "=", false]];
+        if (this.state.data.permissions.is_survey_creator_only) {
+            domain.push(["survey_id.create_uid", "=", user.userId]);
+        }
+        if (surveyId) {
+            domain.push(["survey_id", "=", surveyId]);
+        } else if (this.state.selectedSurveyId) {
+            domain.push(["survey_id", "=", parseInt(this.state.selectedSurveyId, 10)]);
+        }
+        if (stateFilter === "done" || stateFilter === "in_progress") {
+            domain.push(["state", "=", stateFilter]);
+        } else {
+            domain.push(["state", "in", ["done", "in_progress"]]);
+        }
+        this.action.doAction({
+            type: "ir.actions.act_window",
+            name: "Share Link Responses",
             res_model: "survey.user_input",
             view_mode: "list,form",
             views: [[false, "list"], [false, "form"]],

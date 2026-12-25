@@ -10,6 +10,9 @@ from . import audit_privacy_acceptance
 from . import audit_profile_confirmation
 from . import audit_log_unified_report
 from . import audit_config
+from . import audit_login_lock_rule
+from . import audit_login_lock
+from . import audit_faq
 from . import res_config_settings
 from . import res_users
 from . import ir_module

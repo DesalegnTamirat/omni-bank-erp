@@ -858,7 +858,7 @@ export class HelpdeskDashboard extends Component {
             case "branch":
                 return "Branch";
             case "individual":
-                return (this.state.data.is_front_line || this.state.data.active_role === "back_line") ? "My Tickets" : "Individual";
+                return !this.state.data.uses_coach_scope ? "My Tickets" : "Individual";
             default:
                 return this.state.data.is_front_line ? "My Tickets" : "All Teams";
         }
@@ -881,7 +881,7 @@ export class HelpdeskDashboard extends Component {
             const unit = (this.state.data.branch_units || []).find((u) => u.id === this.state.unitId);
             return unit ? unit.name : "All Branches";
         } else {
-            if (this.state.data.active_role === "back_line") {
+            if (this.state.data.active_role === "back_line" && !this.state.data.uses_coach_scope) {
                 if (this.state.userId === 0) return "My Tickets";
                 if (this.state.userId === -1) return "Unassigned Tickets";
                 const user = (this.state.data.users || []).find((u) => u.id === this.state.userId);
@@ -981,6 +981,10 @@ export class HelpdeskDashboard extends Component {
                 ["user_id", "=", agentId],
                 ["create_uid", "=", agentId],
             ];
+        }
+
+        if (this.state.data.is_scoped_view) {
+            domain = this._getBaseDomain().concat(domain);
         }
 
         this.action.doAction({

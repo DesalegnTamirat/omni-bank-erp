@@ -528,6 +528,45 @@ class SuccessionDevelopmentPlan(models.Model):
         string='Competency Gap Analysis',
         compute='_compute_competency_gap_html'
     )
+    allowed_competency_ids = fields.Many2many(
+        'competency.competency',
+        string='Candidate Assessed Competencies',
+        compute='_compute_allowed_competency_ids',
+        help='Competencies evaluated for the selected candidate in Competency Gap Analysis.',
+    )
+
+    @api.depends(
+        'candidate_id',
+        'candidate_id.employee_id',
+        'candidate_id.critical_position_id',
+        'candidate_id.state',
+        'candidate_id.eval_line_ids',
+        'candidate_id.eval_line_ids.competency_id',
+        'candidate_id.eval_line_ids.score',
+        'candidate_id.eval_line_ids.manager_score',
+        'candidate_id.eval_line_ids.self_score',
+        'candidate_id.eval_line_ids.spmc_score',
+        'candidate_id.competency_gap_ids',
+        'candidate_id.competency_gap_ids.competency_id',
+        'candidate_id.competency_gap_ids.current_score',
+        'candidate_id.competency_gap_ids.achievement_status',
+    )
+    def _compute_allowed_competency_ids(self):
+        Comp = self.env['competency.competency']
+        for rec in self:
+            cand = rec.candidate_id
+            if not cand or not cand.critical_position_id or not rec._check_has_succession_assessment():
+                rec.allowed_competency_ids = Comp
+                continue
+            items, _source_note = rec._get_candidate_gap_items()
+            comp_ids = []
+            seen = set()
+            for item in items:
+                comp = item.get('comp')
+                if comp and comp.id not in seen:
+                    seen.add(comp.id)
+                    comp_ids.append(comp.id)
+            rec.allowed_competency_ids = Comp.browse(comp_ids)
 
     @api.depends(
         'candidate_id',

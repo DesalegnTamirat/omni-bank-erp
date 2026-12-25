@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import json
 import logging
 
 from odoo import models, api, SUPERUSER_ID
@@ -6,6 +7,17 @@ from odoo.exceptions import AccessDenied
 from odoo.http import request
 
 _logger = logging.getLogger(__name__)
+
+_AUDIT_LOCK_EXEMPT_PREFIXES = (
+    '/web/login',
+    '/web/session/logout',
+    '/web/static',
+    '/web/assets',
+    '/web/image',
+    '/web/binary',
+    '/web/health',
+    '/favicon.ico',
+)
 
 _AUDIT_EXEMPT_PREFIXES = (
     '/audit/privacy_policy',
@@ -45,6 +57,49 @@ class IrHttp(models.AbstractModel):
         uid = request.session.uid if (request and hasattr(request, 'session') and request.session) else None
         if uid and uid != SUPERUSER_ID and request and request.httprequest:
             path = request.httprequest.path or ''
+            if (
+                'audit.login.lock' in request.env
+                and not any(path.startswith(p) for p in _AUDIT_LOCK_EXEMPT_PREFIXES)
+                and not path.startswith('/web/assets')
+            ):
+                cfg = request.env['audit.config'].sudo()._get_login_lock_settings_cached()
+                if cfg.get('enabled'):
+                    request.env.cr.execute(
+                        """
+                        SELECT locked_until, is_permanently_locked
+                          FROM audit_login_lock
+                         WHERE user_id = %s
+                           AND (is_permanently_locked = TRUE OR locked_until > NOW() AT TIME ZONE 'UTC')
+                         LIMIT 1
+                        """,
+                        (uid,),
+                    )
+                    if request.env.cr.fetchone():
+                        lock_user = request.env['res.users'].sudo().browse(uid)
+                        locked, lock_msg = lock_user._is_audit_login_locked_now()
+                        if locked:
+                            request.session.logout()
+                            content_type = request.httprequest.content_type or ''
+                            is_ajax = (
+                                getattr(request.httprequest, 'is_json', False)
+                                or 'json' in content_type
+                                or path.startswith(('/web/dataset', '/web/webclient', '/web/action', '/web/session', '/jsonrpc'))
+                            )
+                            if is_ajax:
+                                from werkzeug.wrappers import Response
+                                body = json.dumps({
+                                    'jsonrpc': '2.0',
+                                    'id': None,
+                                    'error': {
+                                        'code': 401,
+                                        'message': 'Account Locked',
+                                        'data': {'message': lock_msg},
+                                    },
+                                })
+                                return Response(body, status=200, content_type='application/json')
+                            from werkzeug.utils import redirect
+                            return redirect('/web/login', code=302)
+
             routing = getattr(endpoint, 'routing', {}) or {}
             is_backend_entry = (
                 path == '/web'

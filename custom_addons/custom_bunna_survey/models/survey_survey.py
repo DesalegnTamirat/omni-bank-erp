@@ -974,6 +974,14 @@ class SurveySurvey(models.Model):
         return self.env.ref('custom_bunna_survey.action_report_bunna_survey_executive').report_action(self)
 
     @api.model
+    def action_bunna_open_surveys_menu(self):
+        action = self.env['ir.actions.actions']._for_xml_id('survey.action_survey_form')
+        if (not self.env.user.has_group(MANAGER_GROUP)
+                and not self.env.user.has_group('custom_bunna_survey.group_bunna_senior_management')):
+            action['domain'] = [('create_uid', '=', self.env.uid)]
+        return action
+
+    @api.model
     def _cron_enforce_data_retention(self):
         """Enforce configurable data retention policies for surveys, feedback, and audit/access logs."""
         Param = self.env['ir.config_parameter'].sudo()

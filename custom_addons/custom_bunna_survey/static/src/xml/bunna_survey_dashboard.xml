@@ -37,7 +37,7 @@
                 <div class="bunna-filter-bar" t-if="state.data.permissions.is_survey_manager or state.data.permissions.is_feedback_manager or state.data.permissions.is_feedback_handler">
                     <div class="d-flex flex-wrap align-items-center gap-3">
                         <span class="bunna-filter-label"><i class="fa fa-filter me-1"/>Filters</span>
-                        <div t-if="state.data.permissions.is_survey_manager and state.activeTab === 'overview'" class="d-flex align-items-center gap-2">
+                        <div t-if="state.data.permissions.is_survey_manager and (state.activeTab === 'overview' or state.activeTab === 'public_responses')" class="d-flex align-items-center gap-2">
                             <select class="form-select form-select-sm" t-on-change="onSurveyFilterChange">
                                 <option value="" t-att-selected="state.selectedSurveyId === ''">All Surveys</option>
                                 <t t-foreach="state.data.surveys_list" t-as="sv" t-key="sv.id">
@@ -48,7 +48,7 @@
                                 </t>
                             </select>
                         </div>
-                        <div t-if="state.activeTab === 'overview'" class="d-flex align-items-center gap-2">
+                        <div t-if="state.activeTab === 'overview' or state.activeTab === 'public_responses'" class="d-flex align-items-center gap-2">
                             <select class="form-select form-select-sm" t-on-change="onPeriodChange">
                                 <option value="all" t-att-selected="state.period === 'all'">All Time</option>
                                 <option value="30d" t-att-selected="state.period === '30d'">Last 30 Days</option>
@@ -60,6 +60,14 @@
                                     t-attf-class="btn #{state.activeTab === 'overview' ? 'bg-bunna-maroon text-white' : 'btn-outline-secondary'}"
                                     t-on-click="() => this.setActiveTab('overview')">
                                 <i class="fa fa-bar-chart me-1"/>Overview
+                            </button>
+                            <button t-if="state.data.permissions.is_survey_manager"
+                                    type="button"
+                                    t-attf-class="btn #{state.activeTab === 'public_responses' ? 'bg-bunna-maroon text-white' : 'btn-outline-secondary'}"
+                                    t-on-click="() => this.setActiveTab('public_responses')">
+                                <i class="fa fa-link me-1"/>Share Link Responses
+                                <span class="badge bg-light text-dark ms-1"
+                                      t-out="(state.data.survey_kpis and state.data.survey_kpis.public_responses) || 0"/>
                             </button>
                             <button type="button"
                                     t-attf-class="btn #{state.activeTab === 'my_participation' ? 'bg-bunna-maroon text-white' : 'btn-outline-secondary'}"
@@ -84,11 +92,17 @@
                         <span>Survey Engagement &amp; Assignments</span>
                     </div>
 
-                    <div t-if="state.data.survey_kpis.public_responses > 0" class="alert alert-info py-2 small mb-3">
-                        <i class="fa fa-info-circle me-1"/>
-                        <t t-out="state.data.survey_kpis.public_responses"/> completed response(s) came in outside
-                        the assignment (for example through the public link). They are not part of the
-                        assigned totals or the completion rate below.
+                    <div t-if="state.data.survey_kpis.public_responses > 0" class="alert alert-info py-2 small mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div>
+                            <i class="fa fa-info-circle me-1"/>
+                            <t t-out="state.data.survey_kpis.public_responses"/> completed response(s) came in outside
+                            the assignment (for example through the public link). They are not part of the
+                            assigned totals or the completion rate below.
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-primary py-0"
+                                t-on-click="() => this.setActiveTab('public_responses')">
+                            View Share Link Tab
+                        </button>
                     </div>
                     <div t-if="state.data.survey_kpis.has_small_group" class="alert alert-warning py-2 small mb-3">
                         <i class="fa fa-shield me-1"/>
@@ -449,6 +463,126 @@
                                         </table>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- Share Link / Public Responses Tab -->
+                <t t-if="state.data.permissions.is_survey_manager and state.activeTab === 'public_responses'">
+                    <div class="bunna-section-title">
+                        <span class="bunna-section-dot"/>
+                        <span>Share Link &amp; Unassigned Responses</span>
+                    </div>
+                    <div class="row g-3 mb-4">
+                        <div class="col-6 col-md-3">
+                            <div class="bunna-kpi-card kpi-forest clickable" t-on-click="() => this.openPublicResponses('done')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Completed (Share Link)</div>
+                                        <div class="kpi-value text-bunna-forest" t-out="(state.data.survey_kpis and state.data.survey_kpis.public_responses) || 0"/>
+                                        <div class="kpi-sub">Completed via share link</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-forest">
+                                        <i class="fa fa-check-circle"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="bunna-kpi-card kpi-bronze clickable" t-on-click="() => this.openPublicResponses('in_progress')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">In Progress (Share Link)</div>
+                                        <div class="kpi-value" t-out="(state.data.survey_kpis and state.data.survey_kpis.public_in_progress) || 0"/>
+                                        <div class="kpi-sub">Started via share link</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-bronze">
+                                        <i class="fa fa-spinner"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="bunna-kpi-card kpi-slate clickable" t-on-click="() => this.openPublicResponses('all')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Total Share Link</div>
+                                        <div class="kpi-value" t-out="(state.data.survey_kpis and state.data.survey_kpis.public_total) || 0"/>
+                                        <div class="kpi-sub">All share-link responses</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-slate">
+                                        <i class="fa fa-link"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="bunna-kpi-card kpi-maroon clickable" t-on-click="() => this.openSurveys('open')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Surveys With Link Responses</div>
+                                        <div class="kpi-value" t-out="(state.data.survey_kpis and state.data.survey_kpis.public_surveys_count) || 0"/>
+                                        <div class="kpi-sub">Active surveys</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-maroon">
+                                        <i class="fa fa-files-o"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bunna-panel">
+                        <div class="bunna-panel-header">
+                            <span><i class="fa fa-link me-2 text-bunna-maroon"/>Share Link Responses by Survey</span>
+                            <button t-if="state.data.public_breakdown and state.data.public_breakdown.length"
+                                    class="btn btn-sm btn-link text-bunna-maroon p-0 text-decoration-none"
+                                    t-on-click="() => this.openPublicResponses('all')">
+                                View All Responses
+                            </button>
+                        </div>
+                        <div class="bunna-panel-body p-0">
+                            <t t-if="!state.data.public_breakdown or !state.data.public_breakdown.length">
+                                <div class="p-4 text-center text-muted">
+                                    No share-link or unassigned responses found for the selected filter.
+                                </div>
+                            </t>
+                            <div t-else="" class="table-responsive">
+                                <table class="table bunna-table mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th>Survey</th>
+                                            <th>Deadline</th>
+                                            <th class="text-center">Completed</th>
+                                            <th class="text-center">In Progress</th>
+                                            <th class="text-center">Total</th>
+                                            <th class="text-end">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.data.public_breakdown" t-as="pb" t-key="pb.id">
+                                            <tr>
+                                                <td>
+                                                    <a href="#" class="fw-semibold text-bunna-slate text-decoration-none"
+                                                       t-on-click.prevent="() => this.openSurveyForm(pb.id)"
+                                                       t-out="pb.title"/>
+                                                    <span t-if="pb.anonymous" class="badge bg-secondary ms-2">Anonymous</span>
+                                                </td>
+                                                <td class="text-muted" t-out="pb.deadline || '—'"/>
+                                                <td class="text-center fw-bold text-bunna-forest" t-out="pb.completed"/>
+                                                <td class="text-center" t-out="pb.in_progress"/>
+                                                <td class="text-center fw-semibold" t-out="pb.total"/>
+                                                <td class="text-end">
+                                                    <button class="btn btn-sm btn-outline-secondary"
+                                                            t-on-click="() => this.openPublicResponses('all', pb.id)">
+                                                        View Responses
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </div>

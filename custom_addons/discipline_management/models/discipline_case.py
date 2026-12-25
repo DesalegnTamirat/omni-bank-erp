@@ -2406,15 +2406,112 @@ class DisciplineCase(models.Model):
 
     @api.model
     def _add_working_days(self, start_date, num_days):
-        """Adds business working days (Monday-Friday) to start_date."""
+        """Adds Bunna Bank business working days (Monday-Saturday) to start_date."""
         if not start_date or num_days <= 0:
             return start_date
         current = start_date
         added = 0
         while added < num_days:
             current += timedelta(days=1)
-            if current.weekday() < 5:  # Monday to Friday
+            if current.weekday() < 6:  # Monday to Saturday (Sunday closed by default)
                 added += 1
+        return current
+
+    @api.model
+    def _to_local_leave_date(self, dt_val):
+        """Convert a date or UTC datetime to local calendar date (company/user TZ, fallback UTC+3)."""
+        if not dt_val:
+            return False
+        if not hasattr(dt_val, 'hour'):
+            return dt_val
+        try:
+            tz_name = self.env.user.tz or (self.env.company.partner_id.tz if self.env.company else False) or 'Africa/Addis_Ababa'
+            return fields.Datetime.context_timestamp(self.with_context(tz=tz_name), dt_val).date()
+        except Exception:
+            return dt_val.date()
+
+    @api.model
+    def _get_employee_approved_leave_dates(self, emp, min_date=None):
+        """Return set of local calendar dates covered by validated hr.leave for emp."""
+        if not emp or 'hr.leave' not in self.env:
+            return set()
+        Leave = self.env['hr.leave'].sudo()
+        leaves = Leave.search([
+            ('employee_id', '=', emp.id),
+            ('state', '=', 'validate'),
+        ])
+        leave_dates = set()
+        for lv in leaves:
+            d_from = getattr(lv, 'leave_start_date', False) or self._to_local_leave_date(lv.date_from)
+            d_to = getattr(lv, 'leave_end_date', False) or self._to_local_leave_date(lv.date_to)
+            if not d_from or not d_to:
+                continue
+            if min_date and d_to < min_date:
+                continue
+            cur = max(d_from, min_date) if min_date else d_from
+            while cur <= d_to:
+                leave_dates.add(cur)
+                cur += timedelta(days=1)
+        return leave_dates
+
+    @api.model
+    def _is_employee_working_day(self, emp, target_date, leave_dates=None):
+        """Return True if target_date is an active working day for emp (not leave, not public holiday, not day off)."""
+        if not target_date:
+            return False
+        if leave_dates and target_date in leave_dates:
+            return False
+
+        emp_sudo = emp.sudo() if emp else False
+
+        # 1. Public Holidays (Gena, Fasika, Meskel, etc.)
+        if emp_sudo and hasattr(emp_sudo, '_get_employee_public_holiday'):
+            try:
+                if emp_sudo._get_employee_public_holiday(target_date=target_date):
+                    return False
+            except Exception:
+                pass
+        elif 'resource.calendar.leaves' in self.env:
+            pub_hols = self.env['resource.calendar.leaves'].sudo().search([
+                ('resource_id', '=', False),
+            ])
+            for h in pub_hols:
+                if getattr(h, 'day_of_week', False):
+                    continue
+                h_from = self._to_local_leave_date(h.date_from)
+                h_to = self._to_local_leave_date(h.date_to)
+                if h_from and h_to and (h_to - h_from).days <= 14 and h_from <= target_date <= h_to:
+                    return False
+
+        # 2. Employee Shift / Roster / Sunday Day Off
+        if emp_sudo and hasattr(emp_sudo, '_resolve_employee_full_schedule'):
+            try:
+                sched = emp_sudo._resolve_employee_full_schedule(target_date=target_date)
+                if sched and sched.get('is_day_off'):
+                    return False
+                return True
+            except Exception:
+                pass
+
+        # Fallback: Monday-Saturday working; Sunday closed
+        return target_date.weekday() < 6
+
+    @api.model
+    def _compute_employee_working_deadline(self, emp, start_date, num_days):
+        """Compute deadline num_days working days after start_date for emp,
+        skipping scheduled days off (Sunday for standard staff, respecting 24/7 rosters),
+        public holidays (Gena, Fasika, etc.), and validated employee leaves."""
+        if not start_date or num_days <= 0:
+            return start_date
+        leave_dates = self._get_employee_approved_leave_dates(emp, start_date) if emp else set()
+        current = start_date
+        counted = 0
+        for _ in range(365):
+            current += timedelta(days=1)
+            if self._is_employee_working_day(emp, current, leave_dates=leave_dates):
+                counted += 1
+                if counted >= num_days:
+                    return current
         return current
 
     @api.model
@@ -2429,48 +2526,33 @@ class DisciplineCase(models.Model):
             ('state', '=', 'validate'),
         ])
         for lv in leaves:
-            d_from = lv.date_from.date() if hasattr(lv.date_from, 'date') else lv.date_from
-            d_to = lv.date_to.date() if hasattr(lv.date_to, 'date') else lv.date_to
+            d_from = getattr(lv, 'leave_start_date', False) or self._to_local_leave_date(lv.date_from)
+            d_to = getattr(lv, 'leave_end_date', False) or self._to_local_leave_date(lv.date_to)
             if d_from and d_to and d_from <= ref_d <= d_to:
                 return lv
         return False
 
     @api.model
     def _extend_deadline_for_leave(self, emp, start_date, base_deadline):
-        """Extend base_deadline by the exact number of validated leave days overlapping [start_date, deadline]."""
+        """Extend base_deadline by working days for any validated leave days falling strictly in (start_date, extended]."""
         if not emp or not start_date or not base_deadline or 'hr.leave' not in self.env:
             return base_deadline
-        Leave = self.env['hr.leave'].sudo()
-        leaves = Leave.search([
-            ('employee_id', '=', emp.id),
-            ('state', '=', 'validate'),
-        ])
-        if not leaves:
-            return base_deadline
-
-        leave_dates = set()
-        for lv in leaves:
-            d_from = lv.date_from.date() if hasattr(lv.date_from, 'date') else lv.date_from
-            d_to = lv.date_to.date() if hasattr(lv.date_to, 'date') else lv.date_to
-            if not d_from or not d_to or d_to < start_date:
-                continue
-            cur = max(d_from, start_date)
-            while cur <= d_to:
-                leave_dates.add(cur)
-                cur += timedelta(days=1)
-
+        leave_dates = self._get_employee_approved_leave_dates(emp, start_date)
         if not leave_dates:
             return base_deadline
 
-        # Iteratively count leave days falling inside [start_date, extended_deadline]
         extended = base_deadline
         counted_days = set()
-        for _ in range(10):
-            new_days = {d for d in leave_dates if start_date <= d <= extended and d not in counted_days}
+        for _ in range(30):
+            new_days = {
+                d for d in leave_dates
+                if start_date < d <= extended and d not in counted_days
+                and self._is_employee_working_day(emp, d, leave_dates=None)
+            }
             if not new_days:
                 break
             counted_days |= new_days
-            extended = extended + timedelta(days=len(new_days))
+            extended = self._compute_employee_working_deadline(emp, extended, len(new_days))
         return extended
 
     def get_appeal_window_days(self):
@@ -2494,18 +2576,16 @@ class DisciplineCase(models.Model):
 
         if not first_appeal:
             base_date = self.final_decision_date or self.delivery_receipt_date or (self.write_date.date() if self.write_date else fields.Date.today())
-            dl = self._add_working_days(base_date, appeal_days) if base_date else False
-            return self._extend_deadline_for_leave(self.employee_id, base_date, dl) if (base_date and dl) else dl
+            return self._compute_employee_working_deadline(self.employee_id, base_date, appeal_days) if base_date else False
         elif first_appeal and not second_appeal:
             if origin_type in ('committee', 'chief'):
                 return False
             f_app = first_appeal[0]
             if f_app.state == 'decided' and f_app.decision_outcome in ('upheld', 'penalty_reduced'):
                 base_date = f_app.review_date or f_app.submission_date or self.final_decision_date
-                dl = self._add_working_days(base_date, appeal_days) if base_date else False
-                return self._extend_deadline_for_leave(self.employee_id, base_date, dl) if (base_date and dl) else dl
+                return self._compute_employee_working_deadline(self.employee_id, base_date, appeal_days) if base_date else False
             return False
-        return self.appeal_deadline or self._add_working_days(self.final_decision_date or fields.Date.today(), appeal_days)
+        return self.appeal_deadline or self._compute_employee_working_deadline(self.employee_id, self.final_decision_date or fields.Date.today(), appeal_days)
 
     @api.depends('delivery_receipt_date', 'final_decision_date', 'state', 'appeal_ids', 'appeal_ids.state', 'appeal_ids.appeal_level', 'appeal_ids.review_date', 'appeal_ids.submission_date', 'appeal_ids.decision_outcome', 'appeal_outcome_type', 'initiator_type', 'case_action_track', 'committee_meeting_ids')
     def _compute_appeal_deadline(self):
@@ -2530,8 +2610,7 @@ class DisciplineCase(models.Model):
             # 1. No appeal filed yet -> deadline based on initial decision
             if not first_appeal:
                 base_date = rec.final_decision_date or rec.delivery_receipt_date
-                dl = rec._add_working_days(base_date, appeal_days) if base_date else False
-                rec.appeal_deadline = rec._extend_deadline_for_leave(rec.employee_id, base_date, dl) if (base_date and dl) else dl
+                rec.appeal_deadline = rec._compute_employee_working_deadline(rec.employee_id, base_date, appeal_days) if base_date else False
 
             # 2. First appeal exists
             elif first_appeal and not second_appeal:
@@ -2543,8 +2622,7 @@ class DisciplineCase(models.Model):
                     f_app = first_appeal[0]
                     if f_app.state == 'decided' and f_app.decision_outcome in ('upheld', 'penalty_reduced'):
                         base_date = f_app.review_date or f_app.submission_date or rec.final_decision_date
-                        dl = rec._add_working_days(base_date, appeal_days) if base_date else False
-                        rec.appeal_deadline = rec._extend_deadline_for_leave(rec.employee_id, base_date, dl) if (base_date and dl) else dl
+                        rec.appeal_deadline = rec._compute_employee_working_deadline(rec.employee_id, base_date, appeal_days) if base_date else False
                     else:
                         rec.appeal_deadline = False
 
@@ -2558,8 +2636,7 @@ class DisciplineCase(models.Model):
                     s_app = second_appeal[0]
                     if s_app.state == 'decided' and s_app.decision_outcome in ('upheld', 'penalty_reduced'):
                         base_date = s_app.review_date or s_app.submission_date or rec.final_decision_date
-                        dl = rec._add_working_days(base_date, appeal_days) if base_date else False
-                        rec.appeal_deadline = rec._extend_deadline_for_leave(rec.employee_id, base_date, dl) if (base_date and dl) else dl
+                        rec.appeal_deadline = rec._compute_employee_working_deadline(rec.employee_id, base_date, appeal_days) if base_date else False
                     else:
                         rec.appeal_deadline = False
 

@@ -4,6 +4,7 @@ from . import dms_document
 from . import dms_rule
 from . import ir_binary
 from . import ir_attachment
+from . import ir_http
 from . import base
 from . import res_groups
 from . import dms_dashboard

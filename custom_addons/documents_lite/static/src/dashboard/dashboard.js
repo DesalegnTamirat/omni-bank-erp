@@ -59,11 +59,9 @@ export class DmsDashboard extends Component {
 
     openDocument(docId) {
         return this.action.doAction({
-            type: "ir.actions.act_window",
-            res_model: "dms.document",
-            res_id: docId,
-            views: [[false, "form"]],
-            target: "current",
+            type: "ir.actions.client",
+            tag: "dms_open_viewer",
+            params: { document_id: docId },
         });
     }
 

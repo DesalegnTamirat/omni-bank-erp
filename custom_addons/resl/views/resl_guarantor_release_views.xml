@@ -12,6 +12,11 @@
                     string="Request Replacement" icon="fa-sign-out" class="btn-secondary"
                     confirm="Ask the requester to replace you as guarantor? You remain the guarantor until the new one has signed."
                     invisible="not can_request_release"/>
+                <field name="can_cancel_release" invisible="1"/>
+                <button name="action_cancel_release" type="object"
+                    string="Cancel Replacement Request" icon="fa-undo" class="btn-secondary"
+                    confirm="Cancel your request and remain the guarantor? A new guarantor who has not finished signing is withdrawn."
+                    invisible="not can_cancel_release"/>
                 <button name="action_accept_release" type="object"
                     string="Accept and Replace" icon="fa-exchange" class="btn-primary"
                     invisible="not can_accept_release"/>
@@ -20,8 +25,11 @@
                 <field name="release_overdue" invisible="1"/>
                 <div class="alert alert-danger" invisible="not release_overdue">
                     <i class="fa fa-clock-o me-2"/>
-                    <b>Guarantor replacement overdue.</b> Days waiting:
-                    <field name="release_days" readonly="1" nolabel="1" class="d-inline"/>
+                    <b>Guarantor replacement deadline reached:</b>
+                    <field name="release_deadline" readonly="1" nolabel="1" class="d-inline"/>.
+                    <span invisible="not is_employee_user">Your OD account is going to be debit frozen. Replace the guarantor now.</span>
+                    <span invisible="is_employee_user">The requester's OD account is going to be debit frozen.</span>
+                    Days waiting: <field name="release_days" readonly="1" nolabel="1" class="d-inline"/>
                 </div>
                 <div class="alert alert-warning" invisible="not release_notice">
                     <i class="fa fa-exchange me-2"/>

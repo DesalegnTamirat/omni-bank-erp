@@ -1,7 +1,3 @@
-
-
-
-
 """
 Redis Session Store (sidecar pattern) for Odoo, with filesystem fallback
 ========================================================================
@@ -20,23 +16,30 @@ Settings: environment variable wins, then odoo.conf, then the DEFAULTS below.
 A missing, empty or invalid value falls back to its default.
 
     setting (odoo.conf)               environment variable          default
-    redis_host                        REDIS_MASTER_HOST             DEFAULTS['host']
+    redis_host                        REDIS_MASTER_HOST             none (Redis disabled)
     redis_port                        REDIS_MASTER_PORT             6379
     redis_password                    REDIS_MASTER_PASSWORD         none (no AUTH)
     redis_db                          REDIS_DB                      1
-    redis_session_prefix              SESSION_PREFIX                bunna_odoo19
+    redis_session_prefix              SESSION_PREFIX                odoo19
     redis_session_expiry              SESSION_EXPIRY                259200
     redis_session_expiry_anonymous    SESSION_EXPIRY_ANONYMOUS      10800
     redis_session_timeout             REDIS_SESSION_TIMEOUT         1.0 (seconds)
     redis_breaker_seconds             REDIS_BREAKER_SECONDS         30
     redis_local_host/port/password    REDIS_LOCAL_HOST/PORT/PASSWORD  same as master
+    idle_logout_timeout               IDLE_LOGOUT_TIMEOUT           0 (disabled; enforces server-side idle expiry when > 0)
+    redis_idle_refresh_interval       IDLE_REFRESH_INTERVAL         auto (<= 30s)
+
+IMPORTANT: there is no default Redis host. If redis_host / REDIS_MASTER_HOST is
+not set, Redis is disabled and Odoo uses filesystem sessions only. Set a
+different SESSION_PREFIX (and ideally REDIS_DB) per environment, e.g.
+bunna_odoo19_uat and bunna_odoo19_prod.
 
 License: LGPL-3
 """
 
 import logging
 import os
-import json
+import pickle
 import time
 
 from odoo.tools import config as odoo_config
@@ -45,27 +48,69 @@ _logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Defaults used when a value is missing from the environment AND odoo.conf.
-# Edit them here. Do not put the Redis password in source code.
+# No host default on purpose: UAT must never fall back to the production Redis.
+# Do not put the Redis password in source code.
 # ---------------------------------------------------------------------------
 DEFAULTS = {
-    'host': '10.1.13.138',
+    'host': None,                 # fail closed: no host configured -> no Redis
     'port': 6379,
     'password': None,
     'db': 1,
-    'session_prefix': 'bunna_odoo19',
+    'session_prefix': 'odoo19',   # override per environment
     'expiry': 259200,             # 3 days, logged-in sessions
     'expiry_anonymous': 10800,    # 3 hours, anonymous sessions
     'timeout': 1.0,               # seconds per Redis call
     'breaker_seconds': 30.0,      # skip Redis this long after a failure
+    'idle_logout_timeout': 0,     # seconds of inactivity before session termination (0 = disabled)
 }
+
+# def _conf_get(conf_name):
+#     misc = getattr(odoo_config, 'misc', None) or {}
+#     val = misc.get('redis_session', {}).get(conf_name)
+#     if val is None:
+#         val = odoo_config.get(conf_name)   # old location still works
+#     return val
+
+import configparser
+
+def _read_rcfile_section(section='redis_session'):
+    path = getattr(odoo_config, 'rcfile', None) or os.environ.get('ODOO_RC')
+    if not path or not os.path.exists(path):
+        return {}
+    parser = configparser.RawConfigParser()
+    try:
+        parser.read(path)
+    except Exception as exc:
+        _logger.warning("Cannot parse %s: %s", path, exc)
+        return {}
+    return dict(parser.items(section)) if parser.has_section(section) else {}
+
+_RC_SECTION = _read_rcfile_section()
+
+def _conf_get(conf_name):
+    val = _RC_SECTION.get(conf_name)
+    if val is None:
+        misc = getattr(odoo_config, 'misc', None) or {}
+        val = misc.get('redis_session', {}).get(conf_name)
+    if val is None:
+        val = odoo_config.get(conf_name)  # [options] still works
+    if isinstance(val, str):
+        val = val.split(' #')[0].strip()  # strip inline comments
+    return val
+
+
 
 
 def _cfg(env_name, conf_name, default=None, cast=str):
-    """env var -> odoo.conf -> default. Empty/invalid values use the default."""
+    """env var -> odoo.conf -> default. Empty/invalid values use the default.
+
+    A value of 0 is valid (for example redis_db = 0).
+    """
     value = os.environ.get(env_name)
-    if value in (None, ''):
-        value = odoo_config.get(conf_name)
-    if value in (None, '', False):
+    if value is None or value == '':
+        #value = odoo_config.get(conf_name)
+        value = _conf_get(conf_name)
+    if value is None or value == '' or value is False:
         return default
     try:
         return cast(value)
@@ -93,15 +138,72 @@ SESSION_EXPIRY_ANONYMOUS = _cfg(
 TIMEOUT = _cfg('REDIS_SESSION_TIMEOUT', 'redis_session_timeout', DEFAULTS['timeout'], float)
 BREAKER_SECONDS = _cfg('REDIS_BREAKER_SECONDS', 'redis_breaker_seconds',
                        DEFAULTS['breaker_seconds'], float)
+IDLE_LOGOUT_TIMEOUT = max(
+    0,
+    _cfg('IDLE_LOGOUT_TIMEOUT', 'idle_logout_timeout', DEFAULTS['idle_logout_timeout'], int),
+)
+IDLE_REFRESH_INTERVAL_OVERRIDE = max(
+    0,
+    _cfg('IDLE_REFRESH_INTERVAL', 'redis_idle_refresh_interval', 0, int),
+)
+# if TIMEOUT <= 0:
+#     TIMEOUT = DEFAULTS['timeout']
+# if BREAKER_SECONDS < 0:
+#     BREAKER_SECONDS = DEFAULTS['breaker_seconds']
+#
+# SIDECAR_MODE = bool(MASTER_HOST) and (
+#     (MASTER_HOST, MASTER_PORT) != (LOCAL_HOST, LOCAL_PORT))
+
 if TIMEOUT <= 0:
     TIMEOUT = DEFAULTS['timeout']
 if BREAKER_SECONDS < 0:
     BREAKER_SECONDS = DEFAULTS['breaker_seconds']
 
+_logger.info(
+    "Redis session config: host=%s port=%s db=%s prefix=%s "
+    "password_set=%s expiry=%ss idle_logout_timeout=%ss rcfile=%s",
+    MASTER_HOST, MASTER_PORT, REDIS_DB, SESSION_PREFIX,
+    bool(MASTER_PASSWORD), SESSION_EXPIRY, IDLE_LOGOUT_TIMEOUT,
+    getattr(odoo_config, 'rcfile', None))
+
+_PASSIVE_SESSION_PATHS = (
+    '/websocket',
+    '/longpolling',
+    '/bus/',
+    '/web/static/',
+    '/web/assets/',
+    '/web/image',
+    '/web/binary',
+    '/web/health',
+    '/web/session/check',
+    '/favicon.ico',
+)
+
+
+def _get_idle_logout_timeout():
+    return max(0, int(IDLE_LOGOUT_TIMEOUT or 0))
+
+
+def _get_idle_refresh_interval(idle_timeout):
+    if IDLE_REFRESH_INTERVAL_OVERRIDE > 0:
+        return min(IDLE_REFRESH_INTERVAL_OVERRIDE, max(1, idle_timeout // 2))
+    return max(1, min(30, idle_timeout // 4))
+
+
+def _is_passive_request():
+    """Return True for static/polling routes that must not reset the user's idle timer."""
+    try:
+        from odoo.http import request
+        if request and getattr(request, 'httprequest', None):
+            path = request.httprequest.path or ''
+            return any(path.startswith(prefix) for prefix in _PASSIVE_SESSION_PATHS)
+    except Exception:
+        pass
+    return False
+
 SIDECAR_MODE = bool(MASTER_HOST) and (
     (MASTER_HOST, MASTER_PORT) != (LOCAL_HOST, LOCAL_PORT))
-
-_SKIP = object()  # "Redis not usable right now"
+_SKIP = object()
 
 
 class _RedisLink:
@@ -208,15 +310,16 @@ def _call(link, fn):
 
 def _patch_session_store():
     try:
-        import time as _time
-        from odoo.http import (
-            root, Session, STORED_SESSION_BYTES, SESSION_DELETION_TIMER)
-        from odoo.service import security
+        from odoo.http import root
 
         original = root.session_store  # Odoo's normal filesystem store
         Base = type(original)
 
         class RedisSidecarSessionStore(Base):
+            # NOTE: rotate() is intentionally NOT overridden. Odoo's base
+            # implementation calls self.get / self.save / self.delete, so the
+            # Redis logic below applies to it automatically and stays correct
+            # across Odoo 19.x updates.
 
             def __init__(self, fs_store):
                 self.__dict__.update(fs_store.__dict__)
@@ -224,13 +327,14 @@ def _patch_session_store():
                 if MASTER_HOST:
                     _logger.info(
                         "RedisSidecarSessionStore ready (%s mode, timeout=%ss, "
-                        "filesystem fallback ON, prefix=%s)\n"
+                        "filesystem fallback ON, prefix=%s, db=%s)\n"
                         "  WRITES -> %s:%s\n  READS  -> %s:%s",
                         "SIDECAR" if SIDECAR_MODE else "SINGLE", TIMEOUT,
-                        SESSION_PREFIX, MASTER_HOST, MASTER_PORT,
+                        SESSION_PREFIX, REDIS_DB, MASTER_HOST, MASTER_PORT,
                         LOCAL_HOST, LOCAL_PORT)
                 else:
-                    _logger.warning("No redis_host configured: using filesystem sessions only")
+                    _logger.warning(
+                        "No redis_host configured: using filesystem sessions only")
 
             @staticmethod
             def _key(sid):
@@ -238,12 +342,27 @@ def _patch_session_store():
 
             @staticmethod
             def _expiry(session):
-                return SESSION_EXPIRY if session.get('uid') else SESSION_EXPIRY_ANONYMOUS
+                if not session.get('uid'):
+                    return SESSION_EXPIRY_ANONYMOUS
+                idle_timeout = _get_idle_logout_timeout()
+                if idle_timeout > 0:
+                    now = time.time()
+                    last_act = session.get('_idle_last_activity') or session.get('create_time') or now
+                    remaining_idle = max(1, int(idle_timeout - max(0.0, now - last_act)))
+                    return min(SESSION_EXPIRY, remaining_idle)
+                return SESSION_EXPIRY
 
             def save(self, session):
+                if session.get('uid'):
+                    now = time.time()
+                    create_time = session.get('create_time') or 0
+                    last_act = session.get('_idle_last_activity') or 0
+                    # Refresh on active requests, initial save, or right after session rotation
+                    if not last_act or last_act < create_time or not _is_passive_request():
+                        session['_idle_last_activity'] = now
                 self._fs.save(session)  # always keep a local copy
                 try:
-                    data = json.dumps(dict(session)).encode('utf-8')
+                    data = pickle.dumps(dict(session))
                 except Exception as exc:
                     _logger.error("Cannot serialize session for Redis: %s", exc)
                     return
@@ -254,49 +373,53 @@ def _patch_session_store():
                 self._fs.delete(session)
                 _call(_master, lambda r: r.delete(self._key(session.sid)))
 
-            def get(self, sid):
+            def _load_raw_session(self, sid):
                 key = self._key(sid)
                 data = _call(_local, lambda r: r.get(key))
                 if (data is _SKIP or not data) and SIDECAR_MODE:  # local down or miss -> master
                     data = _call(_master, lambda r: r.get(key))
                 if data and data is not _SKIP:
                     try:
-                        if isinstance(data, (bytes, bytearray)):
-                            data_str = data.decode('utf-8')
-                        else:
-                            data_str = str(data)
-                        return self.session_class(json.loads(data_str), sid=sid)
+                        return self.session_class(pickle.loads(data), sid=sid)
                     except Exception as exc:
                         _logger.error("Failed to deserialize session: %s", exc)
                 # Redis miss, error, or down -> Odoo's filesystem store
                 return self._fs.get(sid)
 
-            def rotate(self, session, env, soft=False):
-                if soft:
-                    static = session.sid[:STORED_SESSION_BYTES]
-                    recent_session = self.get(session.sid)
-                    if 'next_sid' in recent_session:
-                        session.sid = recent_session['next_sid']
-                        return session
-                    next_sid = static + self.generate_key()[STORED_SESSION_BYTES:]
-                    session['next_sid'] = next_sid
-                    session['deletion_time'] = _time.time() + SESSION_DELETION_TIMER
-                    self.save(session)
-                    session['gc_previous_sessions'] = True
-                    session.sid = next_sid
-                    session.pop('deletion_time', None)
-                    session.pop('next_sid', None)
-                else:
-                    self.delete(session)
-                    session.sid = self.generate_key()
+            def get(self, sid):
+                # Never build a Redis key from an invalid sid
+                if not self.is_valid_key(sid):
+                    return self.new()
 
-                if session.get('uid'):
-                    assert env, "saving this session requires an environment"
-                    session.session_token = security.compute_session_token(session, env)
+                session = self._load_raw_session(sid)
+                idle_timeout = _get_idle_logout_timeout()
+                if idle_timeout > 0 and session and session.get('uid'):
+                    now = time.time()
+                    last_act = session.get('_idle_last_activity') or session.get('create_time')
+                    if last_act and (now - last_act) >= idle_timeout:
+                        _logger.info(
+                            "Terminating idle session sid=%s (uid=%s, idle=%.1fs >= limit=%ss)",
+                            sid[:12], session.get('uid'), now - last_act, idle_timeout,
+                        )
+                        try:
+                            from odoo.http import request
+                            if request:
+                                request._idle_session_terminated = True
+                        except Exception:
+                            pass
+                        session.sid = sid
+                        self.delete(session)
+                        return self.new()
 
-                session.should_rotate = False
-                session['create_time'] = _time.time()
-                self.save(session)
+                    # Sliding idle refresh (debounced) for active non-polling requests
+                    if not session.get('deletion_time') and not _is_passive_request():
+                        refresh_interval = _get_idle_refresh_interval(idle_timeout)
+                        if not last_act or (now - last_act) >= refresh_interval:
+                            session.sid = sid
+                            session['_idle_last_activity'] = now
+                            self.save(session)
+                            session.is_dirty = False
+
                 return session
 
             def vacuum(self, *args, **kwargs):
@@ -304,7 +427,9 @@ def _patch_session_store():
                 return self._fs.vacuum(*args, **kwargs)
 
             def list(self):
-                keys = _call(_master, lambda r: r.keys(f"{SESSION_PREFIX}:*"))
+                # SCAN instead of KEYS: KEYS is O(N) and blocks Redis for everyone
+                keys = _call(_master, lambda r: list(
+                    r.scan_iter(match=f"{SESSION_PREFIX}:*", count=500)))
                 if keys is _SKIP:
                     return []
                 n = len(SESSION_PREFIX) + 1
@@ -332,7 +457,9 @@ def _patch_session_store():
 
 # def post_init_hook(env):
 #     _logger.info("Redis Session Store (Sidecar Pattern) installed")
-
+#
+#
+# _patch_session_store()
 
 def _apply_attachment_db_storage(env):
     """Idempotent: store attachments in the DB and rebuild web assets."""
@@ -348,7 +475,13 @@ def post_init_hook(env):
     _logger.info("Redis Session Store (Sidecar Pattern) installed")
     _apply_attachment_db_storage(env)
 
-
 _patch_session_store()
 
-  
+
+
+
+
+
+
+
+

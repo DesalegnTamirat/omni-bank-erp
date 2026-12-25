@@ -22,7 +22,7 @@
 
             <!-- 2. Add Digital Signature to Extended Sub-menus under the 3 dots (☰ ▾) -->
             <xpath expr="//page[@name='more_nested_lists']//div[hasclass('dropdown_vertical_menu')]" position="inside">
-                <div class="vertical_menu_item" onclick="switchNestedPane(this, 'pane_digital_signature')">
+                <div class="vertical_menu_item js-switch-nested-pane" data-pane-target="pane_digital_signature">
                     <i class="fa fa-pencil-square-o" title="Digital Signature" style="width: 20px;"/>
                     Digital Signature
                 </div>

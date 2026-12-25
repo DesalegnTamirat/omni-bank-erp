@@ -48,30 +48,22 @@ class HrEmployee(models.Model):
         if emp:
             visible_ids.add(emp.id)
 
-            # Direct and recursive indirect subordinates/coachees of own employee
-            direct_and_indirect = self.env['hr.employee'].sudo().search([
-                '|',
-                ('coach_id', '=', emp.id),
-                ('parent_id', '=', emp.id)
-            ])
-            visible_ids.update(direct_and_indirect.ids)
-
-            # Recursive subordinates traversing hierarchy downward
-            current_level = direct_and_indirect
-            visited = set(direct_and_indirect.ids)
-            visited.add(emp.id)
-            while current_level:
-                sub_level = self.env['hr.employee'].sudo().search([
-                    '|',
-                    ('coach_id', 'in', current_level.ids),
-                    ('parent_id', 'in', current_level.ids)
-                ])
-                new_subs = sub_level.filtered(lambda e: e.id not in visited)
-                if not new_subs:
-                    break
-                visible_ids.update(new_subs.ids)
-                visited.update(new_subs.ids)
-                current_level = new_subs
+            # Traverse downward subordinate/coachee hierarchy in a single recursive SQL query
+            # instead of repeated ORM search round-trips per hierarchy level.
+            self.env.cr.execute(
+                """
+                WITH RECURSIVE emp_tree AS (
+                    SELECT id FROM hr_employee WHERE id = %s
+                    UNION
+                    SELECT e.id FROM hr_employee e
+                    JOIN emp_tree t ON (e.coach_id = t.id OR e.parent_id = t.id)
+                    WHERE e.active IS TRUE
+                )
+                SELECT id FROM emp_tree
+                """,
+                (emp.id,),
+            )
+            visible_ids.update(row[0] for row in self.env.cr.fetchall())
 
             # Active delegations where this employee is acting as delegate
             today = fields.Date.today()

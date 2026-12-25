@@ -150,12 +150,13 @@
                   action="action_new_emp_probation_criteria"
                   sequence="4"/>
 
-        <!-- 5. Probation Assessment in Recruitment Configuration -->
+        <!-- 5. Probation Assessment in Recruitment Configuration (archived - superseded by Probation Management) -->
         <menuitem id="menu_recruitment_probation_assessment"
                   name="Probation Assessment"
                   parent="hr_recruitment.menu_hr_recruitment_configuration"
                   action="action_new_probation_assessment_form"
-                  sequence="5"/>
+                  sequence="5"
+                  active="False"/>
 
         <!-- ══════════════════════════════════════════════════════════
              EMPLOYEES → Payroll / Actions sub-menus
@@ -182,7 +183,7 @@
         <menuitem id="menu_hr_award_list" name="Awards Given Details" parent="hr.menu_hr_employee_payroll"
                   action="employee_hr_award_tree" sequence="17"/>
         <menuitem id="menu_hr_employee_document_all" name="Documents" parent="hr.menu_hr_employee_payroll"
-                  action="action_hr_employee_document_all" sequence="18"/>
+                  action="action_hr_employee_document_all" sequence="18" active="False"/>
         <menuitem id="menu_hr_employee_custom_demotion" name="Employee Demotion" parent="hr.menu_hr_employee_payroll"
                   action="employee_demotion_action" sequence="19"/>
         <menuitem id="menu_job_form_list" name="Job History" parent="hr.menu_hr_employee_payroll"

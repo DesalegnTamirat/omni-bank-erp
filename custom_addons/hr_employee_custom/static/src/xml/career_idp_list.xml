@@ -201,4 +201,16 @@
             </div>
         </xpath>
     </t>
+
+    <t t-name="hr_employee_custom.IdpCertificatePreviewField">
+        <a t-if="awardId"
+           class="btn btn-link p-0 text-nowrap"
+           t-att-href="previewUrl"
+           t-att-title="filename"
+           target="_blank"
+           rel="noopener noreferrer"
+           t-on-click.stop="() => {}">
+            <i class="fa fa-eye me-1"/>View
+        </a>
+    </t>
 </templates>

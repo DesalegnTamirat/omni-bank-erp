@@ -54,6 +54,9 @@
                 <separator />
                 <filter string="Open" name="open" domain="[('closed', '=', False)]" />
                 <filter string="Resolved / Closed" name="done" domain="[('resolution_type', 'in', ('first', 'second'))]" />
+                <filter string="Individual" name="filter_individual" domain="[('is_coached_ticket', '=', True)]" />
+                <filter string="My Team" name="filter_my_team" domain="[('is_my_team_ticket', '=', True)]" />
+                <separator />
                 <group name="group_by">
                     <filter string="Service Provider" name="gb_service_provider" context="{'group_by': 'operating_unit_id'}" />
                     <filter string="Sub-service Provider" name="gb_sub_service_provider" context="{'group_by': 'sub_service_provider_coach_id'}" />
@@ -354,4 +357,7 @@
         <field name="state">code</field>
         <field name="code">action = model.action_duplicate_report()</field>
     </record>
+    <menuitem id="helpdesk_knowledge_duplicate_menu" name="Duplicate Articles"
+              parent="bunna_helpdesk.helpdesk_ticket_reporting_menu"
+              action="helpdesk_knowledge_duplicate_action" sequence="40" />
 </odoo>

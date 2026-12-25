@@ -109,30 +109,7 @@ class ManpowerPlan(models.Model):
         ) % (ref, arg1, arg2, arg3, arg4)
         channel.message_post(body=message, message_type='comment', subtype_xmlid='mail.mt_comment')
         return
-        print("*************")
-        channel = self.env['discuss.channel']._get_or_create_chat(partners_to=[rec_id])
-        channel_id = channel
-        message = (
-            "Dear %s,\n\n"
-            "A Work Unit Manpower Plan is created with following details:\n\n"
-            "• Work Unit: %s\n"
-            "• Plan Version: %s\n"
-            "• Fiscal Year: %s\n\n"
-            "Please approve."
-        ) % (ref, arg1, arg2, arg3)
 
-
-
-
-
-
-
-        channel_id.message_post(
-            body=message,
-            message_type='comment',
-            subtype_xmlid='mail.mt_comment',
-        )
-		
     def populate_ou_values(self):
         print("Updating Manpower  Plan")
         self.env.cr.execute('SELECT update_ou_manpower_planning_cost()')

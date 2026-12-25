@@ -19,6 +19,10 @@ def post_init_hook(env):
         env['audit.module.access.policy'].sudo()._sync_modules_internal()
     except Exception as e:
         _logger.warning('audit_trail: Could not sync initial module access policies: %s', e)
+    try:
+        env['audit.config'].sudo().get_config()
+    except Exception as e:
+        _logger.warning('audit_trail: Could not initialize audit_config defaults: %s', e)
 
 
 def uninstall_hook(env):

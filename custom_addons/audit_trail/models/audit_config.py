@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import base64
 
-from odoo import models, fields, api, _
+from odoo import models, fields, api, tools, _
 from odoo.exceptions import ValidationError
 from odoo.tools import file_open
 from .audit_delete_policy import DELETE_POLICY_SELECTION, invalidate_delete_policy_cache
@@ -179,6 +179,71 @@ class AuditConfig(models.Model):
         string="Module Deletion Policies",
     )
 
+    # ── Wrong Password Login Lockout Configuration ────────────────────────
+    login_lock_enabled = fields.Boolean(
+        string="Enable Wrong Password Lock",
+        default=True,
+        help="Lock user accounts and block database access after repeated wrong password attempts according to the configured tiers.",
+    )
+    login_lock_reset_minutes = fields.Integer(
+        string="Reset Failure Counter After (Minutes)",
+        default=60,
+        help="Automatically reset the user's failed attempt counter if no new wrong password occurs within this window (0 = reset only on successful login or admin unlock).",
+    )
+    login_lock_show_remaining_attempts = fields.Boolean(
+        string="Show Remaining Attempts on Login",
+        default=True,
+        help="When a wrong password is entered (before lockout), warn the user how many attempts remain before the account is locked.",
+    )
+    login_lock_terminate_sessions = fields.Boolean(
+        string="Terminate Active Sessions When Locked",
+        default=True,
+        help="Deactivate any existing active sessions for the user as soon as their account is locked.",
+    )
+    login_lock_rule_ids = fields.One2many(
+        'audit.login.lock.rule',
+        'config_id',
+        string="Lockout Threshold Rules",
+    )
+    locked_user_count = fields.Integer(
+        string="Currently Locked Users",
+        compute="_compute_locked_user_count",
+    )
+
+    def _compute_locked_user_count(self):
+        Lock = self.env['audit.login.lock'].sudo()
+        count = Lock.search_count([('is_locked', '=', True)])
+        for rec in self:
+            rec.locked_user_count = count
+
+    @api.model
+    @tools.ormcache()
+    def _get_login_lock_settings_cached(self):
+        config = self.sudo().search([], limit=1)
+        if not config:
+            return {'enabled': False, 'reset_minutes': 60, 'show_remaining': True, 'terminate_sessions': True, 'rules': ()}
+        rules = config.login_lock_rule_ids.sudo().filtered('active').sorted(
+            key=lambda r: (r.failed_attempts, r.id)
+        )
+        return {
+            'enabled': bool(config.login_lock_enabled),
+            'reset_minutes': max(int(config.login_lock_reset_minutes or 0), 0),
+            'show_remaining': bool(config.login_lock_show_remaining_attempts),
+            'terminate_sessions': bool(config.login_lock_terminate_sessions),
+            'rules': tuple(
+                (
+                    int(r.failed_attempts),
+                    r.lock_type or 'temporary',
+                    max(int(r.lock_duration_minutes or 1), 1),
+                )
+                for r in rules
+            ),
+        }
+
+    @api.model
+    def _invalidate_login_lock_cache(self):
+        self.env.registry.clear_cache()
+
     @api.model
     def _default_bunna_logo_base64(self):
         """Return default Base64 logo from Website header Bunna Bank logo, falling back to res.company.logo."""
@@ -311,7 +376,12 @@ class AuditConfig(models.Model):
                 'audit_profile_field_ids': [(6, 0, default_fields.ids)],
                 'deletion_policy_enabled': self._icp_bool(icp, 'audit_trail.deletion_policy_enabled', True),
                 'default_delete_policy': icp.get_param('audit_trail.default_delete_policy', 'soft') or 'soft',
+                'login_lock_enabled': self._icp_bool(icp, 'audit.login_lock_enabled', True),
+                'login_lock_reset_minutes': max(int(icp.get_param('audit.login_lock_reset_minutes', '60') or 60), 0),
+                'login_lock_show_remaining_attempts': self._icp_bool(icp, 'audit.login_lock_show_remaining_attempts', True),
+                'login_lock_terminate_sessions': self._icp_bool(icp, 'audit.login_lock_terminate_sessions', True),
             })
+            config._ensure_default_login_lock_rules()
         else:
             # Ensure profile fields & intro are populated after upgrade on existing singleton
             updates = {}
@@ -331,7 +401,42 @@ class AuditConfig(models.Model):
                 updates['audit_retention_days'] = 365
             if updates:
                 config.sudo().write(updates)
+            config._ensure_default_login_lock_rules()
         return config
+
+    def _ensure_default_login_lock_rules(self):
+        self.ensure_one()
+        icp = self.env['ir.config_parameter'].sudo()
+        if self._icp_bool(icp, 'audit.login_lock_rules_initialized', False):
+            return
+        if not self.login_lock_rule_ids:
+            self.env['audit.login.lock.rule'].sudo().create([
+                {
+                    'config_id': self.id,
+                    'failed_attempts': 3,
+                    'lock_type': 'temporary',
+                    'lock_duration_minutes': 5,
+                    'active': True,
+                    'notes': 'First threshold: 3 wrong attempts locks account for 5 minutes',
+                },
+                {
+                    'config_id': self.id,
+                    'failed_attempts': 5,
+                    'lock_type': 'temporary',
+                    'lock_duration_minutes': 15,
+                    'active': True,
+                    'notes': 'Second threshold: 5 wrong attempts locks account for 15 minutes',
+                },
+                {
+                    'config_id': self.id,
+                    'failed_attempts': 8,
+                    'lock_type': 'temporary',
+                    'lock_duration_minutes': 60,
+                    'active': True,
+                    'notes': 'Third threshold: 8 wrong attempts locks account for 60 minutes',
+                },
+            ])
+        icp.set_param('audit.login_lock_rules_initialized', 'True')
 
     def _sync_icp_params(self):
         icp = self.env['ir.config_parameter'].sudo()
@@ -356,6 +461,10 @@ class AuditConfig(models.Model):
             icp.set_param('audit.discrepancy_recipient_ids', ','.join(str(eid) for eid in rec.audit_discrepancy_recipient_ids.ids))
             icp.set_param('audit_trail.deletion_policy_enabled', str(bool(rec.deletion_policy_enabled)))
             icp.set_param('audit_trail.default_delete_policy', rec.default_delete_policy or 'soft')
+            icp.set_param('audit.login_lock_enabled', str(bool(rec.login_lock_enabled)))
+            icp.set_param('audit.login_lock_reset_minutes', str(max(int(rec.login_lock_reset_minutes or 0), 0)))
+            icp.set_param('audit.login_lock_show_remaining_attempts', str(bool(rec.login_lock_show_remaining_attempts)))
+            icp.set_param('audit.login_lock_terminate_sessions', str(bool(rec.login_lock_terminate_sessions)))
 
     @api.model
     def _ensure_default_delete_policy_config(self):
@@ -377,9 +486,12 @@ class AuditConfig(models.Model):
     def write(self, vals):
         if 'audit_retention_days' in vals and (vals['audit_retention_days'] is None or vals['audit_retention_days'] < 1):
             raise ValidationError(_('Log Retention Period (Days) must be at least 1.'))
+        if 'login_lock_reset_minutes' in vals and (vals['login_lock_reset_minutes'] is None or vals['login_lock_reset_minutes'] < 0):
+            raise ValidationError(_('Reset Failure Counter After (Minutes) cannot be negative.'))
         res = super().write(vals)
         invalidate_delete_policy_cache(self.env)
         self._sync_icp_params()
+        self._invalidate_login_lock_cache()
         if vals.get('audit_trail_enabled'):
             self.env['audit.rule'].sudo()._sync_models_internal()
         return res
@@ -389,6 +501,7 @@ class AuditConfig(models.Model):
         records = super().create(vals_list)
         invalidate_delete_policy_cache(self.env)
         records._sync_icp_params()
+        self._invalidate_login_lock_cache()
         for rec in records:
             if rec.audit_trail_enabled:
                 self.env['audit.rule'].sudo()._sync_models_internal()
@@ -403,6 +516,9 @@ class AuditConfig(models.Model):
 
     def action_open_module_policies(self):
         return self.env['audit.delete.policy'].action_open_module_policies()
+
+    def action_open_locked_users(self):
+        return self.env['ir.actions.actions']._for_xml_id('audit_trail.action_audit_locked_users')
 
     def action_archive_expired_logs_now(self):
         self.ensure_one()

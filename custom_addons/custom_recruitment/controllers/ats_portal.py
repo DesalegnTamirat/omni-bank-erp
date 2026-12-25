@@ -99,7 +99,7 @@ class ATSPortalController(http.Controller):
         names = (candidate.name or '').split(' ')
         first_name = names[0] if len(names) > 0 else ''
         middle_name = names[1] if len(names) > 1 else ''
-        has_personal = bool(candidate.name and first_name and middle_name and candidate.phone and candidate.gender)
+        has_personal = bool(candidate.name and first_name and middle_name and (candidate.phone or candidate.is_internal_employee()) and candidate.gender)
         return bool(candidate.cv_file and candidate.education_ids and has_personal)
 
     def _get_candidate_profile(self):
@@ -121,18 +121,29 @@ class ATSPortalController(http.Controller):
                 except Exception:
                     pass
 
+        if profile and not (profile.phone or '').strip() and profile.is_internal_employee():
+            resolved = profile.sudo().resolve_user_phone(user=user, partner=user.partner_id, email=user.email or user.login)
+            if resolved:
+                try:
+                    profile.sudo().write({'phone': resolved})
+                except Exception:
+                    pass
+
         if not profile:
-            user_phone = (user.phone or user.partner_id.phone or '').strip()
-            cleaned_phone = re.sub(r'[\s\-\(\)]', '', user_phone)
-            if not re.match(r'^(\+251|00251|251|0)(9|7)\d{8}$', cleaned_phone):
-                user_phone = '0900000000'
+            profile_model = request.env['candidate.profile'].sudo()
+            emp = profile_model._find_employee_for_user(user=user, partner=user.partner_id, email=user.email or user.login)
+            user_phone = profile_model.resolve_user_phone(user=user, partner=user.partner_id, email=user.email or user.login)
+            if not emp:
+                cleaned_phone = re.sub(r'[\s\-\(\)]', '', user_phone)
+                if not re.match(r'^(\+251|00251|251|0)(9|7)\d{8}$', cleaned_phone):
+                    user_phone = '0900000000'
             try:
-                profile = request.env['candidate.profile'].sudo().create({
+                profile = profile_model.create({
                     'partner_id': user.partner_id.id,
                     'user_id': user.id,
                     'name': user.name or user.partner_id.name or 'New Candidate',
                     'email': user.email or user.login or f'candidate_{user.id}@example.com',
-                    'phone': user_phone,
+                    'phone': user_phone or '',
                 })
             except Exception as e:
                 _logger.exception("Failed to auto-create candidate profile for user %s: %s", user.id, e)
@@ -1103,7 +1114,7 @@ class ATSPortalController(http.Controller):
                 names = (candidate.name or '').split(' ')
                 first_name = names[0] if len(names) > 0 else ''
                 middle_name = names[1] if len(names) > 1 else ''
-                if not candidate.name or not first_name or not middle_name or not candidate.phone or not candidate.gender:
+                if not candidate.name or not first_name or not middle_name or (not candidate.phone and not candidate.is_internal_employee()) or not candidate.gender:
                     err = "Please complete your Personal Information (First Name, Father's Name, Gender, and Phone Number) before proceeding."
                     return request.redirect('/my/candidate/profile?step=2&error=' + urllib.parse.quote(err))
 
@@ -1124,18 +1135,31 @@ class ATSPortalController(http.Controller):
                 phone_cleaned = re.sub(r'[\s\-\(\)]', '', phone)
                 gender = kwargs.get('gender')
 
+                is_emp = candidate.is_internal_employee()
+                if not phone_cleaned and is_emp:
+                    resolved = request.env['candidate.profile'].sudo().resolve_user_phone(
+                        user=request.env.user,
+                        partner=request.env.user.partner_id,
+                        email=request.env.user.email or request.env.user.login,
+                    )
+                    if resolved:
+                        phone = resolved
+                        phone_cleaned = re.sub(r'[\s\-\(\)]', '', phone)
+
                 missing = []
                 if not first_name: missing.append("First Name")
                 if not middle_name: missing.append("Father's Name (Middle Name)")
-                if not phone: missing.append("Phone Number")
+                if not phone and not is_emp: missing.append("Phone Number")
                 if not gender: missing.append("Gender")
                 if missing:
                     err = "Please fill in all required fields: " + ", ".join(missing)
                     return request.redirect('/my/candidate/profile?step=2&error=' + urllib.parse.quote(err))
 
-                if not re.match(r'^(\+251|00251|251|0)(9|7)\d{8}$', phone_cleaned):
-                    err = "Invalid phone number format! Please enter a valid Ethiopian mobile number (e.g. 0911223344, 0711223344, or +251911223344)."
-                    return request.redirect('/my/candidate/profile?step=2&error=' + urllib.parse.quote(err))
+                if phone_cleaned:
+                    phone_pattern = r'^(\+251|00251|251|0)(9|7|1|2|3|4|5)\d{7,8}$' if is_emp else r'^(\+251|00251|251|0)(9|7)\d{8}$'
+                    if not re.match(phone_pattern, phone_cleaned):
+                        err = "Invalid phone number format! Please enter a valid Ethiopian mobile number (e.g. 0911223344, 0711223344, or +251911223344)."
+                        return request.redirect('/my/candidate/profile?step=2&error=' + urllib.parse.quote(err))
 
                 full_name = f"{first_name} {middle_name} {last_name}".strip()
 
@@ -1823,7 +1847,7 @@ class ATSPortalController(http.Controller):
         }
         return request.render('custom_recruitment.ats_change_password_template', values)
 
-    @http.route(['/my/candidate/applications/withdraw/<int:app_id>', '/my/candidate/applications/withdraw'], type='http', auth='user', website=True, methods=['GET', 'POST'], csrf=False)
+    @http.route(['/my/candidate/applications/withdraw/<int:app_id>', '/my/candidate/applications/withdraw'], type='http', auth='user', website=True, methods=['POST'], csrf=True)
     def withdraw_application(self, app_id=None, **kw):
         """Allows candidates to withdraw their job application via the ATS portal (BRD FR-ATS-026)."""
         target_id = app_id or kw.get('app_id')

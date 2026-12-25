@@ -7,16 +7,16 @@
         <field name="arch" type="xml">
             <list string="Audit Logs" create="false" edit="false" delete="false"
                   class="o_audit_compact_list"
-                  decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy', 'access_denied')"
-                  decoration-success="operation in ('create', 'install', 'accept', 'confirm')"
+                  decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy', 'access_denied', 'login_failed', 'account_locked')"
+                  decoration-success="operation in ('create', 'install', 'accept', 'confirm', 'account_unlocked')"
                   decoration-info="operation in ('write', 'upgrade')">
                 <field name="create_date" string="Date &amp; Time" widget="datetime"/>
                 <field name="user_name" string="User"/>
                 <field name="model_description" string="Model"/>
                 <field name="res_name" string="Record Name"/>
                 <field name="operation" string="Operation" widget="badge"
-                       decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy', 'access_denied')"
-                       decoration-success="operation in ('create', 'install', 'accept', 'confirm')"
+                       decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy', 'access_denied', 'login_failed', 'account_locked')"
+                       decoration-success="operation in ('create', 'install', 'accept', 'confirm', 'account_unlocked')"
                        decoration-info="operation in ('write', 'upgrade')"/>
                 <field name="field_description" string="Field"/>
                 <field name="new_value" string="New Value"/>
@@ -48,10 +48,10 @@
                            decoration-info="event_type in ('data_change', 'cron_execution')"
                            decoration-warning="event_type in ('module_lifecycle', 'retention_archive')"
                            decoration-success="event_type in ('privacy_acceptance', 'profile_confirmation')"
-                           decoration-danger="event_type in ('profile_discrepancy', 'module_access_denied')"/>
+                           decoration-danger="event_type in ('profile_discrepancy', 'module_access_denied', 'login_security')"/>
                     <field name="operation" widget="badge"
-                           decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy', 'access_denied')"
-                           decoration-success="operation in ('create', 'install', 'accept', 'confirm')"
+                           decoration-danger="operation in ('unlink', 'uninstall', 'decline', 'discrepancy', 'access_denied', 'login_failed', 'account_locked')"
+                           decoration-success="operation in ('create', 'install', 'accept', 'confirm', 'account_unlocked')"
                            decoration-info="operation in ('write', 'upgrade', 'archive', 'cron')"/>
                 </header>
                 <sheet>
@@ -235,6 +235,7 @@
                 <filter name="filter_privacy" string="Privacy Acceptance" domain="[('event_type','=','privacy_acceptance')]"/>
                 <filter name="filter_profile" string="Profile Validation" domain="[('event_type','in',('profile_confirmation','profile_discrepancy'))]"/>
                 <filter name="filter_access_denied" string="Access Denied" domain="[('event_type','=','module_access_denied')]"/>
+                <filter name="filter_login_security" string="Login Security / Lockout" domain="[('event_type','=','login_security')]"/>
                 <separator/>
                 <filter name="group_by_event_type" string="Event Type" context="{'group_by': 'event_type'}"/>
                 <filter name="group_by_module" string="Module" context="{'group_by': 'module'}"/>
@@ -259,6 +260,14 @@
         <field name="res_model">audit.log</field>
         <field name="view_mode">list,pivot,graph,form</field>
         <field name="domain">[('event_type', '=', 'module_access_denied')]</field>
+        <field name="search_view_id" ref="view_audit_log_search"/>
+    </record>
+
+    <record id="action_audit_login_security_logs" model="ir.actions.act_window">
+        <field name="name">Login Security &amp; Lockout Logs</field>
+        <field name="res_model">audit.log</field>
+        <field name="view_mode">list,pivot,graph,form</field>
+        <field name="domain">[('event_type', '=', 'login_security')]</field>
         <field name="search_view_id" ref="view_audit_log_search"/>
     </record>
 

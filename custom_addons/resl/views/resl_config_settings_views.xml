@@ -17,25 +17,26 @@
                         <field name="resl_max_guarantees_per_guarantor"/>
                     </group>
                     <div class="text-muted">
-                        Default is 2. One guarantor is enough when his / her salary covers the
-                        borrower; another is asked for only while the salaries selected so far
-                        do not, up to this number. "Requests one employee can guarantee" (default 2)
-                        is how many borrowers one employee may guarantee at the same time.
+                        One guarantor is enough when his / her salary covers the borrower; another is
+                        asked for only while the salaries selected so far do not, up to the number of
+                        guarantors set above. "Requests one employee can guarantee" is how many
+                        borrowers one employee may guarantee at the same time.
                     </div>
                     <h2>Loan amount and term</h2>
-                    <group string="Shorter term (default x3)">
+                    <group string="Shorter term">
                         <field name="resl_low_min_months"/>
                         <field name="resl_low_multiplier"/>
                     </group>
-                    <group string="Longer term (default x6)">
+                    <group string="Longer term">
                         <field name="resl_high_min_months"/>
                         <field name="resl_high_multiplier"/>
                     </group>
                     <div class="text-muted">
-                        Defaults: 3+ months of service -> basic salary x3 (3-month term);
-                        6+ months of service -> basic salary x6 (6-month term). Below the first
-                        number of months the employee cannot request a loan. Existing requests
-                        keep the amount they were calculated with until they are recalculated.
+                        Each term needs its own months of service. The eligible amount is the basic
+                        salary x the term's multiplier, which is also the repayment period in months.
+                        Employees below the shorter term's months of service cannot request a loan.
+                        Existing requests keep the amount they were calculated with until they are
+                        recalculated.
                     </div>
                 </sheet>
             </form>

@@ -27,5 +27,38 @@ class ResConfigSettings(models.TransientModel):
         string='Filestore Storage Optimization',
         config_parameter='documents_lite.storage_optimization',
         default=True,
-        help="Store binary files in Odoo filestore with deduplication rather than bloating the PostgreSQL database table.",
+        help="Store binary files in Odoo filestore with SHA-256 checksum deduplication rather than bloating the PostgreSQL database table.",
     )
+    dms_enable_universal_preview = fields.Boolean(
+        string='Enable Universal Document Preview',
+        config_parameter='documents_lite.enable_universal_preview',
+        default=True,
+        help="Enable inline document preview buttons across all Odoo modules (binary and multi-attachment fields) using the built-in viewer.",
+    )
+
+    @api.model
+    def get_values(self):
+        res = super().get_values()
+        settings = self.env['dms.config.settings'].get_settings()
+        res.update(
+            dms_max_file_size_mb=settings.max_file_size_mb,
+            dms_allowed_extensions=settings.allowed_extensions,
+            dms_max_files_per_folder=settings.max_files_per_folder,
+            dms_enable_universal_preview=settings.enable_universal_preview,
+        )
+        return res
+
+    def set_values(self):
+        super().set_values()
+        settings = self.env['dms.config.settings'].get_settings()
+        for rec in self[-1:]:
+            vals = {}
+            if rec.dms_max_file_size_mb:
+                vals['max_file_size_mb'] = rec.dms_max_file_size_mb
+            if rec.dms_allowed_extensions is not False:
+                vals['allowed_extensions'] = rec.dms_allowed_extensions
+            if rec.dms_max_files_per_folder >= 0:
+                vals['max_files_per_folder'] = rec.dms_max_files_per_folder
+            vals['enable_universal_preview'] = bool(rec.dms_enable_universal_preview)
+            if vals:
+                settings.sudo().write(vals)

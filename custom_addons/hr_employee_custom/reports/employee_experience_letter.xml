@@ -28,23 +28,72 @@
         <field name="paperformat_id" ref="paperformat_employee_experience_letter"/>
     </record>
 
+    <!-- Self-contained PDF layout avoiding external CDN font URLs and heavy report_assets_common CSS -->
+    <template id="experience_letter_minimal_layout">
+        &lt;!DOCTYPE html&gt;
+        <html style="height: 0;">
+            <head>
+                <meta charset="utf-8"/>
+                <style>
+                    * { box-sizing: border-box; }
+                    html, body { margin: 0; padding: 0; width: 100%; background: #ffffff; }
+                </style>
+            </head>
+            <body class="o_body_pdf container overflow-hidden" style="margin: 0; padding: 0; width: 100%;">
+                <t t-out="body"/>
+            </body>
+        </html>
+    </template>
+
+    <!-- Lightweight HTML wrapper used during PDF rendering so QWeb does not compile/parse 775KB web.report_assets_common -->
+    <template id="experience_letter_basic_layout">
+        &lt;!DOCTYPE html&gt;
+        <html>
+            <head>
+                <meta charset="utf-8"/>
+                <title>Employee Experience Letter</title>
+            </head>
+            <body class="o_body_html">
+                <main>
+                    <t t-if="not o" t-set="o" t-value="doc"/>
+                    <div class="article" t-att-data-oe-model="o and o._name" t-att-data-oe-id="o and o.id" t-att-data-oe-lang="o and o.env.context.get('lang')">
+                        <t t-out="0"/>
+                    </div>
+                </main>
+            </body>
+        </html>
+    </template>
+
     <!-- ── QWeb Template matching Natnael_Negussie_Tiruye_Experience_Letter ──── -->
     <template id="report_employee_experience_letter">
-        <t t-call="web.html_container">
-            <t t-foreach="docs" t-as="employee">
+        <t t-foreach="docs" t-as="employee">
+            <t t-if="env.context.get('_exp_letter_pdf_rendering')">
+                <t t-set="o" t-value="employee"/>
+                <t t-call="hr_employee_custom.experience_letter_basic_layout">
+                    <t t-call="hr_employee_custom.report_employee_experience_letter_doc"/>
+                </t>
+            </t>
+            <t t-else="">
                 <t t-call="web.basic_layout">
-                    <!-- Helper variables directly called on hr.employee -->
-                    <t t-set="salutation" t-value="employee.get_experience_letter_salutation()"/>
-                    <t t-set="pronouns" t-value="employee.get_experience_letter_pronouns()"/>
-                    <t t-set="ref_no" t-value="employee.get_experience_letter_ref_no()"/>
-                    <t t-set="start_date" t-value="employee.get_experience_letter_start_date()"/>
-                    <t t-set="histories" t-value="employee.get_sorted_job_history()"/>
-                    <t t-set="salary_info" t-value="employee.get_experience_letter_salary_info()"/>
-                    <t t-set="signatory" t-value="employee.get_experience_letter_signatory_name()"/>
-                    <t t-set="signatory_title" t-value="employee.get_experience_letter_signatory_title()"/>
-                    <t t-set="sig_stamp_b64" t-value="employee.get_experience_letter_signature_stamp()"/>
-                    <t t-set="sig_data" t-value="employee.get_experience_letter_signature_data()"/>
-                    <t t-set="logo_uri" t-value="employee.get_experience_letter_logo_data_uri()"/>
+                    <t t-call="hr_employee_custom.report_employee_experience_letter_doc"/>
+                </t>
+            </t>
+        </t>
+    </template>
+
+    <template id="report_employee_experience_letter_doc">
+                <!-- Helper variables directly called on hr.employee -->
+                <t t-set="salutation" t-value="employee.get_experience_letter_salutation()"/>
+                <t t-set="pronouns" t-value="employee.get_experience_letter_pronouns()"/>
+                <t t-set="ref_no" t-value="employee.get_experience_letter_ref_no()"/>
+                <t t-set="start_date" t-value="employee.get_experience_letter_start_date()"/>
+                <t t-set="histories" t-value="employee.get_sorted_job_history()"/>
+                <t t-set="salary_info" t-value="employee.get_experience_letter_salary_info()"/>
+                <t t-set="sig_data" t-value="employee.get_experience_letter_signature_data()"/>
+                <t t-set="signatory" t-value="sig_data.get('signatory_name')"/>
+                <t t-set="signatory_title" t-value="sig_data.get('signatory_title')"/>
+                <t t-set="sig_stamp_b64" t-value="sig_data.get('legacy_b64') or ''"/>
+                <t t-set="logo_uri" t-value="employee.get_experience_letter_logo_data_uri()"/>
 
                     <style type="text/css">
                         @page {
@@ -275,8 +324,5 @@
                         </div>
 
                     </div>
-                </t>
-            </t>
-        </t>
     </template>
 </odoo>

@@ -7,11 +7,26 @@ class PrintEmployeeReport(models.TransientModel):
     _description = 'Print Employee Report Wizard'
 
     employee_id = fields.Many2one(
-        "hr.employee", string='Employee', required=True,
+        "hr.employee",
+        string='Employee',
+        required=True,
+        default=lambda self: self.env.user.employee_id,
+    )
+    can_select_any_employee = fields.Boolean(
+        compute='_compute_can_select_any_employee',
     )
     report_type = fields.Selection([
         ('experience', 'Employee Experience Report'),
     ], string='Report Type', default='experience', required=True, readonly=True)
+
+    def _compute_can_select_any_employee(self):
+        is_hr = (
+            self.env.user.has_group('hr.group_hr_user')
+            or self.env.user.has_group('hr.group_hr_manager')
+            or self.env.user.has_group('base.group_system')
+        )
+        for rec in self:
+            rec.can_select_any_employee = is_hr
 
     def action_print_report(self):
         """Generate the appropriate PDF report."""

@@ -1,22 +1,32 @@
-import { Component, onMounted, onPatched, onWillStart, onWillUnmount, useRef, useState } from "@odoo/owl";
+import { Component, onMounted, onPatched, onWillStart, onWillUnmount, useEffect, useRef, useState } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 import { _t } from "@web/core/l10n/translation";
+import { rpc } from "@web/core/network/rpc";
+import { registry } from "@web/core/registry";
 import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
+import { hidePDFJSButtons } from "@web/core/utils/pdfjs";
 
 const ADMIN_GROUP = "documents_lite.group_dms_manager";
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
+const OFFICE_EXTENSIONS = new Set(["xls", "xlsx", "ods", "csv", "doc", "docx", "odt", "rtf", "ppt", "pptx", "odp"]);
+const OFFICE_MIMETYPES = new Set([
+    "text/csv",
+    "application/msword",
+    "application/vnd.ms-excel",
+    "application/vnd.ms-powerpoint",
+    "application/rtf",
+    "text/rtf",
+]);
 
-/** What the browser can show inline for a mimetype. */
-export function dmsKind(mimetype, extension) {
+/** What the browser or built-in server previewer can render inline. */
+export function dmsKind(mimetype, extension = "") {
     const m = (mimetype || "").toLowerCase();
     const ext = (extension || "").toLowerCase();
-    if (m.startsWith("image/")) {
+    if (m.startsWith("image/") || IMAGE_EXTENSIONS.has(ext)) {
         return "image";
     }
     if (m === "application/pdf" || ext === "pdf") {
-        return "pdf";
-    }
-    if (ext === "doc" || ext === "docx" || m === "application/msword" || m.includes("wordprocessingml")) {
         return "pdf";
     }
     if (m.startsWith("video/")) {
@@ -25,7 +35,15 @@ export function dmsKind(mimetype, extension) {
     if (m.startsWith("audio/")) {
         return "audio";
     }
-    if (m.startsWith("text/") || m === "application/json") {
+    if (
+        OFFICE_EXTENSIONS.has(ext) ||
+        OFFICE_MIMETYPES.has(m) ||
+        m.includes("officedocument") ||
+        m.includes("opendocument")
+    ) {
+        return "office";
+    }
+    if (m.startsWith("text/") || m === "application/json" || ext === "txt") {
         return "text";
     }
     return "other";
@@ -58,6 +76,7 @@ export function dmsDocFromRecord(record) {
         size: d.file_size,
         checksum: d.checksum,
         allowDownload: d.allow_download !== false,
+        hasPassword: Boolean(d.has_password),
         folder: m2oName(d.folder_id),
         addedBy: m2oName(d.create_uid),
         modified: formatWhen(d.write_date),
@@ -86,7 +105,15 @@ function formatWhen(value) {
 }
 
 export function dmsPreviewUrl(doc) {
-    return `/dms/preview/${doc.id}?unique=${doc.checksum || ""}`;
+    return doc.previewUrl || `/dms/preview/${doc.id}?unique=${doc.checksum || ""}`;
+}
+
+export function dmsPdfViewerUrl(doc) {
+    return `/web/static/lib/pdfjs/web/viewer.html?file=${encodeURIComponent(dmsPreviewUrl(doc))}`;
+}
+
+export function dmsOfficePreviewUrl(doc) {
+    return doc.officePreviewUrl || `/dms/preview_office/${doc.id}?unique=${doc.checksum || ""}`;
 }
 
 /** Open the full-screen viewer on a record, with its siblings for next / previous. */
@@ -122,6 +149,7 @@ export class DmsViewer extends Component {
     setup() {
         this.action = useService("action");
         this.imgRef = useRef("img");
+        this.pdfFrameRef = useRef("pdfFrame");
         this.stripRef = useRef("strip");
         this.state = useState({
             index: this.props.index || 0,
@@ -129,10 +157,17 @@ export class DmsViewer extends Component {
             zoom: 1,
             fitWidth: 0,
             showInfo: false,
+            unlockedIds: {},
+            passwordInput: "",
+            passwordError: "",
+            unlocking: false,
         });
         this.admin = useDmsIsAdmin();
         this.shownIndex = -1;
         this.onKeydown = (ev) => {
+            if (ev.target?.tagName === "INPUT" || ev.target?.tagName === "TEXTAREA") {
+                return;
+            }
             if (ev.key === "ArrowRight") {
                 this.next();
             } else if (ev.key === "ArrowLeft") {
@@ -145,6 +180,17 @@ export class DmsViewer extends Component {
                 this.resetZoom();
             }
         };
+        useEffect(
+            () => {
+                if (this.pdfFrameRef.el) {
+                    hidePDFJSButtons(this.pdfFrameRef.el, {
+                        hideDownload: true,
+                        hidePrint: !this.canDownload,
+                    });
+                }
+            },
+            () => [this.state.index, this.isLocked]
+        );
         onMounted(() => {
             document.addEventListener("keydown", this.onKeydown);
             this.state.showInfo = window.innerWidth >= 1200;
@@ -158,6 +204,9 @@ export class DmsViewer extends Component {
     get doc() {
         return this.props.docs[this.state.index];
     }
+    get isLocked() {
+        return Boolean(this.doc.hasPassword && !this.state.unlockedIds[this.doc.id]);
+    }
     get kind() {
         return dmsKind(this.doc.mimetype, this.doc.extension);
     }
@@ -165,14 +214,22 @@ export class DmsViewer extends Component {
         return dmsPreviewUrl(this.doc);
     }
     get pdfSrc() {
-        // Chrome / Edge hide the PDF toolbar (and its download button) with these flags.
-        return this.src + (this.canDownload ? "#navpanes=0" : "#toolbar=0&navpanes=0");
+        return dmsPdfViewerUrl(this.doc);
+    }
+    get officeSrc() {
+        return dmsOfficePreviewUrl(this.doc);
     }
     get canDownload() {
+        if (this.doc.canDownload !== undefined) {
+            return Boolean(this.doc.canDownload);
+        }
         return this.doc.allowDownload || this.admin.isAdmin;
     }
+    get canOpenDetails() {
+        return this.admin.isAdmin && !this.doc.hideDetails;
+    }
     get downloadUrl() {
-        return `/dms/download/${this.doc.id}`;
+        return this.doc.downloadUrl || `/dms/download/${this.doc.id}`;
     }
     get sizeLabel() {
         return formatSize(this.doc.size);
@@ -204,7 +261,7 @@ export class DmsViewer extends Component {
         return rows.filter(([, value]) => value).map(([label, value]) => ({ label, value }));
     }
     get showSpinner() {
-        return this.state.loading && ["image", "pdf", "text"].includes(this.kind);
+        return !this.isLocked && this.state.loading && ["image", "pdf", "text", "office"].includes(this.kind);
     }
     get noPreviewText() {
         return _t("No preview is available for this type of file.");
@@ -215,6 +272,33 @@ export class DmsViewer extends Component {
         this.state.index = index;
         this.state.zoom = 1;
         this.state.loading = true;
+        this.state.passwordInput = "";
+        this.state.passwordError = "";
+    }
+    async submitPassword(ev) {
+        ev.preventDefault();
+        if (this.state.unlocking) {
+            return;
+        }
+        this.state.unlocking = true;
+        this.state.passwordError = "";
+        try {
+            const res = await rpc("/dms/verify_password", {
+                document_id: this.doc.id,
+                password: this.state.passwordInput,
+            });
+            if (res?.ok) {
+                this.state.unlockedIds[this.doc.id] = true;
+                this.state.passwordInput = "";
+                this.state.loading = true;
+            } else {
+                this.state.passwordError = res?.error || _t("Incorrect password. Please try again.");
+            }
+        } catch {
+            this.state.passwordError = _t("Unable to verify password.");
+        } finally {
+            this.state.unlocking = false;
+        }
     }
     next() {
         this.goTo((this.state.index + 1) % this.props.docs.length);
@@ -230,7 +314,13 @@ export class DmsViewer extends Component {
         this.state.showInfo = !this.state.showInfo;
     }
     thumbUrl(doc) {
-        return dmsKind(doc.mimetype) === "image"
+        if (doc.hasPassword && !this.state.unlockedIds[doc.id]) {
+            return false;
+        }
+        if (doc.thumbUrl !== undefined) {
+            return doc.thumbUrl;
+        }
+        return dmsKind(doc.mimetype, doc.extension) === "image"
             ? `/web/image/dms.document/${doc.id}/thumbnail?unique=${doc.checksum || ""}`
             : false;
     }
@@ -294,3 +384,27 @@ export class DmsViewer extends Component {
         });
     }
 }
+
+registry.category("actions").add("dms_open_viewer", async (env, action) => {
+    const docId = action.params?.document_id;
+    if (!docId) {
+        return;
+    }
+    const rows = await env.services.orm.read("dms.document", [docId], [
+        "name",
+        "file_name",
+        "mimetype",
+        "extension",
+        "file_size",
+        "checksum",
+        "allow_download",
+        "has_password",
+        "folder_id",
+        "create_uid",
+        "write_date",
+    ]);
+    if (!rows.length) {
+        return;
+    }
+    openDmsViewer(env.services.dialog, { resId: rows[0].id, data: rows[0] });
+});

@@ -742,6 +742,7 @@ class HrPayrollAdjustment(models.Model):
             raise UserError(_("Disciplinary Penalty salary rules (PENALTY / PENALTY_REFUND) are missing."))
 
         def resolve_period(pen):
+            is_refund = (pen.transaction_type == 'refund')
             if pen.payroll_month and open_periods:
                 try:
                     m_int = int(pen.payroll_month)
@@ -750,6 +751,22 @@ class HrPayrollAdjustment(models.Model):
                         return matched[0]
                 except Exception:
                     pass
+            # Refunds after payroll: never apply in the same period the parent deduction was paid;
+            # otherwise allow falling back to an open subsequent period so refunds never get stuck.
+            if is_refund:
+                if fallback_period and pen.parent_penalty_id:
+                    parent_lines = self.env['hr.payroll.adjustment.line'].sudo().search([
+                        ('discipline_penalty_ids', 'in', [pen.parent_penalty_id.id]),
+                        ('active', '=', True),
+                    ])
+                    parent_periods = parent_lines.mapped('adjustment_id.payroll_period_id')
+                    if fallback_period in parent_periods:
+                        return False
+                    if parent_periods:
+                        latest_parent_end = max((p.date_to for p in parent_periods if p.date_to), default=False)
+                        if latest_parent_end and fallback_period.date_from and fallback_period.date_from > latest_parent_end:
+                            return fallback_period
+                return False
             if pen.effective_date:
                 matched = Period.search([
                     ('date_from', '<=', pen.effective_date),
@@ -765,6 +782,8 @@ class HrPayrollAdjustment(models.Model):
             if not pen.employee_id:
                 continue
             period = resolve_period(pen)
+            if not period:
+                continue
             tx_type = 'refund' if pen.transaction_type == 'refund' else 'deduction'
             grouped.setdefault((period, tx_type), self.env['discipline.payroll.penalty'].sudo())
             grouped[(period, tx_type)] |= pen

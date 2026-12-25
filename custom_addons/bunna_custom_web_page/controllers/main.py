@@ -68,6 +68,11 @@ class CustomWebController(http.Controller):
             ('Cache-Control', 'public, max-age=86400'),
         ])
 
+    @http.route(['/contactus', '/contact_us'], type='http', auth='public', website=True, readonly=True)
+    def disable_contactus(self, **kw):
+        """Redirect unused default /contactus form page to home."""
+        return request.redirect('/')
+
     @http.route('/ats', type='http', auth="public", website=True)
     def ats_portal(self, **kw):
         """Dedicated ATS route: redirects directly to ATS Career Vacancies board."""
@@ -88,15 +93,26 @@ class CustomWebController(http.Controller):
             return request.redirect("/jobs/login")
 
         user = request.env.user
-        candidate = request.env['candidate.profile'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
+        profile_model = request.env['candidate.profile'].sudo()
+        emp = profile_model._find_employee_for_user(user=user, partner=user.partner_id, email=user.email or user.login)
+        resolved_phone = profile_model.resolve_user_phone(user=user, partner=user.partner_id, email=user.email or user.login)
+        candidate = profile_model.search([
+            '|',
+            ('partner_id', '=', user.partner_id.id),
+            ('user_id', '=', user.id),
+        ], limit=1)
         if not candidate:
-            candidate = request.env['candidate.profile'].sudo().create({
+            if not emp and not resolved_phone:
+                resolved_phone = '0900000000'
+            candidate = profile_model.create({
                 'partner_id': user.partner_id.id,
                 'user_id': user.id,
-                'name': user.name,
-                'email': user.email or user.login,
-                'phone': user.phone or '',
+                'name': user.name or (user.partner_id.name if user.partner_id else 'New Candidate'),
+                'email': user.email or user.login or f'candidate_{user.id}@example.com',
+                'phone': resolved_phone or '',
             })
+        elif not (candidate.phone or '').strip() and resolved_phone:
+            candidate.write({'phone': resolved_phone})
 
         is_admin = not user.share and not user._is_public() and (
             user.has_group('custom_recruitment.group_recruitment_administrator') or
@@ -335,13 +351,78 @@ class CustomWebController(http.Controller):
     def tender_page(self, **kw):
         return request.render("bunna_custom_web_page.tender_coming_soon_template")
 
+    def _published_policies_base_domain(self, folder):
+        """Public policies must live in an active, unrestricted folder without password lock."""
+        return [
+            ('active', '=', True),
+            ('folder_id', 'child_of', folder.id),
+            ('folder_id.active', '=', True),
+            ('folder_id.restricted', '=', False),
+            '|',
+            ('file_password', '=', False),
+            ('file_password', '=', ''),
+        ]
+
+    def _get_published_policy_document(self, doc_id):
+        """Fetch an active, non-restricted, non-password-locked DMS document under Policies and Documents."""
+        folder = request.env['dms.folder'].sudo()._get_or_create_policies_folder()
+        domain = [('id', '=', int(doc_id))] + self._published_policies_base_domain(folder)
+        doc = request.env['dms.document'].sudo().search(domain, limit=1)
+        if not doc or not doc.file:
+            return None
+        return doc
+
     @http.route('/policies', type='http', auth="public", website=True)
-    def policies_page(self, **kw):
-        return request.render("bunna_custom_web_page.policies_page_template")
+    def policies_page(self, q='', **kw):
+        folder = request.env['dms.folder'].sudo()._get_or_create_policies_folder()
+        domain = self._published_policies_base_domain(folder)
+        search_query = (q or '').strip()
+        if search_query:
+            domain += ['|', '|', ('name', 'ilike', search_query), ('description', 'ilike', search_query), ('file_name', 'ilike', search_query)]
+        documents = request.env['dms.document'].sudo().search(domain, order='write_date desc, id desc')
+        return request.render("bunna_custom_web_page.policies_page_template", {
+            'folder': folder,
+            'documents': documents,
+            'search_query': search_query,
+        })
+
+    @http.route('/policies/document/<int:doc_id>/download', type='http', auth="public", methods=['GET'], website=True, readonly=True)
+    def policy_document_download(self, doc_id, **kw):
+        doc = self._get_published_policy_document(doc_id)
+        if not doc:
+            return request.not_found()
+        if not doc.allow_download:
+            return request.make_json_response({'error': 'Downloading this document is not allowed.'}, status=403)
+        stream = request.env['ir.binary'].sudo()._get_stream_from(doc, 'file', filename_field='file_name')
+        response = stream.get_response(as_attachment=True)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @http.route('/policies/document/<int:doc_id>/preview', type='http', auth="public", methods=['GET'], website=True, readonly=True)
+    def policy_document_preview(self, doc_id, **kw):
+        doc = self._get_published_policy_document(doc_id)
+        if not doc:
+            return request.not_found()
+        stream = request.env['ir.binary'].sudo()._get_stream_from(doc, 'file', filename_field='file_name')
+        response = stream.get_response(as_attachment=False)
+        mimetype = (doc.mimetype or '').lower()
+        if (mimetype.startswith('text/') and mimetype != 'text/plain') or mimetype in {'application/json', 'application/xml', 'application/xhtml+xml'}:
+            response.headers['Content-Type'] = 'text/plain; charset=utf-8'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Cache-Control'] = 'public, max-age=300'
+        if mimetype != 'application/pdf':
+            response.headers['Content-Security-Policy'] = 'sandbox'
+        return response
 
     @http.route('/faq', type='http', auth="public", website=True)
     def faq_page(self, **kw):
-        return request.render("bunna_custom_web_page.faq_page_template")
+        faqs = request.env['audit.faq'].sudo().search([
+            ('active', '=', True),
+            ('is_published', '=', True),
+        ], order='sequence asc, id asc') if 'audit.faq' in request.env else []
+        return request.render("bunna_custom_web_page.faq_page_template", {
+            'faqs': faqs,
+        })
 
     @http.route('/odoo/employee-service-requests/new', type='http', auth='user', website=True)
     def redirect_to_employee_service_request(self, **kwargs):

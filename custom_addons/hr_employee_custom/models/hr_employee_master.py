@@ -10,6 +10,8 @@ from dateutil.relativedelta import relativedelta
 from odoo import models, fields, api, tools, _
 from odoo.exceptions import ValidationError
 
+_BUNNA_LOGO_URI_CACHE = None
+
 
 class HrEmployee(models.Model):
     _inherit = 'hr.employee'
@@ -2237,7 +2239,10 @@ class HrEmployee(models.Model):
         return ""
 
     def get_experience_letter_logo_data_uri(self):
-        """Returns base64 data URI of the official Bunna Bank logo for experience letters."""
+        """Returns cached base64 data URI of the official Bunna Bank logo for experience letters."""
+        global _BUNNA_LOGO_URI_CACHE
+        if _BUNNA_LOGO_URI_CACHE:
+            return _BUNNA_LOGO_URI_CACHE
         import base64
         import os
         try:
@@ -2247,7 +2252,8 @@ class HrEmployee(models.Model):
             if os.path.exists(logo_path):
                 with open(logo_path, 'rb') as f:
                     encoded = base64.b64encode(f.read()).decode('utf-8')
-                    return f"data:image/jpeg;base64,{encoded}"
+                    _BUNNA_LOGO_URI_CACHE = f"data:image/jpeg;base64,{encoded}"
+                    return _BUNNA_LOGO_URI_CACHE
         except Exception:
             pass
         if hasattr(self, 'company_id') and self.company_id and self.company_id.logo:

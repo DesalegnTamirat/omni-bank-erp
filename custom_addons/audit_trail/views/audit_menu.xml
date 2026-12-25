@@ -63,6 +63,13 @@
               sequence="50"
               groups="audit_trail.group_audit_user"/>
 
+    <menuitem id="menu_audit_login_security_logs"
+              name="Login Security &amp; Lockouts"
+              parent="menu_audit_logs_parent"
+              action="action_audit_login_security_logs"
+              sequence="60"
+              groups="audit_trail.group_audit_user"/>
+
     <!-- ── Reports Sub-Menu ──────────────────────────────────────────── -->
     <menuitem id="menu_audit_reports_parent"
               name="Reports"
@@ -160,6 +167,20 @@
               parent="menu_audit_config"
               action="action_audit_config"
               sequence="20"
+              groups="audit_trail.group_audit_manager"/>
+
+    <menuitem id="menu_audit_locked_users"
+              name="Locked Users"
+              parent="menu_audit_config"
+              action="action_audit_locked_users"
+              sequence="22"
+              groups="audit_trail.group_audit_manager"/>
+
+    <menuitem id="menu_audit_faq"
+              name="FAQs"
+              parent="menu_audit_config"
+              action="action_audit_faq"
+              sequence="25"
               groups="audit_trail.group_audit_manager"/>
 
     <menuitem id="menu_audit_help"

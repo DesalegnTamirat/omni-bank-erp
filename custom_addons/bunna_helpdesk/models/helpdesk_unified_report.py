@@ -373,8 +373,26 @@ class HelpdeskUnifiedReport(models.Model):
         valid_fields = [f for f in read_fields if f in Ticket._fields and Ticket._fields[f].store]
 
         all_tickets = Ticket.search_fetch(full_domain, valid_fields)
-        scoped_no_date_ids = Ticket.search(scope_ctx["base_domain"]).ids
-        scoped_no_date_tickets = Ticket.browse(scoped_no_date_ids)
+        # The filter dropdowns only need these three relations. Fetching the
+        # whole ticket recordset first would prefetch every stored ticket field.
+        scoped_no_date_tickets = Ticket.search_fetch(
+            scope_ctx["base_domain"],
+            [
+                field_name
+                for field_name in ("service_id", "case_type_id", "sub_service_provider_coach_id")
+                if field_name in Ticket._fields and Ticket._fields[field_name].store
+            ],
+        )
+
+        # Team names are intentionally read with sudo because some report users
+        # can see authorized tickets without having direct team read access.
+        # Resolve them in one batched read instead of creating a sudo recordset
+        # for each ticket below (and again for every SLA row).
+        team_ids = {ticket.team_id.id for ticket in all_tickets if ticket.team_id}
+        team_name_by_id = {}
+        if team_ids:
+            team_records = self.sudo().browse(sorted(team_ids)).exists()
+            team_name_by_id = {team.id: team.name for team in team_records}
 
         meta = self._build_unified_filter_options(scope_ctx, scoped_no_date_tickets)
         channel_label_map = meta["channel_label_map"]
@@ -570,7 +588,7 @@ class HelpdeskUnifiedReport(models.Model):
             _accumulate_ticket_pivot(
                 team_map,
                 tm_rec.id if tm_rec else 0,
-                tm_rec.name if tm_rec else _("Unassigned Team"),
+                team_name_by_id.get(tm_rec.id, _("Unassigned Team")) if tm_rec else _("Unassigned Team"),
                 stage_bucket, ratio_bucket, t.id, res_h, is_reopen_flag,
             )
 
@@ -813,7 +831,7 @@ class HelpdeskUnifiedReport(models.Model):
             _acc_sla(
                 sla_team_map,
                 tm_rec.id if tm_rec else 0,
-                tm_rec.name if tm_rec else _("Unassigned Team"),
+                team_name_by_id.get(tm_rec.id, _("Unassigned Team")) if tm_rec else _("Unassigned Team"),
                 st,
             )
 

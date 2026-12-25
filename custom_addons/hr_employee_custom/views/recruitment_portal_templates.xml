@@ -141,7 +141,7 @@
                             </select>
                             </td>
 							<td>
-                                <input type="text" class="form-control o_website_form_input" name="edu1" oninput="removeSpaces(this)"/>
+                                <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="edu1"/>
 								<!-- oninput="removeNumerics(this)"/> -->
                             </td>
                             <td>
@@ -151,7 +151,7 @@
                                 <input type="date" class="form-control o_website_form_input" name="end_date1" required="required"/>
                             </td>
                             <td>
-                                <input type="text" class="form-control o_website_form_input" name="spec1" required="" oninput="removeSpaces(this)"/>
+                                <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="spec1" required=""/>
 								<!-- oninput="removeNumerics(this)" -->
                                            
                             </td>
@@ -165,82 +165,6 @@
 				
             </div>
 	
-			<script>
-function removeSpaces(inputElement) {
-    // Get the input value and remove numbers
-    let cleanedValue = inputElement.value.replace(/[0-9]/g, '');
-
-    // Check if the cleaned value contains only alphabets and spaces
-    if (/^[a-zA-Z\s]*$/.test(cleanedValue)) {
-        // Input is valid - set the cleaned value as the input value
-        inputElement.value = cleanedValue;
-    } else {
-        // Display an error message or take some other action to handle invalid input
-        alert("Please enter only alphabets and spaces.");
-        // Clear the input or take other actions as needed
-        inputElement.value = '';
-    }
-}
-</script>
-			<script>
-                    // Get a reference to the "Add Row" button and the table's tbody
-                    const addRowButton = document.getElementById("addRowButton");
-                    const tableBody = document.querySelector("table tbody");
-
-                    // Counter to keep track of added rows
-                    let rowCount = 1;
-
-                    // Function to add a new row to the table
-                    function addRow() {
-                    const newRow = document.createElement("tr");
-
-                    newRow.innerHTML = `
-					&lt;td&gt;
-                                &lt;select name="admission" id="admission${rowCount + 1}" required=""&gt;
-                                &lt;option value="regular"&gt;Regular&lt;/option&gt;
-                                &lt;option value="distance"&gt;Distance&lt;/option&gt;
-                                &lt;option value="extension"&gt;Extension&lt;/option&gt;
-                                &lt;option value="summer"&gt;Summer&lt;/option&gt;
-                            &lt;/select&gt;
-                            &lt;/td&gt;
-                            &lt;td&gt;
-                                &lt;select name="institution" id="institution${rowCount + 1}" required=""&gt;
-                                &lt;option value="private"&gt;Private&lt;/option&gt;
-                                &lt;option value="government"&gt;Government&lt;/option&gt;
-
-                            &lt;/select&gt;
-                            &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="text" class="form-control o_website_form_input" name="edu${rowCount + 1}"
-                               required="" oninput="validateInput(this)" /&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="date" class="form-control o_website_form_input" name="start_date${rowCount + 1}"
-                               required/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="date" class="form-control o_website_form_input" name="end_date${rowCount + 1}"
-                               required/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="text" class
-                        "form-control o_website_form_input" name="spec${rowCount + 1}" required="" oninput="validateInput(this)" /&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="text" class="form-control o_website_form_input" name="cgpa${rowCount + 1}"
-                               step="0.01" min="0" required/&gt;
-                    &lt;/td&gt;
-                    `;
-
-                    tableBody.appendChild(newRow);
-                    rowCount++;
-                    }
-
-                    // Attach the addRow function to the button's click event
-                    addRowButton.addEventListener("click", addRow);
-                </script>
-            
-			
             <div class="form-group row">
                 <div>
                     <label class="col-form-label" for="Languages">
@@ -257,7 +181,7 @@ function removeSpaces(inputElement) {
                     <tbody class="text-center" style="font-size:12px;">
                         <tr>
                             <td>
-                                <input type="text" class="form-control o_website_form_input" name="l1" oninput="removeSpaces(this)"/>
+                                <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="l1"/>
 								<!-- oninput="validateInput(this)"/> -->
                             </td>
                             <td>
@@ -466,26 +390,9 @@ function removeSpaces(inputElement) {
                     <div class="form-group row s_website_form_field s_website_form_required">
                         <label class="col-form-label col-md-3" for="place_of_birth">Place of Birth</label>
                         <div class="col-lg-7 col-md-8">
-                            <input type="text" class="form-control o_website_form_input" name="place_of_birth" required="" oninput="removeNumerics(this)"/>
+                            <input type="text" class="form-control o_website_form_input js-alpha-only" name="place_of_birth" required=""/>
                         </div>
                     </div>
-					<script>
-                        function removeNumerics(inputElement) {
-						let cleanedValue = inputElement.value;
-
-						// Check if the cleaned value contains only alphabets and spaces
-						if (/^[a-zA-Z\s]*$/.test(cleanedValue)) {
-							// Input is valid - set the cleaned value as the input value
-							inputElement.value = cleanedValue;
-						} else {
-							// Display an error message or take some other action to handle invalid input
-							alert("Please enter only alphabets and spaces.");
-							// Clear the input or take other actions as needed
-							inputElement.value = '';  // Optionally, clear the input
-						}
-						}
-
-                    </script>
 					<!-- <script> -->
                                     <!-- function removeSpacess(inputElement) { -->
                                     <!-- // Get the input value and remove spaces -->
@@ -523,52 +430,18 @@ function removeSpaces(inputElement) {
                 <div class="form-group row s_website_form_field s_website_form_required">
                     <label class="col-form-label col-md-3" for="current_company">Current Company</label>
                     <div class="col-lg-7 col-md-8">
-                        <input type="text" class="form-control o_website_form_input" name="current_company" required="" oninput="removeNumerics(this)"/>
+                        <input type="text" class="form-control o_website_form_input js-alpha-only" name="current_company" required=""/>
                     </div>
                 </div>
-				<script>
-                        function removeNumerics(inputElement) {
-						let cleanedValue = inputElement.value;
-
-						// Check if the cleaned value contains only alphabets and spaces
-						if (/^[a-zA-Z\s]*$/.test(cleanedValue)) {
-							// Input is valid - set the cleaned value as the input value
-							inputElement.value = cleanedValue;
-						} else {
-							// Display an error message or take some other action to handle invalid input
-							alert("Please enter only alphabets and spaces.");
-							// Clear the input or take other actions as needed
-							inputElement.value = '';  // Optionally, clear the input
-						}
-						}
-
-                    </script>
 					
                 <div class="form-group row s_website_form_field s_website_form_required">
                     <label class="col-form-label col-md-3" for="current_working_location">Current Working Location
                     </label>
                     <div class="col-lg-7 col-md-8">
-                        <input type="text" class="form-control o_website_form_input" name="current_working_location" required="" oninput="removeNumerics(this)"/>
+                        <input type="text" class="form-control o_website_form_input js-alpha-only" name="current_working_location" required=""/>
                     </div>
 
                 </div>
-				<script>
-                        function removeNumerics(inputElement) {
-						let cleanedValue = inputElement.value;
-
-						// Check if the cleaned value contains only alphabets and spaces
-						if (/^[a-zA-Z\s]*$/.test(cleanedValue)) {
-							// Input is valid - set the cleaned value as the input value
-							inputElement.value = cleanedValue;
-						} else {
-							// Display an error message or take some other action to handle invalid input
-							alert("Please enter only alphabets and spaces.");
-							// Clear the input or take other actions as needed
-							inputElement.value = '';  // Optionally, clear the input
-						}
-						}
-
-                    </script>
 				
                 <div class="form-group row s_website_form_field s_website_form_required">
                     <label class="col-form-label col-md-3" for="working_status">Working Status</label>
@@ -740,7 +613,7 @@ function removeSpaces(inputElement) {
                             </select>
                             </td>
                             <td>
-                                <input type="text" class="form-control o_website_form_input" name="edu1" required="" oninput="removeSpaces1(this)"/>
+                                <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="edu1" required=""/>
 								<!-- oninput="validateInputs(this)"/> -->
                             </td>
                             <td>
@@ -750,7 +623,7 @@ function removeSpaces(inputElement) {
                                 <input type="date" class="form-control o_website_form_input" name="end_date1" required="required"/>
                             </td>
                             <td>
-                                <input type="text" class="form-control o_website_form_input" name="spec1" required="" oninput="removeSpaces1(this)"/> 
+                                <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="spec1" required=""/> 
 								<!-- oninput="validateInputs(this)"/> -->
                             </td>
                             <td>
@@ -761,98 +634,6 @@ function removeSpaces(inputElement) {
                 </table>
 				<button id="addRowButton1">Add a Row</button>
             </div>
-			
-			<script>
-function removeSpaces1(inputElement) {
-    // Get the input value and remove numbers
-    let cleanedValue = inputElement.value.replace(/[0-9]/g, '');
-
-    // Check if the cleaned value contains only alphabets and spaces
-    if (/^[a-zA-Z\s]*$/.test(cleanedValue)) {
-        // Input is valid - set the cleaned value as the input value
-        inputElement.value = cleanedValue;
-    } else {
-        // Display an error message or take some other action to handle invalid input
-        alert("Please enter only alphabets and spaces.");
-        // Clear the input or take other actions as needed
-        inputElement.value = '';
-    }
-}
-</script>
-			<script>
-                    // Get a reference to the "Add Row" button and the table's tbody
-                    const addRowButton1 = document.getElementById("addRowButton1");
-                    const tableBody1 = document.getElementById("tableBody1");
-
-                    // Counter to keep track of added rows
-                    let rowCount1 = 1;
-
-                    // Function to add a new row to the table
-                    function addRow1() {
-                    const newRow1 = document.createElement("tr");
-
-                    newRow1.innerHTML = `
-					&lt;td&gt;
-                                &lt;select name="admission" id="admission" required=""&gt;
-                                &lt;option value="regular"&gt;Regular&lt;/option&gt;
-                                &lt;option value="distance"&gt;Distance&lt;/option&gt;
-                                &lt;option value="extension"&gt;Extension&lt;/option&gt;
-                                &lt;option value="summer"&gt;Summer&lt;/option&gt;
-                            &lt;/select&gt;
-                            &lt;/td&gt;
-                            &lt;td&gt;
-                                &lt;select name="institution" id="institution" required=""&gt;
-                                &lt;option value="private"&gt;Private&lt;/option&gt;
-                                &lt;option value="government"&gt;Government&lt;/option&gt;
-
-                            &lt;/select&gt;
-                            &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="text" class="form-control o_website_form_input" name="edu${rowCount1 + 1}"
-                               required="" oninput="removeSpaces1(this)"/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="date" class="form-control o_website_form_input" name="start_date${rowCount1 + 1}"
-                               required=""/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="date" class="form-control o_website_form_input" name="end_date${rowCount1 + 1}"
-                               required=" "/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="text" class=
-                        "form-control o_website_form_input" name="spec${rowCount1 + 1}" required="" oninput="removeSpaces1(this)"/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                        &lt;input type="number" class="form-control o_website_form_input" name="cgpa${rowCount1 + 1}"
-                            step="0.01" min="0"  required/&gt;
-                    &lt;/td&gt;
-                    `;
-
-                    tableBody1.appendChild(newRow1);
-                    rowCount1++;
-                    }
-
-                    // Attach the addRow function to the button's click event
-                    addRowButton1.addEventListener("click", addRow1);
-                </script>
-				<script>
-                        function removeNumerics(inputElement) {
-						let cleanedValue = inputElement.value;
-
-						// Check if the cleaned value contains only alphabets and spaces
-						if (/^[a-zA-Z\s]*$/.test(cleanedValue)) {
-							// Input is valid - set the cleaned value as the input value
-							inputElement.value = cleanedValue;
-						} else {
-							// Display an error message or take some other action to handle invalid input
-							alert("Please enter only alphabets and spaces.");
-							// Clear the input or take other actions as needed
-							inputElement.value = '';  // Optionally, clear the input
-						}
-						}
-
-                </script>
 
 									<!-- <script> -->
                                         <!-- function validateInputs(inputElement) { -->
@@ -911,10 +692,10 @@ function removeSpaces1(inputElement) {
                             <!-- Table rows will be added here dynamically -->
                             <tr>
                                 <td>
-                                    <input type="text" class="form-control o_website_form_input" name="emp1" required="" oninput="removeSpaces1(this)"/>
+                                    <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="emp1" required=""/>
                                 </td>
                                 <td>
-                                    <input type="text" class="form-control o_website_form_input" name="role1" required="" oninput="removeSpaces1(this)"/>
+                                    <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="role1" required=""/>
                                 </td>
                                 <td>
                                     <input type="date" class="form-control o_website_form_input" name="start_datee1" required=""/>
@@ -923,7 +704,7 @@ function removeSpaces1(inputElement) {
                                     <input type="date" class="form-control o_website_form_input" name="end_datee1" required=""/>
                                 </td>
                                 <td>
-                                    <input type="text" class="form-control o_website_form_input" name="leaving1" required="" oninput="removeSpaces1(this)"/>
+                                    <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="leaving1" required=""/>
                                 </td>
                                 <td>
                                     <input type="number" class="form-control o_website_form_input" name="earned1" required=""/>
@@ -935,10 +716,10 @@ function removeSpaces1(inputElement) {
                                     <input type="checkbox" class="form-control o_website_form_input" name="paid1" required=""/>
                                 </td>
                                 <td>
-                                    <input type="text" class="form-control o_website_form_input" name="ref_name1" required="" oninput="removeSpaces1(this)"/>
+                                    <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="ref_name1" required=""/>
                                 </td>
                                 <td>
-                                    <input type="text" class="form-control o_website_form_input" name="ref_pos1" required="" oninput="removeSpaces1(this)"/>
+                                    <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="ref_pos1" required=""/>
                                 </td>
                                 <td>
                                     <input type="text" class="form-control o_website_form_input" name="ref_email1" required=""/>
@@ -952,76 +733,6 @@ function removeSpaces1(inputElement) {
                            <button id="addRowButton2">Add a Row</button>
                     </div>
                 </div>
-                <script>
-                    // Get a reference to the "Add Row" button and the table's tbody
-                    const addRowButton2 = document.getElementById("addRowButton2");
-                    const workExperienceTable = document.getElementById("workExperienceTable");
-
-                    // Counter to keep track of added rows
-                    let rowCount2 = 1;
-
-                    // Function to add a new row to the table
-                    function addRow2() {
-                    const newRow2 = document.createElement("tr");
-
-                    newRow2.innerHTML = `
-                    &lt;td&gt;
-                    &lt;input type="text" class="form-control o_website_form_input" name="emp${rowCount2 + 1}"
-                    required="" oninput="removeSpaces1(this)"/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                    &lt;input type="text" class="form-control o_website_form_input" name="role${rowCount2 + 1}"
-                    required="" oninput="removeSpaces1(this)"/&gt;
-                    &lt;/td&gt;
-					&lt;td&gt;
-                        &lt;input type="date" class="form-control o_website_form_input" name="start_datee${rowCount2 + 1}"
-                               required=""/&gt;
-                    &lt;/td&gt;
-					&lt;td&gt;
-                        &lt;input type="date" class="form-control o_website_form_input" name="end_datee${rowCount2 + 1}"
-                               required=""/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                    &lt;input type="text" class="form-control o_website_form_input" name="leaving${rowCount2 + 1}"
-                    required="" oninput="removeSpaces1(this)"/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                    &lt;input type="number" class="form-control o_website_form_input" name="earned${rowCount2 + 1}"
-                    required=""/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                    &lt;input type="checkbox" class="form-control o_website_form_input" name="yes${rowCount2 + 1}"
-                    required=""/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                    &lt;input type="checkbox" class="form-control o_website_form_input" name="paid${rowCount2 + 1}"
-                    required=""/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                    &lt;input type="text" class="form-control o_website_form_input" name="ref_name${rowCount2 + 1}"
-                    required="" oninput="removeSpaces1(this)"/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                    &lt;input type="text" class="form-control o_website_form_input" name="ref_pos${rowCount2 + 1}"
-                    required="" oninput="removeSpaces1(this)"/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                    &lt;input type="text" class="form-control o_website_form_input" name="ref_email${rowCount2 + 1}"
-                    required=""/&gt;
-                    &lt;/td&gt;
-                    &lt;td&gt;
-                    &lt;input type="tel" class="form-control o_website_form_input" name="ref_tel${rowCount2 + 1}"
-                    required pattern="[0-9]{10}" title="Please enter a 10-digit phone number"/&gt;
-                    &lt;/td&gt;
-                    `;
-
-                    workExperienceTable.appendChild(newRow2);
-                    rowCount2++;
-                    }
-
-                    // Attach the addRow function to the button's click event
-                    addRowButton2.addEventListener("click", addRow2);
-                </script>
             <div class="form-group row">
                 <div>
                     <label class="col-form-label" for="Languages">
@@ -1041,7 +752,7 @@ function removeSpaces1(inputElement) {
                         <tr>
                             <td>
 
-                                <input type="text" class="form-control o_website_form_input" name="l1" oninput="removeSpaces1(this)"/>
+                                <input type="text" class="form-control o_website_form_input js-alpha-strip-num" name="l1"/>
                             </td>
                             <td>
                                 <select name="r1">

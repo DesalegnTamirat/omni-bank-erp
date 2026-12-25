@@ -42,8 +42,30 @@
                     </block>
 
                     <block title="Database Storage Optimization" name="dms_storage_optimization_block">
-                        <setting string="Filestore Binary Storage" help="Store document binaries in the file store with SHA1 checksum deduplication instead of storing huge base64 bytea records directly in the database. Improves PostgreSQL performance, backup speed, and vacuuming.">
+                        <setting string="Filestore Binary Storage" help="Store document binaries in the file store with SHA-256 checksum deduplication instead of storing huge base64 bytea records directly in the database. Improves PostgreSQL performance, backup speed, and vacuuming.">
                             <field name="dms_storage_optimization"/>
+                        </setting>
+                    </block>
+
+                    <block title="Universal Document Preview" name="dms_universal_preview_block">
+                        <setting string="Enable Preview Across All Modules" help="Adds an inline Preview (eye) button to binary and multi-attachment fields across all Odoo modules using the built-in viewer. Disabling hides those buttons and blocks universal preview endpoints.">
+                            <field name="dms_enable_universal_preview"/>
+                        </setting>
+                    </block>
+
+                    <block title="Help: What Documents Lite Does" name="dms_help_overview_block">
+                        <setting string="Module Overview &amp; Capabilities" help="Detailed summary of what Documents Lite provides across organization, security, previewing, versioning, and automation.">
+                            <div class="text-muted small">
+                                <p class="mb-2">
+                                    <strong>Documents Lite</strong> manages company documents inside Odoo with strict access control, safe in-browser previews, and automated filing:
+                                </p>
+                                <ul class="mb-0 ps-3">
+                                    <li><strong>Folders &amp; Access Rules:</strong> Hierarchical folders with permission rules by User, Group, Department, Operating Unit, or Operating Unit Manager (plus standalone custom-permission documents without a folder).</li>
+                                    <li><strong>Preview-First Viewer:</strong> Clicking any document opens the built-in preview instead of auto-downloading — supporting PDFs (PDF.js), images, Excel/ODS/CSV (tabbed sheets), Word/ODT/RTF, PowerPoint/ODP, text, audio, and video.</li>
+                                    <li><strong>Security &amp; Integrity:</strong> Enforces Viewer (read-only) vs. Admin roles, blocks executable/script uploads, computes SHA-256 checksums for integrity and duplicate detection, supports <em>Allow Download</em> blocking, and protects <em>File Passwords</em> with PBKDF2-SHA512 hashing and rate limiting.</li>
+                                    <li><strong>Versioning &amp; Auto-Filing:</strong> Automatically archives previous file versions on replacement (with one-click restore), auto-files chatter attachments from linked business models via rules, and provides full-text content search and a KPI dashboard.</li>
+                                </ul>
+                            </div>
                         </setting>
                     </block>
 

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Remove Contact Us and Feedback links from website navigation menus on install/upgrade -->
+    <function model="website.menu" name="unlink">
+        <value model="website.menu"
+               search="['|', ('url', 'in', ['/contactus', '/contact_us']), ('name', 'in', ['Contact us', 'Contact Us', 'Feedback'])]"/>
+    </function>
+
+    <!-- Unpublish /contactus and /contact_us pages so the unused contact form is not exposed -->
+    <function model="website.page" name="write">
+        <value model="website.page"
+               search="[('url', 'in', ['/contactus', '/contact_us'])]"/>
+        <value eval="{'is_published': False, 'website_indexed': False}"/>
+    </function>
+
+    <!-- Ensure 'Policies and Documents' DMS folder exists -->
+    <function model="dms.folder" name="_get_or_create_policies_folder"/>
+</odoo>

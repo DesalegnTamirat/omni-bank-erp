@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ── Extend User Form with Login Lock Status & Unlock Action ──── -->
+    <record id="view_users_form_audit_login_lock" model="ir.ui.view">
+        <field name="name">res.users.form.audit.login.lock</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Login Lockout" name="audit_login_lockout" groups="audit_trail.group_audit_user,base.group_system">
+                    <div class="alert alert-danger d-flex align-items-center justify-content-between mb-3"
+                         role="alert"
+                         invisible="not is_login_locked">
+                        <div>
+                            <i class="fa fa-lock me-2"/>
+                            <strong>This account is currently locked.</strong>
+                            Database access and login are blocked until the lock expires or an administrator unlocks it.
+                        </div>
+                        <button name="action_unlock_user"
+                                string="Unlock Account"
+                                type="object"
+                                class="btn btn-danger btn-sm"
+                                icon="fa-unlock"
+                                groups="audit_trail.group_audit_manager,base.group_system"/>
+                    </div>
+                    <group>
+                        <group string="Wrong Password Lock Status">
+                            <field name="is_login_locked" widget="boolean" readonly="1"/>
+                            <field name="login_failed_attempts" readonly="1"/>
+                            <field name="login_last_failed_at" readonly="1"/>
+                            <field name="login_locked_until" readonly="1"/>
+                            <field name="login_is_permanently_locked" readonly="1"/>
+                            <field name="login_lock_reason" readonly="1"/>
+                        </group>
+                        <group string="Administrator Action" groups="audit_trail.group_audit_manager,base.group_system">
+                            <div class="mt-2">
+                                <button name="action_unlock_user"
+                                        string="Unlock / Reset Failed Attempts"
+                                        type="object"
+                                        class="btn-primary"
+                                        icon="fa-unlock"
+                                        invisible="not is_login_locked and login_failed_attempts == 0"/>
+                                <div class="text-muted small mt-2" invisible="is_login_locked or login_failed_attempts &gt; 0">
+                                    No active lock or failed password attempts recorded for this user.
+                                </div>
+                            </div>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- ── Dedicated Audit Login Lock List, Form & Search (No Change Password / User Admin clutter) ── -->
+    <record id="view_audit_login_lock_list" model="ir.ui.view">
+        <field name="name">audit.login.lock.list</field>
+        <field name="model">audit.login.lock</field>
+        <field name="arch" type="xml">
+            <list string="Locked User Accounts"
+                  create="false"
+                  edit="false"
+                  delete="false"
+                  decoration-danger="is_locked"
+                  decoration-warning="not is_locked and failed_attempts &gt; 0">
+                <header>
+                    <button name="action_unlock_user"
+                            string="Unlock Selected User(s)"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-unlock"
+                            groups="audit_trail.group_audit_manager,base.group_system"/>
+                </header>
+                <field name="user_name" string="User Name"/>
+                <field name="user_login" string="Login"/>
+                <field name="is_locked" string="Locked" widget="boolean"/>
+                <field name="failed_attempts" string="Wrong Attempts"/>
+                <field name="remaining_label" string="Lock Status / Remaining"/>
+                <field name="locked_until" string="Locked Until" widget="datetime"/>
+                <field name="is_permanently_locked" string="Until Admin Unlock" widget="boolean"/>
+                <field name="last_failed_at" string="Last Failed Attempt" widget="datetime" optional="show"/>
+                <field name="last_ip_address" string="Last IP" optional="show"/>
+                <field name="lock_reason" string="Reason"/>
+                <button name="action_unlock_user"
+                        string="Unlock"
+                        type="object"
+                        class="btn-primary btn-sm"
+                        icon="fa-unlock"
+                        invisible="not is_locked and failed_attempts == 0"
+                        groups="audit_trail.group_audit_manager,base.group_system"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_audit_login_lock_form" model="ir.ui.view">
+        <field name="name">audit.login.lock.form</field>
+        <field name="model">audit.login.lock</field>
+        <field name="arch" type="xml">
+            <form string="Locked User Account" create="false" edit="false" delete="false">
+                <header>
+                    <button name="action_unlock_user"
+                            string="Unlock Account"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-unlock"
+                            invisible="not is_locked and failed_attempts == 0"
+                            groups="audit_trail.group_audit_manager,base.group_system"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-danger d-flex align-items-center justify-content-between mb-3"
+                         role="alert"
+                         invisible="not is_locked">
+                        <div>
+                            <i class="fa fa-lock me-2"/>
+                            <strong>This account is currently locked.</strong>
+                            Database access is blocked until <field name="remaining_label" readonly="1" class="oe_inline fw-bold"/>.
+                        </div>
+                    </div>
+                    <div class="alert alert-success mb-3"
+                         role="alert"
+                         invisible="is_locked or failed_attempts &gt; 0">
+                        <i class="fa fa-unlock me-2"/>
+                        This user account is currently unlocked.
+                    </div>
+                    <group>
+                        <group string="User Account">
+                            <field name="user_id" readonly="1" options="{'no_open': True}"/>
+                            <field name="user_name" readonly="1"/>
+                            <field name="user_login" readonly="1"/>
+                            <field name="last_ip_address" readonly="1"/>
+                        </group>
+                        <group string="Lockout Details">
+                            <field name="is_locked" widget="boolean" readonly="1"/>
+                            <field name="failed_attempts" readonly="1"/>
+                            <field name="last_failed_at" readonly="1"/>
+                            <field name="locked_until" readonly="1"/>
+                            <field name="is_permanently_locked" readonly="1"/>
+                            <field name="remaining_label" readonly="1"/>
+                            <field name="lock_reason" readonly="1"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_audit_login_lock_search" model="ir.ui.view">
+        <field name="name">audit.login.lock.search</field>
+        <field name="model">audit.login.lock</field>
+        <field name="arch" type="xml">
+            <search string="Search Locked Users">
+                <field name="user_name"/>
+                <field name="user_login"/>
+                <field name="last_ip_address"/>
+                <filter name="filter_currently_locked"
+                        string="Currently Locked"
+                        domain="[('is_locked', '=', True)]"/>
+                <filter name="filter_permanent_locked"
+                        string="Locked Until Admin Unlock"
+                        domain="[('is_permanently_locked', '=', True)]"/>
+                <filter name="filter_has_failures"
+                        string="Has Failed Attempts"
+                        domain="[('failed_attempts', '&gt;', 0)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_audit_locked_users" model="ir.actions.act_window">
+        <field name="name">Locked User Accounts</field>
+        <field name="res_model">audit.login.lock</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="view_audit_login_lock_list"/>
+        <field name="search_view_id" ref="view_audit_login_lock_search"/>
+        <field name="context">{'search_default_filter_currently_locked': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No user accounts are currently locked.
+            </p>
+            <p>
+                Accounts locked due to repeated wrong password attempts appear here. Select a locked user (or multiple users) and click Unlock to restore access.
+            </p>
+        </field>
+    </record>
+
+    <record id="action_audit_locked_users_view_list" model="ir.actions.act_window.view">
+        <field name="sequence" eval="1"/>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_audit_login_lock_list"/>
+        <field name="act_window_id" ref="action_audit_locked_users"/>
+    </record>
+
+    <record id="action_audit_locked_users_view_form" model="ir.actions.act_window.view">
+        <field name="sequence" eval="2"/>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="view_audit_login_lock_form"/>
+        <field name="act_window_id" ref="action_audit_locked_users"/>
+    </record>
+
+</odoo>

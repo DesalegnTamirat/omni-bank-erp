@@ -16,7 +16,14 @@
     </record>
 
     <!-- Restrict stock Surveys & Participants menus by privilege -->
+    <record id="action_bunna_surveys_menu" model="ir.actions.server">
+        <field name="name">Surveys</field>
+        <field name="model_id" ref="survey.model_survey_survey"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_bunna_open_surveys_menu()</field>
+    </record>
     <record id="survey.menu_survey_form" model="ir.ui.menu">
+        <field name="action" ref="action_bunna_surveys_menu"/>
         <field name="group_ids" eval="[(6, 0, [ref('custom_bunna_survey.group_bunna_survey_owner'), ref('survey.group_survey_manager')])]"/>
     </record>
     <record id="survey.menu_survey_type_form1" model="ir.ui.menu">
@@ -35,10 +42,13 @@
               action="action_bunna_responses" sequence="40"
               groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_survey_owner"/>
 
-    <!-- Survey Configuration -->
+    <!-- Survey Configuration (Survey Creators see only Export Responses and Question Bank) -->
     <menuitem id="menu_bunna_survey_config" name="Configuration" parent="survey.menu_surveys"
               sequence="95"
-              groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_senior_management,custom_bunna_survey.group_bunna_survey_owner"/>
+              groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_survey_owner,custom_bunna_survey.group_bunna_senior_management"/>
+    <record id="menu_bunna_survey_config" model="ir.ui.menu">
+        <field name="group_ids" eval="[(6, 0, [ref('survey.group_survey_manager'), ref('custom_bunna_survey.group_bunna_survey_owner'), ref('custom_bunna_survey.group_bunna_senior_management')])]"/>
+    </record>
     <menuitem id="menu_bunna_export" name="Export Responses" parent="menu_bunna_survey_config"
               action="action_bunna_survey_export_wizard" sequence="5"
               groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_survey_owner"/>

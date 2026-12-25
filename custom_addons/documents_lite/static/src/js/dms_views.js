@@ -16,21 +16,37 @@ import { openDmsViewer } from "./dms_viewer";
  * Files can be uploaded through the upload modal dialog with folder / custom permissions,
  * or dropped directly to /dms/upload.
  */
-const ALLOWED_FILE_EXTENSIONS = [
+const DEFAULT_ALLOWED_EXTENSIONS = [
     "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp",
     "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "txt", "csv",
 ];
-const ALLOWED_FILE_RE = new RegExp(`\\.(${ALLOWED_FILE_EXTENSIONS.join("|")})$`, "i");
 
 function useDmsUpload(controller) {
     const fileUpload = useService("file_upload");
     const notification = useService("notification");
     const actionService = useService("action");
-
+    const orm = useService("orm");
     // Only Admins can upload; Viewers get no Upload button and no drop zone.
-    const state = useState({ canUpload: false });
+    const state = useState({
+        canUpload: false,
+        maxFileSizeMb: 25,
+        allowedExtensions: DEFAULT_ALLOWED_EXTENSIONS,
+    });
     onWillStart(async () => {
         state.canUpload = await user.hasGroup("documents_lite.group_dms_manager");
+        if (state.canUpload) {
+            try {
+                const limits = await orm.call("dms.document", "get_upload_limits", []);
+                if (limits?.max_file_size_mb) {
+                    state.maxFileSizeMb = limits.max_file_size_mb;
+                }
+                if (Array.isArray(limits?.allowed_extensions)) {
+                    state.allowedExtensions = limits.allowed_extensions;
+                }
+            } catch {
+                // Keep defaults if settings cannot be queried
+            }
+        }
     });
 
     const currentFolderId = () => {
@@ -39,20 +55,31 @@ function useDmsUpload(controller) {
         return (section && section.activeValueId) || controller.props.context.default_folder_id || false;
     };
 
+    const isAllowedFile = (name) => {
+        if (!state.allowedExtensions.length) {
+            return true;
+        }
+        const ext = (name.split(".").pop() || "").toLowerCase();
+        return name.includes(".") && state.allowedExtensions.includes(ext);
+    };
+
     const upload = async (files) => {
         files = [...files];
-        const MAX_SIZE = 5 * 1024 * 1024; // keep in sync with documents_lite.max_file_size_mb
-        const badType = files.filter((f) => !ALLOWED_FILE_RE.test(f.name));
+        const MAX_SIZE = state.maxFileSizeMb * 1024 * 1024;
+        const badType = files.filter((f) => !isAllowedFile(f.name));
         if (badType.length) {
             notification.add(
-                _t("%s is not an allowed file type. Only PDF, images and documents can be uploaded.", badType[0].name),
+                _t("%s is not an allowed file type.", badType[0].name),
                 { type: "danger" }
             );
-            files = files.filter((f) => ALLOWED_FILE_RE.test(f.name));
+            files = files.filter((f) => isAllowedFile(f.name));
         }
         const tooBig = files.filter((f) => f.size > MAX_SIZE);
         if (tooBig.length) {
-            notification.add(_t("%s is larger than 5 MB and was skipped.", tooBig[0].name), { type: "danger" });
+            notification.add(
+                _t("%s is larger than %s MB and was skipped.", tooBig[0].name, state.maxFileSizeMb),
+                { type: "danger" }
+            );
             files = files.filter((f) => f.size <= MAX_SIZE);
         }
         if (!state.canUpload || !files.length) {

@@ -175,7 +175,7 @@
                                             t-att-class="{ 'selected': state.groupingMode === 'individual' }"
                                             t-on-click="() => this.selectGroupingMode('individual')"
                                         >
-                                            <span t-if="state.data.is_front_line or state.data.active_role === 'back_line'">My Tickets</span>
+                                            <span t-if="!state.data.uses_coach_scope">My Tickets</span>
                                             <span t-else="">Individual</span>
                                             <i t-if="state.groupingMode === 'individual'" class="fa fa-check item-icon" />
                                         </button>
@@ -190,6 +190,7 @@
                                             <i t-if="state.groupingMode === 'head_office'" class="fa fa-check item-icon" />
                                         </button>
                                         <button
+                                            t-if="(state.data.my_teams || []).length > 1"
                                             type="button"
                                             class="bunna-dropdown-item"
                                             t-att-class="{ 'selected': state.groupingMode === 'my_team' }"
@@ -308,11 +309,12 @@
                                                 t-att-class="{ 'selected': state.userId === 0 }"
                                                 t-on-click="() => this.selectUser(0)"
                                             >
-                                                <span t-if="state.data.active_role === 'back_line'">My Tickets</span>
+                                                <span t-if="state.data.active_role === 'back_line' and !state.data.uses_coach_scope">My Tickets</span>
                                                 <span t-else="">All Users</span>
                                                 <i t-if="state.userId === 0" class="fa fa-check item-icon" />
                                             </button>
                                             <button
+                                                t-if="!state.data.uses_coach_scope"
                                                 type="button"
                                                 class="bunna-dropdown-item"
                                                 t-att-class="{ 'selected': state.userId === -1 }"
@@ -931,6 +933,11 @@
                                     <div class="agent-list-wrap">
                                         <t t-if="state.data.agent_performance and state.data.agent_performance.length">
                                             <t t-foreach="state.data.agent_performance" t-as="agent" t-key="agent.id">
+                                                <div
+                                                    t-if="agent.division_name and (agent_index === 0 or state.data.agent_performance[agent_index - 1].division_id !== agent.division_id)"
+                                                    class="fw-bold text-muted small mt-2 mb-1"
+                                                    t-esc="agent.division_name"
+                                                />
                                                 <div
                                                     class="d-flex justify-content-between align-items-center p-2 mb-2 rounded border"
                                                     style="background: #ffffff; cursor: pointer;"

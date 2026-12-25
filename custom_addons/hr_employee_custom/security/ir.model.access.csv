@@ -7,9 +7,14 @@ access_hr_award_manager,hr.awards manager,model_hr_awards,base.group_system,1,1,
 access_hr_awards_hr_awards,hr_awards.hr_awards,model_hr_awards,hr.group_hr_user,1,1,1,0
 access_hr_awards_hr_manager,hr_awards.hr_manager,model_hr_awards,hr.group_hr_manager,1,1,1,1
 access_service_award_service_award,service_award.service_award,model_service_award,hr.group_hr_manager,1,1,1,1
-access_hr_reporting_wizard_all,hr.reporting.wizard.all,model_hr_reporting_wizard,,1,1,1,1
-access_recruitment_qualification,access.recruitment.qualification,model_recruitment_qualification,,1,1,1,0
-access_recruitment_experience,access.recruitment.experience,model_recruitment_experience,,1,1,1,0
+access_hr_reporting_wizard_user,hr.reporting.wizard.user,model_hr_reporting_wizard,hr.group_hr_user,1,1,1,0
+access_hr_reporting_wizard_manager,hr.reporting.wizard.manager,model_hr_reporting_wizard,hr.group_hr_manager,1,1,1,1
+access_recruitment_qualification_user,access.recruitment.qualification.user,model_recruitment_qualification,base.group_user,1,0,0,0
+access_recruitment_qualification_hr,access.recruitment.qualification.hr,model_recruitment_qualification,hr.group_hr_user,1,1,1,0
+access_recruitment_qualification_manager,access.recruitment.qualification.manager,model_recruitment_qualification,hr.group_hr_manager,1,1,1,1
+access_recruitment_experience_user,access.recruitment.experience.user,model_recruitment_experience,base.group_user,1,0,0,0
+access_recruitment_experience_hr,access.recruitment.experience.hr,model_recruitment_experience,hr.group_hr_user,1,1,1,0
+access_recruitment_experience_manager,access.recruitment.experience.manager,model_recruitment_experience,hr.group_hr_manager,1,1,1,1
 access_competency_competency,access.competency.competency,model_competency_competency,base.group_user,1,1,1,1
 access_hr_job_history,hr.job.history,model_hr_job_history,hr.group_hr_user,1,1,1,0
 access_hr_job_history_manager,hr.job.history,model_hr_job_history,hr.group_hr_manager,1,1,1,1
@@ -32,11 +37,20 @@ access_guarentees_details_user,guarentees.details user,model_guarentees_details,
 access_guarentees_details_officer,guarentees.details officer,model_guarentees_details,hr.group_hr_user,1,1,1,0
 access_guarentees_details_system,guarentees.details system,model_guarentees_details,base.group_system,1,1,1,1
 access_guarentees_details_manager,guarentees.details manager,model_guarentees_details,hr.group_hr_manager,1,1,1,1
-access_service_request_type,service.request.type,model_service_request_type,,1,1,1,1
-access_employee_service_request,employee.service.request,model_employee_service_request,,1,1,1,1
-access_service_request_completion_wizard,service.request.completion.wizard,model_service_request_completion_wizard,,1,1,1,1
-access_service_request_rejection_wizard,service.request.rejection.wizard,model_service_request_rejection_wizard,,1,1,1,1
-access_job_form_job_Form,job.form,model_job_form,,1,1,1,1
+access_service_request_type_user,service.request.type.user,model_service_request_type,base.group_user,1,0,0,0
+access_service_request_type_officer,service.request.type.officer,model_service_request_type,hr_employee_custom.group_service_request_officer,1,1,1,0
+access_service_request_type_hr,service.request.type.hr,model_service_request_type,hr.group_hr_user,1,1,1,0
+access_service_request_type_manager,service.request.type.manager,model_service_request_type,hr_employee_custom.group_service_request_manager,1,1,1,1
+access_employee_service_request_user,employee.service.request.user,model_employee_service_request,base.group_user,1,1,1,0
+access_employee_service_request_hr,employee.service.request.hr,model_employee_service_request,hr.group_hr_user,1,1,1,0
+access_employee_service_request_manager,employee.service.request.manager,model_employee_service_request,hr_employee_custom.group_service_request_manager,1,1,1,1
+access_service_request_completion_wizard_officer,service.request.completion.wizard.officer,model_service_request_completion_wizard,hr_employee_custom.group_service_request_officer,1,1,1,0
+access_service_request_completion_wizard_hr,service.request.completion.wizard.hr,model_service_request_completion_wizard,hr.group_hr_user,1,1,1,0
+access_service_request_completion_wizard_manager,service.request.completion.wizard.manager,model_service_request_completion_wizard,hr_employee_custom.group_service_request_manager,1,1,1,1
+access_service_request_rejection_wizard_officer,service.request.rejection.wizard.officer,model_service_request_rejection_wizard,hr_employee_custom.group_service_request_officer,1,1,1,0
+access_service_request_rejection_wizard_hr,service.request.rejection.wizard.hr,model_service_request_rejection_wizard,hr.group_hr_user,1,1,1,0
+access_service_request_rejection_wizard_manager,service.request.rejection.wizard.manager,model_service_request_rejection_wizard,hr_employee_custom.group_service_request_manager,1,1,1,1
+access_job_form_hr_user,job.form.hr_user,model_job_form,hr.group_hr_user,1,1,1,0
 access_employee_job,access.access.employee.job,model_employee_job,base.group_user,1,1,1,1
 access_employee_job_employee_job,employee_job.employee_job,model_employee_job,hr.group_hr_manager,1,1,1,1
 access_job_form_user,job.form user,model_job_form,base.group_user,1,0,0,0
@@ -78,8 +92,6 @@ access_part_time_employment_manager,part.time.employment manager,model_part_time
 access_print_employee_report_user,print_employee_report.user,model_print_employee_report,hr.group_hr_user,1,1,1,0
 access_print_employee_report_mgr,print_employee_report.manager,model_print_employee_report,hr.group_hr_manager,1,1,1,1
 access_print_employee_report_base_user,print_employee_report.base_user,model_print_employee_report,base.group_user,1,1,1,0
-,,,,,,,
-view_ir_attachment,view.ir.attachment,base.model_ir_attachment,,1,1,1,1
 officer_access_employee,access.hr.employee,hr.model_hr_employee,hr.group_hr_user,1,0,0,0
 coach_access_employee,access.hr.employee.coach,hr.model_hr_employee,hr_employee_custom.group_hr_coach,1,0,0,0
 officer_access_supplementary_multi_role,access.supplementary.multi.role,model_supplementary_multi_role,hr.group_hr_user,1,1,1,0
@@ -116,16 +128,15 @@ access_hr_salary_breakup_hr_salary_breakup,hr_salary_breakup.hr_salary_breakup,m
 access_non_monetary_benefits_non_monetary_benefits,non_monetary_benefits.non_monetary_benefits,model_non_monetary_benefits,hr.group_hr_manager,1,1,1,1
 access_bank_info_bank_info,bank_info.bank_info,model_bank_info,hr.group_hr_user,1,1,1,0
 access_hr_employee_education_hr_employee_education,hr_employee_education.hr_employee_education,model_hr_employee_education,hr.group_hr_manager,1,1,1,1
-access_hr_qualification_info_job_hr_qualification_info_job,hr_qualification_info_job.hr_qualification_info_job,model_hr_qualification_info_job,,1,1,1,0
+access_hr_qualification_info_job_user,hr_qualification_info_job.user,model_hr_qualification_info_job,base.group_user,1,0,0,0
+access_hr_qualification_info_job_hr,hr_qualification_info_job.hr,model_hr_qualification_info_job,hr.group_hr_user,1,1,1,0
+access_hr_qualification_info_job_manager,hr_qualification_info_job.manager,model_hr_qualification_info_job,hr.group_hr_manager,1,1,1,1
 access_supplementary_role_supplementary_role,supplementary_role.supplementary_role,model_supplementary_role,hr.group_hr_manager,1,1,1,1
 access_supplementary.multi.role_supplementary.multi.role,supplementary.multi.role.supplementary.multi.role,model_supplementary_multi_role,hr.group_hr_manager,1,1,1,1
 access_hr_recruitment_stage2,hr_recruitment_stage2,hr_recruitment.model_hr_recruitment_stage,hr.group_hr_manager,1,1,1,1
-access_hr_applicant2,hr_applicant2,hr_recruitment.model_hr_applicant,,1,1,1,0
+access_hr_applicant2,hr_applicant2,hr_recruitment.model_hr_applicant,hr.group_hr_user,1,1,1,0
 access_hr_supplementary_salary,hr_supplementary_salary,model_hr_supplementary_salary,hr.group_hr_manager,1,1,1,1
 access_hr_supplementary.payout,hr_supplementary.payout,model_hr_supplementary_payout,hr.group_hr_manager,1,1,1,1
-access_mail_thread2,mail_thread2,mail.model_mail_thread,,1,1,1,1
-access_mail_activity_mixin2,mail_activity_mixin2,mail.model_mail_activity_mixin,,1,1,1,1
-access_mail_followers2,mail_followers2,mail.model_mail_followers,,1,1,1,1
 access_res_partner_group_cortex_hr1,res_partner_group_group_cortex_hr1,model_res_partner,hr.group_hr_manager,1,1,1,1
 access_employee_increment,access.employee.increment,model_employee_increment,hr.group_hr_manager,1,1,1,1
 access_employee_demotion,access.employee.demotion,model_employee_demotion,hr.group_hr_manager,1,1,1,1
@@ -138,12 +149,13 @@ access_probation_assessment_form_criteria,access.probation.assessment.form.crite
 access_emp_probation_delegation_team,access.emp.probation.delegation.team,model_emp_probation_delegation_team,hr.group_hr_manager,1,1,1,1
 access_supplementary_delegation_team,access.supplementary.delegation.team,model_supplementary_delegation_team,hr.group_hr_manager,1,1,1,1
 access_employee_increment_setup,access.employee.increment.setup,model_employee_increment_setup,hr.group_hr_manager,1,1,1,1
-access_generate_employee_attendance_report,access.generate.employee.attendance.report,model_generate_employee_attendance_report,,1,1,1,1
+access_generate_employee_attendance_report,access.generate.employee.attendance.report,model_generate_employee_attendance_report,hr.group_hr_user,1,1,1,0
+access_generate_employee_attendance_report_manager,access.generate.employee.attendance.report.manager,model_generate_employee_attendance_report,hr.group_hr_manager,1,1,1,1
 access_hr_resource_manager,hr.employee.resource.manager,resource.model_resource_resource,hr.group_hr_manager,1,1,1,1
 access_hr_resource_calendar_user,hr.employee.resource.calendar.user,resource.model_resource_calendar,hr.group_hr_user,1,1,1,0
 access_hr_resource_calendar_attendance_user,hr.employee.resource.calendar.attendance.user,resource.model_resource_calendar_attendance,hr.group_hr_user,1,1,1,0
 access_account_operating_unit_erp_manager,operating.unit erp.manager,model_operating_unit,group_manager_operating_unit,1,1,1,1
-access_account_operating_unit_user,operating_unit user,model_operating_unit,,1,0,0,0
+access_account_operating_unit_user,operating_unit user,model_operating_unit,base.group_user,1,0,0,0
 access_hr_new_department_info_job_user,hr_new_department_info_job.user,model_hr_new_department_info_job,hr.group_hr_user,1,1,1,0
 access_hr_new_department_info_job_manager,hr_new_department_info_job.manager,model_hr_new_department_info_job,hr.group_hr_manager,1,1,1,1
 access_hr_payroll_structure_user,hr.payroll.structure.user,model_hr_payroll_structure,hr.group_hr_user,1,1,1,0
@@ -234,7 +246,8 @@ access_hr_salary_breakup_officer,hr_salary_breakup officer,model_hr_salary_break
 access_non_monetary_benefits_officer,non_monetary_benefits officer,model_non_monetary_benefits,hr.group_hr_user,1,1,1,0
 access_pension_multi_record_officer,pension.multi.record officer,model_pension_multi_record,hr.group_hr_user,1,1,1,0
 access_hr_languages_officer,hr.languages officer,model_hr_languages,hr.group_hr_user,1,1,1,0
-access_hr_ability_languages_officer,hr.ability.languages officer,model_hr_ability_languages,,1,1,1,0
+access_hr_ability_languages_user,hr.ability.languages user,model_hr_ability_languages,base.group_user,1,0,0,0
+access_hr_ability_languages_officer,hr.ability.languages officer,model_hr_ability_languages,hr.group_hr_user,1,1,1,0
 
 access_hr_career_path_emp,hr.career.path.emp,model_hr_career_path,hr_employee_custom.group_career_path_employee,1,0,0,0
 access_hr_career_path_mgr,hr.career.path.mgr,model_hr_career_path,hr_employee_custom.group_career_path_manager,1,1,1,1
@@ -307,7 +320,8 @@ access_bunna_notification_clear_wizard_user,bunna.notification.clear.wizard.user
 
 access_cbs_integration_system,cbs.integration system,model_cbs_integration,base.group_system,1,1,1,1
 
-access_hr_career_excel_report_wizard_all,hr.career.excel.report.wizard.all,model_hr_career_excel_report_wizard,,1,1,1,1
+access_hr_career_excel_report_wizard_officer,hr.career.excel.report.wizard.officer,model_hr_career_excel_report_wizard,hr_employee_custom.group_career_path_officer,1,1,1,0
+access_hr_career_excel_report_wizard_manager,hr.career.excel.report.wizard.manager,model_hr_career_excel_report_wizard,hr_employee_custom.group_career_path_manager,1,1,1,1
 access_hr_career_discussion_emp,hr.career.discussion.emp,model_hr_career_discussion,hr_employee_custom.group_career_path_employee,1,0,0,0
 access_hr_career_discussion_coach,hr.career.discussion.coach,model_hr_career_discussion,hr_employee_custom.group_hr_coach,1,1,1,0
 access_hr_career_discussion_mgr,hr.career.discussion.mgr,model_hr_career_discussion,hr_employee_custom.group_career_path_manager,1,1,1,1

@@ -1,9 +1,10 @@
 import base64
-import logging
-import mimetypes
 from collections import defaultdict
-from hashlib import sha1
-from markupsafe import Markup
+import hmac
+import mimetypes
+from hashlib import sha256
+
+from passlib.context import CryptContext
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -25,14 +26,43 @@ ALLOWED_EXTENSIONS_LABEL = (
     'PDF, images (PNG, JPG, GIF, WEBP, BMP) and documents '
     '(DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, ODP, RTF, TXT, CSV)')
 OLE_MAGIC = b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'
+DANGEROUS_EXTENSIONS = {
+    'exe', 'bat', 'cmd', 'com', 'scr', 'pif', 'msi', 'msp', 'dll', 'sys', 'cpl',
+    'ps1', 'psm1', 'psd1', 'vbs', 'vbe', 'js', 'jse', 'mjs', 'cjs', 'wsf', 'wsh',
+    'sh', 'bash', 'zsh', 'csh', 'ksh', 'py', 'rb', 'pl', 'php', 'phtml', 'jsp',
+    'asp', 'aspx', 'cgi', 'jar', 'apk', 'app', 'dmg', 'deb', 'rpm',
+    'html', 'htm', 'xhtml', 'svg', 'hta',
+}
+EXECUTABLE_MAGICS = (
+    b'MZ',
+    b'\x7fELF',
+    b'#!',
+    b'\xfe\xed\xfa\xce',
+    b'\xfe\xed\xfa\xcf',
+    b'\xce\xfa\xed\xfe',
+    b'\xcf\xfa\xed\xfe',
+)
 THUMBNAIL_MIMETYPES = ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp')
 THUMBNAIL_SIZE = (256, 256)
 VIEWABLE_PREFIXES = ('image/', 'video/', 'audio/', 'text/', 'application/pdf', 'application/json')
-WORD_MIMETYPES = (
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/msword',
-)
-_logger = logging.getLogger(__name__)
+EXTENSION_MIMETYPES = {
+    'pdf': 'application/pdf',
+    'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg',
+    'gif': 'image/gif', 'webp': 'image/webp', 'bmp': 'image/bmp',
+    'doc': 'application/msword',
+    'xls': 'application/vnd.ms-excel',
+    'ppt': 'application/vnd.ms-powerpoint',
+    'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'odt': 'application/vnd.oasis.opendocument.text',
+    'ods': 'application/vnd.oasis.opendocument.spreadsheet',
+    'odp': 'application/vnd.oasis.opendocument.presentation',
+    'rtf': 'application/rtf',
+    'txt': 'text/plain',
+    'csv': 'text/csv',
+}
+DMS_PASSWORD_CRYPT = CryptContext(['pbkdf2_sha512'], deprecated=['auto'], pbkdf2_sha512__rounds=100_000)
 
 
 class DmsDocument(models.Model):
@@ -64,7 +94,6 @@ class DmsDocument(models.Model):
     checksum = fields.Char(readonly=True, index=True)
     is_image = fields.Boolean(compute='_compute_is_image', store=True)
     is_viewable = fields.Boolean(compute='_compute_is_image', store=True)
-    is_word = fields.Boolean(compute='_compute_is_word', store=True)
     has_duplicate = fields.Boolean(compute='_compute_has_duplicate')
     status = fields.Selection(
         [('enabled', 'Enabled'), ('disabled', 'Disabled')], string='Status',
@@ -85,11 +114,13 @@ class DmsDocument(models.Model):
         string='File Contents', compute='_compute_content_search', search='_search_content')
     # access control
     allow_download = fields.Boolean(
-        string='Allow Download', default=True,
+        string='Allow Download', default=lambda self: self._default_allow_download(),
         help="If unchecked, users can only preview the file — Download is blocked.")
     file_password = fields.Char(
-        string='File Password',
+        string='File Password', groups='documents_lite.group_dms_manager', copy=False,
         help="If set, users must enter this password before viewing or downloading.")
+    has_password = fields.Boolean(
+        string='Password Protected', compute='_compute_has_password', store=True)
 
     # Custom per-document permission fields (when created without folder or with separate permissions)
     custom_permission = fields.Boolean(
@@ -117,6 +148,11 @@ class DmsDocument(models.Model):
         inbox = self.env.ref('documents_lite.dms_folder_inbox', raise_if_not_found=False)
         return inbox.id if inbox and inbox.has_access('read') else False
 
+    @api.model
+    def _default_allow_download(self):
+        settings = self._get_dms_settings()
+        return settings.allow_public_downloads_default if settings else True
+
     # -------------------------------------------------------------- computes
     @api.depends('file_name', 'name')
     def _compute_extension(self):
@@ -139,19 +175,18 @@ class DmsDocument(models.Model):
         for doc in self:
             doc.status = 'enabled' if doc.active else 'disabled'
 
-    @api.depends('mimetype')
+    @api.depends('mimetype', 'extension')
     def _compute_is_image(self):
         for doc in self:
             mime = doc.mimetype or ''
-            doc.is_image = mime in IMAGE_MIMETYPES
-            doc.is_viewable = mime.startswith(VIEWABLE_PREFIXES)
-
-    @api.depends('extension', 'mimetype')
-    def _compute_is_word(self):
-        for doc in self:
             ext = (doc.extension or '').lower()
-            mime = (doc.mimetype or '').lower()
-            doc.is_word = ext in ('doc', 'docx') or mime in WORD_MIMETYPES
+            doc.is_image = mime in IMAGE_MIMETYPES
+            doc.is_viewable = mime.startswith(VIEWABLE_PREFIXES) or ext in ALLOWED_FILE_KINDS
+
+    @api.depends('file_password')
+    def _compute_has_password(self):
+        for doc in self:
+            doc.has_password = bool(doc.sudo().file_password)
 
     def _compute_has_duplicate(self):
         sums = {c for c in self.mapped('checksum') if c}
@@ -250,17 +285,32 @@ class DmsDocument(models.Model):
         return set(ALLOWED_FILE_KINDS.keys())
 
     @api.model
+    def get_upload_limits(self):
+        """Expose current upload limits and allowed extensions to the web client."""
+        return {
+            'max_file_size_mb': self._max_file_size() // 1048576,
+            'allowed_extensions': sorted(self._get_allowed_extensions()),
+        }
+
+    @api.model
     def _check_file_type(self, raw, name):
-        """Only allowed extensions are accepted; the content must match the extension."""
+        """Block executables/active web files unconditionally, then enforce allowed extensions and content headers."""
         name = name or ''
         ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+        if not ext or ext in DANGEROUS_EXTENSIONS:
+            raise ValidationError(_(
+                '"%(name)s" is not an allowed file type: executable and active script/HTML files are blocked.',
+                name=name))
+        if raw and raw.startswith(EXECUTABLE_MAGICS):
+            raise ValidationError(_(
+                'The content of "%(name)s" looks like an executable file and cannot be uploaded.',
+                name=name))
         allowed_exts = self._get_allowed_extensions()
-        if allowed_exts:
-            if not ext or ext not in allowed_exts:
-                allowed_label = ', '.join(sorted(allowed_exts)).upper()
-                raise ValidationError(_(
-                    '"%(name)s" is not an allowed file type. Only files with extension (%(allowed)s) can be uploaded.',
-                    name=name, allowed=allowed_label))
+        if allowed_exts and ext not in allowed_exts:
+            allowed_label = ', '.join(sorted(allowed_exts)).upper()
+            raise ValidationError(_(
+                '"%(name)s" is not an allowed file type. Only files with extension (%(allowed)s) can be uploaded.',
+                name=name, allowed=allowed_label))
         kind = ALLOWED_FILE_KINDS.get(ext)
         if kind:
             head = raw[:16]
@@ -306,17 +356,26 @@ class DmsDocument(models.Model):
             self._check_file_type(raw, name)
         mimetype = guess_mimetype(raw, default='application/octet-stream')
         if mimetype in ('application/octet-stream', 'application/zip', 'text/plain') and name:
-            mimetype = mimetypes.guess_type(name)[0] or mimetype
-        return {'mimetype': mimetype, 'file_size': len(raw), 'checksum': sha1(raw).hexdigest(),
-                'thumbnail': self._make_thumbnail(raw, mimetype)}
+            ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+            mimetype = EXTENSION_MIMETYPES.get(ext) or mimetypes.guess_type(name)[0] or mimetype
+        return {
+            'mimetype': mimetype,
+            'file_size': len(raw),
+            'checksum': sha256(raw).hexdigest(),
+            'thumbnail': self._make_thumbnail(raw, mimetype),
+        }
 
     @api.model
     def _make_thumbnail(self, raw, mimetype):
         """A small version of an image (base64) or False. Never blocks an upload."""
         if mimetype not in THUMBNAIL_MIMETYPES:
             return False
+        settings = self._get_dms_settings()
+        if settings and not settings.auto_generate_thumbnails:
+            return False
+        quality = max(1, min(int(settings.thumbnail_quality or 80), 100)) if settings else 80
         try:
-            return base64.b64encode(image_process(raw, size=THUMBNAIL_SIZE, quality=80))
+            return base64.b64encode(image_process(raw, size=THUMBNAIL_SIZE, quality=quality))
         except Exception:  # corrupt or unusual image: the card just shows its icon
             return False
 
@@ -332,6 +391,43 @@ class DmsDocument(models.Model):
                     if thumb:
                         doc.thumbnail = thumb
             self.env.invalidate_all()  # do not keep the big files in memory
+
+    @api.model
+    def _hash_file_password(self, value):
+        """Return a PBKDF2-SHA512 hash for a plaintext password, leaving existing hashes intact."""
+        if not value:
+            return False
+        if DMS_PASSWORD_CRYPT.identify(value):
+            return value
+        return DMS_PASSWORD_CRYPT.hash(value)
+
+    def _verify_file_password(self, password):
+        """Verify a candidate password against the stored PBKDF2 hash (upgrading legacy plaintext if any)."""
+        self.ensure_one()
+        stored = self.sudo().file_password
+        if not stored:
+            return True
+        candidate = password or ''
+        if DMS_PASSWORD_CRYPT.identify(stored):
+            return DMS_PASSWORD_CRYPT.verify(candidate, stored)
+        if hmac.compare_digest(candidate, stored):
+            self.sudo().write({'file_password': self._hash_file_password(candidate)})
+            return True
+        return False
+
+    def _dms_password_fingerprint(self):
+        self.ensure_one()
+        stored = self.sudo().file_password or ''
+        return sha256(stored.encode('utf-8')).hexdigest()[:16]
+
+    def _dms_is_unlocked(self, session):
+        self.ensure_one()
+        if not self.has_password:
+            return True
+        if session is None:
+            return False
+        unlocked = session.get('dms_unlocked_docs') or {}
+        return unlocked.get(str(self.id)) == self._dms_password_fingerprint()
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -349,15 +445,17 @@ class DmsDocument(models.Model):
                         folder=folder.name, max=max_files
                     ))
                 folder_counts[fid] += 1
+            if vals.get('file_password'):
+                vals['file_password'] = self._hash_file_password(vals['file_password'])
             if vals.get('file'):
                 vals.setdefault('file_name', vals.get('name'))
                 vals.update(self._file_meta(vals['file'], vals.get('file_name') or vals.get('name')))
             if not vals.get('name') and vals.get('file_name'):
                 vals['name'] = vals['file_name']
-        docs = super().create(vals_list)
-        return docs
+        return super().create(vals_list)
 
     def write(self, vals):
+        vals = dict(vals)
         if 'folder_id' in vals and vals['folder_id']:
             fid = vals['folder_id']
             max_files = self._max_files_per_folder()
@@ -369,22 +467,26 @@ class DmsDocument(models.Model):
                         'Cannot move documents to folder "%(folder)s". It exceeds the maximum file limit of %(max)d documents.',
                         folder=folder.name, max=max_files
                     ))
+        if 'file_password' in vals:
+            vals['file_password'] = self._hash_file_password(vals['file_password'])
         if 'active' in vals and not self.env.context.get('dms_cascade'):
             if vals['active'] and any(doc.folder_id and not doc.folder_id.active for doc in self):
                 raise UserError(_('Enable the folder first: this document is inside a disabled folder.'))
-            vals = dict(vals, disabled_by_folder=False)  # a manual choice wins over the folder's
+            vals['disabled_by_folder'] = False  # a manual choice wins over the folder's
         if 'file' in vals:
             if vals['file']:
                 if len(self) > 1:
                     raise UserError(_('Replace the file of one document at a time.'))
                 name = vals.get('file_name') or self.file_name or self.name
-                vals = dict(vals, **self._file_meta(vals['file'], name))
+                vals.update(self._file_meta(vals['file'], name))
                 vals.setdefault('file_name', name)
-                if self.file and not self.env.context.get('dms_skip_version'):
+                settings = self._get_dms_settings()
+                versioning_enabled = settings.enable_versioning if settings else True
+                if self.file and versioning_enabled and not self.env.context.get('dms_skip_version'):
                     self._archive_current_file()
                     vals['version_no'] = self.version_no + 1
             else:
-                vals = dict(vals, mimetype=False, file_size=0, checksum=False, thumbnail=False)
+                vals.update(mimetype=False, file_size=0, checksum=False, thumbnail=False)
         return super().write(vals)
 
     def _archive_current_file(self):
@@ -399,6 +501,14 @@ class DmsDocument(models.Model):
             'checksum': self.checksum,
         })
         self.message_post(body=_('Replaced version %(v)s with a new file.', v=self.version_no))
+        settings = self._get_dms_settings()
+        max_versions = settings.max_versions_per_document if settings else 0
+        if max_versions and max_versions > 0:
+            versions = self.env['dms.document.version'].sudo().search(
+                [('document_id', '=', self.id)], order='version_no desc, id desc')
+            excess = versions[max_versions:]
+            if excess:
+                excess.unlink()
 
     def copy_data(self, default=None):
         vals_list = super().copy_data(default)
@@ -414,12 +524,20 @@ class DmsDocument(models.Model):
         self.ensure_one()
         return self.allow_download or self.env.user.has_group('documents_lite.group_dms_manager')
 
+    def action_preview(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'dms_open_viewer',
+            'params': {'document_id': self.id},
+        }
+
     def action_download(self):
         self.ensure_one()
         if not self._dms_can_download():
             raise UserError(_('Downloading this document is not allowed.'))
         return {'type': 'ir.actions.act_url',
-                'url': f'/web/content/dms.document/{self.id}/file?download=true', 'target': 'self'}
+                'url': f'/dms/download/{self.id}', 'target': 'self'}
 
     def action_disable(self):
         """Hide the documents from Viewers (Admins can enable them again)."""
@@ -545,7 +663,17 @@ class DmsDocumentVersion(models.Model):
 
     def action_download(self):
         self.ensure_one()
-        if not self.document_id._dms_can_download():
+        doc = self.document_id
+        if not doc._dms_can_download():
             raise UserError(_('Downloading this document is not allowed.'))
+        if doc.has_password:
+            from odoo.http import request  # noqa: PLC0415
+            session = None
+            try:
+                session = request.session if request else None
+            except RuntimeError:
+                session = None
+            if not doc._dms_is_unlocked(session):
+                raise UserError(_('This document is password-protected. Open Preview and enter the password first.'))
         return {'type': 'ir.actions.act_url',
-                'url': f'/web/content/dms.document.version/{self.id}/file?download=true', 'target': 'self'}
+                'url': f'/dms/version/download/{self.id}', 'target': 'self'}

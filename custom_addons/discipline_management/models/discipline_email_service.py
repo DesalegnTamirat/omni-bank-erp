@@ -169,6 +169,49 @@ class DisciplineEmailMixin(models.AbstractModel):
         """
         return html
 
+    def _resolve_system_from_email(self):
+        """Resolve outbound sender email from Odoo's active mail server or company email."""
+        ICP = self.env['ir.config_parameter'].sudo()
+        mail_server = self.env['ir.mail_server'].sudo().search([('active', '=', True)], order='sequence asc, id asc', limit=1)
+        if mail_server and getattr(mail_server, 'from_filter', False) and '@' in mail_server.from_filter:
+            return mail_server.from_filter.strip()
+        if mail_server and mail_server.smtp_user and '@' in mail_server.smtp_user:
+            return f"Discipline & Employee Relations <{mail_server.smtp_user.strip()}>"
+        company_email = self.env.company.email
+        if company_email and '@' in company_email:
+            return f"Discipline & Employee Relations <{company_email.strip()}>"
+        default_from = ICP.get_param('mail.default.from')
+        if default_from:
+            return default_from
+        return 'Discipline & Employee Relations <noreply@bunnabanksc.com>'
+
+    def _resolve_role_email_targets(self, group_xmlids, extra_users=None, role_label=None):
+        """Resolve unique (name, email) targets from security groups and/or specific res.users records."""
+        users = self.env['res.users'].sudo()
+        for xmlid in (group_xmlids or []):
+            grp = self.env.ref(xmlid, raise_if_not_found=False)
+            if grp:
+                users |= grp.sudo().user_ids.filtered(lambda u: u.active)
+        if extra_users:
+            for u in extra_users:
+                if u and u.active:
+                    users |= u.sudo()
+        targets = []
+        seen = set()
+        for u in users:
+            u_email = (u.email or '').strip()
+            if not u_email and u.employee_id and u.employee_id.work_email:
+                u_email = u.employee_id.work_email.strip()
+            if not u_email and u.partner_id and u.partner_id.email:
+                u_email = u.partner_id.email.strip()
+            if u_email and '@' in u_email and u_email.lower() not in seen:
+                seen.add(u_email.lower())
+                targets.append({
+                    'name': f"{u.name} ({role_label})" if role_label else u.name,
+                    'email': u_email,
+                })
+        return targets
+
     def _send_discipline_official_email(self, event_type, recipient_employee, cc_employees=None, pdf_report_xmlid=None, force=False):
         """
         Core high-precision, non-blocking email dispatcher.
@@ -183,9 +226,9 @@ class DisciplineEmailMixin(models.AbstractModel):
         self.ensure_one()
         ICP = self.env['ir.config_parameter'].sudo()
 
-        # 1. Master Toggle Gate
+        # 1. Master Toggle Gate (never bypassed by force=True)
         is_enabled = ICP.get_param('discipline.enable_email_notifications', 'False').lower() in ('true', '1')
-        if not is_enabled and not force:
+        if not is_enabled:
             _logger.info("Discipline official email skipped for %s (enable_email_notifications is False).", self.display_name)
             return False
 
@@ -263,28 +306,29 @@ class DisciplineEmailMixin(models.AbstractModel):
                         'email': c_mail,
                     })
 
-        # Mandatory POMD Records CC
-        pomd_email = ICP.get_param('discipline.pomd_cc_email', 'pomd@bunnabanksc.com')
-        if pomd_email and pomd_email.strip():
-            p_mail = pomd_email.strip()
-            if p_mail.lower() not in seen_emails:
-                seen_emails.add(p_mail.lower())
-                stakeholder_targets.append({
-                    'name': 'POMD Official Records & Employee Relations',
-                    'email': p_mail,
-                })
+        # Dynamic POMD CC (POMD Admin / Director & POMD Officers)
+        EmpModel = self.env['hr.employee'].sudo()
+        pomd_targets = self._resolve_role_email_targets(
+            ['discipline_management.group_discipline_pomd', 'discipline_management.group_discipline_pomd_director'],
+            extra_users=[EmpModel.get_secretary_user()],
+            role_label='POMD',
+        )
+        for pt in pomd_targets:
+            if pt['email'].lower() not in seen_emails:
+                seen_emails.add(pt['email'].lower())
+                stakeholder_targets.append(pt)
 
-        # Mandatory Legal Directorate CC for Dismissal and Suspension
+        # Dynamic Legal Directorate CC for Dismissal and Suspension
         if event_type in ('dismissal', 'suspension'):
-            legal_email = ICP.get_param('discipline.legal_cc_email', 'legal@bunnabanksc.com')
-            if legal_email and legal_email.strip():
-                l_mail = legal_email.strip()
-                if l_mail.lower() not in seen_emails:
-                    seen_emails.add(l_mail.lower())
-                    stakeholder_targets.append({
-                        'name': 'Legal Services Directorate',
-                        'email': l_mail,
-                    })
+            legal_targets = self._resolve_role_email_targets(
+                ['discipline_management.group_discipline_legal'],
+                extra_users=[EmpModel.get_legal_user()],
+                role_label='Legal Directorate',
+            )
+            for lt in legal_targets:
+                if lt['email'].lower() not in seen_emails:
+                    seen_emails.add(lt['email'].lower())
+                    stakeholder_targets.append(lt)
 
         cc_emails = [t['email'] for t in stakeholder_targets]
 
@@ -306,7 +350,7 @@ class DisciplineEmailMixin(models.AbstractModel):
                     })
                     attachment_ids.append(attach.id)
             except Exception as e:
-                _logger.error("Failed to generate PDF attachment for email on %s: %s", self.display_name, e)
+                _logger.error("Failed to generate PDF attachment for email on %s (%s)", self.display_name, type(e).__name__)
 
         # 7. Build Professional Email Content
         details = {
@@ -331,7 +375,7 @@ class DisciplineEmailMixin(models.AbstractModel):
             elif getattr(self, 'fine_days', 0) > 0:
                 details['sanction_text'] += f" ({int(self.fine_days)} Days Salary Fine)"
 
-        from_email = ICP.get_param('discipline.system_from_email', 'Discipline & Employee Relations <discipline@bunnabanksc.com>')
+        from_email = self._resolve_system_from_email()
 
         subject_prefix = "Official Disciplinary Notice"
         if details['is_dismissal']:
@@ -359,8 +403,8 @@ class DisciplineEmailMixin(models.AbstractModel):
             emp_mail.send(raise_exception=False)
             _logger.info("Discipline direct employee email dispatched for %s to %s.", self.display_name, to_emails)
         except Exception as e:
-            _logger.error("Failed to dispatch discipline employee email for %s: %s", self.display_name, e)
-            self.message_post(body=Markup(_("<strong>⚠️ Email Dispatch Warning:</strong> System failed to queue employee notice email: %s") % str(e)))
+            _logger.error("Failed to dispatch discipline employee email for %s (%s)", self.display_name, type(e).__name__)
+            self.message_post(body=Markup(_("<strong>⚠️ Email Dispatch Warning:</strong> System failed to queue employee notice email (%s).") % type(e).__name__))
             return False
 
         # Track 2: Dedicated Stakeholder Record Copies with Personalized Dynamic Salutations
@@ -388,7 +432,7 @@ class DisciplineEmailMixin(models.AbstractModel):
                     stakeholder_mail.send(raise_exception=False)
                     _logger.info("Discipline personalized stakeholder copy dispatched for %s to %s (%s).", self.display_name, t_name, t_email)
                 except Exception as e:
-                    _logger.error("Failed to dispatch discipline stakeholder copy email for %s to %s: %s", self.display_name, t_email, e)
+                    _logger.error("Failed to dispatch discipline stakeholder copy email for %s to %s (%s)", self.display_name, t_email, type(e).__name__)
 
         # 9. Update Audit Tracking
         vals_to_update = {
@@ -605,9 +649,9 @@ class DisciplineEmailMixin(models.AbstractModel):
         self.ensure_one()
         ICP = self.env['ir.config_parameter'].sudo()
 
-        # 1. Master Toggle Gate
+        # 1. Master Toggle Gate (never bypassed by force=True)
         is_enabled = ICP.get_param('discipline.enable_email_notifications', 'False').lower() in ('true', '1')
-        if not is_enabled and not force:
+        if not is_enabled:
             _logger.info("Discipline appeal submission email skipped for %s (enable_email_notifications is False).", self.display_name)
             return False
 
@@ -618,7 +662,7 @@ class DisciplineEmailMixin(models.AbstractModel):
 
         current_user = self.env.user
         current_user_email = (current_user.email or '').strip().lower()
-        from_email = ICP.get_param('discipline.system_from_email', 'Discipline & Employee Relations <discipline@bunnabanksc.com>')
+        from_email = self._resolve_system_from_email()
 
         case = self.case_id.sudo() if self.case_id else False
         emp = self.employee_id.sudo() if self.employee_id else (case.employee_id.sudo() if case else False)
@@ -671,23 +715,16 @@ class DisciplineEmailMixin(models.AbstractModel):
 
         stakeholder_targets = []
 
-        # POMD Official Records
-        pomd_mail = ICP.get_param('discipline.pomd_cc_email', 'pomd@bunnabanksc.com')
-        if pomd_mail and pomd_mail.strip() and pomd_mail.strip().lower() not in seen_emails:
-            seen_emails.add(pomd_mail.strip().lower())
-            stakeholder_targets.append({
-                'name': 'POMD Official Records & Employee Relations',
-                'email': pomd_mail.strip(),
-            })
-
-        # Payroll & Benefits Administration
-        payroll_mail = ICP.get_param('discipline.payroll_cc_email', 'payroll@bunnabanksc.com')
-        if payroll_mail and payroll_mail.strip() and payroll_mail.strip().lower() not in seen_emails:
-            seen_emails.add(payroll_mail.strip().lower())
-            stakeholder_targets.append({
-                'name': 'Payroll & Compensation Administration',
-                'email': payroll_mail.strip(),
-            })
+        # Dynamic POMD CC (POMD Admin / Director & POMD Officers)
+        pomd_targets = self._resolve_role_email_targets(
+            ['discipline_management.group_discipline_pomd', 'discipline_management.group_discipline_pomd_director'],
+            extra_users=[self.env['hr.employee'].sudo().get_secretary_user()],
+            role_label='POMD',
+        )
+        for pt in pomd_targets:
+            if pt['email'].lower() not in seen_emails:
+                seen_emails.add(pt['email'].lower())
+                stakeholder_targets.append(pt)
 
         # Case Initiator / Reporting Line Manager
         initiator_emp = case.reported_by_id.sudo() if case and case.reported_by_id else False
@@ -760,7 +797,7 @@ class DisciplineEmailMixin(models.AbstractModel):
                 dispatched_recipients.extend(emp_emails)
                 _logger.info("Appeal submission receipt dispatched to employee %s.", emp_emails)
             except Exception as e:
-                _logger.error("Failed to dispatch appeal submission receipt to employee: %s", e)
+                _logger.error("Failed to dispatch appeal submission receipt to employee (%s)", type(e).__name__)
 
         # Track 2: Designated Reviewer Action Notice
         if reviewer_email and (not current_user_email or reviewer_email.lower() != current_user_email):
@@ -780,7 +817,7 @@ class DisciplineEmailMixin(models.AbstractModel):
                 dispatched_recipients.append(reviewer_email)
                 _logger.info("Appeal submission review assignment dispatched to reviewer %s.", reviewer_email)
             except Exception as e:
-                _logger.error("Failed to dispatch appeal review assignment email: %s", e)
+                _logger.error("Failed to dispatch appeal review assignment email (%s)", type(e).__name__)
 
         # Track 3: Governance Stakeholders & Payroll Hold Notice
         for target in stakeholder_targets:
@@ -802,7 +839,7 @@ class DisciplineEmailMixin(models.AbstractModel):
                 dispatched_recipients.append(f"{t_name} <{t_email}>")
                 _logger.info("Appeal submission copy dispatched to stakeholder %s (%s).", t_name, t_email)
             except Exception as e:
-                _logger.error("Failed to dispatch appeal stakeholder copy email to %s: %s", t_email, e)
+                _logger.error("Failed to dispatch appeal stakeholder copy email to %s (%s)", t_email, type(e).__name__)
 
         # 8. Update Audit Tracking
         vals_to_update = {
@@ -1058,9 +1095,9 @@ class DisciplineEmailMixin(models.AbstractModel):
         self.ensure_one()
         ICP = self.env['ir.config_parameter'].sudo()
 
-        # 1. Master Toggle Gate
+        # 1. Master Toggle Gate (never bypassed by force=True)
         is_enabled = ICP.get_param('discipline.enable_email_notifications', 'False').lower() in ('true', '1')
-        if not is_enabled and not force:
+        if not is_enabled:
             _logger.info("Executive routing email skipped for %s on %s (enable_email_notifications is False).", self.display_name, stage_key)
             return False
 
@@ -1085,7 +1122,7 @@ class DisciplineEmailMixin(models.AbstractModel):
             _logger.info("Executive routing email self-exclusion applied for %s (%s).", to_email, stage_key)
             return False
 
-        from_email = ICP.get_param('discipline.system_from_email', 'Discipline & Employee Relations <discipline@bunnabanksc.com>')
+        from_email = self._resolve_system_from_email()
         base_url = ICP.get_param('web.base.url', 'http://localhost:8079').rstrip('/')
 
         # 2. Resolve CC Users & Executive Secretaries
@@ -1200,7 +1237,7 @@ class DisciplineEmailMixin(models.AbstractModel):
             mail.send(raise_exception=False)
             _logger.info("Executive routing email for %s (%s) dispatched to %s (CC: %s).", details['case_ref'], stage_key, to_email, cc_emails)
         except Exception as e:
-            _logger.error("Failed to dispatch executive routing email for %s (%s): %s", details['case_ref'], stage_key, e)
+            _logger.error("Failed to dispatch executive routing email for %s (%s) (%s)", details['case_ref'], stage_key, type(e).__name__)
             return False
 
         # 7. Log chatter entry

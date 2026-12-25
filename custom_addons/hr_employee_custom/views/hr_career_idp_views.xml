@@ -10,7 +10,7 @@
                 <header>
                     <!-- Employee actions -->
                     <button name="action_submit" string="Submit to Manager" type="object" class="oe_highlight" invisible="state != 'draft' or not is_owner"/>
-                    <button name="action_submit_proof_to_manager" string="Submit Proof to Manager" type="object" class="btn-primary" invisible="state != 'active' or not is_owner or not has_other_training or proof_submitted"/>
+                    <button name="action_submit_proof_to_manager" string="Submit Proof to Manager" type="object" class="btn-primary" invisible="state != 'active' or not is_owner or not has_award_proof or proof_submitted"/>
                     <button name="action_request_extension_wizard" string="Ask Date Extension" type="object" class="btn-outline-primary" invisible="state != 'active' or not is_owner"/>
 
                     <!-- Manager actions (Initial Plan) -->
@@ -35,6 +35,7 @@
                     <field name="is_ppdd_user" invisible="1"/>
                     <field name="show_ppdd_review" invisible="1"/>
                     <field name="has_other_training" invisible="1"/>
+                    <field name="has_award_proof" invisible="1"/>
                     <field name="proof_submitted" invisible="1"/>
 
                     <div class="oe_title">
@@ -44,10 +45,10 @@
                     </div>
                     <group>
                         <group>
-                            <field name="employee_id" readonly="state != 'draft' or not is_owner"/>
+                            <field name="employee_id" readonly="1" force_save="1"/>
                             <field name="target_job_id" string="Current Role" readonly="1" force_save="1"/>
                             <field name="work_unit_id" options="{'no_create': True}" readonly="1" force_save="1"/>
-                            <field name="job_grade_id" options="{'no_create': True}" readonly="state != 'draft' or not is_owner" force_save="1"/>
+                            <field name="job_grade_id" options="{'no_create': True}" readonly="1" force_save="1"/>
                             <field name="manager_id"/>
                         </group>
                         <group>
@@ -94,11 +95,6 @@
                             <field name="ppdd_currency_id" invisible="1"/>
                         </group>
                         <group>
-                            <field name="ppdd_attachment_ref" string="Attachment Reference"
-                                   placeholder="e.g. Memo ref, document number, or link..."
-                                   readonly="not is_ppdd_user or state == 'completed'"/>
-                        </group>
-                        <group>
                             <field name="ppdd_approved_by_id" string="PPDD Approver" readonly="1" invisible="not ppdd_approved_by_id"/>
                             <field name="ppdd_approval_date" string="PPDD Approval Date" readonly="1" invisible="not ppdd_approval_date"/>
                         </group>
@@ -142,6 +138,7 @@
                                                 <field name="is_owner" invisible="1"/>
                                                 <field name="idp_employee_id" invisible="1"/>
                                                 <field name="idp_state" invisible="1"/>
+                                                <field name="idp_proof_submitted" invisible="1"/>
                                                 <field name="award_attachment_filename" invisible="1"/>
                                                 <field name="competency_id" string="Goal / Competency" options="{'no_create': True}" domain="[('id', 'in', gap_competency_ids)]" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                                 <field name="activity_type" string="Development Method" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
@@ -150,18 +147,26 @@
                                             <group>
                                                 <field name="target_outcome" string="Target" placeholder="e.g. Score 85%+, Certification" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                                 <field name="target_date" string="Timeline" required="1" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
-                                                <field name="is_other_resource" string="Other" invisible="activity_type != 'training_program'" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
+                                                <field name="is_other_resource" string="Other" invisible="activity_type not in ('training_program', 'mentoring', 'document_sop', 'digital_library')" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                                 <field name="resource_support" string="Resource / Support" required="1" placeholder="e.g. LMS Access, Senior Mentor, Budget" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                                 <field name="status" string="Progress / Status" widget="badge" decoration-info="status == 'in_progress'" decoration-success="status == 'completed'"/>
                                                 <field name="completion_date" invisible="status != 'completed'"/>
                                             </group>
                                         </group>
-                                        <group string="Certificate Verification (HR Awards Received)" invisible="activity_type != 'training_program' or not is_other_resource or idp_state in ('draft', 'submitted', 'ppdd_review')">
+                                        <group string="Certificate Verification (HR Awards Received)" invisible="idp_state in ('draft', 'submitted', 'ppdd_review')">
                                             <group>
-                                                <field name="award_id" string="Award / Certificate" options="{'no_create': True, 'no_create_edit': True}" domain="['|', ('employee_id', '=', idp_employee_id), ('employee_name', '=', idp_employee_id)]" readonly="not is_owner or idp_state != 'active'"/>
+                                                <field name="award_id" string="Award / Certificate" options="{'no_create': True, 'no_create_edit': True}" domain="['|', ('employee_id', '=', idp_employee_id), ('employee_name', '=', idp_employee_id)]" readonly="not is_owner or idp_state != 'active' or idp_proof_submitted"/>
                                             </group>
                                             <group>
-                                                <field name="award_attachment" string="Certificate File" widget="binary" filename="award_attachment_filename" readonly="1"/>
+                                                <label for="award_attachment_filename" string="Certificate File" invisible="not award_id"/>
+                                                <div class="d-flex align-items-center gap-2" invisible="not award_id">
+                                                    <button name="action_preview_certificate"
+                                                            string="View Certificate"
+                                                            type="object"
+                                                            icon="fa-eye"
+                                                            class="btn btn-secondary btn-sm"/>
+                                                    <field name="award_attachment_filename" nolabel="1" readonly="1" class="text-muted"/>
+                                                </div>
                                             </group>
                                         </group>
                                         <group string="Commitment &amp; Reflection">
@@ -179,16 +184,20 @@
                                     <field name="is_owner" column_invisible="1"/>
                                     <field name="idp_employee_id" column_invisible="1"/>
                                     <field name="idp_state" column_invisible="1"/>
+                                    <field name="idp_proof_submitted" column_invisible="1"/>
                                     <field name="is_other_resource" column_invisible="1"/>
-                                    <field name="award_attachment_filename" column_invisible="1"/>
                                     <field name="competency_id" string="Goal / Competency" options="{'no_create': True}" domain="[('id', 'in', gap_competency_ids)]" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                     <field name="activity_type" string="Development Method" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                     <field name="name" string="Activity" placeholder="e.g. Complete Advanced Credit Risk Workshop" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                     <field name="target_outcome" string="Target" placeholder="e.g. Score 85%+, Certification" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                     <field name="target_date" string="Timeline" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
                                     <field name="resource_support" string="Resource / Support" required="1" placeholder="e.g. LMS Access, Senior Mentor, Budget" readonly="idp_state == 'completed' or (idp_state != 'draft' and (not is_manager or id))"/>
-                                    <field name="award_id" string="Award / Certificate" options="{'no_create': True, 'no_create_edit': True}" domain="['|', ('employee_id', '=', idp_employee_id), ('employee_name', '=', idp_employee_id)]" column_invisible="parent.state in ('draft', 'submitted', 'ppdd_review') or not parent.has_other_training or parent.is_manager_user" invisible="activity_type != 'training_program' or not is_other_resource" readonly="not is_owner or idp_state != 'active' or activity_type != 'training_program' or not is_other_resource"/>
-                                    <field name="award_attachment" string="Certificate File" widget="binary" filename="award_attachment_filename" column_invisible="parent.state in ('draft', 'submitted', 'ppdd_review') or not parent.has_other_training or not parent.is_manager_user" invisible="activity_type != 'training_program' or not is_other_resource" readonly="1"/>
+                                    <field name="award_id" string="Award / Certificate" options="{'no_create': True, 'no_create_edit': True}" domain="['|', ('employee_id', '=', idp_employee_id), ('employee_name', '=', idp_employee_id)]" column_invisible="parent.state in ('draft', 'submitted', 'ppdd_review') or parent.is_manager_user" readonly="not is_owner or idp_state != 'active' or idp_proof_submitted"/>
+                                    <field name="award_attachment_filename"
+                                           string="Certificate/Awards"
+                                           widget="idp_certificate_preview"
+                                           column_invisible="parent.state in ('draft', 'submitted', 'ppdd_review') or not parent.has_award_proof or not parent.is_manager_user"
+                                           readonly="1"/>
                                     <field name="status" string="Progress / Status" widget="badge" decoration-info="status == 'in_progress'" decoration-success="status == 'completed'"/>
                                     <field name="supervisor_feedback" string="Supervisor Feedback" optional="show" readonly="not is_manager"/>
                                 </list>

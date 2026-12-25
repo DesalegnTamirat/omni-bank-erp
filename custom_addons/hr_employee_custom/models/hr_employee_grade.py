@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import re
+from decimal import Decimal
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
 from .hr_wage_history import round_half_up_wage
@@ -58,6 +59,11 @@ class HrEmployeeGrade(models.Model):
     # non_manager=fields.Boolean(string='Non Manager')
 
     salary_structure = fields.Many2one('hr.payroll.structure', 'Salary Structure')
+    actual_base_salary = fields.Float(
+        "Actual Base Salary",
+        digits=(16, 4),
+        help="Exact unrounded base salary used to calculate grade increments without intermediate rounding.",
+    )
     base_salary = fields.Float("Base Salary", digits=(16, 0))
     salary_factor = fields.Float("Salary Factor", digits=(16, 3), default=1.000)
     # start_date = fields.Date("Start Date")
@@ -146,10 +152,33 @@ class HrEmployeeGrade(models.Model):
             'rule_hint': rule_hint,
         }
 
-    @api.constrains('base_salary')
+    def _auto_init(self):
+        res = super()._auto_init()
+        try:
+            with self.env.cr.savepoint(flush=False):
+                self.env.cr.execute("""
+                    UPDATE employee_grade
+                       SET actual_base_salary = base_salary
+                     WHERE (actual_base_salary IS NULL OR actual_base_salary = 0)
+                       AND base_salary IS NOT NULL AND base_salary > 0;
+                """)
+        except Exception:
+            pass
+        return res
+
+    @api.onchange('actual_base_salary')
+    def _onchange_actual_base_salary(self):
+        for record in self:
+            if record.actual_base_salary:
+                record.base_salary = round_half_up_wage(record.actual_base_salary)
+            else:
+                record.base_salary = 0.0
+
+    @api.constrains('actual_base_salary', 'base_salary')
     def _check_base_salary(self):
         for record in self:
-            if record.base_salary <= 0:
+            raw_val = record.actual_base_salary if record.actual_base_salary else record.base_salary
+            if raw_val <= 0:
                 raise ValidationError(_("Base Salary must be greater than zero."))
 
     @api.constrains('salary_factor')
@@ -186,16 +215,22 @@ class HrEmployeeGrade(models.Model):
     #         if record.grade_code and len(record.grade_code) < 2:
     #             raise ValidationError("Grade Code must be at least 2 characters long.")
 
+    @staticmethod
+    def _normalize_salary_vals(vals):
+        v = dict(vals)
+        if 'actual_base_salary' in v and v['actual_base_salary'] not in (None, False):
+            v['base_salary'] = round_half_up_wage(v['actual_base_salary'])
+        elif 'base_salary' in v and v['base_salary'] not in (None, False):
+            raw_base = float(v['base_salary'])
+            v['actual_base_salary'] = raw_base
+            v['base_salary'] = round_half_up_wage(raw_base)
+        return v
+
     @api.model_create_multi
     def create(self, vals_list):
         if self.env.context.get('in_generate_increments'):
             return super().create(vals_list)
-        cleaned = []
-        for vals in vals_list:
-            v = dict(vals)
-            if 'base_salary' in v and v['base_salary'] not in (None, False):
-                v['base_salary'] = round_half_up_wage(v['base_salary'])
-            cleaned.append(v)
+        cleaned = [self._normalize_salary_vals(vals) for vals in vals_list]
         records = super().create(cleaned)
         records.with_context(in_generate_increments=True)._generate_increments()
         return records
@@ -203,29 +238,32 @@ class HrEmployeeGrade(models.Model):
     def write(self, vals):
         if self.env.context.get('in_generate_increments'):
             return super().write(vals)
-        if 'base_salary' in vals and vals['base_salary'] not in (None, False):
-            vals = dict(vals, base_salary=round_half_up_wage(vals['base_salary']))
+        vals = self._normalize_salary_vals(vals)
         res = super().write(vals)
-        if 'base_salary' in vals or 'salary_factor' in vals:
+        if any(k in vals for k in ('actual_base_salary', 'base_salary', 'salary_factor')):
             self.with_context(in_generate_increments=True)._generate_increments()
         return res
 
     def _generate_increments(self):
-        """(Re)builds the single increment row per grade, with all 10
-        steps stored as columns instead of separate records.
-        increment 1 = round_half_up(base_salary * salary_factor)
-        increment n = round_half_up(increment (n-1) * salary_factor)
+        """(Re)builds the single increment row per grade, with all 10 steps.
+        Unrounded calculation chain:
+          actual_0 = actual_base_salary (fallback to base_salary if unset)
+          actual_n = actual_(n-1) * salary_factor (without intermediate rounding)
+          amount_n = round_half_up_wage(actual_n) (rounding applied only to salary)
         """
         Increment = self.env['employee.grade.increment']
         for rec in self:
             rec.increment_id.unlink()
-            if not rec.base_salary or not rec.salary_factor:
+            raw_base = rec.actual_base_salary if rec.actual_base_salary else rec.base_salary
+            if not raw_base or not rec.salary_factor:
                 continue
-            amount = round_half_up_wage(rec.base_salary)
+            actual = Decimal(str(raw_base))
+            factor = Decimal(str(rec.salary_factor))
             vals = {'grade_id': rec.id}
             for seq in range(1, 11):
-                amount = round_half_up_wage(amount * rec.salary_factor)
-                vals[f'amount_{seq}'] = amount
+                actual = actual * factor
+                vals[f'actual_amount_{seq}'] = float(actual)
+                vals[f'amount_{seq}'] = round_half_up_wage(actual)
             Increment.create(vals)
 
     def action_save_grade(self):
@@ -310,6 +348,16 @@ class HrEmployeeGradeIncrement(models.Model):
     amount_8 = fields.Float("Increment 8", digits=(16, 0))
     amount_9 = fields.Float("Increment 9", digits=(16, 0))
     amount_10 = fields.Float("Increment 10", digits=(16, 0))
+    actual_amount_1 = fields.Float("Actual 1", digits=(16, 4), readonly=True)
+    actual_amount_2 = fields.Float("Actual 2", digits=(16, 4), readonly=True)
+    actual_amount_3 = fields.Float("Actual 3", digits=(16, 4), readonly=True)
+    actual_amount_4 = fields.Float("Actual 4", digits=(16, 4), readonly=True)
+    actual_amount_5 = fields.Float("Actual 5", digits=(16, 4), readonly=True)
+    actual_amount_6 = fields.Float("Actual 6", digits=(16, 4), readonly=True)
+    actual_amount_7 = fields.Float("Actual 7", digits=(16, 4), readonly=True)
+    actual_amount_8 = fields.Float("Actual 8", digits=(16, 4), readonly=True)
+    actual_amount_9 = fields.Float("Actual 9", digits=(16, 4), readonly=True)
+    actual_amount_10 = fields.Float("Actual 10", digits=(16, 4), readonly=True)
 
 
 # Adds grade_id to hr.employee

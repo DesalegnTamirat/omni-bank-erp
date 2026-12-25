@@ -1107,12 +1107,14 @@ class Supplementary_details(models.Model):
                 if amt > 0:
                     steps.append(amt)
         elif base > 0:
+            from .hr_wage_history import round_half_up_wage
+            raw_base = float(getattr(grade, 'actual_base_salary', 0.0) or 0.0) or base
             factor = float(getattr(grade, 'salary_factor', 0.0) or 0.0)
             if factor > 1.0:
-                amt = base
+                amt = raw_base
                 for _seq in range(1, 11):
                     amt = amt * factor
-                    steps.append(round(amt, 2))
+                    steps.append(round_half_up_wage(amt))
         return sorted({round(s, 2) for s in steps if s > 0})
 
     def _get_next_grade_increment_salary(self, grade, current_salary):

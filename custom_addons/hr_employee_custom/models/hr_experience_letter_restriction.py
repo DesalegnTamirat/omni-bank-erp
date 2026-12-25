@@ -468,6 +468,35 @@ class IrActionsReport(models.Model):
         if self.env.cr.readonly:
             self.env.cr.execute("UPDATE ir_sequence SET id = id WHERE FALSE")
 
+    def _get_layout(self):
+        if self.env.context.get('_exp_letter_fast_layout'):
+            fast_layout = self.env.ref('hr_employee_custom.experience_letter_minimal_layout', raise_if_not_found=False)
+            if fast_layout:
+                return fast_layout
+        return super()._get_layout()
+
+    @api.model
+    def _build_wkhtmltopdf_args(
+        self,
+        paperformat_id,
+        landscape,
+        specific_paperformat_args=None,
+        set_viewport_size=False,
+    ):
+        command_args = super()._build_wkhtmltopdf_args(
+            paperformat_id,
+            landscape,
+            specific_paperformat_args=specific_paperformat_args,
+            set_viewport_size=set_viewport_size,
+        )
+        if self.env.context.get('_exp_letter_fast_layout'):
+            # Experience letter has zero JS; skip the default 1000ms wkhtmltopdf JS wait.
+            for idx in range(len(command_args) - 1):
+                if command_args[idx] == '--javascript-delay':
+                    command_args[idx + 1] = '0'
+                    break
+        return command_args
+
     def report_action(self, docids, data=None, config=True):
         if self._is_experience_letter_report(self):
             emp_ids = self._normalize_employee_ids(docids)
@@ -485,6 +514,7 @@ class IrActionsReport(models.Model):
                 ctx_self = self.with_context(
                     _exp_letter_ref_map=ref_map,
                     _exp_letter_pdf_rendering=True,
+                    _exp_letter_fast_layout=True,
                 )
                 result = super(IrActionsReport, ctx_self)._render_qweb_pdf(report_ref, res_ids=res_ids, data=data)
                 entry_point = self.env.context.get('_exp_letter_entry_point') or 'PDF Report Print'

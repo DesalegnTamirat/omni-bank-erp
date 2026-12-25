@@ -350,11 +350,29 @@ $bb-text-muted: #6E5B50;
         justify-content: space-between;
         align-items: center;
         gap: 10px;
-        padding: 7px 0;
+        padding: 7px 4px;
         border-bottom: 1px solid $bb-cream-muted;
+        border-radius: 6px;
+        transition: background 0.15s ease;
 
         &:last-child {
             border-bottom: none;
+        }
+
+        &.bb-cron-row-clickable {
+            cursor: pointer;
+
+            &:hover {
+                background: $bb-cream-muted;
+            }
+        }
+    }
+
+    .bb-cron-sub-link {
+        text-decoration: underline dotted;
+
+        &:hover {
+            color: $bb-espresso;
         }
     }
 

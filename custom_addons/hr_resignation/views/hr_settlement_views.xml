@@ -180,7 +180,7 @@
                                            style="font-size: 0.9em; font-weight: 500;"/>
                                     <button string="&#8635; Calculate Cash Indemnity" type="object" name="action_fetch_cbs_indemnity"
                                             class="oe_highlight mt-2" invisible="state != 'draft'"
-                                            groups="hr_resignation.group_pomd_officer,base.group_system" colspan="2"/>
+                                            groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system" colspan="2"/>
                                 </group>
                                 <group string="Cash Indemnity, PF Accounts and Balances">
                                     <field name="cbs_user_id" string="Employee CBS ID" readonly="1"/>
@@ -215,8 +215,53 @@
                                            decoration-danger="debt_guaranteed_loan &gt; 0"
                                            style="font-weight: bold; font-size: 1.15em;"/>
                                     <field name="guaranteed_other_status" string="Loans Guaranteed for Others" readonly="1"/>
+                                    <field name="guarantee_verification_state" string="Guarantee Status"
+                                           widget="badge" readonly="1"
+                                           decoration-warning="guarantee_verification_state == 'pending'"
+                                           decoration-success="guarantee_verification_state == 'confirmed'"/>
+                                    <field name="guarantee_verified_by_id" string="Guarantee Confirmed By" readonly="1"
+                                           invisible="not guarantee_verified_by_id"/>
+                                    <field name="guarantee_verified_date" string="Guarantee Confirmed At" readonly="1"
+                                           invisible="not guarantee_verified_date"/>
                                 </group>
                             </group>
+
+                            <!-- Guarantee Verification Status Banners -->
+                            <div class="alert alert-warning mt-2 mb-2" role="alert"
+                                 invisible="state != 'draft' or guarantee_verification_state == 'confirmed'"
+                                 style="text-align: left;">
+                                <strong>&#9888; Mandatory Verification Required:</strong>
+                                Please verify <strong>Transferred Guarantee Debt (ETB)</strong> and
+                                <strong>Loans Guaranteed for Others</strong> above against the employee's records.
+                                If any information looks incorrect, check and update the employee's data
+                                (Employee Master / RESL / CBS) and click
+                                <strong>Refresh Live Guarantee Data (RESL &amp; CBS)</strong>.
+                                Once confirmed accurate, click
+                                <strong>Transferred Guarantee Debt and Loans Guaranteed for Others Above is Correct</strong> to proceed to
+                                <strong>Submit for Audit</strong>.
+                            </div>
+                            <div class="alert alert-success mt-2 mb-2" role="alert"
+                                 invisible="guarantee_verification_state != 'confirmed'"
+                                 style="text-align: left;">
+                                <strong>&#10003; Guarantee Status Confirmed:</strong>
+                                Confirmed by <field name="guarantee_verified_by_id" readonly="1" class="fw-bold"/> on <field name="guarantee_verified_date" readonly="1"/>.
+                            </div>
+
+                            <!-- Action Buttons (placed directly after the warning banner, left-aligned) -->
+                            <div class="d-flex flex-wrap gap-2 mt-2 mb-3" invisible="state != 'draft'">
+                                <button string="&#10003; Transferred Guarantee Debt and Loans Guaranteed for Others Above is Correct"
+                                        type="object"
+                                        name="action_confirm_guarantee_data"
+                                        class="btn-success"
+                                        invisible="guarantee_verification_state == 'confirmed'"
+                                        confirm="Confirm that you have checked the employee's guarantee data and that Transferred Guarantee Debt (ETB) and Loans Guaranteed for Others are correct?"
+                                        groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
+                                <button string="&#8635; Refresh Live Guarantee Data (RESL &amp; CBS)"
+                                        type="object"
+                                        name="action_refresh_guarantee_data"
+                                        class="btn-secondary"
+                                        groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
+                            </div>
 
                             <!-- Total Debt Summary -->
                             <group>

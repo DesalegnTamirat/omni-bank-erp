@@ -761,18 +761,12 @@ class AssessmentResultPublication(models.Model):
                 continue
 
             ref = vac.reference or ""
-            is_ext = (
-                "ext" in str(vac.recruitment_type or "").lower()
-                or "ext" in str(vac.sourcing_type or "").lower()
-                or "EXT" in ref.upper()
-                or getattr(vac, "internal_movement_type", False) == "external"
-            )
             is_lat = (
                 "LAT" in ref.upper()
                 or getattr(vac, "internal_movement_type", False) in ("lateral", "transfer")
                 or getattr(vac, "transfer_eval_mode", False) == "transfer_matrix_only"
             )
-            pub_cat = "transfer_result" if is_lat else ("final_selection" if not is_ext else "final_selection")
+            pub_cat = "transfer_result" if is_lat else "final_selection"
             job_title = vac.job_position.name if vac.job_position else _("Vacancy")
             pub_title = f"{ref} - {job_title}" if ref else job_title
 

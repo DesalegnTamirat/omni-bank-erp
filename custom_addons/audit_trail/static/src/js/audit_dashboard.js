@@ -40,11 +40,25 @@ class AuditDashboard extends Component {
                 active_cron_count: 0,
                 inactive_cron_count: 0,
                 failed_cron_count: 0,
+                failed_cron_ids: [],
                 failed_history_count: 0,
                 running_count: 0,
                 running_crons: [],
                 upcoming_count: 0,
+                upcoming_cron_ids: [],
                 upcoming_crons: [],
+                is_audit_manager: false,
+            },
+            lockSummary: {
+                enabled: true,
+                reset_minutes: 60,
+                rules_summary: [],
+                locked_count: 0,
+                permanent_count: 0,
+                failures_user_count: 0,
+                failed_events: 0,
+                lockout_events: 0,
+                locked_users: [],
                 is_audit_manager: false,
             },
             byModule: [],
@@ -101,6 +115,7 @@ class AuditDashboard extends Component {
                 complianceKpis,
                 recentCrons,
                 cronSummary,
+                lockSummary,
             ] = await Promise.all([
                 this.orm.searchCount("audit.log", dateDomain),
                 this.orm.searchCount("audit.log", [...dateDomain, ["operation", "=", "create"]]),
@@ -115,6 +130,7 @@ class AuditDashboard extends Component {
                     { limit: 5, order: "start_time desc, id desc" }
                 ),
                 this.orm.call("audit.cron.history", "get_dashboard_cron_summary", [this._getCronWindowMinutes()]),
+                this.orm.call("audit.login.lock", "get_dashboard_lock_summary", [dateDomain]),
             ]);
 
             this.state.total     = total;
@@ -141,6 +157,9 @@ class AuditDashboard extends Component {
             this.state.recentCrons = recentCrons || [];
             if (cronSummary) {
                 this.state.cronSummary = cronSummary;
+            }
+            if (lockSummary) {
+                this.state.lockSummary = lockSummary;
             }
 
             const modRaw = await this.orm.webReadGroup(
@@ -268,11 +287,123 @@ class AuditDashboard extends Component {
         this.action.doAction("audit_trail.action_open_audit_report_wizard");
     }
 
-    openScheduledCrons() {
+    async openScheduledCrons(domain = null, name = null, resId = false) {
         if (this.state.cronSummary?.is_audit_manager) {
-            this.action.doAction("audit_trail.action_audit_cron_jobs");
-        } else {
-            this.openModelAction("audit.cron.history", "Cron Execution History", []);
+            if (domain === null && !name && !resId) {
+                return this.action.doAction("audit_trail.action_audit_cron_jobs");
+            }
+            const action = await this.orm.call("audit.cron.history", "action_open_cron_jobs", [
+                domain,
+                name,
+                resId || false,
+            ]);
+            return this.action.doAction(action);
+        }
+        return this.openModelAction("audit.cron.history", name || "Cron Execution History", []);
+    }
+
+    openActiveCrons() {
+        return this.openScheduledCrons([["active", "=", true]], "Active Scheduled Crons");
+    }
+
+    openDisabledCrons() {
+        return this.openScheduledCrons([["active", "=", false]], "Disabled Scheduled Crons");
+    }
+
+    openUpcomingCrons() {
+        const ids = this.state.cronSummary?.upcoming_cron_ids || [];
+        const label =
+            this.state.cronSummary?.upcoming_window_label ||
+            `${this.state.cronSummary?.upcoming_minutes || 15} Min`;
+        if (this.state.cronSummary?.is_audit_manager) {
+            return this.openScheduledCrons([["id", "in", ids]], `Due Within Next ${label}`);
+        }
+        return this.openModelAction("audit.cron.history", "Cron Execution History", []);
+    }
+
+    openFailedCrons() {
+        const ids = this.state.cronSummary?.failed_cron_ids || [];
+        if (this.state.cronSummary?.is_audit_manager && ids.length) {
+            return this.openScheduledCrons([["id", "in", ids]], "Failed Scheduled Crons");
+        }
+        return this.openFailedCronRuns();
+    }
+
+    openFailedCronRuns() {
+        return this.openModelAction("audit.cron.history", "Failed Cron Runs", [["status", "=", "failed"]]);
+    }
+
+    openCronRecord(cronId, name) {
+        if (!cronId || !this.state.cronSummary?.is_audit_manager) {
+            return;
+        }
+        return this.openScheduledCrons(null, name || "Scheduled Job", cronId);
+    }
+
+    openCronHistoryRecord(historyId, name) {
+        if (!historyId) {
+            return;
+        }
+        return this.action.doAction({
+            type: "ir.actions.act_window",
+            name: name || "Cron Execution Entry",
+            res_model: "audit.cron.history",
+            res_id: historyId,
+            view_mode: "form",
+            views: [[false, "form"]],
+            target: "current",
+        });
+    }
+
+    openLockedUsersAction(extraContext = {}) {
+        return this.action.doAction("audit_trail.action_audit_locked_users", {
+            additionalContext: extraContext,
+        });
+    }
+
+    openPermanentLockedUsers() {
+        return this.openLockedUsersAction({
+            search_default_filter_currently_locked: 0,
+            search_default_filter_permanent_locked: 1,
+        });
+    }
+
+    openFailureUsers() {
+        return this.openLockedUsersAction({
+            search_default_filter_currently_locked: 0,
+            search_default_filter_has_failures: 1,
+        });
+    }
+
+    openLoginSecurityLogs() {
+        const dateDomain = this._getDateFilter();
+        return this.openLogs([...dateDomain, ["event_type", "=", "login_security"]], "Login Security & Lockout Logs");
+    }
+
+    openLockRecord(lockId, name) {
+        if (!lockId) {
+            return;
+        }
+        return this.action.doAction({
+            type: "ir.actions.act_window",
+            name: name || "Locked User Account",
+            res_model: "audit.login.lock",
+            res_id: lockId,
+            view_mode: "form",
+            views: [[false, "form"]],
+            target: "current",
+        });
+    }
+
+    async unlockUserFromDashboard(lockId) {
+        if (!lockId || !this.state.lockSummary?.is_audit_manager) {
+            return;
+        }
+        await this.orm.call("audit.login.lock", "unlock_by_id", [lockId]);
+        const dateDomain = this._getDateFilter();
+        const lockSummary = await this.orm.call("audit.login.lock", "get_dashboard_lock_summary", [dateDomain]);
+        if (lockSummary) {
+            this.state.lockSummary = lockSummary;
         }
     }
 }

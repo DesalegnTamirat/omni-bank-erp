@@ -1132,7 +1132,7 @@ class DisciplineAppeal(models.Model):
             if rec.case_id and rec.case_id.staff_category:
                 rec.is_managerial = (rec.case_id.staff_category == 'managerial')
             else:
-                emp = rec.employee_id or (rec.case_id and rec.case_id.employee_id)
+                emp = rec.sudo().employee_id or (rec.case_id and rec.case_id.sudo().employee_id)
                 job_name = (emp.job_id.name or '').lower() if emp and emp.job_id else ''
                 rec.is_managerial = getattr(emp, 'is_managerial', False) or any(kw in job_name for kw in ['manager', 'director', 'chief', 'team leader', 'head', 'vp', 'supervisor'])
 
@@ -1165,13 +1165,15 @@ class DisciplineAppeal(models.Model):
         emp = user.sudo().employee_id
 
         for rec in self:
-            if is_admin:
-                rec.can_user_review_current_stage = True
+            if rec.state == 'committee_review':
+                # During committee review, ONLY CPCO (Committee Chair) or pure Admin (not CEO) can deliberate and submit recommendation.
+                # Note: group_discipline_ceo implies group_discipline_cpco, so exclude is_ceo unless user is explicitly the CPCO user.
+                is_actual_cpco = bool((cpco_user and user.id == cpco_user.id) or (is_chief_corp and not is_ceo))
+                rec.can_user_review_current_stage = bool(is_actual_cpco or (is_admin and not is_ceo))
                 continue
 
-            if rec.state == 'committee_review':
-                # During committee review, Committee Secretary, CPCO Chair, or Admin can deliberate and submit recommendation
-                rec.can_user_review_current_stage = bool(is_pomd or is_chief_corp)
+            if is_admin:
+                rec.can_user_review_current_stage = True
                 continue
 
             target = rec.appeal_target_authority
@@ -1382,8 +1384,7 @@ class DisciplineAppeal(models.Model):
                             appeal_days = 5
                         if appeal_days <= 0:
                             appeal_days = 5
-                        dl = rec.case_id._add_working_days(base_date, appeal_days)
-                        deadline = rec.case_id._extend_deadline_for_leave(rec.case_id.employee_id, base_date, dl) if dl else False
+                        deadline = rec.case_id._compute_employee_working_deadline(rec.case_id.employee_id, base_date, appeal_days)
                     if deadline and rec.submission_date > deadline:
                         raise ValidationError(_(
                             'Appeal Window Expired: Policy restricts appeal submission to the configured appeal window '
@@ -1580,7 +1581,7 @@ class DisciplineAppeal(models.Model):
             False: 0,
         }
         for rec in self:
-            if rec.state not in ('under_review', 'decided') or not rec.decision_outcome:
+            if rec.state not in ('under_review', 'committee_review', 'decided') or not rec.decision_outcome:
                 continue
 
             orig_punish = rec.original_punishment_type
@@ -1719,7 +1720,7 @@ class DisciplineAppeal(models.Model):
                 other_active = self.search([
                     ('id', '!=', rec.id),
                     ('case_id', '=', rec.case_id.id),
-                    ('state', 'in', ('submitted', 'under_review')),
+                    ('state', 'in', ('submitted', 'under_review', 'committee_review')),
                 ], limit=1)
                 if other_active:
                     raise UserError(_(
@@ -2130,46 +2131,48 @@ class DisciplineAppeal(models.Model):
                 rec.case_id.sudo().message_post(body=msg)
 
             cpco_user = EmpModel.get_cpco_user()
-            sec_user = EmpModel.get_secretary_user()
-            recipients = self.env['res.users']
             if cpco_user:
-                recipients |= cpco_user
-            if sec_user:
-                recipients |= sec_user
-            for u in recipients:
                 rec._send_direct_discuss_msg(
-                    u,
+                    cpco_user,
                     _("Appeal %s Referred to Committee for Review") % rec.name,
-                    _("CEO %s has referred Disciplinary Appeal %s (Case: %s, Employee: %s) back to the Disciplinary Committee for further deliberation and recommendation.") % (
-                        user.name, rec.name, rec.case_id.name if rec.case_id else '', rec.employee_id.name if rec.employee_id else ''
+                    _("CEO %s has referred Disciplinary Appeal %s (Case: %s, Employee: %s) to you (CPCO / Committee Chair) for review and recommendation.") % (
+                        user.name, rec.name, rec.case_id.name if rec.case_id else '', rec.sudo().employee_id.name if rec.sudo().employee_id else ''
                     )
                 )
 
     def action_committee_submit_appeal_recommendation(self):
-        """Disciplinary Committee (Secretary or Chair) submits review findings & recommendation back to the CEO for final decision."""
+        """CPCO (Committee Chair) submits review findings & recommendation back to the CEO for final decision."""
         EmpModel = self.env['hr.employee'].sudo()
-        sec_user = EmpModel.get_secretary_user()
+        ceo_user = EmpModel.get_ceo_user()
         cpco_user = EmpModel.get_cpco_user()
         user = self.env.user
-        is_pomd = bool((sec_user and user.id == sec_user.id) or user.has_group('discipline_management.group_discipline_pomd') or user.has_group('discipline_management.group_discipline_pomd_director'))
+        is_ceo = bool((ceo_user and user.id == ceo_user.id) or user.has_group('discipline_management.group_discipline_ceo'))
         is_cpco = bool((cpco_user and user.id == cpco_user.id) or user.has_group('discipline_management.group_discipline_cpco'))
         is_admin = user.has_group('discipline_management.group_discipline_admin') or user._is_superuser()
 
-        if not (is_pomd or is_cpco or is_admin):
-            raise UserError(_("Only the Disciplinary Committee Secretary or Chair can submit committee recommendations back to the CEO."))
+        is_actual_cpco = bool((cpco_user and user.id == cpco_user.id) or (is_cpco and not is_ceo))
+        if not (is_actual_cpco or (is_admin and not is_ceo)):
+            raise UserError(_("Only the Chief People & Culture Officer (CPCO / Committee Chair) can submit committee recommendations back to the CEO."))
 
         for rec in self:
             if rec.state != 'committee_review':
                 raise UserError(_("The appeal is not currently under committee review."))
 
-            if not rec.committee_appeal_recommendation:
-                raise UserError(_("Please provide Committee Deliberation & Recommendation notes before submitting to the CEO."))
+            if not rec.decision_outcome:
+                raise UserError(_("Please select an Appeal Decision Outcome before submitting to the CEO."))
+
+            rec._check_decision_outcome_validity()
+
+            if not rec.appeal_decision_notes or not rec.appeal_decision_notes.strip():
+                raise UserError(_("Please enter the Decision Justification & Rationale before submitting to the CEO."))
+
+            outcome_label = dict(self._fields['decision_outcome'].selection).get(rec.decision_outcome, rec.decision_outcome)
 
             rec.with_context(force_write=True).write({
                 'state': 'under_review',
             })
 
-            msg = _("Disciplinary Committee has completed review for appeal %s and submitted recommendation back to CEO for final decision.") % rec.name
+            msg = _("Disciplinary Committee has completed review for appeal %s (Recommended Outcome: %s) and submitted recommendation back to CEO for final decision.") % (rec.name, outcome_label)
             rec.message_post(body=msg)
             if rec.case_id:
                 rec.case_id.sudo().message_post(body=msg)
@@ -2179,12 +2182,13 @@ class DisciplineAppeal(models.Model):
                 rec._send_direct_discuss_msg(
                     ceo_user,
                     _("Committee Recommendation Submitted: Appeal %s") % rec.name,
-                    _("The Disciplinary Committee has submitted its recommendation for Appeal %s (Case: %s, Employee: %s) for your final decision.") % (
-                        rec.name, rec.case_id.name if rec.case_id else '', rec.employee_id.name if rec.employee_id else ''
+                    _("The Disciplinary Committee has submitted its recommendation for Appeal %s (Case: %s, Employee: %s, Recommended Outcome: %s) for your final decision.") % (
+                        rec.name, rec.case_id.name if rec.case_id else '', rec.sudo().employee_id.name if rec.sudo().employee_id else '', outcome_label
                     )
                 )
 
     def _send_direct_discuss_msg(self, recipient_user, title, body_text):
+        self.ensure_one()
         if not recipient_user or not recipient_user.partner_id:
             return
         try:
@@ -2192,9 +2196,13 @@ class DisciplineAppeal(models.Model):
                 partners_to=[recipient_user.partner_id.id]
             )
             if channel:
+                action_url = f"/web#id={self.id}&model=discipline.appeal&view_type=form"
                 msg_body = Markup(
                     '<p><strong>%s</strong></p><p>%s</p>'
-                ) % (title, body_text)
+                    "<p style='margin-top:8px;margin-bottom:2px;'>"
+                    "<a href='%s' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
+                    "&#128073; Open %s &amp; Take Action</a></p>"
+                ) % (title, body_text, action_url, self.name)
                 channel.message_post(
                     body=msg_body,
                     message_type='comment',
@@ -2482,8 +2490,31 @@ class DisciplineAppeal(models.Model):
 
         if refund_delta > 0.0:
             today = fields.Date.context_today(self)
-            orig_month = int(primary_deduction.payroll_month or today.month)
-            next_payroll_month = str((orig_month % 12) + 1)
+            paid_period_id = False
+            paid_month = False
+            if 'hr.payroll.adjustment.line' in self.env:
+                paid_line = self.env['hr.payroll.adjustment.line'].sudo().search([
+                    ('discipline_penalty_ids', 'in', [primary_deduction.id]),
+                    ('active', '=', True),
+                ], limit=1)
+                if paid_line and paid_line.adjustment_id and paid_line.adjustment_id.payroll_period_id:
+                    paid_period = paid_line.adjustment_id.payroll_period_id
+                    paid_period_id = paid_period.id
+                    if paid_period.date_from:
+                        paid_month = paid_period.date_from.month
+
+            next_payroll_month = False
+            if 'hr.payroll.period' in self.env:
+                open_periods = self.env['hr.payroll.period'].sudo().search(
+                    [('state', '=', 'open')], order='date_from asc'
+                )
+                eligible_open = open_periods.filtered(lambda p: p.id != paid_period_id and p.date_from)
+                if eligible_open:
+                    next_payroll_month = str(eligible_open[0].date_from.month)
+
+            if not next_payroll_month:
+                base_month = paid_month or today.month or int(primary_deduction.payroll_month or 1)
+                next_payroll_month = str((int(base_month) % 12) + 1)
 
             refund_rec = PenaltyModel.create({
                 'case_id': case_sudo.id,
@@ -2576,8 +2607,8 @@ class DisciplineAppeal(models.Model):
         EmpModel = self.env['hr.employee'].sudo()
         ceo_user = EmpModel.get_ceo_user()
         is_ceo = bool((ceo_user and self.env.user.id == ceo_user.id) or self.env.user.has_group('discipline_management.group_discipline_ceo'))
-        if rec.state not in ('under_review', 'committee_review'):
-            raise UserError(_('Stage Restriction: Appeal decisions can only be rendered when the appeal is Under Review or in Committee Review.'))
+        if rec.state != 'under_review':
+            raise UserError(_('Stage Restriction: Appeal decisions can only be rendered when the appeal is Under Review (after any committee recommendation has been submitted to the CEO).'))
         if not rec.can_user_review_current_stage and not (rec.appeal_target_authority == 'ceo' and is_ceo):
             target_label = dict(self._fields['appeal_target_authority'].selection).get(rec.appeal_target_authority, rec.appeal_target_authority)
             raise UserError(_('Authority Restriction: You do not have the required authority role (%s) to render decisions for this appeal stage.') % target_label)
@@ -2608,7 +2639,7 @@ class DisciplineAppeal(models.Model):
         is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
         is_ceo_user = bool((ceo_user and user.id == ceo_user.id) or user.has_group('discipline_management.group_discipline_ceo'))
         for rec in self:
-            if rec.state not in ('under_review', 'committee_review'):
+            if rec.state != 'under_review':
                 raise UserError(_('Stage Restriction: Appeal %s cannot be finalized from stage "%s".') % (rec.name, rec.state))
             if not self.env.su and not is_admin:
                 if not rec.can_user_review_current_stage and not (rec.appeal_target_authority == 'ceo' and is_ceo_user):
@@ -2656,7 +2687,7 @@ class DisciplineAppeal(models.Model):
                     'decided_penalty_percentage': upheld_pct,
                     'fine_days': upheld_days,
                     'decided_fine_days': upheld_days,
-                    'state': 'enforced'
+                    'state': 'closed' if is_last_authority else 'enforced',
                 })
                 # Release appeal hold on any pending deductions
                 pending_pens = self.env['discipline.payroll.penalty'].sudo().search([
@@ -2824,7 +2855,7 @@ class DisciplineAppeal(models.Model):
                         'decided_fine_days': rec.revised_fine_days,
                         'active_duration_days': val_days,
                         'deduction_status': new_ded_status,
-                        'state': 'enforced'
+                        'state': 'closed' if is_last_authority else 'enforced',
                     }
                     case.sudo().with_context(force_write=True).write(new_vals)
                     

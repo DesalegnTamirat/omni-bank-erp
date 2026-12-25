@@ -356,7 +356,6 @@ class DisciplineCommitteeMeeting(models.Model):
     recommendation_rationale = fields.Html(string='Deliberation Verdict Rationale & Policy Justification')
     chairman_review_notes = fields.Html(
         string='Chairman Endorsement Remarks',
-        tracking=True,
         help='Official comments or endorsement notes recorded by the Committee Chair Man prior to CEO submission.'
     )
     chair_signature = fields.Binary(
@@ -921,11 +920,11 @@ class DisciplineCommitteeMeeting(models.Model):
             else f"👉 Open Case {self.case_id.name}"
         )
         return (
-            "<p style='margin-top:8px;margin-bottom:2px;'>"
-            f"<a href='{case_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;margin-right:8px;'>"
+            "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;margin-bottom:4px;'>"
+            f"<a href='{case_url}' style='display:inline-block;background-color:#795548;color:#ffffff;padding:6px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;line-height:1.3;margin:2px 0;'>"
             f"{case_label}</a>"
-            f"<a href='{meeting_url}' style='display:inline-block;background-color:#6c757d;color:#ffffff;padding:5px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;'>"
-            f"📋 View Hearing {self.name}</a></p>"
+            f"<a href='{meeting_url}' style='display:inline-block;background-color:#6c757d;color:#ffffff;padding:6px 12px;border-radius:4px;text-decoration:none;font-weight:600;font-size:12px;line-height:1.3;margin:2px 0;'>"
+            f"📋 View Hearing {self.name}</a></div>"
         )
 
     def _send_discuss_direct_message(self, sender_user, target_partner, msg_html):
@@ -1410,7 +1409,7 @@ class DisciplineCommitteeMeeting(models.Model):
 
                 rec.message_post(
                     body=Markup(notification_body),
-                    partner_ids=list(set(partners_to_notify)) if partners_to_notify else False,
+                    subtype_xmlid='mail.mt_note',
                 )
                 if rec.case_id:
                     rec.case_id.sudo().message_post(
@@ -1587,8 +1586,8 @@ class DisciplineCommitteeMeeting(models.Model):
 
                 case.sudo().with_context(force_write=True).write(case_vals)
 
-                # Now execute case approval & enforcement
-                case.with_user(user).action_approve_and_enforce()
+                # Now execute case approval & enforcement (skip duplicate case-level CEO DM since we send the detailed hearing notification below)
+                case.with_user(user).with_context(skip_ceo_enforcement_notify=True).action_approve_and_enforce()
 
                 # Dispatch official CEO notification
                 EmpModel = self.env['hr.employee'].sudo()

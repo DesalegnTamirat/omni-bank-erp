@@ -69,6 +69,10 @@
               t-on-click="() => this.setSection('security')">
         <i class="fa fa-users"/> Roles &amp; Access
       </button>
+      <button t-attf-class="bb-action-pill {{ state.activeSection === 'login_lock' ? 'bg-dark text-white' : '' }}"
+              t-on-click="() => this.setSection('login_lock')">
+        <i class="fa fa-user-times"/> Login Lockout
+      </button>
     </div>
 
     <!-- Help Cards Grid -->
@@ -242,6 +246,44 @@
             <li><strong>Audit / Viewer (<code>group_audit_user</code>):</strong> Strictly <strong>read-only</strong> across Audit Logs, Audit History, Privacy Acceptances, Employee Confirmations, Archived Records, Rules, and Configs, with full ability to generate and export <strong>Consolidated Audit Reports</strong>.</li>
             <li><strong>Audit / Manager (<code>group_audit_manager</code>):</strong> Full administrative access to Configuration, Audit Rules, Deletion Policies, Scheduled Cron Management, discrepancy resolution/reminders, and restoring/purging archived records.</li>
           </ul>
+        </div>
+      </div>
+
+      <!-- 9. Wrong Password Login Lockout & Security Monitoring -->
+      <div class="col-lg-12" t-if="showSection('login_lock', 'login lockout wrong password failed attempts lock duration unlock locked users audit.login.lock audit.login.lock.rule db block session security')">
+        <div class="bb-panel">
+          <div class="bb-panel-header">
+            <div class="bb-panel-title">
+              <div class="bb-kpi-icon" style="width:28px;height:28px;color:#8B2626;"><i class="fa fa-user-times"/></div>
+              <span>9. Wrong Password Login Lockout &amp; Security Monitoring</span>
+            </div>
+            <div class="d-flex align-items-center gap-3">
+              <button class="btn btn-link btn-sm p-0" style="color:#A07855;font-weight:600;"
+                      t-on-click="() => this.openAction('audit_trail.action_audit_locked_users')">
+                Manage Locked Users
+              </button>
+              <button class="btn btn-link btn-sm p-0" style="color:#3B2F2F;font-weight:600;"
+                      t-on-click="() => this.openAction('audit_trail.action_audit_login_security_logs')">
+                Security Logs
+              </button>
+            </div>
+          </div>
+          <div class="row g-3" style="font-size:13.5px;line-height:1.65;color:#3B2F2F;">
+            <div class="col-lg-6">
+              <ul class="mb-0 ps-3">
+                <li><strong>Configurable Multi-Tier Thresholds:</strong> Under <em>Audit &gt; Configuration &gt; Settings &gt; Login Lock Policy</em>, configure progressive wrong-password rules (<code>audit.login.lock.rule</code>), such as <code>3 attempts &#8594; 5 minutes</code>, <code>5 attempts &#8594; 15 minutes</code>, or <em>Lock Until Admin Unlocks</em>.</li>
+                <li><strong>Policy Controls:</strong> Enable or disable the lock policy globally, set the automatic failure counter reset window (minutes), choose whether to warn users of remaining attempts before lockout, and optionally terminate active sessions immediately upon lock.</li>
+                <li><strong>Clear End-User Login Message &amp; Full DB Block:</strong> When locked, the login screen clearly displays the exact remaining lock duration and unlock time (e.g., <em>5 minute(s)</em>). Web login, XML-RPC/JSON-RPC APIs, LDAP authentication, and existing sessions (via <code>ir.http</code>) are all blocked from accessing the database while locked.</li>
+              </ul>
+            </div>
+            <div class="col-lg-6">
+              <ul class="mb-0 ps-3">
+                <li><strong>Isolated Locked Users Console:</strong> Open <em>Audit &gt; Configuration &gt; Locked Users</em> (<code>audit.login.lock</code>). It opens filtered to <strong>Currently Locked</strong> accounts by default and excludes user-admin / password-change forms.</li>
+                <li><strong>Targeted Admin Unlock:</strong> Audit Managers and System Administrators can select one or multiple locked accounts via checkboxes and click <em>Unlock Selected User(s)</em> (or click the row <em>Unlock</em> button) to immediately restore login and database access.</li>
+                <li><strong>Dashboard Summary &amp; Immutable Audit Trail:</strong> The <em>Audit Dashboard</em> presents a live <strong>Login Security &amp; Wrong Password Lockout Summary</strong> (active rules, locked count, permanent locks, failure counters, and locked users table with quick Unlock), and every failure, lockout, blocked attempt, and manual unlock is recorded in <code>audit.log</code> under <em>Login Security &amp; Lockouts</em>.</li>
+              </ul>
+            </div>
+          </div>
         </div>
       </div>
 

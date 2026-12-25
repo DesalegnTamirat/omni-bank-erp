@@ -194,6 +194,94 @@ class CandidateProfile(models.Model):
 
         return False
 
+    @api.model
+    def _find_employee_for_user(self, user=None, partner=None, email=None):
+        """Return matching hr.employee record for a user, partner, or email."""
+        emp_model = self.env['hr.employee'].sudo()
+        if user and user.exists():
+            if hasattr(user, 'employee_id') and user.employee_id:
+                return user.employee_id.sudo()
+            if hasattr(user, 'employee_ids') and user.employee_ids:
+                return user.employee_ids[:1].sudo()
+            emp = emp_model.search([('user_id', '=', user.id)], limit=1)
+            if emp:
+                return emp
+            partner = partner or user.partner_id
+            email = email or user.email or user.login
+
+        if partner and partner.exists():
+            partner_domain = []
+            for fname in ('work_contact_id', 'user_partner_id'):
+                if fname in emp_model._fields:
+                    partner_domain.append((fname, '=', partner.id))
+            if partner_domain:
+                if len(partner_domain) > 1:
+                    partner_domain = ['|'] * (len(partner_domain) - 1) + partner_domain
+                emp = emp_model.search(partner_domain, limit=1)
+                if emp:
+                    return emp
+
+        if email and '@' in str(email):
+            em = str(email).strip()
+            email_domain = []
+            for fname in ('work_email', 'private_email'):
+                if fname in emp_model._fields:
+                    email_domain.append((fname, '=ilike', em))
+            if email_domain:
+                if len(email_domain) > 1:
+                    email_domain = ['|'] * (len(email_domain) - 1) + email_domain
+                emp = emp_model.search(email_domain, limit=1)
+                if emp:
+                    return emp
+        return emp_model.browse()
+
+    @api.model
+    def _normalize_valid_ethiopian_phone(self, raw_val):
+        """Return a cleaned phone string if it passes _check_phone_number, else ''."""
+        if not raw_val:
+            return ''
+        cleaned = re.sub(r'[\s\-\(\)]', '', str(raw_val).strip())
+        if re.match(r'^(9|7)\d{8}$', cleaned):
+            cleaned = '0' + cleaned
+        if re.match(r'^(\+251|00251|251|0)(9|7|1|2|3|4|5)\d{7,8}$', cleaned):
+            return cleaned
+        return ''
+
+    @api.model
+    def resolve_user_phone(self, user=None, partner=None, email=None):
+        """Resolve a valid phone number from Employee Master first, then user/partner."""
+        candidates = []
+        emp = self._find_employee_for_user(user=user, partner=partner, email=email)
+        if emp:
+            for fname in ('mobile_phone', 'work_phone', 'phone_num', 'personal_phone', 'private_phone'):
+                if fname in emp._fields:
+                    val = (getattr(emp, fname) or '').strip()
+                    if val:
+                        candidates.append(val)
+        if user and user.exists():
+            for val in (user.phone, user.partner_id.phone if user.partner_id else False):
+                if val and str(val).strip():
+                    candidates.append(str(val).strip())
+        if partner and partner.exists() and partner.phone and str(partner.phone).strip():
+            candidates.append(str(partner.phone).strip())
+        for raw in candidates:
+            normalized = self._normalize_valid_ethiopian_phone(raw)
+            if normalized:
+                return normalized
+        return ''
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if not (vals.get('phone') or '').strip():
+                user = self.env['res.users'].sudo().browse(vals['user_id']) if vals.get('user_id') else None
+                partner = self.env['res.partner'].sudo().browse(vals['partner_id']) if vals.get('partner_id') else None
+                emp = self._find_employee_for_user(user=user, partner=partner, email=vals.get('email'))
+                if emp:
+                    resolved = self.resolve_user_phone(user=user, partner=partner, email=vals.get('email'))
+                    vals['phone'] = resolved or ''
+        return super().create(vals_list)
+
     # ---------------------------------------------------------------
     # Personal & Contact Information
     # ---------------------------------------------------------------
@@ -355,7 +443,7 @@ class CandidateProfile(models.Model):
                 missing.append(_("Full Name"))
             if not rec.email or not rec.email.strip():
                 missing.append(_("Email Address"))
-            if not rec.phone or not rec.phone.strip():
+            if (not rec.phone or not rec.phone.strip()) and not rec.is_internal_employee():
                 missing.append(_("Mobile Phone Number"))
             if missing:
                 raise ValidationError(_("Missing required information for Candidate Profile:\n• %s\n\nPlease fill all required fields.") % "\n• ".join(missing))

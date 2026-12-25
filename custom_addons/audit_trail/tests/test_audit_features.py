@@ -572,6 +572,20 @@ class TestAuditFeatures(TransactionCase):
             self.assertTrue(any(r['id'] == running_hist.id for r in cron_summary['running_crons']))
             self.assertGreaterEqual(cron_summary['upcoming_count'], 1)
             self.assertTrue(any(u['id'] == retention_cron.id for u in cron_summary['upcoming_crons']))
+            self.assertEqual(len(cron_summary['upcoming_cron_ids']), cron_summary['upcoming_count'])
+            self.assertIn(retention_cron.id, cron_summary['upcoming_cron_ids'])
+            self.assertIsInstance(cron_summary['failed_cron_ids'], list)
+
+            upcoming_act = self.env['audit.cron.history'].with_user(self.manager_user).action_open_cron_jobs(
+                [['id', 'in', cron_summary['upcoming_cron_ids']]],
+                'Due Within Next 15 Min',
+            )
+            self.assertEqual(upcoming_act['domain'], [['id', 'in', cron_summary['upcoming_cron_ids']]])
+            single_act = self.env['audit.cron.history'].with_user(self.manager_user).action_open_cron_jobs(
+                None, retention_cron.name, retention_cron.id
+            )
+            self.assertEqual(single_act['res_id'], retention_cron.id)
+            self.assertEqual(single_act['view_mode'], 'form')
 
             retention_cron.sudo().write({'nextcall': now + timedelta(hours=3)})
             summary_60m = self.env['audit.cron.history'].with_user(self.manager_user).get_dashboard_cron_summary(60)

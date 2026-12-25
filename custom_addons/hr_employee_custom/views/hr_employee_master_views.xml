@@ -957,16 +957,16 @@
                                 <div style="font-size: 11px; text-transform: uppercase; color: #a18a7e; letter-spacing: 1px; font-weight: 700; margin-bottom: 12px; padding-left: 8px;">
                                     Extended Sub-menus
                                 </div>
-                                <div class="vertical_menu_item active"
-                                     onclick="switchNestedPane(this, 'pane_emp_history')">
+                                <div class="vertical_menu_item active js-switch-nested-pane"
+                                     data-pane-target="pane_emp_history">
                                     <i class="fa fa-history" title="Employee History" style="width: 20px;"/>
                                     Employee History
                                 </div>
-                                <div class="vertical_menu_item" onclick="switchNestedPane(this, 'pane_resume')">
+                                <div class="vertical_menu_item js-switch-nested-pane" data-pane-target="pane_resume">
                                     <i class="fa fa-file-text-o" title="Resume" style="width: 20px;"/>
                                     Resume
                                 </div>
-                                <div class="vertical_menu_item" onclick="switchNestedPane(this, 'pane_insurance')">
+                                <div class="vertical_menu_item js-switch-nested-pane" data-pane-target="pane_insurance">
                                     <i class="fa fa-shield" title="Insurance Records" style="width: 20px;"/>
                                     Insurance Records
                                 </div>
@@ -1066,39 +1066,6 @@
                         display: none !important;
                         }
                     </style>
-
-                    <script>
-                        function switchNestedPane(element, paneId) {
-                        var items = element.parentNode.getElementsByClassName('vertical_menu_item');
-                        for (var i = 0; i &lt; items.length; i++) {
-                        items[i].classList.remove('active');
-                        }
-                        element.classList.add('active');
-
-                        var panes = element.parentNode.parentNode.getElementsByClassName('custom_nested_pane');
-                        for (var j = 0; j &lt; panes.length; j++) {
-                        panes[j].classList.add('d-none');
-                        }
-                        var target = document.getElementById(paneId);
-                        if (target) {
-                        target.classList.remove('d-none');
-                        }
-                        }
-
-                        function switchHistoryPane(element, paneId) {
-                        var items = element.parentNode.getElementsByClassName('history_menu_item');
-                        for (var i = 0; i &lt; items.length; i++) {
-                        items[i].classList.remove('active');
-                        }
-                        element.classList.add('active');
-
-                        var panes = element.parentNode.parentNode.getElementsByClassName('history_pane');
-                        for (var j = 0; j &lt; panes.length; j++) {
-                        panes[j].classList.add('d-none');
-                        }
-                        document.getElementById(paneId).classList.remove('d-none');
-                        }
-                    </script>
                 </xpath>
 
                 <!-- 1. Save + Archive + Sync to AD buttons in header -->

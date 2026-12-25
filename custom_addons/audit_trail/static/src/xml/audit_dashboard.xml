@@ -71,6 +71,11 @@
         <button class="bb-action-pill" t-on-click="() => this.openModelAction('audit.cron.history', 'Cron Execution History', [])">
           <i class="fa fa-clock-o"/> Cron History
         </button>
+        <button t-if="state.lockSummary.is_audit_manager"
+                class="bb-action-pill"
+                t-on-click="() => this.openLockedUsersAction()">
+          <i class="fa fa-lock"/> Locked Users (<t t-esc="state.lockSummary.locked_count.toLocaleString()"/>)
+        </button>
       </div>
 
       <!-- ── Primary Audit KPI Cards ── -->
@@ -237,10 +242,14 @@
         <!-- Cron Summary Stat Strip -->
         <div class="row g-2 mb-3">
           <div class="col-6 col-md-3">
-            <div class="bb-cron-stat-box" t-on-click="() => this.openScheduledCrons()">
+            <div class="bb-cron-stat-box" t-on-click="() => this.openActiveCrons()">
               <div class="bb-cron-stat-label">Active Crons</div>
               <div class="bb-cron-stat-val" t-esc="state.cronSummary.active_cron_count"/>
-              <div class="bb-cron-stat-sub"><t t-esc="state.cronSummary.inactive_cron_count"/> disabled</div>
+              <div class="bb-cron-stat-sub">
+                <span class="bb-cron-sub-link" t-on-click.stop="() => this.openDisabledCrons()">
+                  <t t-esc="state.cronSummary.inactive_cron_count"/> disabled
+                </span>
+              </div>
             </div>
           </div>
           <div class="col-6 col-md-3">
@@ -254,17 +263,21 @@
             </div>
           </div>
           <div class="col-6 col-md-3">
-            <div class="bb-cron-stat-box" t-on-click="() => this.openScheduledCrons()">
+            <div class="bb-cron-stat-box" t-on-click="() => this.openUpcomingCrons()">
               <div class="bb-cron-stat-label">Due Next <t t-esc="state.cronSummary.upcoming_window_label || (state.cronSummary.upcoming_minutes + ' Min')"/></div>
               <div class="bb-cron-stat-val" style="color:#A07855;" t-esc="state.cronSummary.upcoming_count"/>
               <div class="bb-cron-stat-sub">Upcoming scheduled runs</div>
             </div>
           </div>
           <div class="col-6 col-md-3">
-            <div class="bb-cron-stat-box bb-cron-stat-failed" t-on-click="() => this.openModelAction('audit.cron.history', 'Failed Cron Runs', [[`status`,`=`,`failed`]])">
+            <div class="bb-cron-stat-box bb-cron-stat-failed" t-on-click="() => this.openFailedCrons()">
               <div class="bb-cron-stat-label">Failed Crons</div>
               <div class="bb-cron-stat-val" style="color:#8B2626;" t-esc="state.cronSummary.failed_cron_count"/>
-              <div class="bb-cron-stat-sub"><t t-esc="state.cronSummary.failed_history_count"/> failed run(s) logged</div>
+              <div class="bb-cron-stat-sub">
+                <span class="bb-cron-sub-link" t-on-click.stop="() => this.openFailedCronRuns()">
+                  <t t-esc="state.cronSummary.failed_history_count"/> failed run(s) logged
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -279,7 +292,9 @@
               <div t-if="!state.cronSummary.running_crons.length" class="bb-cron-empty">
                 <i class="fa fa-check-circle me-1" style="color:#27500A;"/> No cron jobs are currently running.
               </div>
-              <div t-foreach="state.cronSummary.running_crons" t-as="rc" t-key="rc.id" class="bb-cron-row">
+              <div t-foreach="state.cronSummary.running_crons" t-as="rc" t-key="rc.id"
+                   class="bb-cron-row bb-cron-row-clickable"
+                   t-on-click="() => this.openCronHistoryRecord(rc.id, rc.name)">
                 <div style="min-width:0;">
                   <div class="bb-cron-row-name" t-esc="rc.name"/>
                   <div class="bb-cron-row-meta">
@@ -306,7 +321,9 @@
                 No crons scheduled to run within the next <t t-esc="state.cronSummary.upcoming_window_label || (state.cronSummary.upcoming_minutes + ' Min')"/>.
               </div>
               <div style="max-height:240px;overflow-y:auto;">
-                <div t-foreach="state.cronSummary.upcoming_crons" t-as="uc" t-key="uc.id" class="bb-cron-row">
+                <div t-foreach="state.cronSummary.upcoming_crons" t-as="uc" t-key="uc.id"
+                     class="bb-cron-row bb-cron-row-clickable"
+                     t-on-click="() => this.openCronRecord(uc.id, uc.name)">
                   <div style="min-width:0;">
                     <div class="bb-cron-row-name" t-esc="uc.name"/>
                     <div class="bb-cron-row-meta">
@@ -323,6 +340,127 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Login Security &amp; Locked Accounts Summary ── -->
+      <div class="bb-panel mb-4">
+        <div class="bb-panel-header">
+          <div class="bb-panel-title">
+            <div class="bb-kpi-icon" style="width:28px;height:28px;color:#8B2626;"><i class="fa fa-lock"/></div>
+            <span>Login Security &amp; Wrong Password Lockout Summary</span>
+          </div>
+          <div class="d-flex align-items-center flex-wrap gap-2">
+            <span t-attf-class="badge {{ state.lockSummary.enabled ? 'bg-success' : 'bg-secondary' }}">
+              <t t-esc="state.lockSummary.enabled ? 'Lock Policy Active' : 'Lock Policy Disabled'"/>
+            </span>
+            <t t-if="state.lockSummary.enabled &amp;&amp; state.lockSummary.rules_summary &amp;&amp; state.lockSummary.rules_summary.length">
+              <span t-foreach="state.lockSummary.rules_summary" t-as="rs" t-key="rs_index"
+                    class="bb-badge-coffee" style="font-size:11px;" t-esc="rs"/>
+            </t>
+            <button t-if="state.lockSummary.is_audit_manager"
+                    class="btn btn-link btn-sm p-0 ms-1"
+                    style="color:#A07855;font-weight:600;"
+                    t-on-click="() => this.openLockedUsersAction()">
+              Manage Locked Users
+            </button>
+            <button class="btn btn-link btn-sm p-0"
+                    style="color:#3B2F2F;font-weight:600;"
+                    t-on-click="() => this.openLoginSecurityLogs()">
+              Security Logs
+            </button>
+          </div>
+        </div>
+
+        <div class="row g-2 mb-3">
+          <div class="col-6 col-md-3">
+            <div class="bb-cron-stat-box bb-cron-stat-failed" t-on-click="() => this.openLockedUsersAction()">
+              <div class="bb-cron-stat-label">Currently Locked Users</div>
+              <div class="bb-cron-stat-val" style="color:#8B2626;" t-esc="state.lockSummary.locked_count"/>
+              <div class="bb-cron-stat-sub">DB access blocked right now</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="bb-cron-stat-box" t-on-click="() => this.openPermanentLockedUsers()">
+              <div class="bb-cron-stat-label">Permanent Locks</div>
+              <div class="bb-cron-stat-val" style="color:#7A3E2F;" t-esc="state.lockSummary.permanent_count"/>
+              <div class="bb-cron-stat-sub">Requires admin unlock</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="bb-cron-stat-box" t-on-click="() => this.openFailureUsers()">
+              <div class="bb-cron-stat-label">Users With Failed Tries</div>
+              <div class="bb-cron-stat-val" style="color:#A07855;" t-esc="state.lockSummary.failures_user_count"/>
+              <div class="bb-cron-stat-sub">Active failure counters</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="bb-cron-stat-box" t-on-click="() => this.openLoginSecurityLogs()">
+              <div class="bb-cron-stat-label">Lockouts / Wrong Tries</div>
+              <div class="bb-cron-stat-val" style="color:#3B2F2F;">
+                <t t-esc="state.lockSummary.lockout_events"/>
+                <span style="font-size:0.9rem;color:#6E5B50;"> / <t t-esc="state.lockSummary.failed_events"/> fail</span>
+              </div>
+              <div class="bb-cron-stat-sub">Selected date period events</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bb-cron-subpanel">
+          <div class="bb-cron-subpanel-title d-flex justify-content-between align-items-center">
+            <span>
+              <i class="fa fa-user-times me-1" style="color:#8B2626;"/> Currently Locked Accounts
+            </span>
+            <span class="text-muted small" t-if="state.lockSummary.locked_users.length">
+              Showing <t t-esc="state.lockSummary.locked_users.length"/> active lock(s)
+            </span>
+          </div>
+          <div t-if="!state.lockSummary.locked_users.length" class="bb-cron-empty">
+            <i class="fa fa-check-circle me-1" style="color:#27500A;"/> No user accounts are currently locked.
+          </div>
+          <div t-if="state.lockSummary.locked_users.length" class="table-responsive">
+            <table class="table table-sm align-middle mb-0" style="font-size:12.5px;">
+              <thead>
+                <tr style="color:#6E5B50;border-bottom:1px solid #E8DEC8;">
+                  <th>User</th>
+                  <th>Login</th>
+                  <th>Attempts</th>
+                  <th>Remaining / Unlock Time</th>
+                  <th>IP</th>
+                  <th>Reason</th>
+                  <th t-if="state.lockSummary.is_audit_manager" class="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr t-foreach="state.lockSummary.locked_users" t-as="lu" t-key="lu.id"
+                    style="cursor:pointer;"
+                    t-on-click="() => this.openLockRecord(lu.id, lu.user_name)">
+                  <td class="fw-semibold" style="color:#3B2F2F;" t-esc="lu.user_name"/>
+                  <td t-esc="lu.user_login"/>
+                  <td>
+                    <span class="badge bg-danger" t-esc="lu.failed_attempts"/>
+                  </td>
+                  <td>
+                    <span t-attf-class="badge {{ lu.is_permanently_locked ? 'bg-dark' : 'bg-warning text-dark' }}"
+                          t-esc="lu.remaining_label"/>
+                    <span t-if="lu.locked_until &amp;&amp; !lu.is_permanently_locked"
+                          class="text-muted small ms-1">
+                      (<t t-esc="lu.locked_until"/>)
+                    </span>
+                  </td>
+                  <td t-esc="lu.last_ip_address || '—'"/>
+                  <td t-esc="lu.lock_reason"/>
+                  <td t-if="state.lockSummary.is_audit_manager" class="text-end">
+                    <button type="button"
+                            class="btn btn-sm btn-outline-success py-0 px-2"
+                            t-on-click.stop="() => this.unlockUserFromDashboard(lu.id)">
+                      <i class="fa fa-unlock me-1"/>Unlock
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -404,7 +542,9 @@
               No cron runs logged yet
             </div>
             <div t-foreach="state.recentCrons" t-as="c" t-key="c.id"
-                 style="padding:8px 0;border-bottom:1px solid #F4ECE1;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                 class="bb-cron-row bb-cron-row-clickable"
+                 t-on-click="() => this.openCronHistoryRecord(c.id, c.name)"
+                 style="padding:8px 4px;border-bottom:1px solid #F4ECE1;display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div style="min-width:0;">
                 <div style="font-size:12.5px;font-weight:600;color:#3B2F2F;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" t-esc="c.name"/>
                 <div style="font-size:11px;color:#6E5B50;">

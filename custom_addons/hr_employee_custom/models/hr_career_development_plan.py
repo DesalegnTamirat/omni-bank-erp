@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from urllib.parse import quote
 from markupsafe import Markup, escape
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError, UserError
@@ -821,6 +822,21 @@ class HrCareerIdp(models.Model):
     def _check_timeline_dates(self):
         self._validate_timeline_dates(require_dates=False)
 
+    def _validate_unique_line_competencies(self):
+        for rec in self:
+            seen = set()
+            for line in rec.line_ids:
+                if not line.competency_id:
+                    continue
+                cid = line.competency_id.id
+                if cid in seen:
+                    comp_name = line.competency_id.display_name or line.competency_id.name
+                    raise ValidationError(_(
+                        "Duplicate Goal / Competency: '%s' is already selected in another Development Activity on IDP '%s'. "
+                        "Each competency can only appear once per Development Plan."
+                    ) % (comp_name, rec.name or _('New')))
+                seen.add(cid)
+
     @api.constrains('line_ids', 'state')
     def _check_development_activities(self):
         for rec in self:
@@ -958,6 +974,7 @@ class HrCareerIdp(models.Model):
         for rec in self:
             if not rec.line_ids:
                 raise ValidationError(_("Development Activities are mandatory. Please add at least one Development Activity before submitting your Development Plan to your manager."))
+            rec._validate_unique_line_competencies()
             rec._validate_timeline_dates(require_dates=True)
             for line in rec.line_ids:
                 if not (line.resource_support or '').strip():
@@ -1257,10 +1274,14 @@ class HrCareerIdp(models.Model):
             elif rec.state == 'ppdd_review':
                 return rec.action_ppdd_approve()
 
-    # LMS/KMS / Other External Training helper
+    # LMS/KMS / Other External Training & Certificate helpers
     has_other_training = fields.Boolean(
         compute='_compute_has_other_training',
         string='Has Other Training',
+    )
+    has_award_proof = fields.Boolean(
+        compute='_compute_has_award_proof',
+        string='Has Award / Certificate Proof',
     )
     proof_submitted = fields.Boolean(
         string='Proof Submitted to Manager',
@@ -1278,8 +1299,16 @@ class HrCareerIdp(models.Model):
                 for l in rec.line_ids
             )
 
+    @api.depends('line_ids.activity_type', 'line_ids.is_other_resource', 'line_ids.award_id')
+    def _compute_has_award_proof(self):
+        for rec in self:
+            rec.has_award_proof = any(
+                l.award_id or (l.activity_type == 'training_program' and l.is_other_resource)
+                for l in rec.line_ids
+            )
+
     def action_submit_proof_to_manager(self):
-        """Employee notifies their manager that Awards Received certificates have been linked for Other activities."""
+        """Employee notifies their manager that Awards Received certificates have been linked."""
         for rec in self:
             if rec.state != 'active':
                 raise ValidationError(_("Proof can only be submitted while the Development Plan is Active / In Progress."))
@@ -1292,7 +1321,19 @@ class HrCareerIdp(models.Model):
                     raise ValidationError(_(
                         "Please select your Award / Certificate record for '%s' before submitting to your manager."
                     ) % line_label)
-                if not line.award_attachment:
+                if not getattr(line.award_id, 'certificate_document', False):
+                    raise ValidationError(_(
+                        "The selected Award / Certificate '%(award)s' for '%(activity)s' has no attached certificate file yet."
+                    ) % {'award': line.award_id.display_name, 'activity': line_label})
+
+            award_lines = rec.line_ids.filtered(lambda l: l.award_id)
+            if not other_lines and not award_lines:
+                raise ValidationError(_(
+                    "Please select at least one Award / Certificate record before submitting proof to your manager."
+                ))
+            for line in award_lines:
+                if not getattr(line.award_id, 'certificate_document', False):
+                    line_label = line.name or line.resource_support or _('Activity')
                     raise ValidationError(_(
                         "The selected Award / Certificate '%(award)s' for '%(activity)s' has no attached certificate file yet."
                     ) % {'award': line.award_id.display_name, 'activity': line_label})
@@ -1351,15 +1392,7 @@ class HrCareerIdp(models.Model):
             if not rec.supervisor_feedback or not rec.supervisor_feedback.strip():
                 raise ValidationError(_("Supervisor Review & Feedback is mandatory. Please provide supervisor feedback before completing this development plan."))
             for line in rec.line_ids.filtered(lambda l: l.activity_type == 'training_program' and l.is_other_resource):
-                line_label = line.name or line.resource_support or _('Other Training')
-                if not line.award_id:
-                    raise ValidationError(_(
-                        "Activity '%s' is marked as Other. Please wait for the employee to select the matching Award / Certificate from Awards Received before marking as Completed."
-                    ) % line_label)
-                if not line.award_attachment:
-                    raise ValidationError(_(
-                        "The selected Award / Certificate '%(award)s' for '%(activity)s' does not have an attached certificate file yet."
-                    ) % {'award': line.award_id.display_name, 'activity': line_label})
+                line._check_other_training_proof()
             rec.line_ids.filtered(lambda l: l.status != 'completed').with_context(force_write=True).write({
                 'status': 'completed',
                 'completion_date': fields.Date.context_today(self)
@@ -1774,33 +1807,23 @@ class HrCareerIdpLine(models.Model):
         help='Certificate or award record uploaded under Employee Master -> Awards Received.',
     )
     award_attachment = fields.Binary(
-        compute='_compute_award_certificate',
+        compute='_compute_award_attachment_fields',
         string='Certificate File',
+        attachment=False,
         readonly=True,
     )
     award_attachment_filename = fields.Char(
-        compute='_compute_award_certificate',
+        compute='_compute_award_attachment_fields',
         string='Certificate Filename',
         readonly=True,
     )
 
     @api.depends('award_id')
-    def _compute_award_certificate(self):
+    def _compute_award_attachment_fields(self):
         for rec in self:
-            award = rec.award_id
-            doc = False
-            fname = False
-            if award:
-                doc = getattr(award, 'certificate_document', False)
-                fname = getattr(award, 'certificate_filename', False)
-                if not doc and getattr(award, 'certificate_attachment_id', False):
-                    doc = award.certificate_attachment_id.datas
-                    fname = fname or award.certificate_attachment_id.name
-                if not doc and getattr(award, 'eds_certificate_id', False):
-                    doc = getattr(award.eds_certificate_id, 'file', False)
-                    fname = fname or getattr(award.eds_certificate_id, 'filename', False)
-            rec.award_attachment = doc
-            rec.award_attachment_filename = fname
+            award = rec.sudo().award_id if rec.award_id else False
+            rec.award_attachment = getattr(award, 'certificate_document', False) if award else False
+            rec.award_attachment_filename = getattr(award, 'certificate_filename', False) if award else False
     award_institution = fields.Char(
         related='award_id.institution_name',
         string='Institution',
@@ -1812,23 +1835,28 @@ class HrCareerIdpLine(models.Model):
         readonly=True,
     )
 
+    _OTHER_RESOURCE_TYPES = ('training_program', 'mentoring', 'document_sop', 'digital_library')
+    _REL_RESOURCE_FIELDS = ('lms_course_id', 'mentoring_id', 'kms_document_id', 'digital_library_id')
+
     @api.onchange('activity_type')
     def _onchange_activity_type_other_resource(self):
         for rec in self:
-            if rec.activity_type != 'training_program':
+            if rec.activity_type not in self._OTHER_RESOURCE_TYPES:
                 rec.is_other_resource = False
-                rec.award_id = False
 
     @api.onchange('is_other_resource')
     def _onchange_is_other_resource(self):
         for rec in self:
-            if rec.activity_type != 'training_program':
+            if rec.activity_type not in self._OTHER_RESOURCE_TYPES:
                 rec.is_other_resource = False
                 continue
             if rec.is_other_resource:
-                had_lms = bool('lms_course_id' in rec._fields and rec.lms_course_id)
-                if had_lms:
-                    rec.lms_course_id = False
+                had_rel = False
+                for rel_field in self._REL_RESOURCE_FIELDS:
+                    if rel_field in rec._fields and rec[rel_field]:
+                        rec[rel_field] = False
+                        had_rel = True
+                if had_rel:
                     rec.resource_support = False
                 if 'lms_kms_progress' in rec._fields:
                     rec.lms_kms_progress = 0.0
@@ -1836,7 +1864,6 @@ class HrCareerIdpLine(models.Model):
                     rec.lms_kms_sync_status = False
             else:
                 rec.resource_support = False
-                rec.award_id = False
                 if 'lms_kms_progress' in rec._fields:
                     rec.lms_kms_progress = 0.0
                 if 'lms_kms_sync_status' in rec._fields:
@@ -1844,7 +1871,7 @@ class HrCareerIdpLine(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        has_lms = 'lms_course_id' in self._fields
+        rel_fields = [f for f in self._REL_RESOURCE_FIELDS if f in self._fields]
         is_admin = (
             self.env.su
             or self.env.is_superuser()
@@ -1861,22 +1888,24 @@ class HrCareerIdpLine(models.Model):
                         raise ValidationError(_("Cannot add development activities to a Completed Development Plan."))
                     if idp.state != 'draft' and not idp.is_manager_user:
                         raise ValidationError(_("Employees cannot add new development activities after the IDP has been submitted or approved."))
-            if vals.get('activity_type', 'training_program') != 'training_program':
+            if vals.get('activity_type', 'training_program') not in self._OTHER_RESOURCE_TYPES:
                 vals['is_other_resource'] = False
-            if vals.get('is_other_resource') and has_lms:
-                vals['lms_course_id'] = False
+            if vals.get('is_other_resource'):
+                for rel_field in rel_fields:
+                    vals[rel_field] = False
         return super().create(vals_list)
 
     def write(self, vals):
-        has_lms = 'lms_course_id' in self._fields
+        rel_fields = [f for f in self._REL_RESOURCE_FIELDS if f in self._fields]
         vals_to_write = dict(vals)
 
-        if 'activity_type' in vals_to_write and vals_to_write['activity_type'] != 'training_program':
-            vals_to_write['is_other_resource'] = False
-            vals_to_write.setdefault('award_id', False)
+        if 'activity_type' in vals_to_write:
+            if vals_to_write['activity_type'] not in self._OTHER_RESOURCE_TYPES:
+                vals_to_write['is_other_resource'] = False
 
-        if vals_to_write.get('is_other_resource') and has_lms:
-            vals_to_write['lms_course_id'] = False
+        if vals_to_write.get('is_other_resource'):
+            for rel_field in rel_fields:
+                vals_to_write[rel_field] = False
 
         is_admin = (
             self.env.su
@@ -1907,6 +1936,8 @@ class HrCareerIdpLine(models.Model):
                         raise ValidationError(_("Award / Certificate can only be linked while the IDP is Active / In Progress."))
                     if not idp.is_owner:
                         raise ValidationError(_("Only the employee can select and submit the Award / Certificate for verification."))
+                    if idp.proof_submitted:
+                        raise ValidationError(_("Proof has already been submitted to your manager and can no longer be edited."))
                 if ('supervisor_feedback' in vals_to_write or 'status' in vals_to_write or 'completion_date' in vals_to_write) and not idp.is_manager_user:
                     raise ValidationError(_("Only your reviewing manager can update Supervisor Feedback or line completion status."))
 
@@ -1968,6 +1999,7 @@ class HrCareerIdpLine(models.Model):
     notes = fields.Text(string='Notes/Details')
 
     idp_state = fields.Selection(related='idp_id.state', string="IDP Status")
+    idp_proof_submitted = fields.Boolean(related='idp_id.proof_submitted', string="Proof Submitted", readonly=True)
     is_manager = fields.Boolean(compute='_compute_is_manager', string="Is Manager")
     is_owner = fields.Boolean(related='idp_id.is_owner', string="Is Owner")
 
@@ -1979,7 +2011,7 @@ class HrCareerIdpLine(models.Model):
         string='Gap Competencies',
     )
 
-    @api.depends('idp_id.employee_id')
+    @api.depends('idp_id.employee_id', 'idp_id.line_ids.competency_id')
     def _compute_gap_competency_ids(self):
         for rec in self:
             gap_ids = []
@@ -1999,14 +2031,60 @@ class HrCareerIdpLine(models.Model):
                     other_idp_lines = self.env['hr.career.idp.line'].sudo().search(other_domain)
                     covered_in_other_idps = set(other_idp_lines.mapped('competency_id.id'))
 
+                    # Also exclude competencies already chosen on other lines of THIS IDP
+                    rec_key = rec._origin.id if rec._origin else rec.id
+                    used_in_this_idp = set()
+                    for other_line in idp.line_ids:
+                        if not other_line.competency_id:
+                            continue
+                        other_key = other_line._origin.id if other_line._origin else other_line.id
+                        if (rec_key and other_key == rec_key) or other_line == rec:
+                            continue
+                        used_in_this_idp.add(other_line.competency_id.id)
+
                     for aline in assessment.line_ids:
                         comp = aline.competency_id
-                        if not comp or comp.id in covered_in_other_idps:
+                        if not comp or comp.id in covered_in_other_idps or comp.id in used_in_this_idp:
                             continue
                         _curr_lvl, req_lvl, is_gap, _gap_val, _exceeds = idp._extract_assessment_line_metrics(aline)
                         if req_lvl and is_gap:
                             gap_ids.append(comp.id)
             rec.gap_competency_ids = [(6, 0, gap_ids)]
+
+    @api.onchange('competency_id')
+    def _onchange_unique_competency_id(self):
+        for rec in self:
+            if not rec.competency_id or not rec.idp_id:
+                continue
+            rec_key = rec._origin.id if rec._origin else rec.id
+            comp_id = rec.competency_id.id
+            comp_name = rec.competency_id.display_name or rec.competency_id.name
+            for other_line in rec.idp_id.line_ids:
+                if not other_line.competency_id:
+                    continue
+                other_key = other_line._origin.id if other_line._origin else other_line.id
+                if (rec_key and other_key == rec_key) or other_line == rec:
+                    continue
+                if other_line.competency_id.id == comp_id:
+                    rec.competency_id = False
+                    if not rec.is_other_resource:
+                        rec.resource_support = False
+                    for rel_field in self._REL_RESOURCE_FIELDS:
+                        if rel_field in rec._fields:
+                            rec[rel_field] = False
+                    return {
+                        'warning': {
+                            'title': _('Duplicate Goal / Competency'),
+                            'message': _(
+                                "Competency '%s' is already selected in another Development Activity on this plan. "
+                                "Each competency can only appear once per Development Plan."
+                            ) % comp_name,
+                        }
+                    }
+
+    @api.constrains('competency_id', 'idp_id')
+    def _check_unique_competency_per_idp(self):
+        self.mapped('idp_id')._validate_unique_line_competencies()
 
     @api.depends('idp_id.is_manager_user')
     def _compute_is_manager(self):
@@ -2052,6 +2130,29 @@ class HrCareerIdpLine(models.Model):
                 raise ValidationError(_(
                     "Resource / Support is mandatory for Development Activity '%s'."
                 ) % (rec.name or _('New Activity')))
+
+    def _check_other_training_proof(self):
+        self.ensure_one()
+        line_label = self.name or self.resource_support or _('Other Training')
+        if not self.award_id:
+            raise ValidationError(_(
+                "Activity '%s' is marked as Other. Please wait for the employee to select the matching Award / Certificate before marking as Completed."
+            ) % line_label)
+        if not getattr(self.award_id, 'certificate_document', False):
+            raise ValidationError(_(
+                "The selected Award / Certificate '%(award)s' for '%(activity)s' does not have an attached certificate file yet."
+            ) % {'award': self.award_id.display_name, 'activity': line_label})
+
+    def action_preview_certificate(self):
+        self.ensure_one()
+        if not self.award_id or not getattr(self.award_id, 'certificate_document', False):
+            raise UserError(_("No certificate file is attached to this activity."))
+        fn = getattr(self.award_id, 'certificate_filename', False) or 'Certificate.pdf'
+        return {
+            'type': 'ir.actions.act_url',
+            'url': f'/web/content/hr.awards/{self.award_id.id}/certificate_document?filename={quote(fn)}&download=false#toolbar=0',
+            'target': 'new',
+        }
 
 
 class HrCareerIdpExtensionLog(models.Model):

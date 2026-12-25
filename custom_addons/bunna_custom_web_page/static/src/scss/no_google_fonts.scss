@@ -1,0 +1,13 @@
+// Disable external Google Fonts URLs so compiled frontend CSS never emits
+// @import url("https://fonts.googleapis.com/...") (eliminates external CDN CORS
+// findings and outbound Google font requests on internal/offline networks).
+// Preserves all font families and any locally hosted font attachments.
+@if variable-exists(o-theme-font-configs) {
+    $_bunna_local_font_configs: ();
+    @each $font-key, $font-cfg in $o-theme-font-configs {
+        $_bunna_local_font_configs: map-merge($_bunna_local_font_configs, (
+            $font-key: map-merge($font-cfg, ('url': false)),
+        ));
+    }
+    $o-theme-font-configs: $_bunna_local_font_configs;
+}

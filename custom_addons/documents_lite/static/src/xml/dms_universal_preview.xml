@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="documents_lite.BinaryFieldUniversalPreview" t-inherit="web.BinaryField" t-inherit-mode="extension">
+        <xpath expr="//t[@name='download']" position="before">
+            <button
+                t-if="canUniversalPreview"
+                type="button"
+                class="btn btn-link btn-sm lh-1 fa fa-eye o_dms_universal_preview_btn"
+                data-tooltip="Preview"
+                aria-label="Preview"
+                t-on-click.stop.prevent="onFilePreview"
+            />
+        </xpath>
+        <xpath expr="//t[@t-elif='props.record.resId and props.record.data[props.name]']" position="inside">
+            <button
+                t-if="canUniversalPreview"
+                type="button"
+                class="btn btn-link btn-sm lh-1 fa fa-eye ms-1 o_dms_universal_preview_btn"
+                data-tooltip="Preview"
+                aria-label="Preview"
+                t-on-click.stop.prevent="onFilePreview"
+            />
+        </xpath>
+    </t>
+
+    <t t-name="documents_lite.Many2ManyBinaryFieldUniversalPreview" t-inherit="web.Many2ManyBinaryField.attachment_preview" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('caption')]/a" position="after">
+            <button
+                t-if="canUniversalPreview"
+                type="button"
+                class="btn btn-link btn-sm p-0 ms-1 fa fa-eye o_dms_universal_preview_btn"
+                data-tooltip="Preview"
+                aria-label="Preview"
+                t-on-click.stop.prevent="() => this.onAttachmentPreview(file)"
+            />
+        </xpath>
+    </t>
+
+</templates>

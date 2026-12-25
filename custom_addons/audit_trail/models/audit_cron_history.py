@@ -5,6 +5,7 @@ import threading
 import traceback
 
 from odoo import models, fields, api, modules, _
+from odoo.exceptions import AccessError
 
 _logger = logging.getLogger(__name__)
 
@@ -110,14 +111,12 @@ class AuditCronHistory(models.Model):
                 'start_time': start_local,
             })
 
-        upcoming_rows = Cron.search([
+        upcoming_all = Cron.search([
             ('active', '=', True),
             ('nextcall', '<=', horizon),
-        ], order='nextcall asc, id asc', limit=100)
-        upcoming_count = Cron.search_count([
-            ('active', '=', True),
-            ('nextcall', '<=', horizon),
-        ])
+        ], order='nextcall asc, id asc')
+        upcoming_rows = upcoming_all[:100]
+        upcoming_count = len(upcoming_all)
         upcoming_crons = []
         for c in upcoming_rows:
             delta_sec = (c.nextcall - now).total_seconds() if c.nextcall else 0
@@ -142,13 +141,33 @@ class AuditCronHistory(models.Model):
             'active_cron_count': active_cron_count,
             'inactive_cron_count': inactive_cron_count,
             'failed_cron_count': len(failed_cron_ids),
+            'failed_cron_ids': sorted(failed_cron_ids),
             'failed_history_count': failed_history_count,
             'running_count': History.search_count([('status', '=', 'running')]),
             'running_crons': running_crons,
             'upcoming_count': upcoming_count,
+            'upcoming_cron_ids': upcoming_all.ids,
             'upcoming_crons': upcoming_crons,
             'is_audit_manager': bool(self.env.user.has_group('audit_trail.group_audit_manager')),
         }
+
+    @api.model
+    def action_open_cron_jobs(self, domain=None, name=None, res_id=False):
+        """Open Scheduled Cron Jobs filtered to an exact domain or single cron record."""
+        if not self.env.user.has_group('audit_trail.group_audit_manager'):
+            raise AccessError(_('Only Audit Managers can access Scheduled Cron Jobs.'))
+        action = self.env['ir.actions.actions']._for_xml_id('audit_trail.action_audit_cron_jobs')
+        if name:
+            action['name'] = name
+            action['display_name'] = name
+        if res_id:
+            form_view = self.env.ref('audit_trail.view_audit_ir_cron_form', raise_if_not_found=False)
+            action['res_id'] = int(res_id)
+            action['view_mode'] = 'form'
+            action['views'] = [(form_view.id if form_view else False, 'form')]
+        elif domain is not None:
+            action['domain'] = domain
+        return action
 
     @api.model
     def execute_tracked_job(self, job_name, callback, cron_id=False, trigger_type=None, user_id=False):

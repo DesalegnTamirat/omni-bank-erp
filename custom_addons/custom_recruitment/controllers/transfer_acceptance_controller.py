@@ -239,7 +239,7 @@ class TransferAcceptanceController(http.Controller):
 
                 <div class="button-row">
                     <!-- Accept Form -->
-                    <form action="/recruitment/transfer_acceptance/{candidate_id}/accept" method="POST" style="margin:0;" onsubmit="return confirm('Are you sure you want to ACCEPT this {offer_name_lower} offer?');">
+                    <form action="/recruitment/transfer_acceptance/{candidate_id}/accept" method="POST" style="margin:0;" class="js-confirm-submit" data-confirm-msg="Are you sure you want to ACCEPT this {offer_name_lower} offer?">
                         <input type="hidden" name="csrf_token" value="{csrf_token}"/>
                         <button type="submit" class="btn btn-accept">
                             {accept_btn_label}
@@ -247,7 +247,7 @@ class TransferAcceptanceController(http.Controller):
                     </form>
 
                     <!-- Decline Button (triggers modal) -->
-                    <button type="button" class="btn btn-decline" onclick="document.getElementById('declineModal').style.display='flex';">
+                    <button type="button" class="btn btn-decline js-open-decline-modal">
                         {decline_btn_label}
                     </button>
                 </div>
@@ -269,7 +269,7 @@ class TransferAcceptanceController(http.Controller):
                             <textarea name="rejection_reason" required rows="4" style="width:100%; box-sizing:border-box; padding:10px; border-radius:6px; border:1px solid #cbd5e1; font-family:inherit; font-size:14px;" placeholder="e.g. Current location preference, personal/family constraints, etc."></textarea>
                         </div>
                         <div style="display:flex; justify-content:flex-end; gap:10px;">
-                            <button type="button" class="btn btn-secondary" onclick="document.getElementById('declineModal').style.display='none';">Cancel</button>
+                            <button type="button" class="btn btn-secondary js-close-decline-modal">Cancel</button>
                             <button type="submit" class="btn btn-decline">Confirm &amp; Decline Offer</button>
                         </div>
                     </form>
@@ -518,5 +518,6 @@ class TransferAcceptanceController(http.Controller):
                     {decision_html}
                 </div>
             </div>
+            <script src="/custom_recruitment/static/src/js/transfer_acceptance.js"></script>
         </body>
         </html>"""

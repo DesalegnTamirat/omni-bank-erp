@@ -65,14 +65,6 @@ class DmsUploadWizard(models.TransientModel):
 
         folder_id = self.folder_id.id if self.folder_mode == 'folder' and self.folder_id else False
 
-        # If without folder, use inbox or root folder if needed by schema, but mark restricted
-        if not folder_id:
-            inbox = self.env.ref('documents_lite.dms_folder_inbox', raise_if_not_found=False)
-            folder_id = inbox.id if inbox else False
-            if not folder_id:
-                any_folder = self.env['dms.folder'].search([], limit=1)
-                folder_id = any_folder.id if any_folder else False
-
         vals = {
             'name': self.file_name,
             'file_name': self.file_name,

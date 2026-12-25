@@ -385,16 +385,32 @@ class ExamPdfImportWizard(models.TransientModel):
                     continue
 
         if not answers_dict:
-            dense_matches = re.findall(r'(?:Q(?:uestion)?\s*(\d+)[\.\:\)]|(\d+)[\.\:\)\-])\s*([A-Ea-e]|True|False|T|F|[\w\.\-]+)(?=\s+(?:Q?\d+[\.\:\)\-]|$)|\s*$)', answers_text, flags=re.IGNORECASE)
-            for m in dense_matches:
-                q_num_str = m[0] or m[1]
-                ans_content = m[2].strip()
-                try:
-                    q_num = int(q_num_str)
-                    answers_dict[q_num] = ans_content.replace('\x00', '')
-                except ValueError:
-                    continue
+            answers_dict = self._parse_dense_answers(answers_text)
 
+        return answers_dict
+
+    @staticmethod
+    def _parse_dense_answers(answers_text):
+        """Extracts {question_number: answer} pairs from compact single-line answer keys."""
+        answers_dict = {}
+        token_re = re.compile(r'(?:Q(?:uestion)?\s*(\d+)[.:)]|(\d+)[.:)-])\s*([\w.-]+)', flags=re.IGNORECASE)
+        next_marker_re = re.compile(r'\s+Q?\d+[.:)-]', flags=re.IGNORECASE)
+        pos = 0
+        while pos < len(answers_text):
+            m = token_re.search(answers_text, pos)
+            if not m:
+                break
+            tail = answers_text[m.end():]
+            if not tail.strip() or next_marker_re.match(tail):
+                q_num_str = m.group(1) or m.group(2)
+                ans_content = m.group(3).strip().replace('\x00', '')
+                try:
+                    answers_dict[int(q_num_str)] = ans_content
+                except ValueError:
+                    pass
+                pos = m.end()
+            else:
+                pos = m.start() + 1
         return answers_dict
 
     def action_parse_and_import(self):

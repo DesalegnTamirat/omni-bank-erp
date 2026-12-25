@@ -192,6 +192,10 @@ dependency, so they were intentionally left in place.
             'custom_recruitment/static/src/efficiency_dashboard/efficiency_dashboard.xml',
             'custom_recruitment/static/src/efficiency_dashboard/efficiency_dashboard.js',
             'custom_recruitment/static/src/views/transfer_list_controller_patch.js',
+            'custom_recruitment/static/src/js/backend_signature_pane.js',
+        ],
+        'web.assets_frontend': [
+            'custom_recruitment/static/src/js/ats_portal_bundle.js',
         ],
     },
 }

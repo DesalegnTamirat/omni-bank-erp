@@ -42,9 +42,6 @@
                                     </div>
                                 </div>
                             </setting>
-                            <setting id="discipline_email_notifications_setting" string="External Email Notifications" help="Dispatch external SMTP emails for formal disciplinary notices, directives, and chatter updates. Keep disabled on development/demo environments without an active mail server.">
-                                <field name="discipline_enable_email_notifications"/>
-                            </setting>
                         </block>
 
                         <block title="Attendance &amp; Absence Escalation Rules" id="discipline_attendance_rules">
@@ -137,9 +134,6 @@
                                     <div class="row mt8">
                                         <label for="absence_monthly_mgr_offense_id" class="col-lg-5 o_light_label"/>
                                         <field name="absence_monthly_mgr_offense_id" class="col-lg-7" options="{'no_create': True}"/>
-                                    </div>
-                                    <div class="text-muted small mt8 font-italic">
-                                        <i class="fa fa-info-circle me-1"/> Pursuant to CBA Art 33.4.9, Managerial Art 10.5.1(a), and Proclamation 1156/2019 Art 27(1)(b), reaching 5 cumulative unexcused days triggers Dismissal if the employee has a prior written warning; otherwise, it triggers a progressive Final Written Warning.
                                     </div>
                                 </div>
                             </setting>
@@ -243,22 +237,8 @@
                             </setting>
                         </block>
                         <block title="Official Email Notifications &amp; Routing" id="discipline_email_settings">
-                            <setting id="enable_discipline_emails_setting" string="Official Email Notifications" help="Enable automated dispatch of official disciplinary letters and warning notices with digitally signed PDF attachments.">
+                            <setting id="enable_discipline_emails_setting" string="Official Email Notifications" help="Enable automated dispatch of official disciplinary letters and warning notices with digitally signed PDF attachments using the system's configured outgoing mail server.">
                                 <field name="enable_discipline_emails"/>
-                                <div class="content-group" invisible="not enable_discipline_emails">
-                                    <div class="row mt16">
-                                        <label for="discipline_system_from_email" class="col-lg-5 o_light_label"/>
-                                        <field name="discipline_system_from_email" class="col-lg-7"/>
-                                    </div>
-                                    <div class="row mt8">
-                                        <label for="discipline_pomd_cc_email" class="col-lg-5 o_light_label"/>
-                                        <field name="discipline_pomd_cc_email" class="col-lg-7"/>
-                                    </div>
-                                    <div class="row mt8">
-                                        <label for="discipline_legal_cc_email" class="col-lg-5 o_light_label"/>
-                                        <field name="discipline_legal_cc_email" class="col-lg-7"/>
-                                    </div>
-                                </div>
                             </setting>
                         </block>
                     </app>

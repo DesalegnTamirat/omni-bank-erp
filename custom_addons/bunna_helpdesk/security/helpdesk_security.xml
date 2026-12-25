@@ -262,6 +262,16 @@
             <field name="perm_create" eval="False" />
             <field name="groups" eval="[(6, 0, [ref('group_helpdesk_team_leader')])]"/>
         </record>
+        <!-- Coachees' and child-division tickets, read only. Inherited by all higher roles. -->
+        <record id="helpdesk_ticket_hr_hierarchy_rule" model="ir.rule">
+            <field name="name">Helpdesk: Coachee and Child Division Tickets (Read)</field>
+            <field ref="model_helpdesk_ticket" name="model_id" />
+            <field name="domain_force">user._get_hr_hierarchy_ticket_domain()</field>
+            <field name="perm_write" eval="False" />
+            <field name="perm_create" eval="False" />
+            <field name="perm_unlink" eval="False" />
+            <field name="groups" eval="[(6, 0, [ref('group_helpdesk_team_leader')])]"/>
+        </record>
         <record id="helpdesk_ticket_director_rule" model="ir.rule">
             <field name="name">Helpdesk Director: Unit, Divisions &amp; All Subordinates</field>
             <field ref="model_helpdesk_ticket" name="model_id" />

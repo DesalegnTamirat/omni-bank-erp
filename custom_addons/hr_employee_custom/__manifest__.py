@@ -202,6 +202,10 @@
             'hr_employee_custom/static/src/js/hr_org_chart_custom.js',
             'hr_employee_custom/static/src/js/prevent_new_record_autosave.js',
             'hr_employee_custom/static/src/js/contact_image_patch.js',
+            'hr_employee_custom/static/src/js/hr_employee_nested_panes.js',
+        ],
+        'web.assets_frontend': [
+            'hr_employee_custom/static/src/js/recruitment_portal_form.js',
         ],
     },
     'installable': True,

@@ -872,4 +872,89 @@
         </t>
     </template>
 
+    <!-- Live Countdown Timer on Login Page When Account Is Temporarily Locked -->
+    <template id="login_lock_live_countdown" inherit_id="web.login" name="Audit Trail Login Lock Live Countdown" priority="99">
+        <xpath expr="//form" position="after">
+            <script t-if="error" type="text/javascript">
+                (function () {
+                    var alertEl = document.querySelector('.oe_login_form .alert.alert-danger');
+                    if (!alertEl) {
+                        return;
+                    }
+                    var originalText = (alertEl.textContent || '').trim();
+                    if (!/locked/i.test(originalText)) {
+                        return;
+                    }
+                    // Match either:
+                    //   "Please try again in 4 minute(s) 19 second(s) (until 14:47:45)"
+                    //   "Account locked for 5 minute(s) (until 14:47:45) after ..."
+                    var match = originalText.match(/((?:Please try again in|Account locked for)\s+)((?:\d+\s+(?:hour|minute|second)\(s\)\s*)+|1\s+second)(\s*\(until\s+[^)]+\))/i);
+                    if (!match) {
+                        return;
+                    }
+                    var durationText = match[2];
+                    var hoursMatch = durationText.match(/(\d+)\s+hour\(s\)/i);
+                    var minsMatch = durationText.match(/(\d+)\s+minute\(s\)/i);
+                    var secsMatch = durationText.match(/(\d+)\s+second(?:\(s\))?/i);
+                    var totalSeconds =
+                        (hoursMatch ? parseInt(hoursMatch[1], 10) * 3600 : 0) +
+                        (minsMatch ? parseInt(minsMatch[1], 10) * 60 : 0) +
+                        (secsMatch ? parseInt(secsMatch[1], 10) : 0);
+                    if (totalSeconds &lt;= 0) {
+                        return;
+                    }
+
+                    var targetMs = Date.now() + totalSeconds * 1000;
+                    var prefix = match[1];
+                    var suffix = match[3];
+                    var fullMatched = match[0];
+
+                    function formatDuration(secs) {
+                        var h = Math.floor(secs / 3600);
+                        var m = Math.floor((secs % 3600) / 60);
+                        var s = secs % 60;
+                        var parts = [];
+                        if (h &gt; 0) {
+                            parts.push(h + ' hour(s)');
+                        }
+                        if (m &gt; 0 || h &gt; 0) {
+                            parts.push(m + ' minute(s)');
+                        }
+                        parts.push(s + ' second(s)');
+                        return parts.join(' ');
+                    }
+
+                    var timerId = null;
+                    function tick() {
+                        var remaining = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+                        if (remaining &lt;= 0) {
+                            if (timerId !== null) {
+                                clearInterval(timerId);
+                                timerId = null;
+                            }
+                            alertEl.classList.remove('alert-danger');
+                            alertEl.classList.add('alert-success');
+                            alertEl.setAttribute('role', 'status');
+                            alertEl.textContent = 'Lock period has expired. You can now try logging in again.';
+                            return;
+                        }
+                        alertEl.textContent = originalText.replace(
+                            fullMatched,
+                            prefix + formatDuration(remaining) + suffix
+                        );
+                    }
+
+                    tick();
+                    timerId = setInterval(tick, 1000);
+                    window.addEventListener('pagehide', function () {
+                        if (timerId !== null) {
+                            clearInterval(timerId);
+                            timerId = null;
+                        }
+                    });
+                })();
+            </script>
+        </xpath>
+    </template>
+
 </odoo>

@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { onWillStart, useState } from "@odoo/owl";
+import { Component, onWillStart, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { user } from "@web/core/user";
 import { registry } from "@web/core/registry";
@@ -8,6 +8,8 @@ import { useBus, useService } from "@web/core/utils/hooks";
 import { patch } from "@web/core/utils/patch";
 import { ListController } from "@web/views/list/list_controller";
 import { Many2XAutocomplete } from "@web/views/fields/relational_utils";
+import { standardFieldProps } from "@web/views/fields/standard_field_props";
+import { X2ManyField } from "@web/views/fields/x2many/x2many_field";
 import { listView } from "@web/views/list/list_view";
 
 const STATUS_FILTERS = [
@@ -500,6 +502,13 @@ if (!Many2XAutocomplete[_M2X_PATCHED]) {
     });
 }
 
+const OTHER_SUPPORTED_TYPES = new Set([
+    "training_program",
+    "mentoring",
+    "document_sop",
+    "digital_library",
+]);
+
 function _applyOtherDropdownPatch() {
     const entry = _idpFieldsRegistry.get("idp_resource_selector", null);
     const Comp = entry?.component;
@@ -512,7 +521,7 @@ function _applyOtherDropdownPatch() {
         get _isOtherSupported() {
             const record = this.props.record;
             return Boolean(
-                record?.data?.activity_type === "training_program" &&
+                OTHER_SUPPORTED_TYPES.has(record?.data?.activity_type) &&
                 record?.fields &&
                 "is_other_resource" in record.fields
             );
@@ -546,8 +555,15 @@ function _applyOtherDropdownPatch() {
                                         is_other_resource: true,
                                         [this.props.name]: request || "",
                                     };
-                                    if ("lms_course_id" in (record.fields || {})) {
-                                        updates.lms_course_id = false;
+                                    for (const relField of [
+                                        "lms_course_id",
+                                        "mentoring_id",
+                                        "kms_document_id",
+                                        "digital_library_id",
+                                    ]) {
+                                        if (relField in (record.fields || {})) {
+                                            updates[relField] = false;
+                                        }
                                     }
                                     await record.update(updates);
                                 },
@@ -584,4 +600,97 @@ registry.category("services").add("hr_employee_custom.idp_other_dropdown_patch",
     start() {
         _applyOtherDropdownPatch();
     },
+});
+
+// Hide "Add a line" and row delete (trash) icon on IDP Development Activities once past Draft,
+// while keeping existing rows editable (for Award / Certificate selection and Supervisor Feedback).
+const _IDP_LINES_LOCK_PATCHED = Symbol("hr_employee_custom_idp_lines_lock_patched");
+
+function _isIdpLinesLocked(comp) {
+    const rec = comp.props?.record;
+    if (rec?.resModel !== "hr.career.idp" || comp.props?.name !== "line_ids") {
+        return false;
+    }
+    const state = rec.data?.state;
+    return Boolean(state && state !== "draft");
+}
+
+if (!X2ManyField.prototype[_IDP_LINES_LOCK_PATCHED]) {
+    X2ManyField.prototype[_IDP_LINES_LOCK_PATCHED] = true;
+    patch(X2ManyField.prototype, {
+        get canCreate() {
+            if (_isIdpLinesLocked(this)) {
+                return false;
+            }
+            return super.canCreate;
+        },
+
+        get rendererProps() {
+            const props = super.rendererProps;
+            if (_isIdpLinesLocked(this) && props.activeActions) {
+                const lockedActions = {
+                    ...props.activeActions,
+                    create: false,
+                    delete: false,
+                    onDelete: undefined,
+                };
+                if ("link" in lockedActions) {
+                    lockedActions.link = false;
+                }
+                if ("unlink" in lockedActions) {
+                    lockedActions.unlink = false;
+                }
+                props.activeActions = lockedActions;
+                props.onAdd = () => {};
+            }
+            return props;
+        },
+
+        async onAdd(params) {
+            if (_isIdpLinesLocked(this)) {
+                return;
+            }
+            return super.onAdd(params);
+        },
+    });
+}
+
+// Inline view-only link widget for Certificate File column (preserves column header)
+export class IdpCertificatePreviewField extends Component {
+    static template = "hr_employee_custom.IdpCertificatePreviewField";
+    static props = {
+        ...standardFieldProps,
+    };
+
+    get awardId() {
+        const val = this.props.record?.data?.award_id;
+        if (!val) {
+            return false;
+        }
+        if (typeof val === "number") {
+            return val;
+        }
+        if (Array.isArray(val)) {
+            return val[0] || false;
+        }
+        return val.id || false;
+    }
+
+    get filename() {
+        return this.props.record?.data?.[this.props.name] || "Certificate.pdf";
+    }
+
+    get previewUrl() {
+        const id = this.awardId;
+        if (!id) {
+            return "#";
+        }
+        return `/web/content/hr.awards/${id}/certificate_document?filename=${encodeURIComponent(this.filename)}&download=false#toolbar=0`;
+    }
+}
+
+registry.category("fields").add("idp_certificate_preview", {
+    component: IdpCertificatePreviewField,
+    displayName: _t("IDP Certificate Preview"),
+    supportedTypes: ["char"],
 });

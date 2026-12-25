@@ -71,6 +71,7 @@
                     <sheet>
                         <field name="active" invisible="1"/>
                         <field name="has_succession_assessment" invisible="1"/>
+                        <field name="allowed_competency_ids" invisible="1"/>
                         <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
 
 
@@ -153,7 +154,10 @@
                                                options="{'no_create': True, 'no_open': True}"
                                                required="1"/>
                                         <field name="activity_description" string="Specific Assignment / Task Details" required="1"/>
-                                        <field name="competency_id" optional="show"/>
+                                        <field name="competency_id"
+                                               domain="[('id', 'in', parent.allowed_competency_ids)]"
+                                               options="{'no_create': True, 'no_open': True}"
+                                               optional="show"/>
                                         <field name="mentor_id" optional="show"/>
                                         <field name="start_date" required="1"/>
                                         <field name="target_date" required="1"/>

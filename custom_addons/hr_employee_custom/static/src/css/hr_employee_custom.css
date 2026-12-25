@@ -190,9 +190,7 @@
 .nav-tabs .nav-item:has(a[data-bs-toggle="dropdown"]),
 .nav-tabs .nav-item:has(button[data-bs-toggle="dropdown"]),
 .nav-tabs .nav-item:has(.nav-link[data-name="more_nested_lists"]),
-.nav-tabs li.dropdown,
-.nav-tabs li:last-child:has(i),
-.nav-tabs li:last-child:has(a) {
+.nav-tabs li.dropdown {
     margin-left: auto !important;
     flex: 0 0 auto !important;
     flex-grow: 0 !important;

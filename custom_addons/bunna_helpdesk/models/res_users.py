@@ -626,6 +626,32 @@ class ResUsers(models.Model):
         return tuple(sorted(desc))
 
     @tools.ormcache("self.id")
+    def _get_hr_hierarchy_ou_ids_cached(self):
+        """Operating units represented by this employee and all HR subordinates."""
+        self.ensure_one()
+        emp_ids = set(self._get_user_active_emp_ids_cached())
+        emp_ids.update(self._get_hr_subordinate_emp_ids_cached())
+        if not emp_ids:
+            return ()
+        Emp = self.env["hr.employee"].sudo()
+        OU = self.env["operating.unit"].sudo()
+        units = set()
+        for employee in Emp.browse(sorted(emp_ids)).exists().filtered("active"):
+            unit = (
+                getattr(employee, "default_operating_unit_id", False)
+                or getattr(employee, "operating_unit_id", False)
+            )
+            if unit and unit.active:
+                units.add(unit.id)
+        units.update(OU.search([
+            ("active", "=", True),
+            ("manager_id", "in", sorted(emp_ids)),
+        ]).ids)
+        base_ids = self._get_user_base_ou_ids_cached()
+        units.update(base_ids)
+        return self._get_descendant_ou_ids_tuple(tuple(sorted(units)), include_base=True)
+
+    @tools.ormcache("self.id")
     def _get_subordinate_user_tiers_cached(self):
         """Return (all_sub_uids, fl_sub_uids, bl_sub_uids) along hr.employee.parent_id."""
         self.ensure_one()
@@ -765,22 +791,9 @@ class ResUsers(models.Model):
         self.ensure_one()
         base_ous = self._get_user_base_ou_ids_cached()
         if role_key in ("dir", "deputy", "chief"):
-            return self._get_descendant_ou_ids_tuple(base_ous, include_base=True)
+            return self._get_hr_hierarchy_ou_ids_cached()
         if role_key == "ceo":
-            seed = set(base_ous)
-            sub_emp_ids = self._get_hr_subordinate_emp_ids_cached()
-            if sub_emp_ids:
-                Emp = self.env["hr.employee"].sudo()
-                OU = self.env["operating.unit"].sudo()
-                for emp in Emp.browse(list(sub_emp_ids)):
-                    u = emp.user_id
-                    if u and u.default_operating_unit_id and u.default_operating_unit_id.active:
-                        seed.add(u.default_operating_unit_id.id)
-                    elif getattr(emp, "default_operating_unit_id", False) and emp.default_operating_unit_id.active:
-                        seed.add(emp.default_operating_unit_id.id)
-                managed = OU.search([("active", "=", True), ("manager_id", "in", list(sub_emp_ids))])
-                seed.update(managed.ids)
-            return self._get_descendant_ou_ids_tuple(tuple(sorted(seed)), include_base=True)
+            return self._get_hr_hierarchy_ou_ids_cached()
         if role_key == "cc_bl":
             ous = set(base_ous)
             team_ous = self.sudo().helpdesk_team_ids.mapped("operating_unit_id").filtered("active").ids
@@ -830,10 +843,27 @@ class ResUsers(models.Model):
             ("parent_operating_unit_id", "in", ou_list),
             ("directorate_operating_unit_id", "in", ou_list),
             ("executive_operating_unit_id", "in", ou_list),
+            # Some legacy tickets have provider ownership on the selected
+            # service catalogue record without the denormalized ticket OU.
+            ("service_family_id.operating_unit_id", "in", ou_list),
+            ("service_family_id.parent_operating_unit_id", "in", ou_list),
+            ("service_id.operating_unit_id", "in", ou_list),
+            ("service_id.parent_operating_unit_id", "in", ou_list),
+            ("service_sub_category_id.operating_unit_id", "in", ou_list),
+            ("service_sub_category_id.parent_operating_unit_id", "in", ou_list),
         ]
         team_ids = self._get_ou_team_ids_cached(ou_tuple)
         if team_ids:
             clauses.append(("team_id", "in", list(team_ids)))
+        coach_ids = self._get_ou_division_coach_ids_cached(ou_tuple)
+        if coach_ids:
+            coach_list = list(coach_ids)
+            clauses.extend([
+                ("sub_service_provider_coach_id", "in", coach_list),
+                ("service_sub_service_provider_id", "in", coach_list),
+                ("service_id.sub_service_provider_id", "in", coach_list),
+                ("service_sub_category_id.sub_service_provider_id", "in", coach_list),
+            ])
         return clauses
 
     # ── Per-Role Record Rule Domains for helpdesk.ticket ──────────────────────
@@ -844,24 +874,66 @@ class ResUsers(models.Model):
         self.ensure_one()
         if self._get_helpdesk_role_flags_tuple():
             return [(0, "=", 1)]
-        return ["|", ("create_uid", "=", self.id), ("user_id", "=", self.id)]
+        clauses = [("create_uid", "=", self.id), ("user_id", "=", self.id)]
+        clauses.extend(self._get_my_division_coach_ticket_clauses())
+        return self._combine_or_domains(clauses)
+
+    def _get_my_division_coach_ticket_clauses(self):
+        """Tickets routed to this user's HR employee as the division coach."""
+        self.ensure_one()
+        emp_ids = self._get_user_active_emp_ids_cached()
+        if not emp_ids:
+            return []
+        emp_ids = list(emp_ids)
+        return [
+            ("sub_service_provider_coach_id", "in", emp_ids),
+            ("service_sub_service_provider_id", "in", emp_ids),
+            ("service_id.sub_service_provider_id", "in", emp_ids),
+            ("service_sub_category_id.sub_service_provider_id", "in", emp_ids),
+        ]
+
+    @tools.ormcache("self.id")
+    def _is_exclusive_sub_service_provider_user(self):
+        """Whether this user is a division coach without an executive OU scope."""
+        self.ensure_one()
+        flags = self._get_helpdesk_role_flags()
+        if flags & {"admin", "dir", "deputy", "chief", "ceo", "cc_bl", "cc_tl", "cc_dir"}:
+            return False
+        emp_ids = self._get_user_active_emp_ids_cached()
+        if not emp_ids:
+            return False
+        employees = self.env["hr.employee"].sudo().browse(list(emp_ids)).exists()
+        return bool(employees._is_helpdesk_coach_or_sub_service_provider())
+
+    def _get_sub_service_provider_and_coached_ticket_domain(self):
+        """Own division-coach tickets plus tickets of direct HR coachees."""
+        self.ensure_one()
+        return list(
+            fields.Domain(self._combine_or_domains(self._get_my_division_coach_ticket_clauses()))
+            | fields.Domain(self._get_coached_ticket_domain())
+        )
 
     @tools.ormcache("self.id")
     def _get_cc_frontline_ticket_domain(self):
         """1. Contact Center Frontline: tickets they created or are assigned to them."""
         self.ensure_one()
+        if self._is_exclusive_sub_service_provider_user():
+            return self._get_sub_service_provider_and_coached_ticket_domain()
         if self._get_helpdesk_role_flags() & {"admin", "cc_bl", "cc_tl", "cc_dir"}:
             return [(0, "=", 1)]
         clauses = [("create_uid", "=", self.id), ("user_id", "=", self.id)]
         emp_ids = self._get_user_active_emp_ids_cached()
         if emp_ids:
             clauses.append(("contact_center_agent_id", "in", list(emp_ids)))
+        clauses.extend(self._get_my_division_coach_ticket_clauses())
         return self._combine_or_domains(clauses)
 
     @tools.ormcache("self.id")
     def _get_other_frontline_ticket_domain(self):
         """1 (Other Units). Frontline: only tickets assigned to them within their own division."""
         self.ensure_one()
+        if self._is_exclusive_sub_service_provider_user():
+            return self._get_sub_service_provider_and_coached_ticket_domain()
         if self._get_helpdesk_role_flags() & {
             "admin", "cc_bl", "cc_tl", "cc_dir", "bl", "tl", "dir", "deputy", "chief", "ceo"
         }:
@@ -899,31 +971,42 @@ class ResUsers(models.Model):
                     ("sub_service_provider_coach_id", "=", False),
                     ("sub_service_provider_coach_id", "in", sorted(coach_ids)),
                 ]
+        coach_clauses = self._get_my_division_coach_ticket_clauses()
+        if coach_clauses:
+            return list(fields.Domain(domain) | fields.Domain(self._combine_or_domains(coach_clauses)))
         return domain
 
     @tools.ormcache("self.id")
     def _get_other_backline_ticket_domain(self):
         """2 (Other Units). Backline: their assigned tickets, plus the frontline users under them and their tickets."""
         self.ensure_one()
+        if self._is_exclusive_sub_service_provider_user():
+            return self._get_sub_service_provider_and_coached_ticket_domain()
         if self._get_helpdesk_role_flags() & {
             "admin", "cc_bl", "cc_tl", "cc_dir", "tl", "dir", "deputy", "chief", "ceo"
         }:
             return [(0, "=", 1)]
         _all_sub, fl_sub, _bl_sub = self._get_subordinate_user_tiers_cached()
         allowed_uids = sorted({self.id} | set(fl_sub))
-        return [("user_id", "in", allowed_uids)]
+        clauses = [("user_id", "in", allowed_uids)]
+        clauses.extend(self._get_my_division_coach_ticket_clauses())
+        return self._combine_or_domains(clauses)
 
     @tools.ormcache("self.id")
     def _get_other_team_leader_ticket_domain(self):
         """3 (Other Units). Team Leader: their assigned tickets, plus the frontline and backline users they coach and their tickets."""
         self.ensure_one()
+        if self._is_exclusive_sub_service_provider_user():
+            return self._get_sub_service_provider_and_coached_ticket_domain()
         if self._get_helpdesk_role_flags() & {
             "admin", "cc_bl", "cc_tl", "cc_dir", "dir", "deputy", "chief", "ceo"
         }:
             return [(0, "=", 1)]
         _all_sub, fl_sub, bl_sub = self._get_subordinate_user_tiers_cached()
         allowed_uids = sorted({self.id} | set(fl_sub) | set(bl_sub))
-        return [("user_id", "in", allowed_uids)]
+        clauses = [("user_id", "in", allowed_uids)]
+        clauses.extend(self._get_my_division_coach_ticket_clauses())
+        return self._combine_or_domains(clauses)
 
     @tools.ormcache("self.id")
     def _get_director_ticket_domain(self):
@@ -934,17 +1017,10 @@ class ResUsers(models.Model):
         }:
             return [(0, "=", 1)]
         dir_ous = self._get_role_ou_scope("dir")
-        div_coaches = self._get_ou_division_coach_ids_cached(dir_ous)
         all_sub_uids, _fl, _bl = self._get_subordinate_user_tiers_cached()
         uid_list = sorted({self.id} | set(all_sub_uids))
 
         clauses = list(self._get_ou_ticket_clauses(dir_ous))
-        if div_coaches:
-            coach_list = list(div_coaches)
-            clauses.extend([
-                ("sub_service_provider_coach_id", "in", coach_list),
-                ("service_sub_service_provider_id", "in", coach_list),
-            ])
         clauses.extend([
             ("user_id", "in", uid_list),
             ("create_uid", "in", uid_list),
@@ -965,15 +1041,8 @@ class ResUsers(models.Model):
         dep_ou_uids = self._get_ou_member_user_ids_cached(dep_ous)
         all_sub_uids, _fl, _bl = self._get_subordinate_user_tiers_cached()
         uid_list = sorted({self.id} | set(dep_ou_uids) | set(all_sub_uids))
-        div_coaches = self._get_ou_division_coach_ids_cached(dep_ous)
 
         clauses = list(self._get_ou_ticket_clauses(dep_ous))
-        if div_coaches:
-            coach_list = list(div_coaches)
-            clauses.extend([
-                ("sub_service_provider_coach_id", "in", coach_list),
-                ("service_sub_service_provider_id", "in", coach_list),
-            ])
         clauses.extend([
             ("user_id", "in", uid_list),
             ("create_uid", "in", uid_list),
@@ -992,15 +1061,8 @@ class ResUsers(models.Model):
         chief_ou_uids = self._get_ou_member_user_ids_cached(chief_ous)
         all_sub_uids, _fl, _bl = self._get_subordinate_user_tiers_cached()
         uid_list = sorted({self.id} | set(chief_ou_uids) | set(all_sub_uids))
-        div_coaches = self._get_ou_division_coach_ids_cached(chief_ous)
 
         clauses = list(self._get_ou_ticket_clauses(chief_ous))
-        if div_coaches:
-            coach_list = list(div_coaches)
-            clauses.extend([
-                ("sub_service_provider_coach_id", "in", coach_list),
-                ("service_sub_service_provider_id", "in", coach_list),
-            ])
         clauses.extend([
             ("user_id", "in", uid_list),
             ("create_uid", "in", uid_list),
@@ -1019,15 +1081,8 @@ class ResUsers(models.Model):
         ceo_ou_uids = self._get_ou_member_user_ids_cached(ceo_ous)
         all_sub_uids, _fl, _bl = self._get_subordinate_user_tiers_cached()
         uid_list = sorted({self.id} | set(ceo_ou_uids) | set(all_sub_uids))
-        div_coaches = self._get_ou_division_coach_ids_cached(ceo_ous)
 
         clauses = list(self._get_ou_ticket_clauses(ceo_ous))
-        if div_coaches:
-            coach_list = list(div_coaches)
-            clauses.extend([
-                ("sub_service_provider_coach_id", "in", coach_list),
-                ("service_sub_service_provider_id", "in", coach_list),
-            ])
         clauses.extend([
             ("user_id", "in", uid_list),
             ("create_uid", "in", uid_list),
@@ -1071,7 +1126,6 @@ class ResUsers(models.Model):
             return [("id", "in", list(ou_ids))]
         return [(0, "=", 1)]
 
-    @tools.ormcache("self.id")
     def _get_helpdesk_team_rule_domain(self):
         """Record-rule domain on helpdesk.ticket.team for Helpdesk users."""
         self.ensure_one()
@@ -1082,34 +1136,70 @@ class ResUsers(models.Model):
         clauses = [("user_id", "=", self.id), ("user_ids", "in", [self.id])]
         if "cc_bl" in rflags and self.sudo().helpdesk_team_ids:
             clauses.append(("id", "in", self.sudo().helpdesk_team_ids.ids))
+        if "cc_fl" in rflags:
+            # Frontline agents create tickets in the configured default
+            # Contact Center team even when it is outside their personal OU
+            # and team membership. Keep that routing team readable so the
+            # ticket form and web_save can resolve team_id.
+            default_team_id = self.env["ir.config_parameter"].sudo().get_param(
+                "bunna_helpdesk.default_team_id"
+            )
+            if default_team_id and str(default_team_id).isdigit():
+                clauses.append(("id", "=", int(default_team_id)))
+            else:
+                default_team = self.env["helpdesk.ticket.team"].sudo().search(
+                    [("name", "=ilike", "Contact Center")], limit=1
+                )
+                if not default_team:
+                    default_team = self.env["helpdesk.ticket.team"].sudo().search(
+                        [("active", "=", True)], order="id asc", limit=1
+                    )
+                if default_team:
+                    clauses.append(("id", "=", default_team.id))
         if ou_ids:
             clauses.append(("operating_unit_id", "in", list(ou_ids)))
         scope_dom = self._combine_or_domains(clauses)
-        return ["&", "|", ("visibility", "!=", "private"), ("user_ids", "in", [self.id])] + scope_dom
+        team_domain = ["&", "|", ("visibility", "!=", "private"), ("user_ids", "in", [self.id])] + scope_dom
+
+        # web_save reads the just-created ticket back, including team_id. A
+        # Contact Center Frontline agent may create a ticket routed to a
+        # private team outside their normal team visibility scope. Let them
+        # read the team on tickets already visible to them, so the save
+        # response can serialize the ticket without exposing unrelated teams.
+        if "cc_fl" in rflags:
+            visible_ticket_domain = self._get_cc_frontline_ticket_domain()
+            ticket_team_ids = self.env["helpdesk.ticket"].sudo().search(
+                visible_ticket_domain + [("team_id", "!=", False)]
+            ).mapped("team_id").ids
+            if ticket_team_ids:
+                team_domain = ["|"] + team_domain + [("id", "in", ticket_team_ids)]
+
+        return team_domain
 
     @tools.ormcache("self.id")
     def _get_helpdesk_cc_backline_team_fl_user_ids_cached(self):
-        """CC Frontline users belonging to the CC Backline user's team(s)."""
+        """Contact Center role holders in the backline user's own operating unit."""
         self.ensure_one()
-        Team = self.env["helpdesk.ticket.team"].sudo()
-        teams = self.sudo().helpdesk_team_ids
-        if not teams:
-            base_ous = self._get_user_base_ou_ids_cached()
-            dom = ["|", ("user_ids", "in", [self.id]), ("user_id", "=", self.id)]
-            if base_ous:
-                dom = ["|", ("operating_unit_id", "in", list(base_ous))] + dom
-            teams = Team.search(dom)
-        candidates = (teams.mapped("user_ids") | teams.mapped("frontend_user_ids")).filtered(
+        base_ous = self._get_user_base_ou_ids_cached()
+        if not base_ous:
+            return ()
+        user_ids = self._get_ou_member_user_ids_cached(base_ous)
+        candidates = self.env["res.users"].sudo().browse(list(user_ids)).exists().filtered(
             lambda u: u.active and not u.share and u.id not in (1, 2)
         )
-        fl_ids = [u.id for u in candidates if u._is_contact_center_frontline_only()]
-        return tuple(sorted(fl_ids))
+        return tuple(sorted(
+            candidate.id
+            for candidate in candidates
+            if candidate._is_contact_center_frontline_only()
+        ))
 
     @tools.ormcache("self.id")
     def _get_helpdesk_visible_user_ids_cached(self):
         """Return tuple of visible user IDs (union across all held Helpdesk roles) or None for all."""
         self.ensure_one()
         rflags = self._get_helpdesk_role_flags()
+        if self._is_exclusive_sub_service_provider_user():
+            return (self.id,)
         if "admin" in rflags:
             return None
 
@@ -1253,83 +1343,67 @@ class ResUsers(models.Model):
     @tools.ormcache("self.id")
     def _get_my_team_unit_ids_cached(self):
         """Return tuple of active operating.unit IDs ('team units') of employees directly coached by this user (1 level only)."""
-        self.ensure_one()
-        Emp = self.env["hr.employee"].sudo()
-        OU = self.env["operating.unit"].sudo()
-
-        my_emps = Emp.search([("user_id", "=", self.id), ("active", "=", True)])
-        if not my_emps and getattr(self.sudo(), "employee_ids", False):
-            my_emps = self.sudo().employee_ids.filtered(lambda e: e.active)
-        if not my_emps:
-            return ()
-
-        # Strictly 1 level down via hr.employee.coach_id (exclude self-coaching)
-        coached_emps = Emp.search([
-            ("coach_id", "in", my_emps.ids),
-            ("id", "not in", my_emps.ids),
-            ("active", "=", True),
-        ])
-        if not coached_emps:
-            return ()
-
-        managed_by_emp = {}
-        for ou in OU.search([("manager_id", "in", coached_emps.ids), ("active", "=", True)]):
-            managed_by_emp.setdefault(ou.manager_id.id, set()).add(ou.id)
-
-        team_ou_ids = set()
-        for cemp in coached_emps:
-            c_ous = set(managed_by_emp.get(cemp.id, ()))
-            def_ou = getattr(cemp, "default_operating_unit_id", False)
-            if def_ou and def_ou.active:
-                c_ous.add(def_ou.id)
-            op_ou = getattr(cemp, "operating_unit_id", False)
-            if op_ou and op_ou.active:
-                c_ous.add(op_ou.id)
-            if getattr(cemp, "operating_unit_ids", False):
-                c_ous.update(cemp.operating_unit_ids.filtered("active").ids)
-
-            if not c_ous and cemp.user_id and cemp.user_id.active and not cemp.user_id.share:
-                u_sudo = cemp.user_id.sudo()
-                if getattr(u_sudo, "default_operating_unit_id", False) and u_sudo.default_operating_unit_id.active:
-                    c_ous.add(u_sudo.default_operating_unit_id.id)
-                elif getattr(u_sudo, "assigned_operating_unit_ids", False):
-                    c_ous.update(u_sudo.assigned_operating_unit_ids.filtered("active").ids)
-            team_ou_ids.update(c_ous)
-
-        return tuple(sorted(team_ou_ids))
+        return self._get_my_team_scope_cached()[0]
 
     def _get_my_team_unit_ids(self):
         """Return tuple of active operating.unit IDs for the current user's 1-level coached team units."""
         res = set()
         for u in self:
-            res.update(u._get_my_team_unit_ids_cached())
+            res.update(u._get_my_team_scope_cached()[0])
         return tuple(sorted(res))
 
-    def _get_my_team_ticket_domain(self, target_ou_ids=None, target_team_ids=None):
-        """Server-side domain for 'My Team': direct operating_unit_id / team_id of 1-level coached employees' OUs.
-
-        Matches only direct unit links (operating_unit_id or operating_unit_id=False + team_id) so child
-        branches are never leaked through ancestor fields (parent_operating_unit_id / directorate_operating_unit_id).
-        Returns [('id', '=', 0)] when coaching no one or when no matching team unit exists.
-        """
+    @tools.ormcache("self.id")
+    def _get_user_managed_or_dir_ou_ids_cached(self):
+        """Return active operating.unit IDs directly managed by this user's employee(s), or base OUs if Director+."""
         self.ensure_one()
-        my_ou_ids = set(self._get_my_team_unit_ids_cached())
-        if not my_ou_ids:
+        OU = self.env["operating.unit"].sudo()
+        emp_ids = self._get_user_active_emp_ids_cached()
+        ou_ids = set()
+        if emp_ids:
+            ou_ids.update(OU.search([("active", "=", True), ("manager_id", "in", list(emp_ids))]).ids)
+        rflags = self._get_helpdesk_role_flags()
+        if rflags & {"dir", "cc_dir", "deputy", "chief", "ceo"}:
+            ou_ids.update(self._get_user_base_ou_ids_cached())
+        return tuple(sorted(ou_ids))
+
+    @api.model
+    def _get_division_direct_user_ids(self, div_coach_ids, exclude_cc_backline=False):
+        """Return active internal user IDs belonging to the given Division Coach employee(s) (coach + their direct subordinates)."""
+        cids = sorted({int(x) for x in (div_coach_ids or []) if x})
+        if not cids:
+            return []
+        Emp = self.env["hr.employee"].sudo()
+        User = self.env["res.users"].sudo()
+        coaches = Emp.browse(cids).exists().filtered("active")
+        subs = Emp.search([("coach_id", "in", cids), ("active", "=", True)])
+        uids = {
+            e.user_id.id
+            for e in (coaches | subs)
+            if e.user_id and e.user_id.active and not e.user_id.share and e.user_id.id not in (1, 2)
+        }
+        if not uids:
+            return []
+        users = User.browse(sorted(uids)).exists().filtered(lambda u: u.active and not u.share and u.id not in (1, 2))
+        if exclude_cc_backline:
+            backline_ids = set(self.env.user._get_contact_center_backline_user_ids_cached())
+            users = users.filtered(lambda u: u.id not in backline_ids)
+        return sorted(users.ids)
+
+    def _build_division_ticket_domain(self, div_coach_ids):
+        """Return Odoo domain matching tickets handled by the given Division Coach employee ID(s)."""
+        cids = sorted({int(x) for x in (div_coach_ids or []) if x})
+        if not cids:
             return [("id", "=", 0)]
-        allowed_ous = sorted(my_ou_ids & set(target_ou_ids)) if target_ou_ids is not None else sorted(my_ou_ids)
-        if not allowed_ous:
-            return [("id", "=", 0)]
-        ou_tuple = tuple(allowed_ous)
-        ou_team_ids = list(target_team_ids) if target_team_ids else list(self._get_ou_team_ids_cached(ou_tuple))
-        if ou_team_ids:
-            return [
-                "|",
-                ("operating_unit_id", "in", allowed_ous),
-                "&",
-                ("operating_unit_id", "=", False),
-                ("team_id", "in", ou_team_ids),
-            ]
-        return [("operating_unit_id", "in", allowed_ous)]
+        clauses = [
+            ("sub_service_provider_coach_id", "in", cids),
+            ("service_sub_service_provider_id", "in", cids),
+            ("service_id.sub_service_provider_id", "in", cids),
+            ("service_sub_category_id.sub_service_provider_id", "in", cids),
+        ]
+        div_uids = self._get_division_direct_user_ids(cids, exclude_cc_backline=False)
+        if div_uids:
+            clauses.append(("user_id", "in", div_uids))
+        return self._combine_or_domains(clauses)
 
     @api.model
     def _get_ou_direct_user_ids(self, ou_ids, exclude_cc_backline=False):
@@ -1397,7 +1471,329 @@ class ResUsers(models.Model):
 
         users = User.browse(sorted(matched_uids)).exists().filtered(lambda u: u.active and not u.share and u.id not in (1, 2))
         if exclude_cc_backline:
-            users = users.filtered(lambda u: not u._is_exact_contact_center_backline())
+            backline_ids = set(self.env.user._get_contact_center_backline_user_ids_cached())
+            users = users.filtered(lambda u: u.id not in backline_ids)
         return sorted(users.ids)
+
+    # ── HR hierarchy scopes: Individual (coach) and My Team (child divisions) ──
+
+    def _get_my_employee(self):
+        self.ensure_one()
+        Emp = self.env["hr.employee"].sudo()
+        emp = Emp.search([("user_id", "=", self.id), ("active", "=", True)], limit=1)
+        if not emp and getattr(self.sudo(), "employee_ids", False):
+            emp = self.sudo().employee_ids.filtered(lambda e: e.active)[:1]
+        return emp
+
+    @tools.ormcache("self.id")
+    def _get_coached_employee_ids_cached(self):
+        """Active HR employees whose coach_id is this user's employee record (never self)."""
+        self.ensure_one()
+        emp = self._get_my_employee()
+        if not emp:
+            return ()
+        coached = self.env["hr.employee"].sudo().search([
+            ("coach_id", "in", emp.ids),
+            ("id", "not in", emp.ids),
+            ("active", "=", True),
+        ])
+        return tuple(sorted(coached.ids))
+
+    def _get_coached_employees(self):
+        self.ensure_one()
+        emps = self.env["hr.employee"].sudo().browse(list(self._get_coached_employee_ids_cached())).exists()
+        return emps.filtered("active")
+
+    @tools.ormcache("self.id")
+    def _get_coached_user_ids_cached(self):
+        self.ensure_one()
+        emps = self._get_coached_employees()
+        users = emps.mapped("user_id").filtered(
+            lambda u: u.active and not u.share and u.id not in (1, 2)
+        )
+        return tuple(sorted(users.ids))
+
+    def _get_coached_user_ids(self):
+        res = set()
+        for u in self:
+            res.update(u._get_coached_user_ids_cached())
+        return sorted(res)
+
+    def _is_coached_user(self, user_id):
+        self.ensure_one()
+        return int(user_id or 0) in set(self._get_coached_user_ids_cached())
+
+    def _get_coached_ticket_domain(self, target_user_id=None):
+        """Server-side ticket domain limited to employees this user coaches."""
+        self.ensure_one()
+        allowed_uids = set(self._get_coached_user_ids_cached())
+        emp_ids = {e.id for e in self._get_coached_employees()}
+        if target_user_id is not None:
+            target = int(target_user_id or 0)
+            if target not in allowed_uids:
+                return [("id", "=", 0)]
+            allowed_uids = {target}
+            emp_ids = {e.id for e in self._get_coached_employees() if e.user_id and e.user_id.id == target}
+        clauses = []
+        if allowed_uids:
+            uids = sorted(allowed_uids)
+            clauses.extend([
+                fields.Domain("user_id", "in", uids),
+                fields.Domain("create_uid", "in", uids),
+                fields.Domain("escalated_to_user_id", "in", uids),
+                fields.Domain("escalated_to_level_3_user_id", "in", uids),
+                fields.Domain("resolved_by_id", "in", uids),
+                fields.Domain("review_submitted_by_id", "in", uids),
+                fields.Domain("reviewed_by_id", "in", uids),
+            ])
+        if emp_ids:
+            clauses.append(fields.Domain("contact_center_agent_id", "in", sorted(emp_ids)))
+        if not clauses:
+            return [("id", "=", 0)]
+        combined = clauses[0]
+        for clause in clauses[1:]:
+            combined |= clause
+        return list(combined)
+
+    @tools.ormcache("self.id")
+    def _get_my_team_base_ou_id_cached(self):
+        """The user's own operating unit, taken from hr.employee only."""
+        self.ensure_one()
+        emp = self._get_my_employee()
+        ou = False
+        if emp:
+            ou = getattr(emp, "default_operating_unit_id", False) or getattr(emp, "operating_unit_id", False)
+        if ou and ou.active:
+            return ou.id
+        return False
+
+    @tools.ormcache("self.id")
+    def _get_my_team_child_ou_ids_cached(self):
+        """Direct active child operating units (divisions) of the user's own operating unit."""
+        self.ensure_one()
+        base_id = self._get_my_team_base_ou_id_cached()
+        if not base_id:
+            return ()
+        children = self.env["operating.unit"].sudo().search([
+            ("active", "=", True),
+            ("parent_unit", "=", base_id),
+            ("id", "!=", base_id),
+        ])
+        return tuple(sorted(children.ids))
+
+    @tools.ormcache("self.id")
+    def _get_my_team_division_entries_cached(self):
+        """Division coaches supervised by this user, using HR/OU assignments."""
+        self.ensure_one()
+        flags = self._get_helpdesk_role_flags()
+        if flags & {"ceo"}:
+            ou_ids = self._get_role_ou_scope("ceo")
+        elif flags & {"chief"}:
+            ou_ids = self._get_role_ou_scope("chief")
+        elif flags & {"deputy"}:
+            ou_ids = self._get_role_ou_scope("deputy")
+        elif flags & {"dir"}:
+            ou_ids = self._get_role_ou_scope("dir")
+        else:
+            emp_ids = self._get_user_active_emp_ids_cached()
+            managed = self.env["operating.unit"].sudo().search([
+                ("active", "=", True),
+                ("manager_id", "in", list(emp_ids)),
+            ]) if emp_ids else self.env["operating.unit"].browse()
+            if not managed:
+                return ()
+            ou_ids = tuple(managed.ids)
+
+        if not ou_ids:
+            return ()
+        Emp = self.env["hr.employee"].sudo()
+        own_emp_ids = set(self._get_user_active_emp_ids_cached())
+        entries = Emp._get_ou_division_coach_entries(operating_unit_ids=list(ou_ids))
+        rows = []
+        Job = self.env["hr.job"].sudo()
+        seen = set()
+        for entry in entries:
+            coach_id = int(entry.get("coach_id") or 0)
+            if not coach_id or coach_id in own_emp_ids or coach_id in seen:
+                continue
+            seen.add(coach_id)
+            coach = Emp.browse(coach_id).exists()
+            if not coach or not coach.active:
+                continue
+            job = Job.browse(int(entry.get("job_position_id") or 0)).exists()
+            label = job.display_name if job else coach.job_title or coach.name
+            rows.append((coach_id, int(entry.get("operating_unit_id") or 0), label, coach.name))
+        return tuple(sorted(rows, key=lambda row: (row[2].lower(), row[3].lower(), row[0])))
+
+    def _get_my_team_child_ous(self):
+        self.ensure_one()
+        return self.env["operating.unit"].sudo().browse(list(self._get_my_team_child_ou_ids_cached())).exists()
+
+    @tools.ormcache("self.id")
+    def _get_contact_center_backline_user_ids_cached(self):
+        User = self.env["res.users"].sudo()
+        # Only holders of the group (directly or through an implying group) can
+        # qualify. Calling has_group() on every internal user ran other modules'
+        # per-user permission queries thousands of times.
+        group = self.env.ref("bunna_helpdesk.group_helpdesk_contact_center_back_line").sudo()
+        users = User.search([
+            ("active", "=", True), ("share", "=", False), ("id", "not in", (1, 2)),
+            ("group_ids", "in", group.all_implied_by_ids.ids),
+        ])
+        return tuple(sorted(u.id for u in users if u._is_exact_contact_center_backline()))
+
+    def _get_my_team_scope_cached(self):
+        """Compatibility wrapper: My Team scope is the child divisions of the user's HR operating unit."""
+        self.ensure_one()
+        return (self._get_my_team_child_ou_ids_cached(), ())
+
+    def _get_my_team_division_coach_ids(self):
+        """Coach IDs for the division rows directly supervised by this user."""
+        self.ensure_one()
+        return tuple(row[0] for row in self._get_my_team_division_entries_cached())
+
+    def _get_my_direct_report_employees(self):
+        """Active employees whose line manager is this user (one level only).
+
+        The line manager is the Coach, or the Manager when no Coach is set.
+        """
+        self.ensure_one()
+        own_ids = set(self._get_user_active_emp_ids_cached())
+        if not own_ids:
+            return self.env["hr.employee"].sudo().browse()
+        emps = self.env["hr.employee"].sudo().search([
+            ("active", "=", True),
+            ("id", "not in", list(own_ids)),
+            "|", ("coach_id", "in", list(own_ids)), ("parent_id", "in", list(own_ids)),
+        ])
+        return emps.filtered(lambda e: (e.coach_id or e.parent_id).id in own_ids)
+
+    def _get_my_team_direct_division_entries(self):
+        """Division rows headed by a direct report, never by someone further down."""
+        self.ensure_one()
+        direct_ids = set(self._get_my_direct_report_employees().ids)
+        return tuple(
+            row for row in self._get_my_team_division_entries_cached() if row[0] in direct_ids
+        )
+
+    def _get_my_team_member_map(self, ou_ids=None, div_coach_ids=None):
+        """{user_id: division key} for this user's direct reports only.
+
+        Contact Center Backline users are left out.
+        """
+        self.ensure_one()
+        child_ous = set(self._get_my_team_child_ou_ids_cached())
+        row_ids = {row[0] for row in self._get_my_team_direct_division_entries()}
+        excluded = set(self._get_contact_center_backline_user_ids_cached()) | {1, 2}
+        res = {}
+        for emp in self._get_my_direct_report_employees():
+            user = emp.user_id
+            if not user or not user.active or user.share or user.id in excluded:
+                continue
+            ou_id = emp.default_operating_unit_id.id
+            if div_coach_ids is not None and emp.id not in div_coach_ids:
+                continue
+            if ou_ids is not None and ou_id not in ou_ids:
+                continue
+            if emp.id in row_ids:
+                res[user.id] = -emp.id
+            else:
+                res[user.id] = ou_id if ou_id in child_ous else 0
+        return res
+
+    def _get_involvement_ticket_domain(self, user_ids):
+        """Tickets these users actually work on.
+
+        Used by the dashboard. Being the service provider or sub-service provider
+        of a ticket is deliberately not enough: such tickets stay in All Tickets.
+        """
+        uids = sorted({int(x) for x in user_ids if x})
+        if not uids:
+            return [("id", "=", 0)]
+        emp_ids = self.env["hr.employee"].sudo().search([("user_id", "in", uids)]).ids
+        domain = fields.Domain("contact_center_agent_id", "in", emp_ids)
+        for field_name in (
+            "user_id", "create_uid", "escalated_to_user_id", "escalated_to_level_3_user_id",
+            "resolved_by_id", "review_submitted_by_id", "reviewed_by_id",
+        ):
+            domain |= fields.Domain(field_name, "in", uids)
+        return list(domain)
+
+    def _uses_coach_individual_scope(self):
+        """Team leaders and above see their coachees under 'Individual'.
+
+        Front line and back line staff keep the personal 'My Tickets' view.
+        """
+        self.ensure_one()
+        return bool(self._get_helpdesk_role_flags() & {
+            "admin", "tl", "cc_tl", "dir", "cc_dir", "deputy", "chief", "ceo"
+        })
+
+    def _get_hr_hierarchy_ticket_domain(self):
+        """Read access for coachees' tickets and child divisions (used by ir.rule)."""
+        self.ensure_one()
+        if self._is_exclusive_sub_service_provider_user():
+            return self._get_sub_service_provider_and_coached_ticket_domain()
+        domain = (
+            fields.Domain(self._get_coached_ticket_domain())
+            | fields.Domain(self._get_my_team_ticket_domain())
+        )
+        coach_clauses = self._get_my_division_coach_ticket_clauses()
+        if coach_clauses:
+            domain |= fields.Domain(self._combine_or_domains(coach_clauses))
+        return list(domain)
+
+    def _get_my_team_ticket_domain(self, target_ou_ids=None, target_team_ids=None, target_div_coach_ids=None):
+        """Server-side ticket domain limited to the child divisions of the user's HR operating unit."""
+        self.ensure_one()
+        allowed = set(self._get_my_team_child_ou_ids_cached())
+        if target_ou_ids is not None:
+            allowed &= {int(x) for x in target_ou_ids if x}
+        available_coaches = set(self._get_my_team_division_coach_ids())
+        coach_ids = available_coaches
+        if target_div_coach_ids is not None:
+            coach_ids &= {int(x) for x in target_div_coach_ids if x}
+        if not allowed and not coach_ids:
+            return [("id", "=", 0)]
+        dom = fields.Domain.FALSE
+        ou_list = sorted(allowed)
+        if ou_list:
+            dom |= fields.Domain("operating_unit_id", "in", ou_list)
+        if not target_team_ids and ou_list:
+            # Include tickets whose provider ownership lives on the service
+            # catalogue instead of the ticket's denormalized OU fields.
+            for provider_field in (
+                "service_family_id.operating_unit_id",
+                "service_family_id.parent_operating_unit_id",
+                "service_id.operating_unit_id",
+                "service_id.parent_operating_unit_id",
+                "service_sub_category_id.operating_unit_id",
+                "service_sub_category_id.parent_operating_unit_id",
+            ):
+                dom |= fields.Domain(provider_field, "in", ou_list)
+            coach_ids.update(self._get_ou_division_coach_ids_cached(tuple(ou_list)))
+        if coach_ids:
+            for provider_field in (
+                "sub_service_provider_coach_id",
+                "service_sub_service_provider_id",
+                "service_id.sub_service_provider_id",
+                "service_sub_category_id.sub_service_provider_id",
+            ):
+                dom |= fields.Domain(provider_field, "in", sorted(coach_ids))
+        if target_team_ids:
+            dom &= fields.Domain("team_id", "in", [int(x) for x in target_team_ids if x])
+        elif ou_list:
+            team_ids = self.env["helpdesk.ticket.team"].sudo().search([
+                ("operating_unit_id", "in", ou_list),
+            ]).ids
+            if team_ids:
+                dom |= (
+                    fields.Domain("operating_unit_id", "=", False)
+                    & fields.Domain("team_id", "in", team_ids)
+                )
+        cc_bl_ids = self._get_contact_center_backline_user_ids_cached()
+        if cc_bl_ids:
+            dom &= ~fields.Domain("user_id", "in", list(cc_bl_ids))
+        return list(dom)
 
 

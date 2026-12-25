@@ -12,7 +12,8 @@ def round_half_up_wage(value):
     if value in (None, False, ''):
         return 0.0
     try:
-        return float(Decimal(str(float(value))).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+        dec = value if isinstance(value, Decimal) else Decimal(str(float(value)))
+        return float(dec.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
     except (ValueError, InvalidOperation):
         return 0.0
 

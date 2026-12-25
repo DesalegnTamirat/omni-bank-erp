@@ -4804,10 +4804,11 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                     steps.append(amt)
 
         if len(steps) <= 1 and base_salary > 0 and salary_factor > 1.0:
-            curr_step = base_salary
+            from odoo.addons.hr_employee_custom.models.hr_wage_history import round_half_up_wage
+            curr_step = float(getattr(grade_rec, 'actual_base_salary', 0.0) or 0.0) or base_salary
             for _ in range(1, 11):
-                curr_step = round(curr_step * salary_factor, 2)
-                steps.append(curr_step)
+                curr_step = curr_step * salary_factor
+                steps.append(round_half_up_wage(curr_step))
 
         if not steps:
             return current_wage or 0.0

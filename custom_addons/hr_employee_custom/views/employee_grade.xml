@@ -12,7 +12,8 @@
                         <field name="category"/>
                     </group>
                     <group>
-                        <field name="base_salary"/>
+                        <field name="actual_base_salary"/>
+                        <field name="base_salary" readonly="1" force_save="1"/>
                         <field name="salary_factor"/>
 
 

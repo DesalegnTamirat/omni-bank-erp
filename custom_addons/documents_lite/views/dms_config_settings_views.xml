@@ -86,7 +86,125 @@
                                 </ul>
                             </div>
                         </page>
+
+                        <page string="Universal Preview" name="universal_preview">
+                            <group>
+                                <group string="All Modules Document Preview">
+                                    <field name="enable_universal_preview" widget="boolean_toggle"/>
+                                </group>
+                            </group>
+                            <div class="alert alert-info mt-3" role="alert" invisible="not enable_universal_preview">
+                                <i class="fa fa-eye me-1" title="Enabled"/>
+                                <strong>Enabled:</strong> Every PDF report (e.g. Generate Minute, letters, certificates), <code>/web/content</code> download action, and saved <code>binary</code> / <code>many2many_binary</code> document field across all Odoo modules opens in the built-in preview viewer first (PDF.js, images with zoom, Word, Excel, PowerPoint, text/CSV, audio, and video). Reload open browser tabs to reflect toggle changes immediately.
+                            </div>
+                            <div class="alert alert-warning mt-3" role="alert" invisible="enable_universal_preview">
+                                <i class="fa fa-ban me-1" title="Disabled"/>
+                                <strong>Disabled:</strong> Global preview interception (PDF reports, download links, and field preview buttons) across other modules is turned off and universal preview endpoints are blocked. Standard direct downloads and preview inside the Documents app itself remain unaffected. Reload open browser tabs to apply immediately.
+                            </div>
+                        </page>
+
+                        <page string="Help &amp; Overview" name="help">
+                            <div class="p-2">
+                                <h3 class="mb-3"><i class="fa fa-book me-2 text-primary"/>What Documents Lite Does</h3>
+                                <p class="text-muted">
+                                    <strong>Documents Lite</strong> is a role-based Document Management System (DMS) for Odoo that organizes, secures, previews, versions, and auto-files organizational documents.
+                                </p>
+                                <div class="row g-3 mt-2">
+                                    <div class="col-md-6">
+                                        <div class="card h-100 border">
+                                            <div class="card-body">
+                                                <h5 class="card-title"><i class="fa fa-eye me-2 text-primary"/>1. Inline Preview First (No Auto-Download)</h5>
+                                                <ul class="mb-0 small">
+                                                    <li>Clicking any document in Kanban, List, Dashboard, or Form <strong>Preview</strong> opens the built-in viewer instead of triggering a browser download.</li>
+                                                    <li><strong>Supported previews:</strong> PDFs (via PDF.js), images (with zoom &amp; thumbnail strip), Excel spreadsheets (<code>.xlsx</code>, <code>.xls</code>, <code>.ods</code>, <code>.csv</code> with multi-sheet tabs), Word documents (<code>.docx</code>, <code>.odt</code>, <code>.rtf</code>, <code>.doc</code>), PowerPoint decks (<code>.pptx</code>, <code>.odp</code>, <code>.ppt</code>), plain text, audio, and video.</li>
+                                                    <li>Files only download when the user explicitly clicks <strong>Download</strong> (and only when <em>Allow Download</em> is enabled or the user is an Admin).</li>
+                                                </ul>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="card h-100 border">
+                                            <div class="card-body">
+                                                <h5 class="card-title"><i class="fa fa-shield me-2 text-success"/>2. Security, Encryption &amp; Access Control</h5>
+                                                <ul class="mb-0 small">
+                                                    <li><strong>Two Roles:</strong> <em>Admin</em> (full upload, editing, folder/tag/rule management, disable/enable) and <em>Viewer</em> (read-only browsing &amp; preview within permitted folders/documents). Deletion is blocked; records are safely disabled instead.</li>
+                                                    <li><strong>Granular Permissions:</strong> Restrict folders or standalone documents by specific Users, Groups, Departments (including sub-departments), Operating Units (including sub-units), or Operating Unit Managers.</li>
+                                                    <li><strong>Integrity &amp; Passwords:</strong> Every file is fingerprinted with <strong>SHA-256</strong> for tamper/duplicate detection. Optional document passwords are hashed with <strong>PBKDF2-SHA512</strong>, rate-limited against brute-force attempts, and enforced across previews and downloads.</li>
+                                                    <li><strong>Upload Guard:</strong> Enforces size limits, folder quotas, extension checks, magic-byte validation, and blocks executable/script uploads.</li>
+                                                </ul>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="card h-100 border">
+                                            <div class="card-body">
+                                                <h5 class="card-title"><i class="fa fa-history me-2 text-info"/>3. Version History &amp; Auto-Filing</h5>
+                                                <ul class="mb-0 small">
+                                                    <li><strong>Version Control:</strong> Replacing a document file automatically archives the previous revision with timestamp and user, supports one-click restore, and enforces the configured maximum versions kept.</li>
+                                                    <li><strong>Auto-Filing Rules:</strong> Automatically capture chatter attachments from business models (Partners, Sales, Purchases, HR, Projects, Accounting, etc.) into target folders with tags based on file name patterns and MIME prefixes.</li>
+                                                    <li><strong>Smart Buttons:</strong> Adds a <em>Documents</em> counter button onto linked business records.</li>
+                                                </ul>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="card h-100 border">
+                                            <div class="card-body">
+                                                <h5 class="card-title"><i class="fa fa-search me-2 text-warning"/>4. Search, Dashboard &amp; Performance</h5>
+                                                <ul class="mb-0 small">
+                                                    <li><strong>Dashboard:</strong> Live KPIs for total documents, storage volume, active folders, user uploads, disabled files, duplicates, file-type breakdown, and recent uploads.</li>
+                                                    <li><strong>Search &amp; Deduplication:</strong> Full-text search across document names, tags, descriptions, and extracted file contents, plus automatic duplicate warnings via SHA-256 checksums.</li>
+                                                    <li><strong>Performance:</strong> Uses lazy binary loading (<code>prefetch=False</code>) and pre-generated 256×256 image thumbnails so Kanban and List views stay fast.</li>
+                                                </ul>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </page>
                     </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Dedicated Help & User Guide View (opened from Configuration > Help & Guide) -->
+    <record id="dms_config_settings_view_help" model="ir.ui.view">
+        <field name="name">dms.config.settings.help</field>
+        <field name="model">dms.config.settings</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <form string="Documents Lite — Help &amp; Guide" create="0" edit="0" delete="0">
+                <sheet>
+                    <div class="oe_title mb-3">
+                        <h1><i class="fa fa-folder-open-o me-2 text-primary"/>Documents Lite — Complete Module Guide</h1>
+                        <p class="text-muted mb-0">Overview of features, security controls, configuration options, and daily workflows.</p>
+                    </div>
+                    <div class="alert alert-primary" role="alert">
+                        <strong>Purpose:</strong> Documents Lite provides centralized document storage, folder/record-level access control, safe in-browser previews (PDF, images, Excel, Word, PowerPoint, text/media), version history, duplicate detection, and automatic filing of Odoo chatter attachments.
+                    </div>
+                    <group>
+                        <group string="Core Capabilities">
+                            <div colspan="2" class="small">
+                                <ul class="mb-0">
+                                    <li><strong>Preview-First Viewing:</strong> Clicking a file opens the in-app previewer (PDF.js for PDFs, multi-sheet HTML tables for Excel/ODS/CSV, formatted reader for Word/ODT/RTF, slide cards for PowerPoint/ODP, zoomable image viewer, and audio/video player) without auto-downloading.</li>
+                                    <li><strong>Download &amp; Password Protection:</strong> Unchecking <em>Allow Download</em> blocks file downloads while keeping inline preview available. Setting a <em>File Password</em> protects both preview and download with PBKDF2-SHA512 hashing and brute-force rate limiting.</li>
+                                    <li><strong>Multi-File &amp; Wizard Upload:</strong> Drag and drop files directly onto Kanban/List views or use the <em>Upload</em> button to file into a folder or upload without a folder using custom per-document permissions.</li>
+                                    <li><strong>Version History:</strong> Replacing a file archives the previous revision automatically and allows Admins to restore any prior version in one click.</li>
+                                </ul>
+                            </div>
+                        </group>
+                        <group string="Administration &amp; Security">
+                            <div colspan="2" class="small">
+                                <ul class="mb-0">
+                                    <li><strong>Roles (Viewer vs. Admin):</strong> All internal users receive read-only Viewer access to authorized folders/documents. Admins can upload, edit, configure folders/tags/rules, and disable/enable items (hard deletion is blocked).</li>
+                                    <li><strong>Access Hierarchy:</strong> Restrict folders by User, Group, Department, Operating Unit, or Operating Unit Manager, with optional inheritance to sub-folders.</li>
+                                    <li><strong>Auto-Filing Rules:</strong> Match attachments on models like <code>res.partner</code>, <code>hr.employee</code>, <code>sale.order</code>, <code>account.move</code>, and <code>project.task</code> by filename pattern or MIME type and file them automatically.</li>
+                                    <li><strong>Storage &amp; Integrity:</strong> SHA-256 checksums detect duplicates and verify file integrity; configurable file size limits, folder quotas, allowed extensions, executable blocking, and thumbnail generation keep the database fast and secure.</li>
+                                </ul>
+                            </div>
+                        </group>
+                    </group>
                 </sheet>
             </form>
         </field>
@@ -107,6 +225,15 @@
         <field name="state">code</field>
         <field name="code">
 action = model.action_open_settings()
+        </field>
+    </record>
+
+    <record id="action_dms_config_settings_help" model="ir.actions.server">
+        <field name="name">Documents Lite Help &amp; Guide</field>
+        <field name="model_id" ref="model_dms_config_settings"/>
+        <field name="state">code</field>
+        <field name="code">
+action = model.action_open_help()
         </field>
     </record>
 </odoo>

@@ -2,12 +2,14 @@
 import base64
 import html
 import io
+import ipaddress
 import json
 import logging
 import math
 import re
 import secrets
 import textwrap
+from urllib.parse import urlparse
 import defusedxml.ElementTree as ET
 import zipfile
 
@@ -31,6 +33,69 @@ class _SafeFormatDict(dict):
 
 
 class KmsLmsStreamController(http.Controller):
+
+    def _validate_safe_redirect_url(self, raw_url):
+        """Validate external/relative redirect targets to prevent SSRF and unsafe URL redirects (CWE-918)."""
+        url = (raw_url or '').strip()
+        if not url or any(ch in url for ch in ('\r', '\n', '\t', '\x00', ' ')):
+            return None
+        # Relative same-origin path (block protocol-relative '//' and backslash bypasses)
+        if url.startswith('/'):
+            if url.startswith('//') or '\\' in url:
+                return None
+            return url
+        if not url.startswith(('http://', 'https://')):
+            url = f'https://{url}'
+        parsed = urlparse(url)
+        if parsed.scheme not in ('http', 'https'):
+            return None
+        host = (parsed.hostname or '').strip().lower()
+        if not host or host in ('localhost', 'localhost.localdomain') or host.endswith('.localhost'):
+            return None
+        try:
+            ip = ipaddress.ip_address(host)
+            if (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_multicast
+                or ip.is_reserved
+                or ip.is_unspecified
+            ):
+                return None
+        except ValueError:
+            # Domain name rather than IP literal — reject bare single-label internal hostnames without a dot
+            if '.' not in host:
+                return None
+        return url
+
+    def _build_sidebar_context(self, items, videos, links, active_kind='', active_id=0, view_base=''):
+        """Build auto-escaped QWeb context for the multi-media viewer left sidebar."""
+        sidebar_items = []
+        for it in (items or []):
+            is_act = (active_kind == it.get('kind') and str(active_id) == str(it.get('id')))
+            sidebar_items.append({
+                'name': it.get('name') or 'File',
+                'icon': '\U0001f3a5' if it.get('is_video') else '\U0001f4c4',
+                'href': f"{view_base}?attachment_id={it['id']}" if it.get('kind') == 'attachment' else view_base,
+                'active': is_act,
+            })
+        sidebar_videos = []
+        for v in (videos or []):
+            sidebar_videos.append({
+                'name': v.name or v.video_filename or f'Video {v.id}',
+                'href': f"{view_base}?video_id={v.id}",
+                'active': (active_kind == 'video' and str(active_id) == str(v.id)),
+            })
+        sidebar_links = []
+        for lnk in (links or []):
+            safe_u = self._validate_safe_redirect_url(lnk.get('url'))
+            if safe_u:
+                sidebar_links.append({
+                    'label': lnk.get('label') or safe_u,
+                    'url': safe_u,
+                })
+        return sidebar_items, sidebar_videos, sidebar_links
 
     def _build_watermark_text(self, company, classification_name, doc_name, user):
         cur_env = (company.env if company else None) or (user.env if user else request.env)
@@ -1176,10 +1241,10 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
 
         if not items:
             if links:
-                u = links[0]['url']
-                if not u.startswith(('http://', 'https://', '/')):
-                    u = f'https://{u}'
-                return request.redirect(u)
+                safe_u = self._validate_safe_redirect_url(links[0]['url'])
+                if not safe_u:
+                    return Response("Invalid or disallowed external link URL.", status=400)
+                return request.redirect(safe_u, local=False)
             return request.not_found()
 
         att_id_int = int(attachment_id) if str(attachment_id or '').isdigit() else 0
@@ -1263,23 +1328,20 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
         embed = str(kwargs.get('embed', '0')) == '1'
         viewer_src = f"/kms/document/view/{doc.id}?raw_inline=1{att_qs}#toolbar=0&navpanes=0"
         if nav_html:
-            safe_title = html.escape(doc.name or '')
-            safe_wm = html.escape(wm_text or '')
-            dl_btn = f'<a href="{html.escape(sel_dl_url)}" style="color:#fff;background:#0d6efd;padding:6px 12px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:600;">Download File</a>' if sel_dl_url else ''
-            page_html = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"/><title>{safe_title} - Secure Viewer</title>
-<style>
-body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#11151c; color:#fff; display:flex; flex-direction:column; height:100vh; }}
-.topbar {{ display:flex; align-items:center; justify-content:space-between; padding:10px 18px; background:#151921; border-bottom:1px solid #303846; }}
-.wm-banner {{ background:#262d38; color:#f0b429; padding:5px 18px; font-size:12px; text-align:center; border-bottom:1px solid #303846; }}
-.layout {{ flex:1; display:flex; min-height:0; }}
-iframe {{ flex:1; min-width:0; height:100%; border:none; background:#fff; }}
-</style></head>
-<body>
-<div class="topbar"><strong>{safe_title}</strong>{dl_btn}</div>
-<div class="wm-banner">{safe_wm}</div>
-<div class="layout">{nav_html}<iframe src="{html.escape(viewer_src)}"></iframe></div>
-</body></html>"""
+            sidebar_items, sidebar_videos, sidebar_links = self._build_sidebar_context(
+                items, videos, links, active_kind=selected.get('kind'), active_id=selected.get('id'), view_base=view_base,
+            )
+            page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_multimedia_secure_viewer', {
+                'title': doc.name or '',
+                'wm_text': wm_text or '',
+                'sel_dl_url': sel_dl_url,
+                'dl_all_url': dl_all_url,
+                'can_dl': can_dl,
+                'sidebar_items': sidebar_items,
+                'sidebar_videos': sidebar_videos,
+                'sidebar_links': sidebar_links,
+                'viewer_src': viewer_src,
+            })
             return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
         iframe_h = 'calc(100vh - 30px)' if embed else 'calc(100vh - 82px)'
         page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_document_secure_viewer', {
@@ -1606,10 +1668,10 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
 
         if not items:
             if links:
-                u = links[0]['url']
-                if not u.startswith(('http://', 'https://', '/')):
-                    u = f'https://{u}'
-                return request.redirect(u)
+                safe_u = self._validate_safe_redirect_url(links[0]['url'])
+                if not safe_u:
+                    return Response("Invalid or disallowed external link URL.", status=400)
+                return request.redirect(safe_u, local=False)
             return request.not_found()
 
         att_id_int = int(attachment_id) if str(attachment_id or '').isdigit() else 0
@@ -1671,23 +1733,20 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
         att_qs = f"&attachment_id={selected['id']}" if selected.get('kind') == 'attachment' else ''
         if nav_html:
             viewer_src = f"/kms/library/view/{lib.id}?raw_inline=1{att_qs}#toolbar=0&navpanes=0"
-            safe_title = html.escape(lib.title or '')
-            safe_wm = html.escape(wm_text or '')
-            dl_btn = f'<a href="{html.escape(sel_dl_url)}" style="color:#fff;background:#0d6efd;padding:6px 12px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:600;">Download File</a>' if sel_dl_url else ''
-            page_html = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"/><title>{safe_title} - Secure Viewer</title>
-<style>
-body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#11151c; color:#fff; display:flex; flex-direction:column; height:100vh; }}
-.topbar {{ display:flex; align-items:center; justify-content:space-between; padding:10px 18px; background:#151921; border-bottom:1px solid #303846; }}
-.wm-banner {{ background:#262d38; color:#f0b429; padding:5px 18px; font-size:12px; text-align:center; border-bottom:1px solid #303846; }}
-.layout {{ flex:1; display:flex; min-height:0; }}
-iframe {{ flex:1; min-width:0; height:100%; border:none; background:#fff; }}
-</style></head>
-<body>
-<div class="topbar"><strong>{safe_title}</strong>{dl_btn}</div>
-<div class="wm-banner">{safe_wm}</div>
-<div class="layout">{nav_html}<iframe src="{html.escape(viewer_src)}"></iframe></div>
-</body></html>"""
+            sidebar_items, sidebar_videos, sidebar_links = self._build_sidebar_context(
+                items, videos, links, active_kind=selected.get('kind'), active_id=selected.get('id'), view_base=view_base,
+            )
+            page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_multimedia_secure_viewer', {
+                'title': lib.title or '',
+                'wm_text': wm_text or '',
+                'sel_dl_url': sel_dl_url,
+                'dl_all_url': dl_all_url,
+                'can_dl': can_dl_lib,
+                'sidebar_items': sidebar_items,
+                'sidebar_videos': sidebar_videos,
+                'sidebar_links': sidebar_links,
+                'viewer_src': viewer_src,
+            })
             return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
 
         page_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_library_secure_viewer', {
@@ -2108,7 +2167,10 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px 6px 0 0
                 company_id=pkg_rec.company_id.id,
                 details=f"Blocked protected file open attempt by {request.env.user.name} (pkg={pkg_rec.pkg_uuid}): {reason}",
             )
-            return Response(f"<h3>Access Denied</h3><p>{html.escape(reason)}</p>", status=403, headers=[('Content-Type', 'text/html; charset=utf-8')])
+            denied_html = request.env['ir.qweb']._render('bunna_kms_lms.kms_access_denied_page', {
+                'reason': reason,
+            })
+            return Response(denied_html, status=403, headers=[('Content-Type', 'text/html; charset=utf-8')])
 
         company = pkg_rec.company_id or request.env.company
         raw_bytes = b''

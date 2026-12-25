@@ -13,6 +13,7 @@ EVENT_TYPE_SELECTION = [
     ('retention_archive', 'Log Retention / Archive'),
     ('cron_execution', 'Cron Execution'),
     ('module_access_denied', 'Module Access Denied'),
+    ('login_security', 'Login Security / Lockout'),
 ]
 
 OPERATION_SELECTION = [
@@ -29,6 +30,9 @@ OPERATION_SELECTION = [
     ('archive', 'Retention Archive'),
     ('cron', 'Cron Execution'),
     ('access_denied', 'Access Denied'),
+    ('login_failed', 'Wrong Password'),
+    ('account_locked', 'Account Locked'),
+    ('account_unlocked', 'Account Unlocked'),
 ]
 
 _SENSITIVE_QUERY_KEYS = frozenset({
@@ -270,4 +274,41 @@ class AuditLog(models.Model):
             'access_decision': 'denied',
             'denial_reason': reason or _('Access Denied'),
             'new_value': reason or _('Access Denied'),
+        }])
+
+    @api.model
+    def log_login_security_event(
+        self,
+        operation='login_failed',
+        user=None,
+        user_login='',
+        ip_address='',
+        requested_url='',
+        old_value='',
+        new_value='',
+        reason='',
+    ):
+        """Record login failure, account lock, or admin unlock events in audit.log."""
+        u = user.sudo() if (user and user.exists()) else False
+        login_val = (u.login if u else '') or (user_login or '')
+        name_val = (u.name if u else '') or login_val or 'Unknown'
+        return self.sudo_create_log([{
+            'event_type': 'login_security',
+            'operation': operation,
+            'module': 'audit_trail',
+            'model_name': 'res.users',
+            'model_description': 'User Authentication Security',
+            'res_id': u.id if u else 0,
+            'res_name': login_val[:250] if login_val else 'Unknown User',
+            'field_name': 'login_locked_until',
+            'field_description': 'Login Lock State',
+            'old_value': old_value or '',
+            'new_value': new_value or reason or '',
+            'user_id': u.id if u else False,
+            'user_name': name_val,
+            'user_login': login_val,
+            'ip_address': ip_address or '',
+            'requested_url': self._sanitize_url(requested_url)[:500] if requested_url else '',
+            'access_decision': 'allowed' if operation == 'account_unlocked' else 'denied',
+            'denial_reason': reason or new_value or '',
         }])

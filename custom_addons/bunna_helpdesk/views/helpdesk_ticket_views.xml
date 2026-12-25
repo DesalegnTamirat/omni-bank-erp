@@ -175,6 +175,7 @@
                     name="mytickets"
                     domain="['|', '|', ('user_id', '=', uid), ('escalated_to_user_id', '=', uid), ('escalated_to_level_3_user_id', '=', uid)]"
                 />
+                <filter string="Individual" name="filter_individual" domain="[('is_coached_ticket', '=', True)]" />
                 <filter
                     string="My Team"
                     name="filter_my_team"
@@ -360,7 +361,10 @@
                         context="{'group_by':'done_sent_channel'}"
                     />
                 </group>
-            </search>
+            <group>
+                <filter string="Division" name="gb_division" context="{'group_by': 'operating_unit_id'}" />
+                </group>
+        </search>
         </field>
     </record>
 

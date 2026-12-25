@@ -1,4 +1,11 @@
 import base64
+from hashlib import sha1, sha256
+import importlib.util
+import io
+import os
+from types import SimpleNamespace
+from unittest.mock import patch
+import zipfile
 
 from odoo import http
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -20,6 +27,7 @@ class DmsCommon(TransactionCase):
         cls.boss = new_test_user(cls.env, 'dl_boss', groups='base.group_user,documents_lite.group_dms_manager')
         cls.Folder = cls.env['dms.folder']
         cls.Doc = cls.env['dms.document']
+        cls.env['dms.config.settings'].get_settings().allow_public_downloads_default = True
         cls.open_folder = cls.Folder.create({'name': 'Open'})
         cls.secret = cls.Folder.create({
             'name': 'Secret',
@@ -94,9 +102,11 @@ class TestFolderAccess(DmsCommon):
 
     def test_only_admins_edit_access_rules(self):
         self.secret.access_ids = [(0, 0, {'user_id': self.bob.id, 'permission': 'read'})]
+        bob_rule = self.secret.access_ids.filtered(lambda r: r.user_id == self.bob)
         with self.assertRaises(AccessError):
-            self.secret.with_user(self.bob).write({'access_ids': [(0, 0, {'user_id': self.bob.id, 'permission': 'write'})]})
-        self.secret.with_user(self.boss).write({'access_ids': [(0, 0, {'user_id': self.bob.id, 'permission': 'write'})]})
+            self.secret.with_user(self.bob).write({'access_ids': [(1, bob_rule.id, {'permission': 'write'})]})
+        self.secret.with_user(self.boss).write({'access_ids': [(1, bob_rule.id, {'permission': 'write'})]})
+        self.assertEqual(bob_rule.permission, 'write')
 
     def test_access_rule_needs_one_target(self):
         with self.assertRaises(Exception), self.cr.savepoint(), mute_logger('odoo.sql_db'):
@@ -146,6 +156,11 @@ class TestOrgAccess(DmsCommon):
             if (field.required and field.comodel_name == 'operating.unit' and name not in vals
                     and name != 'parent_unit' and default):
                 vals[name] = default.id
+        if 'sol_id' in model._fields and model._fields['sol_id'].required and 'sol_id' not in vals:
+            cls._sol_seq = getattr(cls, '_sol_seq', 900000) + 1
+            vals['sol_id'] = cls._sol_seq
+        if 'work_unit_type' in model._fields and model._fields['work_unit_type'].required and 'work_unit_type' not in vals:
+            vals['work_unit_type'] = 'branch'
         return vals
 
     @classmethod
@@ -209,25 +224,21 @@ class TestOrgAccess(DmsCommon):
         alice_employee = self.alice.employee_ids[:1]
         self.unit_other.manager_id = bob_employee
         _folder, doc = self._folder(manager_unit_id=self.unit_other.id)
-        self.assertTrue(self._can_read(self.bob, doc))      # bob manages the unit
+        self.assertTrue(self._can_read(self.bob, doc))
         self.assertFalse(self._can_read(self.alice, doc))
-        # a new manager takes over the access
         self.unit_other.manager_id = alice_employee
         self.assertTrue(self._can_read(self.alice, doc))
         self.assertFalse(self._can_read(self.bob, doc))
 
     def test_same_target_cannot_be_listed_twice(self):
         folder, _doc = self._folder(operating_unit_id=self.unit_branch.id)
-        # same unit again, even with another permission
         with self.assertRaises(ValidationError):
             folder.access_ids = [(0, 0, {'operating_unit_id': self.unit_branch.id, 'permission': 'write'})]
-        # two identical new lines in one save
         other = self.Folder.create({'name': 'Dupes'})
         with self.assertRaises(ValidationError):
             other.access_ids = [
                 (0, 0, {'department_id': self.dept_child.id, 'permission': 'read'}),
                 (0, 0, {'department_id': self.dept_child.id, 'permission': 'read'})]
-        # a unit and the manager of that unit are different targets, so both may be listed
         if 'manager_id' in self.Unit._fields:
             folder.access_ids = [(0, 0, {'manager_unit_id': self.unit_branch.id, 'permission': 'read'})]
             self.assertEqual(len(folder.access_ids), 2)
@@ -311,7 +322,8 @@ class TestDocuments(DmsCommon):
     def test_file_meta(self):
         doc = self.Doc.create({'name': 'notes.txt', 'folder_id': self.open_folder.id, 'file': FILE_A})
         self.assertEqual(doc.file_size, len(b'first version of the file'))
-        self.assertTrue(doc.checksum)
+        self.assertEqual(doc.checksum, sha256(b'first version of the file').hexdigest())
+        self.assertEqual(len(doc.checksum), 64)
         self.assertEqual(doc.extension, 'txt')
         self.assertTrue(doc.is_viewable)
 
@@ -337,7 +349,8 @@ class TestDocuments(DmsCommon):
     def test_full_text_search(self):
         tag = self.env['dms.tag'].create({'name': 'Zebra'})
         doc = self.Doc.create({
-            'name': 'Quarterly report', 'folder_id': self.open_folder.id, 'file': FILE_A,
+            'name': 'Quarterly report', 'file_name': 'quarterly_report.txt',
+            'folder_id': self.open_folder.id, 'file': FILE_A,
             'description': 'contains pineapple budget', 'tag_ids': [(6, 0, tag.ids)]})
         search = lambda dom: self.Doc.search(dom + [('folder_id', '=', self.open_folder.id)])  # noqa: E731
         self.assertEqual(search([('name', 'ilike', 'quarterly')]), doc)
@@ -489,14 +502,15 @@ class TestRoles(DmsCommon):
         with self.assertRaises(AccessError):
             Binary._get_stream_from(viewer_doc.with_context(download_attachments=True), 'file')
         # a plain (preview) read is still served
-        self.assertTrue(Binary._get_stream_from(viewer_doc, 'file'))
-        # allowed again once the Admin ticks the box
-        doc.allow_download = True
-        self.assertTrue(Binary._get_stream_from(viewer_doc.with_context(download_attachments=True), 'file'))
-        # Admins are never blocked
-        doc.allow_download = False
-        self.assertTrue(self.env['ir.binary'].with_user(self.boss)._get_stream_from(
-            doc.with_user(self.boss).with_context(download_attachments=True), 'file'))
+        with patch('odoo.http.request', SimpleNamespace(env=self.env)):
+            self.assertTrue(Binary._get_stream_from(viewer_doc, 'file'))
+            # allowed again once the Admin ticks the box
+            doc.allow_download = True
+            self.assertTrue(Binary._get_stream_from(viewer_doc.with_context(download_attachments=True), 'file'))
+            # Admins are never blocked
+            doc.allow_download = False
+            self.assertTrue(self.env['ir.binary'].with_user(self.boss)._get_stream_from(
+                doc.with_user(self.boss).with_context(download_attachments=True), 'file'))
 
     def test_disable_hides_document_from_viewers(self):
         doc = self.doc_as(self.boss, self.open_folder)
@@ -521,6 +535,7 @@ class TestRoles(DmsCommon):
             doc.with_user(self.alice).write({'active': False})
 
     def test_file_size_limit(self):
+        self.env['dms.config.settings'].get_settings().max_file_size_mb = 5
         big = base64.b64encode(b'x' * (6 * 1024 * 1024))
         with self.assertRaises(ValidationError):
             self.Doc.create({'name': 'big.txt', 'folder_id': self.open_folder.id, 'file': big})
@@ -542,7 +557,6 @@ class TestRoles(DmsCommon):
             self.assertTrue(doc.file, name)
 
     def test_image_gets_small_thumbnail(self):
-        import io
         from PIL import Image
         buf = io.BytesIO()
         Image.new('RGB', (1600, 1200), (200, 30, 30)).save(buf, 'PNG')
@@ -657,7 +671,13 @@ class TestRoles(DmsCommon):
         # documents: create, edit, restrict, replace file (-> version), disable
         doc = self.doc_as(self.boss, self.secret)
         doc.with_user(self.boss).write({'name': 'renamed.txt', 'allow_download': False, 'file_password': 'pw'})
-        self.assertEqual((doc.name, doc.allow_download, doc.file_password), ('renamed.txt', False, 'pw'))
+        self.assertEqual((doc.name, doc.allow_download, doc.has_password), ('renamed.txt', False, True))
+        self.assertNotEqual(doc.file_password, 'pw')
+        self.assertTrue(doc.file_password.startswith('$pbkdf2-sha512$'))
+        self.assertTrue(doc._verify_file_password('pw'))
+        self.assertFalse(doc._verify_file_password('wrong'))
+        with self.assertRaises(AccessError):
+            doc.with_user(self.alice).read(['file_password'])
         doc.with_user(self.boss).write({'file': FILE_B})
         self.assertEqual((doc.version_no, doc.version_count), (2, 1))
         # restricted folder the admin is not listed in is still fully visible
@@ -683,12 +703,162 @@ class TestRoles(DmsCommon):
         self.assertEqual((action['res_model'], action['res_id']), ('dms.document', doc.id))
         self.assertEqual(action['views'], [(False, 'form')])
 
+    def test_preview_and_download_actions(self):
+        doc = self.doc_as(self.boss, self.open_folder)
+        preview_action = doc.with_user(self.alice).action_preview()
+        self.assertEqual(preview_action['tag'], 'dms_open_viewer')
+        self.assertEqual(preview_action['params']['document_id'], doc.id)
+        dl_action = doc.with_user(self.alice).action_download()
+        self.assertEqual(dl_action['url'], f'/dms/download/{doc.id}')
+
+    def test_post_migration_upgrades_sha1_and_plaintext_passwords(self):
+        doc = self.Doc.create({'name': 'legacy.txt', 'folder_id': self.open_folder.id, 'file': FILE_A})
+        doc.write({'file': FILE_B})
+        version = doc.version_ids
+        legacy_sha1_doc = sha1(b'second version of the file').hexdigest()
+        legacy_sha1_ver = sha1(b'first version of the file').hexdigest()
+        self.env.cr.execute(
+            "UPDATE dms_document SET checksum = %s, file_password = %s, has_password = FALSE WHERE id = %s",
+            (legacy_sha1_doc, 'legacy_secret', doc.id),
+        )
+        self.env.cr.execute(
+            "UPDATE dms_document_version SET checksum = %s WHERE id = %s",
+            (legacy_sha1_ver, version.id),
+        )
+        self.env.invalidate_all()
+
+        mig_path = os.path.abspath(os.path.join(
+            os.path.dirname(__file__), '..', 'migrations', '19.0.1.2.0', 'post-migrate.py'))
+        spec = importlib.util.spec_from_file_location('dms_post_migrate', mig_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.migrate(self.env.cr, '19.0.1.1.0')
+        self.env.invalidate_all()
+
+        self.assertEqual(doc.checksum, sha256(b'second version of the file').hexdigest())
+        self.assertEqual(version.checksum, sha256(b'first version of the file').hexdigest())
+        self.assertTrue(doc.has_password)
+        self.assertTrue(doc.file_password.startswith('$pbkdf2-sha512$'))
+        self.assertTrue(doc._verify_file_password('legacy_secret'))
+
+    def test_office_preview_renders_excel_word_pptx_and_escapes_html(self):
+        from openpyxl import Workbook
+        from ..models.dms_preview_render import render_office_preview_html
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'Sales <2026>'
+        ws.append(['Item', 'Amount'])
+        ws.append(['<script>alert(1)</script>', 4200])
+        ws2 = wb.create_sheet('Summary')
+        ws2.append(['Total', 4200])
+        buf = io.BytesIO()
+        wb.save(buf)
+        xlsx_html = render_office_preview_html(buf.getvalue(), 'report.xlsx')
+        self.assertIn('Sales &lt;2026&gt;', xlsx_html)
+        self.assertIn('Summary', xlsx_html)
+        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', xlsx_html)
+        self.assertNotIn('<script>alert(1)</script>', xlsx_html)
+
+        docx_buf = io.BytesIO()
+        with zipfile.ZipFile(docx_buf, 'w') as zf:
+            zf.writestr('word/document.xml', (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:body><w:p><w:r><w:t>Hello &lt;Docx&gt;</w:t></w:r></w:p></w:body></w:document>'
+            ))
+        docx_html = render_office_preview_html(docx_buf.getvalue(), 'memo.docx')
+        self.assertIn('Hello &lt;Docx&gt;', docx_html)
+
+        pptx_buf = io.BytesIO()
+        with zipfile.ZipFile(pptx_buf, 'w') as zf:
+            zf.writestr('ppt/slides/slide1.xml', (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                '<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Q4 Deck</a:t></a:r></a:p>'
+                '</p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+            ))
+        pptx_html = render_office_preview_html(pptx_buf.getvalue(), 'deck.pptx')
+        self.assertIn('Slide 1', pptx_html)
+        self.assertIn('Q4 Deck', pptx_html)
+
+    def test_dashboard_settings_and_upload_wizard(self):
+        settings = self.env['dms.config.settings'].get_settings()
+        self.assertTrue(settings)
+        settings.max_files_per_folder = 2
+        quota_folder = self.Folder.create({'name': 'Quota Folder'})
+        self.doc_as(self.boss, quota_folder, 'q1.txt')
+        self.doc_as(self.boss, quota_folder, 'q2.txt')
+        with self.assertRaises(ValidationError):
+            self.doc_as(self.boss, quota_folder, 'q3.txt')
+        settings.max_files_per_folder = 500
+
+        wiz = self.env['dms.upload.wizard'].with_user(self.boss).create({
+            'file': FILE_A,
+            'file_name': 'custom_doc.txt',
+            'folder_mode': 'no_folder',
+            'inherit_folder_rules': True,
+            'read_user_ids': [(6, 0, [self.alice.id])],
+        })
+        wiz.action_upload()
+        uploaded = self.Doc.search([('file_name', '=', 'custom_doc.txt')], limit=1)
+        self.assertFalse(uploaded.folder_id)
+        self.assertTrue(uploaded.custom_permission and uploaded.is_restricted)
+        self.assertIn(uploaded, self.Doc.with_user(self.alice).search([]))
+        self.assertNotIn(uploaded, self.Doc.with_user(self.bob).search([]))
+
+        help_act = settings.action_open_help()
+        self.assertEqual(help_act['res_model'], 'dms.config.settings')
+
+        res_cfg = self.env['res.config.settings'].create({'dms_max_file_size_mb': 12})
+        with patch.object(type(self.env['ir.cron']), 'write', return_value=True):
+            res_cfg.set_values()
+        self.assertEqual(settings.max_file_size_mb, 12)
+        self.assertEqual(self.env['res.config.settings'].get_values()['dms_max_file_size_mb'], 12)
+
+        dash = self.env['dms.dashboard'].with_user(self.boss).get_dashboard_data()
+        self.assertIn('kpis', dash)
+        self.assertIn('recent_docs', dash)
+        self.assertIn('folder_list', dash)
+
+    def test_allow_all_extensions_still_blocks_executables(self):
+        settings = self.env['dms.config.settings'].get_settings()
+        settings.allow_all_extensions = True
+        for name, raw in (('evil.exe', b'MZ\x90\x00'), ('page.html', b'<html></html>'), ('run.sh', b'#!/bin/sh\n')):
+            with self.assertRaises(ValidationError, msg=name):
+                self.Doc.create({'name': name, 'folder_id': self.open_folder.id, 'file': base64.b64encode(raw)})
+        # harmless non-executable custom extension passes
+        ok = self.Doc.create({'name': 'notes.md', 'folder_id': self.open_folder.id, 'file': base64.b64encode(b'# Heading')})
+        self.assertTrue(ok.file)
+
+    def test_max_versions_prunes_oldest(self):
+        settings = self.env['dms.config.settings'].get_settings()
+        settings.max_versions_per_document = 2
+        doc = self.Doc.create({'name': 'ver.txt', 'folder_id': self.open_folder.id, 'file': FILE_A})
+        doc.write({'file': FILE_B})
+        doc.write({'file': base64.b64encode(b'third').decode()})
+        doc.write({'file': base64.b64encode(b'fourth').decode()})
+        self.assertEqual(doc.version_count, 2)
+        self.assertEqual(doc.version_ids.mapped('version_no'), [3, 2])
+
+    def test_locked_version_action_download_prompts_unlock(self):
+        doc = self.Doc.create({
+            'name': 'locked_ver.txt', 'folder_id': self.open_folder.id,
+            'file': FILE_A, 'file_password': 'pw',
+        })
+        doc.write({'file': FILE_B})
+        ver = doc.version_ids[:1]
+        with self.assertRaises(UserError):
+            ver.with_user(self.alice).action_download()
+
 
 @tagged('post_install', '-at_install')
 class TestHttp(HttpCase):
 
     def setUp(self):
         super().setUp()
+        self.env['dms.config.settings'].get_settings().allow_public_downloads_default = True
         self.folder = self.env['dms.folder'].create({'name': 'HTTP'})
         self.doc = self.env['dms.document'].create({
             'name': 'dl.txt', 'file_name': 'dl.txt', 'folder_id': self.folder.id, 'file': FILE_A})
@@ -716,18 +886,25 @@ class TestHttp(HttpCase):
                             files=[('ufile', ('a.txt', b'aaa', 'text/plain'))], allow_redirects=False)
         self.assertNotEqual(res.status_code, 200)
 
+    def _make_http_user(self, login, groups='base.group_user,documents_lite.group_dms_user'):
+        user = new_test_user(self.env, login, groups=groups, password=login)
+        if 'hr.employee' in self.env:
+            emp = self.env['hr.employee'].sudo().create({'name': login, 'user_id': user.id})
+            if 'hr.version' in self.env and not self.env['hr.version'].sudo().search_count([('employee_id', '=', emp.id)]):
+                self.env['hr.version'].sudo().create({'employee_id': emp.id})
+        return user
+
     def test_content_route_respects_folder_access(self):
         secret = self.env['dms.folder'].create({
             'name': 'Admin only', 'access_ids': [(0, 0, {'user_id': 2, 'permission': 'write'})]})
         doc = self.env['dms.document'].create({'name': 's.txt', 'folder_id': secret.id, 'file': FILE_A})
-        new_test_user(self.env, 'dl_http', groups='base.group_user,documents_lite.group_dms_user', password='dl_http')
+        self._make_http_user('dl_http')
         self.authenticate('dl_http', 'dl_http')
         res = self.url_open(f'/web/content/dms.document/{doc.id}/file')
         self.assertIn(res.status_code, (403, 404))
 
     def test_viewer_upload_denied(self):
-        new_test_user(self.env, 'dl_http_viewer', groups='base.group_user,documents_lite.group_dms_user',
-                      password='dl_http_viewer')
+        self._make_http_user('dl_http_viewer')
         self.authenticate('dl_http_viewer', 'dl_http_viewer')
         before = self.env['dms.document'].search_count([])
         res = self.url_open('/dms/upload', data={'csrf_token': http.Request.csrf_token(self), 'folder_id': self.folder.id},
@@ -736,8 +913,7 @@ class TestHttp(HttpCase):
         self.assertEqual(self.env['dms.document'].search_count([]), before)
 
     def test_preview_is_inline_and_download_is_guarded(self):
-        new_test_user(self.env, 'dl_http_prev', groups='base.group_user,documents_lite.group_dms_user',
-                      password='dl_http_prev')
+        self._make_http_user('dl_http_prev')
         self.authenticate('dl_http_prev', 'dl_http_prev')
         res = self.url_open(f'/dms/preview/{self.doc.id}')
         self.assertEqual(res.status_code, 200)
@@ -751,9 +927,90 @@ class TestHttp(HttpCase):
             self.url_open(f'/web/content/dms.document/{self.doc.id}/file?download=true').status_code, 200)
 
     def test_disabled_document_is_not_served_to_viewers(self):
-        new_test_user(self.env, 'dl_http_dis', groups='base.group_user,documents_lite.group_dms_user',
-                      password='dl_http_dis')
+        self._make_http_user('dl_http_dis')
         self.doc.action_disable()
         self.authenticate('dl_http_dis', 'dl_http_dis')
         self.assertEqual(self.url_open(f'/dms/preview/{self.doc.id}').status_code, 404)
         self.assertEqual(self.url_open(f'/dms/download/{self.doc.id}').status_code, 404)
+
+    def test_excel_office_preview_route_is_inline_html(self):
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'Budget'
+        ws.append(['Quarter', 'Revenue'])
+        ws.append(['Q1', 1500])
+        buf = io.BytesIO()
+        wb.save(buf)
+        xlsx_doc = self.env['dms.document'].create({
+            'name': 'budget.xlsx',
+            'file_name': 'budget.xlsx',
+            'folder_id': self.folder.id,
+            'file': base64.b64encode(buf.getvalue()).decode(),
+        })
+        self._make_http_user('dl_http_xlsx')
+        self.authenticate('dl_http_xlsx', 'dl_http_xlsx')
+        res = self.url_open(f'/dms/preview_office/{xlsx_doc.id}')
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('text/html', res.headers.get('Content-Type', ''))
+        self.assertEqual(res.headers.get('Content-Security-Policy'), 'sandbox')
+        self.assertNotIn('attachment', res.headers.get('Content-Disposition', ''))
+        self.assertIn('Budget', res.text)
+        self.assertIn('1500', res.text)
+
+    def test_password_protected_document_http_unlock(self):
+        locked_doc = self.env['dms.document'].create({
+            'name': 'secret_notes.txt',
+            'file_name': 'secret_notes.txt',
+            'folder_id': self.folder.id,
+            'file': FILE_A,
+            'file_password': 'topsecret',
+        })
+        locked_doc.write({'file': FILE_B})
+        ver = locked_doc.version_ids[:1]
+        self._make_http_user('dl_http_pw')
+        self.authenticate('dl_http_pw', 'dl_http_pw')
+        self.assertEqual(self.url_open(f'/dms/preview/{locked_doc.id}').status_code, 403)
+        self.assertEqual(self.url_open(f'/dms/download/{locked_doc.id}').status_code, 403)
+        self.assertEqual(self.url_open(f'/dms/version/download/{ver.id}').status_code, 403)
+
+        bad = self.url_open(
+            '/dms/verify_password',
+            json={'jsonrpc': '2.0', 'method': 'call', 'params': {'document_id': locked_doc.id, 'password': 'wrong'}, 'id': 1},
+        )
+        self.assertFalse(bad.json()['result']['ok'])
+        self.assertEqual(self.url_open(f'/dms/preview/{locked_doc.id}').status_code, 403)
+
+        good = self.url_open(
+            '/dms/verify_password',
+            json={'jsonrpc': '2.0', 'method': 'call', 'params': {'document_id': locked_doc.id, 'password': 'topsecret'}, 'id': 2},
+        )
+        self.assertTrue(good.json()['result']['ok'])
+        self.assertEqual(self.url_open(f'/dms/preview/{locked_doc.id}').status_code, 200)
+        self.assertEqual(self.url_open(f'/dms/download/{locked_doc.id}').status_code, 200)
+        self.assertEqual(self.url_open(f'/dms/version/download/{ver.id}').status_code, 200)
+
+    def test_password_verify_rate_limited(self):
+        locked_doc = self.env['dms.document'].create({
+            'name': 'rate_limit.txt',
+            'file_name': 'rate_limit.txt',
+            'folder_id': self.folder.id,
+            'file': FILE_A,
+            'file_password': 'correct',
+        })
+        self._make_http_user('dl_http_rl')
+        self.authenticate('dl_http_rl', 'dl_http_rl')
+        for idx in range(5):
+            res = self.url_open(
+                '/dms/verify_password',
+                json={'jsonrpc': '2.0', 'method': 'call', 'params': {'document_id': locked_doc.id, 'password': 'wrong'}, 'id': idx},
+            ).json()['result']
+            self.assertFalse(res['ok'])
+        # Next attempt is locked out even if correct password is sent during cooldown
+        blocked = self.url_open(
+            '/dms/verify_password',
+            json={'jsonrpc': '2.0', 'method': 'call', 'params': {'document_id': locked_doc.id, 'password': 'correct'}, 'id': 99},
+        ).json()['result']
+        self.assertFalse(blocked['ok'])
+        self.assertIn('Too many incorrect password attempts', blocked.get('error', ''))

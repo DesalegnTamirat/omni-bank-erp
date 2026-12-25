@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+from psycopg2 import sql
 from odoo import models
 
 _logger = logging.getLogger(__name__)
@@ -16,10 +17,10 @@ class AssessmentSystemDbIndexes(models.AbstractModel):
 
     def init(self):
         composite_indexes = [
-            ('idx_exam_attempt_sess_state', 'exam_candidate_attempt', '(session_id, state)'),
-            ('idx_cbis_cand_sess_state', 'cbis_interview_candidate', '(session_id, state)'),
-            ('idx_cbis_eval_sess_int', 'cbis_interviewer_evaluation', '(session_id, interviewer_user_id)'),
-            ('idx_interview_final_status', 'interview_final_result', '(result_status)'),
+            ('idx_exam_attempt_sess_state', 'exam_candidate_attempt', ('session_id', 'state')),
+            ('idx_cbis_cand_sess_state', 'cbis_interview_candidate', ('session_id', 'state')),
+            ('idx_cbis_eval_sess_int', 'cbis_interviewer_evaluation', ('session_id', 'interviewer_user_id')),
+            ('idx_interview_final_status', 'interview_final_result', ('result_status',)),
         ]
         self._ensure_module_performance_indexes('assessment_system', composite_indexes)
 
@@ -29,7 +30,14 @@ class AssessmentSystemDbIndexes(models.AbstractModel):
             for iname, tbl, cols in composite_indexes:
                 try:
                     with cr.savepoint():
-                        cr.execute(f"CREATE INDEX IF NOT EXISTS {iname} ON {tbl} {cols};")
+                        col_idents = sql.SQL(", ").join(sql.Identifier(c) for c in cols)
+                        cr.execute(
+                            sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} ({});").format(
+                                sql.Identifier(iname),
+                                sql.Identifier(tbl),
+                                col_idents,
+                            )
+                        )
                 except Exception as e:
                     _logger.debug("Composite index %s skipped: %s", iname, e)
 
@@ -74,7 +82,13 @@ class AssessmentSystemDbIndexes(models.AbstractModel):
                     idx_name = idx_name[:63]
                 try:
                     with cr.savepoint():
-                        cr.execute(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {tbl} ({col});")
+                        cr.execute(
+                            sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} ({});").format(
+                                sql.Identifier(idx_name),
+                                sql.Identifier(tbl),
+                                sql.Identifier(col),
+                            )
+                        )
                 except Exception as e:
                     _logger.debug("Index %s on %s.%s skipped: %s", idx_name, tbl, col, e)
             _logger.info("Performance indexes for module '%s' verified/created.", module_name)

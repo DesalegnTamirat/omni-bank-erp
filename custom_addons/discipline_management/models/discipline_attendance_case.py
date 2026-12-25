@@ -595,17 +595,20 @@ class DisciplineAttendanceCase(models.Model):
             coach_emp = emp.parent_id or emp.coach_id or (emp.department_id and emp.department_id.manager_id)
             rec.coach_id = coach_emp.user_id.id if (coach_emp and coach_emp.user_id) else False
 
-            # Resolve Directorate Director (Coach of Coach or first Director/Chief in supervisor chain)
+            # Resolve Directorate / Executive Authority (Director, Deputy Chief, Chief, or CEO in supervisor chain, never self)
             director_user = False
             for sup in emp.get_supervisor_chain():
-                if sup.executive_level in ('director', 'chief') and sup.user_id:
+                if sup.id != emp.id and sup.executive_level in ('director', 'deputy_chief', 'chief', 'ceo') and sup.user_id:
                     director_user = sup.user_id
                     break
-            if not director_user and coach_emp:
-                upper_sup = coach_emp.parent_id or coach_emp.coach_id
-                if upper_sup and upper_sup.user_id:
-                    director_user = upper_sup.user_id
-            if not director_user and emp.department_id and emp.department_id.manager_id and emp.department_id.manager_id.user_id:
+            if not director_user and coach_emp and coach_emp.id != emp.id:
+                if coach_emp.executive_level in ('director', 'deputy_chief', 'chief', 'ceo') and coach_emp.user_id:
+                    director_user = coach_emp.user_id
+                else:
+                    upper_sup = coach_emp.parent_id or coach_emp.coach_id
+                    if upper_sup and upper_sup.id != emp.id and upper_sup.user_id:
+                        director_user = upper_sup.user_id
+            if not director_user and emp.department_id and emp.department_id.manager_id and emp.department_id.manager_id.id != emp.id and emp.department_id.manager_id.user_id:
                 director_user = emp.department_id.manager_id.user_id
             rec.director_id = director_user.id if director_user else rec.coach_id.id
 
@@ -855,7 +858,11 @@ class DisciplineAttendanceCase(models.Model):
                 if pct > 0 or fine > 0:
                     vals['deduction_status'] = 'pending_enforcement'
         records = super().create(vals_list)
-        for rec in records:
+        for rec, vals in zip(records, vals_list):
+            if 'occurrence_count' not in vals:
+                rec._compute_occurrence_count()
+            if rec.state == 'coach_review' and (rec.violation_type == 'absence_dismissal' or rec.punishment_type == 'dismissal'):
+                rec.with_context(force_write=True).write({'state': 'director_review'})
             rec._notify_initial_routing()
         return records
 
@@ -887,7 +894,7 @@ class DisciplineAttendanceCase(models.Model):
                 raise UserError(_('Permission Denied: You are not authorized to delete attendance case %s.') % rec.name)
         return super().unlink()
 
-    def _post_discuss_dm_to_user(self, recipient_user, html_body):
+    def _post_discuss_dm_to_user(self, recipient_user, html_body, include_action_link=True):
         """Send an instant Odoo Discuss DM and subscribe the recipient to the attendance case."""
         self.ensure_one()
         if not recipient_user or not recipient_user.partner_id:
@@ -918,7 +925,7 @@ class DisciplineAttendanceCase(models.Model):
                         m_vals['fold_state'] = 'folded'
                     member.write(m_vals)
                 post_body = Markup(html_body) if not isinstance(html_body, Markup) else html_body
-                if len(self) == 1 and self.id and 'href=' not in str(post_body):
+                if include_action_link and len(self) == 1 and self.id and 'href=' not in str(post_body):
                     rec_name = getattr(self, 'name', False) or _('Attendance Case')
                     action_url = f"/web#id={self.id}&model={self._name}&view_type=form"
                     post_body = post_body + Markup(
@@ -947,29 +954,40 @@ class DisciplineAttendanceCase(models.Model):
         for rec in self:
             emp = rec.sudo().employee_id
             emp_user = emp.user_id if emp else False
-            if rec.violation_type == 'absence_dismissal' or rec.state == 'director_review':
+            if rec.violation_type == 'absence_dismissal' or rec.punishment_type == 'dismissal' or rec.state == 'director_review':
                 partners = [u.partner_id.id for u in (rec.director_id, rec.coach_id, emp_user) if u and u.partner_id]
-                msg = Markup(_(
-                    '<strong>🚨 Dismissal Absence Detected (≥ 5 Consecutive Working Days) — Director Review Required:</strong><br/>'
+                is_consecutive_5 = rec.violation_type == 'absence_dismissal'
+                header_text = (
+                    _('🚨 Dismissal Absence Detected (≥ 5 Consecutive Working Days) — Director Review Required:')
+                    if is_consecutive_5 else
+                    _('🚨 Repeated Attendance Violation Escalating to Dismissal — Director Review Required:')
+                )
+                detail_line = (
+                    _('• <strong>Unexcused Consecutive Working Days:</strong> %d days (%s)<br/>') % (rec.max_consecutive_days, rec.absent_dates_summary or _('See period'))
+                    if is_consecutive_5 else
+                    _('• <strong>Occurrence Tier:</strong> #%d (Escalated to Dismissal)<br/>') % (rec.occurrence_count or 1)
+                )
+                msg = Markup(
+                    '<strong>%s</strong><br/>'
                     '• <strong>Case Ref:</strong> %s<br/>'
                     '• <strong>Employee:</strong> %s<br/>'
-                    '• <strong>Unexcused Consecutive Working Days:</strong> %d days (%s)<br/>'
+                    '%s'
                     '• <strong>Applied Schedule:</strong> %s<br/>'
-                    '• <strong>Next Step:</strong> Directorate Director (%s) shall review and forward to POMD for enforcement. '
+                    '• <strong>Next Step:</strong> %s shall review and forward to POMD for enforcement. '
                     '<em>Note: Prior to POMD enforcement, the employee may convert/cover these absent dates with approved leave.</em>'
                 ) % (
+                    header_text,
                     rec.name,
                     emp.name if emp else _('Staff'),
-                    rec.max_consecutive_days,
-                    rec.absent_dates_summary or _('See period'),
+                    detail_line,
                     rec.shift_schedule_summary or _('Standard'),
-                    rec.director_id.name if rec.director_id else _('Director'),
-                ))
+                    rec.director_id.name if rec.director_id else _('Director / Executive Authority'),
+                )
                 rec.message_post(body=msg, partner_ids=list(set(partners)) if partners else False)
                 if rec.director_id:
                     rec._post_discuss_dm_to_user(rec.director_id, msg)
                 if emp_user:
-                    rec._post_discuss_dm_to_user(emp_user, msg)
+                    rec._post_discuss_dm_to_user(emp_user, msg, include_action_link=False)
             else:
                 partners = [u.partner_id.id for u in (rec.coach_id, emp_user) if u and u.partner_id]
                 v_label = dict(self._fields['violation_type'].selection).get(rec.violation_type, rec.violation_type)
@@ -993,7 +1011,7 @@ class DisciplineAttendanceCase(models.Model):
                 if rec.coach_id:
                     rec._post_discuss_dm_to_user(rec.coach_id, msg)
                 if emp_user:
-                    rec._post_discuss_dm_to_user(emp_user, msg)
+                    rec._post_discuss_dm_to_user(emp_user, msg, include_action_link=False)
 
     # =========================================================================
     # WORKFLOW ACTIONS: >= 5 CONSECUTIVE DAYS DISMISSAL TRACK (Director -> POMD)
@@ -1136,7 +1154,7 @@ class DisciplineAttendanceCase(models.Model):
                     pdf_report_xmlid=pdf_report,
                 )
             except Exception as e:
-                _logger.warning("Could not dispatch attendance dismissal email: %s", e)
+                _logger.warning("Could not dispatch attendance dismissal email (%s)", type(e).__name__)
 
     def action_resend_official_email(self):
         """Manually re-dispatch the official branded email notice and PDF attachment."""
@@ -1821,11 +1839,11 @@ class DisciplineAttendanceCase(models.Model):
         for rec in self:
             if not self.env.su and (rec.is_case_employee or not (rec.can_coach_act or rec.is_case_director or rec.is_pomd_or_admin)):
                 raise UserError(_('Authority Restriction: You are not authorized to enforce attendance case %s.') % rec.name)
-        dismissal_cases = self.filtered(lambda c: c.violation_type == 'absence_dismissal')
+        dismissal_cases = self.filtered(lambda c: c.violation_type == 'absence_dismissal' or c.punishment_type == 'dismissal')
         if dismissal_cases:
             raise UserError(_(
-                'Dismissal Absence (≥5 Consecutive Working Days) cannot be enforced by the Direct Coach. '
-                'It must be reviewed by the Director and enforced by POMD.'
+                'Dismissal-level attendance cases cannot be enforced by the Direct Coach. '
+                'They must be reviewed by the Director / Executive Authority and enforced by POMD.'
             ))
         invalid_cases = self.filtered(lambda c: c.state not in ('coach_review', 'director_review'))
         if invalid_cases:
@@ -1853,10 +1871,10 @@ class DisciplineAttendanceCase(models.Model):
         for rec in self:
             if not self.env.su and (rec.is_case_employee or not (rec.can_coach_act or rec.is_case_director or rec.is_pomd_or_admin)):
                 raise UserError(_('Authority Restriction: You are not authorized to enforce attendance case %s.') % rec.name)
-            if rec.violation_type == 'absence_dismissal':
+            if rec.violation_type == 'absence_dismissal' or rec.punishment_type == 'dismissal':
                 raise UserError(_(
-                    'Dismissal Absence (≥5 Consecutive Working Days) cannot be enforced by the Direct Coach. '
-                    'It must be reviewed by the Director and enforced by POMD.'
+                    'Dismissal-level attendance cases cannot be enforced by the Direct Coach. '
+                    'They must be reviewed by the Director / Executive Authority and enforced by POMD.'
                 ))
             if rec.state not in ('coach_review', 'director_review'):
                 raise UserError(_('Only pending attendance cases can be enforced.'))
@@ -1946,7 +1964,7 @@ class DisciplineAttendanceCase(models.Model):
 
             # 3. Subject Employee Direct Notification (In-App Systray Popover & Unread Badge, without PDF attachment)
             if emp_user:
-                rec._post_discuss_dm_to_user(emp_user, msg)
+                rec._post_discuss_dm_to_user(emp_user, msg, include_action_link=False)
                 try:
                     rec.activity_schedule(
                         'mail.mail_activity_data_todo',

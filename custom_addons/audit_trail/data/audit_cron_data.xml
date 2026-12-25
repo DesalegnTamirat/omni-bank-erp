@@ -91,5 +91,10 @@
             <field name="code">cron_execution</field>
             <field name="sequence">70</field>
         </record>
+        <record id="event_type_login_security" model="audit.report.event.type">
+            <field name="name">Login Security / Lockout</field>
+            <field name="code">login_security</field>
+            <field name="sequence">80</field>
+        </record>
     </data>
 </odoo>

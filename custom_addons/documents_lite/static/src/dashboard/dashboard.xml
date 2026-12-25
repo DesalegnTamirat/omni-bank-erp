@@ -149,8 +149,8 @@
                                             <td t-esc="doc.create_uid"/>
                                             <td class="text-muted" t-esc="doc.create_date"/>
                                             <td class="text-end">
-                                                <button class="btn btn-sm btn-outline-primary" title="Open details">
-                                                    <i class="fa fa-external-link"/>
+                                                <button class="btn btn-sm btn-outline-primary" title="Preview">
+                                                    <i class="fa fa-eye"/>
                                                 </button>
                                             </td>
                                         </tr>

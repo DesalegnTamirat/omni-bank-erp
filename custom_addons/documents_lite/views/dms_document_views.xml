@@ -59,10 +59,11 @@
                 <field name="file_size_human"/>
                 <field name="checksum"/>
                 <field name="allow_download"/>
+                <field name="has_password"/>
                 <field name="file_name"/>
                 <templates>
                     <t t-name="menu">
-                        <a type="open" class="dropdown-item">Open</a>
+                        <a type="open" class="dropdown-item">Preview</a>
                         <a type="object" name="action_open_details" class="dropdown-item" groups="documents_lite.group_dms_manager">Details</a>
                         <a t-if="record.allow_download.raw_value" t-attf-href="/dms/download/#{record.id.raw_value}" class="dropdown-item">Download</a>
                         <a t-if="record.active.raw_value" type="object" name="action_disable" class="dropdown-item" groups="documents_lite.group_dms_manager">Disable</a>
@@ -122,6 +123,7 @@
                 <field name="checksum" column_invisible="1"/>
                 <field name="active" column_invisible="1"/>
                 <field name="allow_download" column_invisible="1"/>
+                <field name="has_password" column_invisible="1"/>
                 <field name="file_name" column_invisible="1"/>
                 <button name="action_disable" type="object" icon="fa-ban" title="Disable" invisible="not active" groups="documents_lite.group_dms_manager"
                         confirm="Disable this document? Viewers will no longer see it."/>
@@ -137,7 +139,8 @@
         <field name="arch" type="xml">
             <form class="o_dms_form" js_class="dms_form" delete="0">
                 <header>
-                    <button name="action_download" type="object" string="Download" invisible="not id or not file_size or not allow_download"/>
+                    <button name="action_preview" type="object" string="Preview" class="btn-primary" icon="fa-eye" invisible="not id or not file_size"/>
+                    <button name="action_download" type="object" string="Download" icon="fa-download" invisible="not id or not file_size or not allow_download"/>
                     <button name="action_disable" type="object" string="Disable" invisible="not id or not active" groups="documents_lite.group_dms_manager"
                             confirm="Disable this document? Viewers will no longer see it."/>
                     <button name="action_enable" type="object" string="Enable" class="btn-primary" invisible="not id or active" groups="documents_lite.group_dms_manager"/>
@@ -163,8 +166,10 @@
                     <field name="is_viewable" invisible="1"/>
                     <field name="is_image" invisible="1"/>
                     <field name="checksum" invisible="1"/>
+                    <field name="extension" invisible="1"/>
                     <field name="file_size" invisible="1"/>
                     <field name="allow_download" invisible="1"/>
+                    <field name="has_password" invisible="1"/>
                     <div class="oe_title">
                         <h1><field name="name" placeholder="Document name"/></h1>
                         <div class="o_dms_title_tags">
@@ -194,7 +199,7 @@
                         <page string="Preview" name="preview" invisible="not id or not file_size">
                             <widget name="dms_preview_pane"/>
                         </page>
-                        <page string="Access &amp; Permissions" name="permissions">
+                        <page string="Access &amp; Permissions" name="permissions" groups="documents_lite.group_dms_manager">
                             <group>
                                 <field name="custom_permission"/>
                                 <field name="is_restricted" invisible="not custom_permission"/>

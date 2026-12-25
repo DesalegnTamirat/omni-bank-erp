@@ -74,11 +74,44 @@ class DmsConfigSettings(models.Model):
         default=True,
         help="Default download permission for newly uploaded documents."
     )
+    enable_universal_preview = fields.Boolean(
+        string='Enable Universal Document Preview',
+        default=True,
+        help="When enabled, adds an inline Preview (eye) button to binary and multi-attachment fields across all Odoo modules using the built-in viewer (PDF, images, Word, Excel, PowerPoint, text, audio, video). Disable to hide the button and block universal preview routes globally."
+    )
     company_id = fields.Many2one(
         'res.company', string='Company',
         default=lambda self: self.env.company,
         index=True,
     )
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        records._sync_to_icp()
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        if any(k in vals for k in ('max_file_size_mb', 'max_files_per_folder', 'allowed_extensions', 'enable_universal_preview')):
+            self._sync_to_icp()
+        return res
+
+    def _sync_to_icp(self):
+        icp = self.env['ir.config_parameter'].sudo()
+        for rec in self[-1:]:
+            icp.set_param('documents_lite.max_file_size_mb', str(rec.max_file_size_mb))
+            icp.set_param('documents_lite.max_files_per_folder', str(rec.max_files_per_folder))
+            icp.set_param('documents_lite.allowed_extensions', rec.allowed_extensions or '')
+            icp.set_param('documents_lite.enable_universal_preview', 'True' if rec.enable_universal_preview else 'False')
+
+    @api.model
+    def is_universal_preview_enabled(self):
+        """Return whether global document preview across all modules is enabled."""
+        param = self.env['ir.config_parameter'].sudo().get_param('documents_lite.enable_universal_preview')
+        if param is not None:
+            return str(param).strip().lower() not in ('false', '0', 'no', 'off')
+        return bool(self.sudo().get_settings().enable_universal_preview)
 
     @api.model
     def get_settings(self):
@@ -102,6 +135,21 @@ class DmsConfigSettings(models.Model):
             'name': _('Document Settings'),
             'res_model': 'dms.config.settings',
             'res_id': settings.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }
+
+    @api.model
+    def action_open_help(self):
+        """Open the Documents Lite Help & User Guide view under Configuration."""
+        settings = self.get_settings()
+        help_view = self.env.ref('documents_lite.dms_config_settings_view_help', raise_if_not_found=False)
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Documents Lite — Help & Guide'),
+            'res_model': 'dms.config.settings',
+            'res_id': settings.id,
+            'views': [(help_view.id if help_view else False, 'form')],
             'view_mode': 'form',
             'target': 'current',
         }

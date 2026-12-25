@@ -327,76 +327,6 @@
                             </div>
                         </div>
 
-                        <script type="text/javascript">
-                            document.addEventListener('DOMContentLoaded', function() {
-                                var selects = document.querySelectorAll('.workunit-pref-select');
-                                var errorBanner = document.getElementById('pref-validation-error');
-                                var form = document.querySelector('form[action*="/apply"]');
-
-                                function updateOptions() {
-                                    var selectedValues = [];
-                                    selects.forEach(function(s) {
-                                        if (s.value) selectedValues.push(s.value);
-                                    });
-
-                                    var hasDuplicates = false;
-                                    var counts = {};
-                                    selectedValues.forEach(function(val) {
-                                        counts[val] = (counts[val] || 0) + 1;
-                                        if (counts[val] &gt; 1) hasDuplicates = true;
-                                    });
-
-                                    if (errorBanner) {
-                                        if (hasDuplicates) {
-                                            errorBanner.classList.remove('d-none');
-                                        } else {
-                                            errorBanner.classList.add('d-none');
-                                        }
-                                    }
-
-                                    selects.forEach(function(s) {
-                                        var myVal = s.value;
-                                        var options = s.querySelectorAll('option');
-                                        options.forEach(function(opt) {
-                                            if (!opt.value) return;
-                                            if (opt.value !== myVal &amp;&amp; selectedValues.indexOf(opt.value) !== -1) {
-                                                opt.disabled = true;
-                                            } else {
-                                                opt.disabled = false;
-                                            }
-                                        });
-                                    });
-                                }
-
-                                selects.forEach(function(s) {
-                                    s.addEventListener('change', updateOptions);
-                                });
-
-                                if (form) {
-                                    form.addEventListener('submit', function(e) {
-                                        var selectedValues = [];
-                                        var allFilled = true;
-                                        selects.forEach(function(s) {
-                                            if (!s.value) {
-                                                allFilled = false;
-                                            } else {
-                                                selectedValues.push(s.value);
-                                            }
-                                        });
-                                        var setVals = new Set(selectedValues);
-                                        if (!allFilled || setVals.size !== selectedValues.length) {
-                                            e.preventDefault();
-                                            if (errorBanner) {
-                                                errorBanner.textContent = !allFilled ? "Please select all work unit preferences." : "Duplicate work units selected. Each preference must be a different work unit.";
-                                                errorBanner.classList.remove('d-none');
-                                            }
-                                            return false;
-                                        }
-                                    });
-                                }
-                            });
-                        </script>
-
                         <div class="d-flex justify-content-end mt-4">
                             <button type="submit" class="btn text-white fw-bold px-4 py-2" style="background-color: #541718;"><i class="fa fa-paper-plane me-1"/> Submit Job Application</button>
                         </div>
@@ -784,11 +714,15 @@
                                                     <!-- Application Withdrawal Action (BRD FR-ATS-026) -->
                                                     <t t-set="status_val" t-value="app.bunna_app_status or 'draft'"/>
                                                     <t t-if="not is_withdrawn and status_val not in ['rejected', 'hired'] and not cand_off and app.job_offer_status != 'accepted'">
-                                                        <a t-attf-href="/my/candidate/applications/withdraw/#{app.id}"
-                                                           class="btn btn-sm btn-outline-danger fw-bold shadow-sm"
-                                                           onclick="return confirm('Are you sure you want to withdraw your application for this position?');">
-                                                            <i class="fa fa-times-circle me-1"/> Withdraw
-                                                        </a>
+                                                        <form method="post"
+                                                              t-attf-action="/my/candidate/applications/withdraw/#{app.id}"
+                                                              class="d-inline js-confirm-submit"
+                                                              data-confirm-msg="Are you sure you want to withdraw your application for this position?">
+                                                            <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                                                            <button type="submit" class="btn btn-sm btn-outline-danger fw-bold shadow-sm">
+                                                                <i class="fa fa-times-circle me-1"/> Withdraw
+                                                            </button>
+                                                        </form>
                                                     </t>
                                                     <t t-elif="is_withdrawn">
                                                         <span class="badge bg-secondary py-2 px-3 fw-bold text-white shadow-sm"><i class="fa fa-ban me-1"/> Withdrawn</span>
@@ -1523,66 +1457,6 @@
                                             <label class="form-label fw-bold small">Age</label>
                                             <input type="number" min="18" max="100" id="ageInput" class="form-control" t-att-value="candidate.age or 0"/>
                                         </div>
-                                        <script>
-                                            (function(){
-                                                var dobEl = document.getElementById('dobInput');
-                                                var ageEl = document.getElementById('ageInput');
-                                                if (!dobEl || !ageEl) return;
-
-                                                var eighteenYearsAgo = new Date();
-                                                eighteenYearsAgo.setFullYear(eighteenYearsAgo.getFullYear() - 18);
-                                                dobEl.setAttribute('max', eighteenYearsAgo.toISOString().split('T')[0]);
-
-                                                function calcAge(dob) {
-                                                    var today = new Date();
-                                                    var birth = new Date(dob);
-                                                    var age = today.getFullYear() - birth.getFullYear();
-                                                    var m = today.getMonth() - birth.getMonth();
-                                                    if (m &lt; 0 || (m === 0 &amp;&amp; today.getDate() &lt; birth.getDate())) age--;
-                                                    return age;
-                                                }
-
-                                                function validateCandidateAge(age) {
-                                                    var warn = document.getElementById('dobAgeWarning');
-                                                    if (age !== null &amp;&amp; !isNaN(age) &amp;&amp; age &lt; 18) {
-                                                        if (warn) warn.classList.remove('d-none');
-                                                        dobEl.classList.add('is-invalid');
-                                                        ageEl.classList.add('is-invalid');
-                                                    } else {
-                                                        if (warn) warn.classList.add('d-none');
-                                                        dobEl.classList.remove('is-invalid');
-                                                        ageEl.classList.remove('is-invalid');
-                                                    }
-                                                }
-
-                                                function calcDob(age) {
-                                                    var today = new Date();
-                                                    var year = today.getFullYear() - parseInt(age);
-                                                    var mm = String(today.getMonth() + 1).padStart(2, '0');
-                                                    var dd = String(today.getDate()).padStart(2, '0');
-                                                    return year + '-' + mm + '-' + dd;
-                                                }
-
-                                                dobEl.addEventListener('change', function(){
-                                                    if (this.value) {
-                                                        var a = calcAge(this.value);
-                                                        ageEl.value = a;
-                                                        validateCandidateAge(a);
-                                                    }
-                                                });
-
-                                                if (dobEl.value) {
-                                                    validateCandidateAge(calcAge(dobEl.value));
-                                                }
-
-                                                ageEl.addEventListener('input', function(){
-                                                    var v = parseInt(this.value);
-                                                    if (!isNaN(v) &amp;&amp; v &gt;= 0 &amp;&amp; v &lt;= 100) {
-                                                        dobEl.value = calcDob(v);
-                                                    }
-                                                });
-                                            })();
-                                        </script>
                                         <div class="col-md-6">
                                             <label class="form-label fw-bold small">Place of Birth</label>
                                             <input type="text" name="place_of_birth" class="form-control" placeholder="e.g. Addis Ababa" t-att-value="candidate.place_of_birth"/>
@@ -1643,7 +1517,7 @@
                                                             </td>
                                                             <td class="text-center">
                                                                 <a t-attf-href="/my/candidate/profile?step=3&amp;edit_edu_id=#{edu.id}" class="btn btn-sm btn-outline-primary me-1" title="Edit Entry"><i class="fa fa-pencil"/></a>
-                                                                <a t-attf-href="/my/candidate/profile/education/delete/#{edu.id}" class="btn btn-sm btn-outline-danger" title="Delete Entry" onclick="return confirm('Are you sure you want to delete this education entry?');"><i class="fa fa-trash"/></a>
+                                                                <a t-attf-href="/my/candidate/profile/education/delete/#{edu.id}" class="btn btn-sm btn-outline-danger js-confirm-link" title="Delete Entry" data-confirm-msg="Are you sure you want to delete this education entry?"><i class="fa fa-trash"/></a>
                                                             </td>
                                                         </tr>
                                                     </t>
@@ -1671,7 +1545,7 @@
                                                 <div class="edu-entry-card card border p-3 mb-3 bg-white shadow-xs">
                                                     <div class="d-flex justify-content-between align-items-center mb-2">
                                                         <span class="badge bg-light text-dark border edu-badge-num">Qualification #1</span>
-                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0 btn-remove-edu" style="display: none;" onclick="removeEduCard(this);"><i class="fa fa-trash me-1"/> Remove</button>
+                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0 btn-remove-edu" style="display: none;"><i class="fa fa-trash me-1"/> Remove</button>
                                                     </div>
                                                     <div class="row g-3">
                                                         <div class="col-md-6">
@@ -1698,7 +1572,7 @@
                                                         </div>
                                                         <div class="col-md-6">
                                                             <label class="form-label fw-bold small">Field of Study <span class="text-danger">*</span></label>
-                                                            <input list="fieldsList" name="field_of_study" class="form-control" t-att-value="edit_edu.field_of_study if edit_edu else ''" placeholder="Type to search e.g. Computer Science" onchange="var p=this.closest('.edu-entry-card'); var d=p.querySelector('.other-field-div'); if(this.value==='Other'){d.style.display='block';}else{d.style.display='none';}"/>
+                                                            <input list="fieldsList" name="field_of_study" class="form-control" t-att-value="edit_edu.field_of_study if edit_edu else ''" placeholder="Type to search e.g. Computer Science"/>
                                                         </div>
                                                         <div class="col-md-6 other-field-div" style="display: none;">
                                                             <label class="form-label fw-bold small">Custom Field of Study</label>
@@ -1706,7 +1580,7 @@
                                                         </div>
                                                         <div class="col-md-6">
                                                             <label class="form-label fw-bold small">School / College / University <span class="text-danger">*</span></label>
-                                                            <input list="instList" name="institution" class="form-control" t-att-value="edit_edu.institution if edit_edu else ''" placeholder="Type to search e.g. Addis Ababa University" onchange="var p=this.closest('.edu-entry-card'); var d=p.querySelector('.other-inst-div'); if(this.value==='Other'){d.style.display='block';}else{d.style.display='none';}"/>
+                                                            <input list="instList" name="institution" class="form-control" t-att-value="edit_edu.institution if edit_edu else ''" placeholder="Type to search e.g. Addis Ababa University"/>
                                                         </div>
                                                         <div class="col-md-6 other-inst-div" style="display: none;">
                                                             <label class="form-label fw-bold small">Custom Institution</label>
@@ -1723,7 +1597,7 @@
                                                         <div class="col-md-4">
                                                             <label class="form-label fw-bold small">Have Cost Sharing?</label>
                                                             <div class="form-check mt-2">
-                                                                <input class="form-check-input" type="checkbox" name="has_cost_sharing" value="1" t-att-checked="edit_edu and edit_edu.has_cost_sharing" onchange="var p=this.closest('.edu-entry-card'); var d=p.querySelector('.cost-sharing-div'); d.style.display = this.checked ? 'block' : 'none';"/>
+                                                                <input class="form-check-input" type="checkbox" name="has_cost_sharing" value="1" t-att-checked="edit_edu and edit_edu.has_cost_sharing"/>
                                                                 <label class="form-check-label small fw-semibold">Yes, I have Cost Sharing</label>
                                                             </div>
                                                         </div>
@@ -1749,7 +1623,7 @@
 
                                             <t t-if="not edit_edu">
                                                 <div class="mt-2">
-                                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addAnotherEduCard();">
+                                                    <button type="button" class="btn btn-sm btn-outline-primary js-add-edu-card">
                                                         <i class="fa fa-plus-circle me-1"/> + Add Additional Entry
                                                     </button>
                                                 </div>
@@ -1761,43 +1635,6 @@
                                             <button type="submit" class="btn btn-bunna"><t t-esc="'Save Changes' if edit_edu else 'Save &amp; Next &#8594;'"/></button>
                                         </div>
                                     </form>
-
-                                    <script type="text/javascript">
-                                        function addAnotherEduCard() {
-                                            var container = document.getElementById('eduCardsContainer');
-                                            var firstCard = container.querySelector('.edu-entry-card');
-                                            var clone = firstCard.cloneNode(true);
-                                            clone.querySelectorAll('input:not([type="checkbox"]):not([type="hidden"])').forEach(function(i) { i.value = ''; });
-                                            clone.querySelectorAll('select').forEach(function(s) { s.selectedIndex = 0; });
-                                            clone.querySelectorAll('input[type="checkbox"]').forEach(function(c) { c.checked = false; });
-                                            clone.querySelectorAll('input[type="file"]').forEach(function(f) { f.value = ''; });
-                                            clone.querySelectorAll('.other-field-div, .other-inst-div, .cost-sharing-div').forEach(function(d) { d.style.display = 'none'; });
-                                            container.appendChild(clone);
-                                            updateEduCardBadges();
-                                        }
-
-                                        function removeEduCard(btn) {
-                                            var container = document.getElementById('eduCardsContainer');
-                                            var cards = container.querySelectorAll('.edu-entry-card');
-                                            if (cards.length > 1) {
-                                                btn.closest('.edu-entry-card').remove();
-                                                updateEduCardBadges();
-                                            }
-                                        }
-
-                                        function updateEduCardBadges() {
-                                            var container = document.getElementById('eduCardsContainer');
-                                            var cards = container.querySelectorAll('.edu-entry-card');
-                                            cards.forEach(function(card, idx) {
-                                                var badge = card.querySelector('.edu-badge-num');
-                                                if (badge) badge.innerText = 'Qualification #' + (idx + 1);
-                                                var removeBtn = card.querySelector('.btn-remove-edu');
-                                                if (removeBtn) {
-                                                    removeBtn.style.display = (cards.length > 1) ? 'inline-block' : 'none';
-                                                }
-                                            });
-                                        }
-                                    </script>
 
                                     <!-- Ethiopian Universities / Colleges Autocomplete List -->
                                     <datalist id="instList">
@@ -1921,7 +1758,7 @@
                                     <!-- Work Experience Declaration Toggle -->
                                     <div class="card p-3 mb-4 bg-white border rounded-3 shadow-sm" style="border-left: 5px solid #541718 !important;">
                                         <div class="form-check form-switch d-flex align-items-center gap-3 ps-2 my-1">
-                                            <input class="form-check-input ms-0 mt-0" type="checkbox" id="hasWorkExpCheckbox" name="has_work_experience" value="1" style="width: 2.5rem; height: 1.35rem; cursor: pointer;" t-att-checked="'checked' if (candidate.has_work_experience or candidate.experience_ids) else None" onchange="toggleExperienceSection(this.checked)"/>
+                                            <input class="form-check-input ms-0 mt-0" type="checkbox" id="hasWorkExpCheckbox" name="has_work_experience" value="1" style="width: 2.5rem; height: 1.35rem; cursor: pointer;" t-att-checked="'checked' if (candidate.has_work_experience or candidate.experience_ids) else None"/>
                                             <label class="form-check-label fw-bold mb-0 text-dark" for="hasWorkExpCheckbox" style="font-size: 1rem; cursor: pointer;">
                                                 I have professional work experience
                                                 <small class="text-muted d-block fw-normal" style="font-size: 0.82rem;">Check this box if you have work experience. If unchecked (fresh graduate), you can move directly to the next tab without adding experience.</small>
@@ -1988,7 +1825,7 @@
                                             <div class="row">
                                                 <div class="col-md-6 mb-3">
                                                     <label class="form-label fw-bold small">Previously Worked in Bunna Bank?</label>
-                                                    <select name="worked_in_bunna_earlier" id="bunnaExpSelect" class="form-select" onchange="toggleBunnaFields(this.value)">
+                                                    <select name="worked_in_bunna_earlier" id="bunnaExpSelect" class="form-select">
                                                         <option value="no" t-att-selected="candidate.worked_in_bunna_earlier != 'yes'">No</option>
                                                         <option value="yes" t-att-selected="candidate.worked_in_bunna_earlier == 'yes'">Yes</option>
                                                     </select>
@@ -2023,73 +1860,6 @@
                                             </div>
                                         </div>
                                     </form>
-                                    <script>
-                                        function toggleBunnaFields(val) {
-                                            var block = document.getElementById('bunnaFieldsBlock');
-                                            if (block) {
-                                                block.style.display = (val === 'yes') ? 'flex' : 'none';
-                                            }
-                                        }
-
-                                        /* ---- Live Experience Calculator ---- */
-                                        function calcYearsBetween(startStr, endStr, isCurrent) {
-                                            if (!startStr) return 0;
-                                            var s = new Date(startStr);
-                                            var e = (isCurrent || !endStr) ? new Date() : new Date(endStr);
-                                            var diff = (e - s) / (1000 * 60 * 60 * 24 * 365.25);
-                                            return diff > 0 ? Math.round(diff * 100) / 100 : 0;
-                                        }
-
-                                        function recalcExperienceCards() {
-                                            var banking = 0, nonBanking = 0;
-
-                                            /* Sum saved rows from table */
-                                            var rows = document.querySelectorAll('.exp-saved-row');
-                                            rows.forEach(function(row) {
-                                                var sector = row.getAttribute('data-sector');
-                                                var start = row.getAttribute('data-start');
-                                                var end = row.getAttribute('data-end');
-                                                var curr = row.getAttribute('data-current') === '1';
-                                                var yrs = calcYearsBetween(start, end, curr);
-                                                if (sector === 'banking') banking += yrs;
-                                                else nonBanking += yrs;
-                                            });
-
-                                            /* Add current form entry (if user is filling it) */
-                                            var formStart = document.querySelector('#addExpContainer [name="start_date"]');
-                                            var formEnd = document.querySelector('#addExpContainer [name="end_date"]');
-                                            var formCurrent = document.querySelector('#addExpContainer [name="is_current"]');
-                                            var formSector = document.querySelector('#addExpContainer [name="sector_type"]');
-                                            if (formStart &amp;&amp; formStart.value) {
-                                                var isCurr = formCurrent &amp;&amp; formCurrent.checked;
-                                                var formYrs = calcYearsBetween(formStart.value, formEnd ? formEnd.value : '', isCurr);
-                                                var sec = formSector ? formSector.value : 'banking';
-                                                if (sec === 'banking') banking += formYrs;
-                                                else nonBanking += formYrs;
-                                            }
-
-                                            var total = banking + nonBanking;
-
-                                            /* Update card displays */
-                                            var elB = document.getElementById('cardBankingExp');
-                                            var elN = document.getElementById('cardNonBankingExp');
-                                            var elT = document.getElementById('cardTotalExp');
-                                            if (elB) elB.innerHTML = banking.toFixed(2) + ' <small class="fs-6">Yrs</small>';
-                                            if (elN) elN.innerHTML = nonBanking.toFixed(2) + ' <small class="fs-6">Yrs</small>';
-                                            if (elT) elT.innerHTML = total.toFixed(2) + ' <small class="fs-6">Yrs</small>';
-                                        }
-
-                                        /* Attach listeners to experience form fields */
-                                        document.addEventListener('DOMContentLoaded', function() {
-                                            var fields = ['start_date', 'end_date', 'is_current', 'sector_type'];
-                                            fields.forEach(function(name) {
-                                                var el = document.querySelector('#addExpContainer [name="' + name + '"]');
-                                                if (el) el.addEventListener('change', recalcExperienceCards);
-                                            });
-                                            /* Initial calculation on page load */
-                                            recalcExperienceCards();
-                                        });
-                                    </script>
 
                                     <t t-if="candidate.experience_ids">
                                         <div class="table-responsive mb-3">
@@ -2119,7 +1889,7 @@
                                                             </td>
                                                             <td class="text-center">
                                                                 <a t-attf-href="/my/candidate/profile?step=4&amp;edit_exp_id=#{exp.id}" class="btn btn-sm btn-outline-primary me-1" title="Edit Entry"><i class="fa fa-pencil"/></a>
-                                                                <a t-attf-href="/my/candidate/profile/experience/delete/#{exp.id}" class="btn btn-sm btn-outline-danger" title="Delete Entry" onclick="return confirm('Are you sure you want to delete this experience entry?');"><i class="fa fa-trash"/></a>
+                                                                <a t-attf-href="/my/candidate/profile/experience/delete/#{exp.id}" class="btn btn-sm btn-outline-danger js-confirm-link" title="Delete Entry" data-confirm-msg="Are you sure you want to delete this experience entry?"><i class="fa fa-trash"/></a>
                                                             </td>
                                                         </tr>
                                                     </t>
@@ -2148,7 +1918,7 @@
                                                 <div class="exp-entry-card card border p-3 mb-3 bg-white shadow-xs">
                                                     <div class="d-flex justify-content-between align-items-center mb-2">
                                                         <span class="badge bg-light text-dark border exp-badge-num">Experience #1</span>
-                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0 btn-remove-exp" style="display: none;" onclick="removeExpCard(this);"><i class="fa fa-trash me-1"/> Remove</button>
+                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0 btn-remove-exp" style="display: none;"><i class="fa fa-trash me-1"/> Remove</button>
                                                     </div>
                                                     <div class="row g-3">
                                                          <div class="col-md-6">
@@ -2187,7 +1957,7 @@
                                                         </div>
                                                         <div class="col-12">
                                                             <div class="form-check">
-                                                                <input class="form-check-input" type="checkbox" name="is_current" value="1" t-att-checked="edit_exp and edit_exp.is_current" onchange="var p=this.closest('.exp-entry-card'); var d=p.querySelector('.end-date-div'); d.style.display = this.checked ? 'none' : 'block';"/>
+                                                                <input class="form-check-input" type="checkbox" name="is_current" value="1" t-att-checked="edit_exp and edit_exp.is_current"/>
                                                                 <label class="form-check-label small fw-bold text-primary">Currently Working Here (Present)</label>
                                                             </div>
                                                         </div>
@@ -2209,7 +1979,7 @@
 
                                             <t t-if="not edit_exp">
                                                 <div class="mt-2">
-                                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addAnotherExpCard();">
+                                                    <button type="button" class="btn btn-sm btn-outline-primary js-add-exp-card">
                                                         <i class="fa fa-plus-circle me-1"/> + Add Additional Entry
                                                     </button>
                                                 </div>
@@ -2221,55 +1991,6 @@
                                             <button type="submit" class="btn btn-bunna"><t t-esc="'Save Changes' if edit_exp else 'Save &amp; Next &#8594;'"/></button>
                                         </div>
                                     </form>
-
-                                    <script type="text/javascript">
-                                        function addAnotherExpCard() {
-                                            var container = document.getElementById('expCardsContainer');
-                                            var firstCard = container.querySelector('.exp-entry-card');
-                                            var clone = firstCard.cloneNode(true);
-                                            clone.querySelectorAll('input:not([type="checkbox"]):not([type="hidden"])').forEach(function(i) { i.value = ''; });
-                                            clone.querySelectorAll('textarea').forEach(function(t) { t.value = ''; });
-                                            clone.querySelectorAll('select').forEach(function(s) { s.selectedIndex = 0; });
-                                            clone.querySelectorAll('input[type="checkbox"]').forEach(function(c) { c.checked = false; });
-                                            clone.querySelectorAll('input[type="file"]').forEach(function(f) { f.value = ''; });
-                                            clone.querySelectorAll('.end-date-div').forEach(function(d) { d.style.display = 'block'; });
-                                            container.appendChild(clone);
-                                            updateExpCardBadges();
-                                        }
-
-                                        function removeExpCard(btn) {
-                                            var container = document.getElementById('expCardsContainer');
-                                            var cards = container.querySelectorAll('.exp-entry-card');
-                                            if (cards.length > 1) {
-                                                btn.closest('.exp-entry-card').remove();
-                                                updateExpCardBadges();
-                                            }
-                                        }
-
-                                        function updateExpCardBadges() {
-                                            var container = document.getElementById('expCardsContainer');
-                                            var cards = container.querySelectorAll('.exp-entry-card');
-                                            cards.forEach(function(card, idx) {
-                                                var badge = card.querySelector('.exp-badge-num');
-                                                if (badge) badge.innerText = 'Experience #' + (idx + 1);
-                                                var removeBtn = card.querySelector('.btn-remove-exp');
-                                                if (removeBtn) {
-                                                    removeBtn.style.display = (cards.length > 1) ? 'inline-block' : 'none';
-                                                }
-                                            });
-                                        }
-
-                                        function toggleExperienceSection(isChecked) {
-                                            var block = document.getElementById('experienceDetailsBlock');
-                                            var noExpBlock = document.getElementById('noExperienceBlock');
-                                            if (block) {
-                                                block.style.display = isChecked ? 'block' : 'none';
-                                            }
-                                            if (noExpBlock) {
-                                                noExpBlock.style.display = isChecked ? 'none' : 'block';
-                                            }
-                                        }
-                                    </script>
                                     </div>
                                 </div>
                             </t>
@@ -2310,7 +2031,7 @@
                                                             </td>
                                                             <td class="text-center">
                                                                 <a t-attf-href="/my/candidate/profile?step=5&amp;edit_cert_id=#{cert.id}" class="btn btn-sm btn-outline-primary me-1"><i class="fa fa-pencil"/></a>
-                                                                <a t-attf-href="/my/candidate/profile/certification/delete/#{cert.id}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Delete certification?');"><i class="fa fa-trash"/></a>
+                                                                <a t-attf-href="/my/candidate/profile/certification/delete/#{cert.id}" class="btn btn-sm btn-outline-danger js-confirm-link" data-confirm-msg="Delete certification?"><i class="fa fa-trash"/></a>
                                                             </td>
                                                         </tr>
                                                     </t>
@@ -2338,7 +2059,7 @@
                                                 <div class="cert-entry-card card border p-3 mb-3 bg-white shadow-xs">
                                                     <div class="d-flex justify-content-between align-items-center mb-2">
                                                         <span class="badge bg-light text-dark border cert-badge-num">Certification #1</span>
-                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0 btn-remove-cert" style="display: none;" onclick="removeCertCard(this);"><i class="fa fa-trash me-1"/> Remove</button>
+                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0 btn-remove-cert" style="display: none;"><i class="fa fa-trash me-1"/> Remove</button>
                                                     </div>
                                                     <div class="row g-3">
                                                         <div class="col-md-6">
@@ -2356,7 +2077,7 @@
                                                         <div class="col-md-4">
                                                             <label class="form-label fw-bold small">Has Expiry Date?</label>
                                                             <div class="form-check mt-2">
-                                                                <input class="form-check-input has-expiry-check" type="checkbox" name="has_expiry" value="1" t-att-checked="edit_cert and edit_cert.has_expiry" onchange="var p=this.closest('.cert-entry-card'); var d=p.querySelector('.expiry-date-div'); d.style.display = this.checked ? 'block' : 'none';"/>
+                                                                <input class="form-check-input has-expiry-check" type="checkbox" name="has_expiry" value="1" t-att-checked="edit_cert and edit_cert.has_expiry"/>
                                                                 <label class="form-check-label small fw-semibold">Yes, has expiration date</label>
                                                             </div>
                                                         </div>
@@ -2382,7 +2103,7 @@
 
                                             <t t-if="not edit_cert">
                                                 <div class="mt-2">
-                                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addAnotherCertCard();">
+                                                    <button type="button" class="btn btn-sm btn-outline-primary js-add-cert-card">
                                                         <i class="fa fa-plus-circle me-1"/> + Add Additional Entry
                                                     </button>
                                                 </div>
@@ -2394,42 +2115,6 @@
                                             <button type="submit" class="btn btn-bunna"><t t-esc="'Save Changes' if edit_cert else 'Save &amp; Next &#8594;'"/></button>
                                         </div>
                                     </form>
-
-                                    <script type="text/javascript">
-                                        function addAnotherCertCard() {
-                                            var container = document.getElementById('certCardsContainer');
-                                            var firstCard = container.querySelector('.cert-entry-card');
-                                            var clone = firstCard.cloneNode(true);
-                                            clone.querySelectorAll('input:not([type="checkbox"]):not([type="hidden"])').forEach(function(i) { i.value = ''; });
-                                            clone.querySelectorAll('input[type="checkbox"]').forEach(function(c) { c.checked = false; });
-                                            clone.querySelectorAll('input[type="file"]').forEach(function(f) { f.value = ''; });
-                                            clone.querySelectorAll('.expiry-date-div').forEach(function(d) { d.style.display = 'none'; });
-                                            container.appendChild(clone);
-                                            updateCertCardBadges();
-                                        }
-
-                                        function removeCertCard(btn) {
-                                            var container = document.getElementById('certCardsContainer');
-                                            var cards = container.querySelectorAll('.cert-entry-card');
-                                            if (cards.length > 1) {
-                                                btn.closest('.cert-entry-card').remove();
-                                                updateCertCardBadges();
-                                            }
-                                        }
-
-                                        function updateCertCardBadges() {
-                                            var container = document.getElementById('certCardsContainer');
-                                            var cards = container.querySelectorAll('.cert-entry-card');
-                                            cards.forEach(function(card, idx) {
-                                                var badge = card.querySelector('.cert-badge-num');
-                                                if (badge) badge.innerText = 'Certification #' + (idx + 1);
-                                                var removeBtn = card.querySelector('.btn-remove-cert');
-                                                if (removeBtn) {
-                                                    removeBtn.style.display = (cards.length > 1) ? 'inline-block' : 'none';
-                                                }
-                                            });
-                                        }
-                                    </script>
                                 </div>
                             </t>
 
@@ -2457,7 +2142,7 @@
                                                             <td><span class="badge bg-secondary text-white"><t t-esc="dict([('basic', 'Basic'), ('fluent', 'Fluent'), ('native', 'Native / Mother Tongue')]).get(lang.proficiency, 'Fluent')"/></span></td>
                                                             <td class="text-center">
                                                                 <a t-attf-href="/my/candidate/profile?step=6&amp;edit_lang_id=#{lang.id}" class="btn btn-sm btn-outline-primary me-1"><i class="fa fa-pencil"/></a>
-                                                                <a t-attf-href="/my/candidate/profile/language/delete/#{lang.id}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Delete language entry?');"><i class="fa fa-trash"/></a>
+                                                                <a t-attf-href="/my/candidate/profile/language/delete/#{lang.id}" class="btn btn-sm btn-outline-danger js-confirm-link" data-confirm-msg="Delete language entry?"><i class="fa fa-trash"/></a>
                                                             </td>
                                                         </tr>
                                                     </t>
@@ -2485,7 +2170,7 @@
                                                 <div class="lang-entry-card card border p-3 mb-3 bg-white shadow-xs">
                                                     <div class="d-flex justify-content-between align-items-center mb-2">
                                                         <span class="badge bg-light text-dark border lang-badge-num">Language #1</span>
-                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0 btn-remove-lang" style="display: none;" onclick="removeLangCard(this);"><i class="fa fa-trash me-1"/> Remove</button>
+                                                        <button type="button" class="btn btn-sm btn-link text-danger p-0 btn-remove-lang" style="display: none;"><i class="fa fa-trash me-1"/> Remove</button>
                                                     </div>
                                                     <div class="row g-3">
                                                         <div class="col-md-6">
@@ -2519,7 +2204,7 @@
 
                                             <t t-if="not edit_lang">
                                                 <div class="mt-2">
-                                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addAnotherLangCard();">
+                                                    <button type="button" class="btn btn-sm btn-outline-primary js-add-lang-card">
                                                         <i class="fa fa-plus-circle me-1"/> + Add Additional Entry
                                                     </button>
                                                 </div>
@@ -2531,39 +2216,6 @@
                                             <button type="submit" class="btn btn-bunna"><t t-esc="'Save Changes' if edit_lang else 'Save &amp; Next &#8594;'"/></button>
                                         </div>
                                     </form>
-
-                                    <script type="text/javascript">
-                                        function addAnotherLangCard() {
-                                            var container = document.getElementById('langCardsContainer');
-                                            var firstCard = container.querySelector('.lang-entry-card');
-                                            var clone = firstCard.cloneNode(true);
-                                            clone.querySelectorAll('select').forEach(function(s) { s.selectedIndex = 0; });
-                                            container.appendChild(clone);
-                                            updateLangCardBadges();
-                                        }
-
-                                        function removeLangCard(btn) {
-                                            var container = document.getElementById('langCardsContainer');
-                                            var cards = container.querySelectorAll('.lang-entry-card');
-                                            if (cards.length > 1) {
-                                                btn.closest('.lang-entry-card').remove();
-                                                updateLangCardBadges();
-                                            }
-                                        }
-
-                                        function updateLangCardBadges() {
-                                            var container = document.getElementById('langCardsContainer');
-                                            var cards = container.querySelectorAll('.lang-entry-card');
-                                            cards.forEach(function(card, idx) {
-                                                var badge = card.querySelector('.lang-badge-num');
-                                                if (badge) badge.innerText = 'Language #' + (idx + 1);
-                                                var removeBtn = card.querySelector('.btn-remove-lang');
-                                                if (removeBtn) {
-                                                    removeBtn.style.display = (cards.length > 1) ? 'inline-block' : 'none';
-                                                }
-                                            });
-                                        }
-                                    </script>
                                 </div>
                             </t>
 
@@ -2653,7 +2305,7 @@
                                                                 </t>
                                                             </td>
                                                             <td class="text-center">
-                                                                <a t-attf-href="/my/candidate/profile/document/delete/#{doc.id}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Delete document?');"><i class="fa fa-trash"/></a>
+                                                                <a t-attf-href="/my/candidate/profile/document/delete/#{doc.id}" class="btn btn-sm btn-outline-danger js-confirm-link" data-confirm-msg="Delete document?"><i class="fa fa-trash"/></a>
                                                             </td>
                                                         </tr>
                                                     </t>
@@ -2669,218 +2321,6 @@
                                 </form>
 
                             </t>
-
-                            <!-- Universal Client-side Validation &amp; Missing Field Indicators Script -->
-                            <script type="text/javascript">
-                            //<![CDATA[
-                                document.addEventListener('DOMContentLoaded', function() {
-                                    // 1. File Size Validation
-                                    var fileInputs = document.querySelectorAll('.file-validate-input');
-                                    fileInputs.forEach(function(input) {
-                                        input.addEventListener('change', function() {
-                                            var file = this.files[0];
-                                            if (!file) return;
-                                            var maxMb = parseFloat(this.getAttribute('data-max-size') || '5');
-                                            var recMb = parseFloat(this.getAttribute('data-rec-size') || '2');
-                                            var typeName = this.getAttribute('data-type-name') || 'File';
-                                            var maxBytes = maxMb * 1024 * 1024;
-                                            var fileSizeMb = (file.size / (1024 * 1024)).toFixed(2);
-
-                                            if (file.size > maxBytes) {
-                                                alert("⚠️ File Too Large!\n\nThe selected " + typeName + " (" + fileSizeMb + " MB) exceeds the maximum allowed limit of " + maxMb + " MB.\n\nPlease upload a smaller or compressed file (Recommended: < " + recMb + " MB).");
-                                                this.value = "";
-                                            }
-                                        });
-                                    });
-
-                                    // 2. Save & Next Required Fields Validation and Visual Indicators
-                                    function getFieldLabel(el) {
-                                        if (el.getAttribute('data-field-name')) return el.getAttribute('data-field-name');
-                                        var container = el.closest('.col-md-6, .col-md-4, .col-md-3, .col-md-8, .col-md-12, .col-12, .mb-3, .form-group');
-                                        if (container) {
-                                            var label = container.querySelector('label');
-                                            if (label) {
-                                                var txt = label.innerText.replace('*', '').replace(/\s+/g, ' ').trim();
-                                                if (txt) return txt;
-                                            }
-                                        }
-                                        return el.placeholder || el.name || 'Required Field';
-                                    }
-
-                                    var forms = document.querySelectorAll('form');
-                                    forms.forEach(function(form) {
-                                        form.addEventListener('submit', function(e) {
-                                            var valid = true;
-                                            var firstInvalid = null;
-                                            var missingFieldNames = [];
-
-                                            // Clear previous invalid styles & feedback messages
-                                            form.querySelectorAll('.is-invalid').forEach(function(el) {
-                                                el.classList.remove('is-invalid');
-                                            });
-                                            form.querySelectorAll('.ats-inline-feedback').forEach(function(el) {
-                                                el.remove();
-                                            });
-                                            var alertBox = document.getElementById('atsValidationAlertContainer');
-                                            if (alertBox) alertBox.innerHTML = '';
-
-                                            function markFieldInvalid(el, fieldName) {
-                                                if (!el) return;
-                                                el.classList.add('is-invalid');
-                                                valid = false;
-                                                var labelName = fieldName || getFieldLabel(el);
-                                                if (!missingFieldNames.includes(labelName)) {
-                                                    missingFieldNames.push(labelName);
-                                                }
-                                                if (!firstInvalid) firstInvalid = el;
-
-                                                var existingFeedback = el.parentNode.querySelector('.ats-inline-feedback');
-                                                if (!existingFeedback) {
-                                                    var feedback = document.createElement('div');
-                                                    feedback.className = 'ats-inline-feedback text-danger small mt-1 fw-semibold';
-                                                    feedback.innerHTML = '<i class="fa fa-exclamation-circle me-1"></i> ' + labelName + ' is required.';
-                                                    if (el.nextSibling) {
-                                                        el.parentNode.insertBefore(feedback, el.nextSibling);
-                                                    } else {
-                                                        el.parentNode.appendChild(feedback);
-                                                    }
-                                                }
-                                            }
-
-                                            // Step 2: Personal Info Specific Validation
-                                            if (form.action && form.action.includes('step=2')) {
-                                                var fn = form.querySelector('[name="first_name"]');
-                                                if (fn && !fn.value.trim()) markFieldInvalid(fn, "First Name");
-                                                var mn = form.querySelector('[name="middle_name"]');
-                                                if (mn && !mn.value.trim()) markFieldInvalid(mn, "Father's Name (Middle Name)");
-                                                var phone = form.querySelector('[name="phone"]');
-                                                if (phone) {
-                                                    var pVal = phone.value.trim().replace(/[\s\-\(\)]/g, '');
-                                                    if (!pVal) {
-                                                        markFieldInvalid(phone, "Mobile Phone Number");
-                                                    } else if (!/^(\+251|00251|251|0)(9|7)\d{8}$/.test(pVal)) {
-                                                        markFieldInvalid(phone, "Ethiopian Phone Number (Must start with 09, 07, or +251 followed by 8 digits, e.g. 0911223344)");
-                                                    }
-                                                }
-                                                var gender = form.querySelector('[name="gender"]');
-                                                if (gender && !gender.value.trim()) markFieldInvalid(gender, "Gender");
-                                            }
-
-                                            // Step 3: Education Card Validation
-                                            if (form.id === 'eduMainForm' || (form.action && form.action.includes('step=3'))) {
-                                                var isEditEdu = !!form.querySelector('[name="edit_id"]');
-                                                var hasSavedEdu = document.querySelectorAll('.table tbody tr').length > 0;
-                                                var eduCards = form.querySelectorAll('.edu-entry-card');
-
-                                                eduCards.forEach(function(card, idx) {
-                                                    var fStudy = card.querySelector('[name="field_of_study"]');
-                                                    var inst = card.querySelector('[name="institution"]');
-                                                    var otherF = card.querySelector('[name="other_field_of_study"]');
-                                                    var otherI = card.querySelector('[name="other_institution"]');
-
-                                                    var fVal = fStudy ? fStudy.value.trim() : '';
-                                                    var iVal = inst ? inst.value.trim() : '';
-                                                    var otherFVal = otherF ? otherF.value.trim() : '';
-                                                    var otherIVal = otherI ? otherI.value.trim() : '';
-
-                                                    var cardStarted = fVal !== '' || iVal !== '' || isEditEdu || (!hasSavedEdu && idx === 0);
-
-                                                    if (cardStarted) {
-                                                        if (!fVal || (fVal === 'Other' && !otherFVal)) {
-                                                            markFieldInvalid(fVal === 'Other' ? otherF : fStudy, fVal === 'Other' ? "Custom Field of Study" : "Field of Study / Major");
-                                                        }
-                                                        if (!iVal || (iVal === 'Other' && !otherIVal)) {
-                                                            markFieldInvalid(iVal === 'Other' ? otherI : inst, iVal === 'Other' ? "Custom Institution" : "School / College / University");
-                                                        }
-                                                    }
-                                                });
-                                            }
-
-                                            // Step 4: Experience Card Validation based on "I have professional work experience" checkbox
-                                            if (form.id === 'expMainForm' || (form.action && form.action.includes('step=4'))) {
-                                                var hasExpCb = document.getElementById('hasWorkExpCheckbox');
-                                                var isTicked = hasExpCb ? hasExpCb.checked : false;
-
-                                                // Only validate experience fields if candidate explicitly checked that they have work experience
-                                                if (isTicked) {
-                                                    var isEditExp = !!form.querySelector('[name="edit_id"]');
-                                                    var hasSavedExp = document.querySelectorAll('.exp-saved-row').length > 0;
-                                                    var expCards = form.querySelectorAll('.exp-entry-card');
-
-                                                    expCards.forEach(function(card, idx) {
-                                                        var pos = card.querySelector('[name="position"]');
-                                                        var org = card.querySelector('[name="organization"]');
-                                                        var sDate = card.querySelector('[name="start_date"]');
-
-                                                        var pVal = pos ? pos.value.trim() : '';
-                                                        var oVal = org ? org.value.trim() : '';
-                                                        var sVal = sDate ? sDate.value.trim() : '';
-
-                                                        var cardStarted = pVal !== '' || oVal !== '' || sVal !== '' || isEditExp || !hasSavedExp;
-
-                                                        if (cardStarted) {
-                                                            if (!pVal) markFieldInvalid(pos, "Job Title / Position");
-                                                            if (!oVal) markFieldInvalid(org, "Company / Organization");
-                                                            if (!sVal) markFieldInvalid(sDate, "Start Date");
-                                                        }
-                                                    });
-                                                }
-                                            }
-
-                                            // Universal validation for all standard inputs with required attribute
-                                            var elements = form.querySelectorAll('input, select, textarea');
-                                            elements.forEach(function(el) {
-                                                if (el.type === 'hidden' || el.type === 'submit' || el.type === 'button') return;
-                                                if (el.offsetParent === null && el.type !== 'file') return;
-
-                                                if (el.hasAttribute('required') && !el.value.trim()) {
-                                                    markFieldInvalid(el, getFieldLabel(el));
-                                                } else if (el.validity && !el.validity.valid) {
-                                                    markFieldInvalid(el, getFieldLabel(el));
-                                                }
-                                            });
-
-                                            if (!valid) {
-                                                e.preventDefault();
-                                                // Display prominent top banner with missing fields list
-                                                if (alertBox && missingFieldNames.length > 0) {
-                                                    var listHtml = missingFieldNames.map(function(name) {
-                                                        return '<li><strong>' + name + '</strong></li>';
-                                                    }).join('');
-                                                    alertBox.innerHTML = '<div class="alert alert-danger shadow-sm border-0 d-flex align-items-start mb-4" role="alert" style="border-left: 5px solid #dc3545 !important; background-color: #fff5f5;"><i class="fa fa-exclamation-triangle text-danger fs-4 me-3 mt-1"></i><div class="flex-grow-1"><h6 class="fw-bold text-danger mb-1">Missing Required Fields!</h6><p class="small text-dark mb-1">Please complete the following required information before continuing:</p><ul class="mb-0 small text-danger ps-3">' + listHtml + '</ul></div><button type="button" class="btn-close" onclick="this.closest(\'.alert\').remove();" aria-label="Close"></button></div>';
-                                                    alertBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                                } else if (firstInvalid) {
-                                                    firstInvalid.focus();
-                                                    firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                                }
-                                                if (form.reportValidity) {
-                                                    form.reportValidity();
-                                                }
-                                            }
-                                        });
-
-                                        // Remove is-invalid and inline feedback on user input / change
-                                        function clearInvalid(el) {
-                                            if (el.classList.contains('is-invalid')) {
-                                                el.classList.remove('is-invalid');
-                                                var parent = el.parentNode;
-                                                if (parent) {
-                                                    var fb = parent.querySelector('.ats-inline-feedback');
-                                                    if (fb) fb.remove();
-                                                }
-                                            }
-                                        }
-
-                                        form.addEventListener('input', function(e) {
-                                            clearInvalid(e.target);
-                                        });
-                                        form.addEventListener('change', function(e) {
-                                            clearInvalid(e.target);
-                                        });
-                                    });
-                                });
-                            //]]>
-                            </script>
                         </div>
                     </div>
                 </div>
@@ -2916,21 +2356,21 @@
                                     <div class="mb-3">
                                         <label class="form-label fw-bold small">Current Password <span class="text-danger">*</span></label>
                                         <div class="input-group">
-                                            <input type="password" id="ats_old_password" name="old_password" class="form-control" required="required" placeholder="Enter current password" onpaste="return false;" oncopy="return false;" oncut="return false;" ondrop="return false;" autocomplete="off"/>
+                                            <input type="password" id="ats_old_password" name="old_password" class="form-control" required="required" placeholder="Enter current password" autocomplete="off"/>
                                             <button class="btn btn-outline-secondary toggle-pwd-btn" type="button" data-target="ats_old_password" tabindex="-1"><i class="fa fa-eye"></i></button>
                                         </div>
                                     </div>
                                     <div class="mb-3">
                                         <label class="form-label fw-bold small">New Password <span class="text-danger">*</span></label>
                                         <div class="input-group">
-                                            <input type="password" id="ats_new_password" name="new_password" class="form-control" minlength="12" required="required" placeholder="Enter new password (min 12 chars)" onpaste="return false;" oncopy="return false;" oncut="return false;" ondrop="return false;" autocomplete="off"/>
+                                            <input type="password" id="ats_new_password" name="new_password" class="form-control" minlength="12" required="required" placeholder="Enter new password (min 12 chars)" autocomplete="off"/>
                                             <button class="btn btn-outline-secondary toggle-pwd-btn" type="button" data-target="ats_new_password" tabindex="-1"><i class="fa fa-eye"></i></button>
                                         </div>
                                     </div>
                                     <div class="mb-3">
                                         <label class="form-label fw-bold small">Confirm New Password <span class="text-danger">*</span></label>
                                         <div class="input-group">
-                                            <input type="password" id="ats_confirm_password" name="confirm_password" class="form-control" minlength="12" required="required" placeholder="Confirm new password" onpaste="return false;" oncopy="return false;" oncut="return false;" ondrop="return false;" autocomplete="off"/>
+                                            <input type="password" id="ats_confirm_password" name="confirm_password" class="form-control" minlength="12" required="required" placeholder="Confirm new password" autocomplete="off"/>
                                             <button class="btn btn-outline-secondary toggle-pwd-btn" type="button" data-target="ats_confirm_password" tabindex="-1"><i class="fa fa-eye"></i></button>
                                         </div>
                                     </div>
@@ -2955,94 +2395,6 @@
                                     <div class="d-grid">
                                         <button type="submit" class="btn btn-bunna"><i class="fa fa-save me-1"/> Update Password</button>
                                     </div>
-
-                                    <script type="text/javascript"><![CDATA[
-                                        (function() {
-                                            function initAtsPassword() {
-                                                var pwd = document.getElementById('ats_new_password');
-                                                var conf = document.getElementById('ats_confirm_password');
-                                                if (pwd) {
-                                                    var rLen = document.getElementById('ats-rule-length');
-                                                    var rUp = document.getElementById('ats-rule-upper');
-                                                    var rLow = document.getElementById('ats-rule-lower');
-                                                    var rNum = document.getElementById('ats-rule-number');
-                                                    var rSpec = document.getElementById('ats-rule-special');
-                                                    var rMatch = document.getElementById('ats-rule-match');
-
-                                                    function setRuleState(el, label, ok) {
-                                                        if (!el) return;
-                                                        if (ok) {
-                                                            el.className = 'text-success fw-bold';
-                                                            el.innerHTML = '<i class="fa fa-check-circle me-1 text-success"></i> ' + label;
-                                                        } else {
-                                                            el.className = 'text-muted';
-                                                            el.innerHTML = '<i class="fa fa-circle-o me-1"></i> ' + label;
-                                                        }
-                                                    }
-
-                                                    function validate() {
-                                                        var v = pwd.value || '';
-                                                        var cv = conf ? (conf.value || '') : '';
-                                                        setRuleState(rLen, 'At least 12 characters', v.length >= 12);
-                                                        setRuleState(rUp, 'At least 1 uppercase (A-Z)', /[A-Z]/.test(v));
-                                                        setRuleState(rLow, 'At least 1 lowercase (a-z)', /[a-z]/.test(v));
-                                                        setRuleState(rNum, 'At least 1 number (0-9)', /[0-9]/.test(v));
-                                                        setRuleState(rSpec, 'At least 1 special symbol (@$!%*?&)', /[^a-zA-Z0-9\s]/.test(v));
-                                                        if (rMatch && conf) {
-                                                            setRuleState(rMatch, 'Passwords match', v.length >= 12 && v === cv);
-                                                        }
-                                                    }
-
-                                                    pwd.addEventListener('input', validate);
-                                                    if (conf) conf.addEventListener('input', validate);
-                                                    validate();
-                                                }
-
-                                                // Block paste, copy, cut, drop
-                                                function isPasswordInput(el) {
-                                                    if (!el) return false;
-                                                    var name = (el.getAttribute('name') || '').toLowerCase();
-                                                    var id = (el.getAttribute('id') || '').toLowerCase();
-                                                    var type = (el.getAttribute('type') || '').toLowerCase();
-                                                    return type === 'password' || name.indexOf('password') !== -1 || id.indexOf('password') !== -1;
-                                                }
-
-                                                ['paste', 'copy', 'cut', 'drop'].forEach(function(evt) {
-                                                    document.addEventListener(evt, function(e) {
-                                                        if (isPasswordInput(e.target)) {
-                                                            e.preventDefault();
-                                                            e.stopPropagation();
-                                                            return false;
-                                                        }
-                                                    }, true);
-                                                });
-
-                                                document.addEventListener('click', function(e) {
-                                                    var btn = e.target ? e.target.closest('.toggle-pwd-btn') : null;
-                                                    if (!btn) return;
-                                                    e.preventDefault();
-                                                    e.stopPropagation();
-                                                    var tid = btn.getAttribute('data-target');
-                                                    var inp = document.getElementById(tid);
-                                                    if (!inp) return;
-                                                    var icon = btn.querySelector('i');
-                                                    if (inp.type === 'password') {
-                                                        inp.type = 'text';
-                                                        if (icon) icon.className = 'fa fa-eye-slash';
-                                                    } else {
-                                                        inp.type = 'password';
-                                                        if (icon) icon.className = 'fa fa-eye';
-                                                    }
-                                                });
-                                            }
-
-                                            if (document.readyState === 'loading') {
-                                                document.addEventListener('DOMContentLoaded', initAtsPassword);
-                                            } else {
-                                                initAtsPassword();
-                                            }
-                                        })();
-                                    ]]></script>
                                 </form>
                             </div>
                         </div>
@@ -4095,10 +3447,10 @@
                                                     </a>
                                                 </div>
                                                 <div class="d-flex gap-2">
-                                                    <button type="button" class="btn fw-bold px-4 py-2" style="background-color: transparent; border: 2px solid #c17540; color: #c17540; border-radius: 8px;" t-attf-onclick="openOfferModal('declineModal_#{off.id}')">
+                                                    <button type="button" class="btn fw-bold px-4 py-2 js-open-offer-modal" style="background-color: transparent; border: 2px solid #c17540; color: #c17540; border-radius: 8px;" t-attf-data-modal-id="declineModal_#{off.id}">
                                                         <i class="fa fa-times-circle me-1"/> Decline Offer
                                                     </button>
-                                                    <button type="button" class="btn text-white fw-bold px-4 py-2 shadow-sm" style="background-color: #541718; border: none; border-radius: 8px; box-shadow: 0 4px 12px rgba(84, 23, 24, 0.25);" t-attf-onclick="openOfferModal('acceptModal_#{off.id}')">
+                                                    <button type="button" class="btn text-white fw-bold px-4 py-2 shadow-sm js-open-offer-modal" style="background-color: #541718; border: none; border-radius: 8px; box-shadow: 0 4px 12px rgba(84, 23, 24, 0.25);" t-attf-data-modal-id="acceptModal_#{off.id}">
                                                         <i class="fa fa-check-circle me-1" style="color: #c17540;"/> Accept Job Offer
                                                     </button>
                                                 </div>
@@ -4125,7 +3477,7 @@
                                                     <div class="modal-content border-0 shadow" style="border-radius: 14px; overflow: hidden;">
                                                         <div class="modal-header text-white" style="background-color: #541718; border-bottom: 3px solid #3b0f0f;">
                                                             <h5 class="modal-title fw-bold text-white"><i class="fa fa-check-circle me-2"/> Confirm Offer Acceptance</h5>
-                                                            <button type="button" class="btn-close btn-close-white" t-attf-onclick="closeOfferModal('acceptModal_#{off.id}')" aria-label="Close"/>
+                                                            <button type="button" class="btn-close btn-close-white js-close-offer-modal" t-attf-data-modal-id="acceptModal_#{off.id}" aria-label="Close"/>
                                                         </div>
                                                         <form action="/my/candidate/offers/respond" method="POST">
                                                             <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
@@ -4141,7 +3493,7 @@
                                                                 </p>
                                                             </div>
                                                             <div class="modal-footer bg-light border-0 px-4 pb-4">
-                                                                <button type="button" class="btn btn-outline-secondary fw-bold px-4 py-2" style="border-radius: 8px;" t-attf-onclick="closeOfferModal('acceptModal_#{off.id}')">Cancel</button>
+                                                                <button type="button" class="btn btn-outline-secondary fw-bold px-4 py-2 js-close-offer-modal" style="border-radius: 8px;" t-attf-data-modal-id="acceptModal_#{off.id}">Cancel</button>
                                                                 <button type="submit" class="btn text-white fw-bold px-4 py-2 shadow-sm" style="background-color: #541718; border: none; border-radius: 8px; box-shadow: 0 4px 12px rgba(84, 23, 24, 0.25);"><i class="fa fa-check me-1"/> Yes, Accept Offer</button>
                                                             </div>
                                                         </form>
@@ -4155,7 +3507,7 @@
                                                     <div class="modal-content border-0 shadow" style="border-radius: 14px; overflow: hidden;">
                                                         <div class="modal-header text-white" style="background-color: #c17540; border-bottom: 3px solid #9e5b2b;">
                                                             <h5 class="modal-title fw-bold text-white"><i class="fa fa-times-circle me-2"/> Decline Employment Offer</h5>
-                                                            <button type="button" class="btn-close btn-close-white" t-attf-onclick="closeOfferModal('declineModal_#{off.id}')" aria-label="Close"/>
+                                                            <button type="button" class="btn-close btn-close-white js-close-offer-modal" t-attf-data-modal-id="declineModal_#{off.id}" aria-label="Close"/>
                                                         </div>
                                                         <form action="/my/candidate/offers/respond" method="POST">
                                                             <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
@@ -4175,7 +3527,7 @@
                                                                 <textarea name="reason" class="form-control" rows="3" placeholder="e.g. Accepted another offer, relocation constraints, salary expectation mismatch..."></textarea>
                                                             </div>
                                                             <div class="modal-footer bg-light border-0 px-4 pb-4">
-                                                                <button type="button" class="btn btn-outline-secondary fw-bold px-4 py-2" style="border-radius: 8px;" t-attf-onclick="closeOfferModal('declineModal_#{off.id}')">Cancel</button>
+                                                                <button type="button" class="btn btn-outline-secondary fw-bold px-4 py-2 js-close-offer-modal" style="border-radius: 8px;" t-attf-data-modal-id="declineModal_#{off.id}">Cancel</button>
                                                                 <button type="submit" class="btn text-white fw-bold px-4 py-2 shadow-sm" style="background-color: #c17540; border: none; border-radius: 8px; box-shadow: 0 4px 12px rgba(193, 117, 64, 0.25);"><i class="fa fa-times me-1"/> Confirm &amp; Decline</button>
                                                             </div>
                                                         </form>
@@ -4206,24 +3558,6 @@
                         </t>
                     </div>
                 </t>
-
-                <!-- Standalone Modal Script -->
-                <script>
-                    function openOfferModal(modalId) {
-                        var el = document.getElementById(modalId);
-                        if (!el) return;
-                        el.style.display = 'block';
-                        el.classList.add('show');
-                        document.body.classList.add('modal-open');
-                    }
-                    function closeOfferModal(modalId) {
-                        var el = document.getElementById(modalId);
-                        if (!el) return;
-                        el.style.display = 'none';
-                        el.classList.remove('show');
-                        document.body.classList.remove('modal-open');
-                    }
-                </script>
             </div>
         </t>
     </template>

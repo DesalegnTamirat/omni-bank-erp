@@ -46,14 +46,6 @@
         <field name="type">ir.actions.act_window</field>
         <field name="res_model">helpdesk.ticket</field>
         <field name="view_mode">list,kanban,pivot,graph,form</field>
-        <field name="view_ids" eval="[
-            (5, 0, 0),
-            (0, 0, {'view_mode': 'list', 'view_id': ref('bunna_helpdesk.ticket_view_tree')}),
-            (0, 0, {'view_mode': 'kanban', 'view_id': False}),
-            (0, 0, {'view_mode': 'pivot', 'view_id': ref('bunna_helpdesk.helpdesk_report_pivot_provider')}),
-            (0, 0, {'view_mode': 'graph', 'view_id': ref('bunna_helpdesk.helpdesk_ticket_view_graph')}),
-            (0, 0, {'view_mode': 'form', 'view_id': False})
-        ]" />
         <field name="search_view_id" ref="helpdesk_ticket_view_search"/>
         <field name="context">{'default_order': 'create_date desc, id desc'}</field>
         <field name="path">helpdesk-report</field>
@@ -269,13 +261,6 @@
         parent="helpdesk_ticket_reporting_menu"
         action="bunna_helpdesk.action_helpdesk_unified_report_csat"
         sequence="15"
-    />
-    <menuitem
-        id="helpdesk_knowledge_duplicate_menu"
-        name="Duplicate Articles"
-        parent="helpdesk_ticket_reporting_menu"
-        action="bunna_helpdesk.helpdesk_knowledge_duplicate_action"
-        sequence="40"
     />
 
     <!-- ── Configuration ──────────────────────────────────────────────────────── -->

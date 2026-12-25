@@ -435,7 +435,7 @@ class DisciplineInvestigation(models.Model):
 
     action_assign_investigation = action_start_investigation
 
-    def _post_single_discuss_dm(self, target_user, sender_partner, msg_body):
+    def _post_single_discuss_dm(self, target_user, sender_partner, msg_body, include_action_link=True):
         """Helper to post a direct Discuss chat message to a specific user (e.g. CEO only)."""
         if not target_user or not target_user.partner_id or target_user.id == self.env.user.id:
             return
@@ -463,7 +463,7 @@ class DisciplineInvestigation(models.Model):
                         m_vals['fold_state'] = 'folded'
                     member.write(m_vals)
                 post_body = Markup(msg_body) if not isinstance(msg_body, Markup) else msg_body
-                if len(self) == 1 and self.id and 'href=' not in str(post_body):
+                if include_action_link and len(self) == 1 and self.id and 'href=' not in str(post_body):
                     rec_name = getattr(self, 'name', False) or _('Investigation')
                     action_url = f"/web#id={self.id}&model={self._name}&view_type=form"
                     post_body = post_body + Markup(
@@ -513,20 +513,14 @@ class DisciplineInvestigation(models.Model):
             director_name = self.env.user.name
 
             msg_body = Markup(
-                f"<p><strong>CONFIDENTIAL EXECUTIVE BRIEFING: AUDIT INVESTIGATION COMMENCED</strong></p>"
+                f"<p><strong>Audit Investigation Commenced ({rec.name})</strong></p>"
                 f"<p>Dear {ceo_name},</p>"
-                f"<p>Per your executive governance directive, the Internal Audit Directorate has officially commenced a confidential investigation regarding Disciplinary Case <strong>{case_name}</strong> (Investigation Ref: <strong>{rec.name}</strong>):</p>"
-                f"<ul>"
-                f"<li><strong>Subject Employee:</strong> {emp_name}" + (f" ({emp_job}, {dept_name})" if emp_job else f" ({dept_name})") + f"</li>"
-                f"<li><strong>Alleged Misconduct:</strong> {offense_name}</li>"
-                f"<li><strong>Severity Classification:</strong> {sev_name}</li>"
-                f"<li><strong>Target Completion Date:</strong> {target_date_str} (<strong>{target_days} Working Days</strong>)</li>"
-                f"<li><strong>Internal Audit Director:</strong> {director_name}</li>"
-                f"</ul>"
-                f"<p>Upon conclusion of the audit inquiries, the full investigative dossier and signed findings report will be submitted directly to the Executive Office for your review.</p>"
+                f"<p>Investigation for Case <strong>{case_name}</strong> (<strong>{emp_name}</strong>) has commenced. "
+                f"Target completion: <strong>{target_date_str}</strong> ({target_days} Working Days). "
+                f"The signed findings report will be submitted to your office upon conclusion.</p>"
             )
 
-            rec._post_single_discuss_dm(ceo_user, sender_partner, msg_body)
+            rec._post_single_discuss_dm(ceo_user, sender_partner, msg_body, include_action_link=False)
 
     def _send_investigation_completed_discuss_notification(self):
         """Send confidential Odoo Discuss direct message containing investigation results ONLY to the CEO."""
@@ -648,7 +642,7 @@ class DisciplineInvestigation(models.Model):
 
             rec.sudo().message_post(
                 body=announcement_body,
-                partner_ids=[ceo_user.partner_id.id] if (ceo_user and ceo_user.partner_id) else False,
+                subtype_xmlid='mail.mt_note',
                 author_id=self.env.user.partner_id.id,
             )
 

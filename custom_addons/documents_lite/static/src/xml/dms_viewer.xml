@@ -10,7 +10,7 @@
                         <div class="o_dms_viewer_meta" t-out="metaLine"/>
                     </div>
                     <div class="o_dms_viewer_actions">
-                        <div t-if="kind === 'image'" class="o_dms_zoombar">
+                        <div t-if="!isLocked and kind === 'image'" class="o_dms_zoombar">
                             <button type="button" class="o_dms_vbtn" title="Zoom out (-)" t-att-disabled="state.zoom === 1" t-on-click="zoomOut"><i class="fa fa-search-minus"/></button>
                             <button type="button" class="o_dms_zoomlabel" title="Fit to screen (0)" t-on-click="resetZoom" t-out="zoomLabel"/>
                             <button type="button" class="o_dms_vbtn" title="Zoom in (+)" t-att-disabled="state.zoom >= 4" t-on-click="zoomIn"><i class="fa fa-search-plus"/></button>
@@ -18,14 +18,14 @@
                         <button type="button" t-attf-class="o_dms_vbtn #{state.showInfo ? 'active' : ''}" title="Information" t-on-click="toggleInfo">
                             <i class="fa fa-info-circle"/>
                         </button>
-                        <a t-if="canDownload" t-att-href="downloadUrl" class="o_dms_vbtn o_dms_vbtn_text" title="Download">
+                        <a t-if="canDownload and !isLocked" t-att-href="downloadUrl" class="o_dms_vbtn o_dms_vbtn_text" title="Download">
                             <i class="fa fa-download"/><span class="o_dms_vbtn_label">Download</span>
                         </a>
-                        <span t-else="" class="o_dms_viewer_lock"><i class="fa fa-lock me-1"/>Download disabled</span>
-                        <button t-if="admin.isAdmin" type="button" class="o_dms_vbtn o_dms_vbtn_text" title="Open the full record" t-on-click="openDetails">
+                        <span t-elif="!canDownload" class="o_dms_viewer_lock"><i class="fa fa-lock me-1"/>Download disabled</span>
+                        <button t-if="canOpenDetails" type="button" class="o_dms_vbtn o_dms_vbtn_text" title="Open the full record" t-on-click="openDetails">
                             <i class="fa fa-pencil"/><span class="o_dms_vbtn_label">Details</span>
                         </button>
-                        <button type="button" class="o_dms_vbtn o_dms_viewer_close" title="Close (Esc)" t-on-click="() => this.props.close()">
+                        <button type="button" class="o_dms_vbtn o_dms_viewer_close" title="Close (Esc)" t-on-click="() => props.close()">
                             <i class="fa fa-times"/>
                         </button>
                     </div>
@@ -36,7 +36,22 @@
                         <button t-if="hasMany" type="button" class="o_dms_viewer_nav o_dms_viewer_prev" title="Previous" t-on-click="prev">
                             <i class="fa fa-chevron-left"/>
                         </button>
-                        <t t-if="kind === 'image'">
+                        <t t-if="isLocked">
+                            <div class="o_dms_lock_card">
+                                <i class="fa fa-lock"/>
+                                <h4 t-out="doc.name"/>
+                                <p>This document is password-protected. Enter the password to preview or download.</p>
+                                <form t-on-submit="submitPassword">
+                                    <input type="password" class="form-control" placeholder="Document password"
+                                           t-model="state.passwordInput" autocomplete="off" autofocus="autofocus"/>
+                                    <div t-if="state.passwordError" class="text-danger small" t-out="state.passwordError"/>
+                                    <button type="submit" class="btn btn-primary" t-att-disabled="state.unlocking">
+                                        <i class="fa fa-unlock-alt me-1"/>Unlock
+                                    </button>
+                                </form>
+                            </div>
+                        </t>
+                        <t t-elif="kind === 'image'">
                             <div class="o_dms_stage_scroll">
                                 <img t-key="doc.id" t-ref="img" t-att-src="src" t-att-style="imgStyle"
                                      t-attf-class="o_dms_stage_img #{state.zoom > 1 ? 'o_dms_zoomed' : ''}"
@@ -45,7 +60,10 @@
                             </div>
                         </t>
                         <t t-elif="kind === 'pdf'">
-                            <iframe t-key="doc.id" t-att-src="pdfSrc" class="o_dms_stage_frame" title="Preview" t-on-load="onLoaded"/>
+                            <iframe t-key="doc.id" t-ref="pdfFrame" t-att-src="pdfSrc" class="o_dms_stage_frame" title="Preview" t-on-load="onLoaded"/>
+                        </t>
+                        <t t-elif="kind === 'office'">
+                            <iframe t-key="doc.id" t-att-src="officeSrc" sandbox="" class="o_dms_stage_frame" title="Preview" t-on-load="onLoaded"/>
                         </t>
                         <t t-elif="kind === 'video'">
                             <video t-key="doc.id" controls="controls" t-att-src="src" class="o_dms_stage_media"
@@ -92,7 +110,7 @@
                 </div>
                 <div t-if="hasMany" class="o_dms_viewer_strip" t-ref="strip">
                     <t t-foreach="props.docs" t-as="d" t-key="d.id">
-                        <button type="button" t-att-title="d.name" t-on-click="() => this.goTo(d_index)"
+                        <button type="button" t-att-title="d.name" t-on-click="() => goTo(d_index)"
                                 t-attf-class="o_dms_thumb_btn #{d_index === state.index ? 'o_dms_thumb_active' : ''}">
                             <img t-if="thumbUrl(d)" t-att-src="thumbUrl(d)" alt="" draggable="false"/>
                             <span t-else="" t-attf-class="o_dms_thumb_ext o_dms_ext_#{d.extension}" t-out="(d.extension || 'file').toUpperCase().slice(0, 4)"/>

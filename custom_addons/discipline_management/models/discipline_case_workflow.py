@@ -229,7 +229,7 @@ class DisciplineCaseWorkflow(models.Model):
                         cc_users=[rec.reported_by_id.user_id if rec.reported_by_id and rec.reported_by_id.user_id else False],
                     )
                 except Exception as e:
-                    _logger.warning("Failed to dispatch director review email for %s: %s", rec.name, e)
+                    _logger.warning("Failed to dispatch director review email for %s (%s)", rec.name, type(e).__name__)
             else:
                 # If no director in line, submit directly to Chief
                 rec.sudo().with_context(force_write=True, force_escalate=True).write({
@@ -302,7 +302,7 @@ class DisciplineCaseWorkflow(models.Model):
                         extra_details={'extra_remarks': getattr(rec, 'director_review_notes', '') or ''},
                     )
                 except Exception as e:
-                    _logger.warning("Failed to dispatch CEO review email for %s: %s", rec.name, e)
+                    _logger.warning("Failed to dispatch CEO review email for %s (%s)", rec.name, type(e).__name__)
                 continue
 
             rec.sudo().with_context(force_write=True, force_escalate=True).write({
@@ -332,7 +332,7 @@ class DisciplineCaseWorkflow(models.Model):
                         extra_details={'extra_remarks': getattr(rec, 'director_review_notes', '') or ''},
                     )
                 except Exception as e:
-                    _logger.warning("Failed to dispatch chief review email for %s: %s", rec.name, e)
+                    _logger.warning("Failed to dispatch chief review email for %s (%s)", rec.name, type(e).__name__)
 
     def action_chief_exonerate(self):
         """Chief Officer reviews and officially exonerates the employee, dropping all charges."""
@@ -371,7 +371,7 @@ class DisciplineCaseWorkflow(models.Model):
                     force=True,
                 )
             except Exception as e:
-                _logger.warning("Failed to dispatch official exoneration clearance email for %s: %s", rec.name, e)
+                _logger.warning("Failed to dispatch official exoneration clearance email for %s (%s)", rec.name, type(e).__name__)
 
     def action_chief_escalate_to_audit(self):
         """Disallowed per policy governance: Only CEO can refer cases to Internal Audit for investigation."""
@@ -447,9 +447,9 @@ class DisciplineCaseWorkflow(models.Model):
             )
 
             if initiator_user and initiator_user.partner_id and initiator_user.id != self.env.user.id:
-                rec._post_discuss_dm(self.env.user, initiator_user, closure_msg, subscribe_case=False)
+                rec._post_discuss_dm(self.env.user, initiator_user, closure_msg, subscribe_case=False, include_action_link=False)
             if was_emp_notified and emp_user and emp_user.partner_id and emp_user.id not in (self.env.user.id, initiator_user.id if initiator_user else 0):
-                rec._post_discuss_dm(self.env.user, emp_user, closure_msg, subscribe_case=False)
+                rec._post_discuss_dm(self.env.user, emp_user, closure_msg, subscribe_case=False, include_action_link=False)
 
     def action_escalate_case(self):
         """
@@ -504,7 +504,7 @@ class DisciplineCaseWorkflow(models.Model):
                             extra_details={'extra_remarks': rec.chief_review_notes or ''},
                         )
                     except Exception as e:
-                        _logger.warning("Failed to dispatch CEO review email for %s: %s", rec.name, e)
+                        _logger.warning("Failed to dispatch CEO review email for %s (%s)", rec.name, type(e).__name__)
             else:
                 # Step-by-step intermediate executive escalation (e.g. Deputy Chief -> Chief)
                 rec.with_context(force_write=True).write({
@@ -533,7 +533,7 @@ class DisciplineCaseWorkflow(models.Model):
                             extra_details={'extra_remarks': rec.chief_review_notes or ''},
                         )
                     except Exception as e:
-                        _logger.warning("Failed to dispatch executive escalation email for %s: %s", rec.name, e)
+                        _logger.warning("Failed to dispatch executive escalation email for %s (%s)", rec.name, type(e).__name__)
 
         return {
             'type': 'ir.actions.client',
@@ -631,7 +631,7 @@ class DisciplineCaseWorkflow(models.Model):
                         extra_details={'extra_remarks': rec.ceo_assignment_notes or ''},
                     )
                 except Exception as e:
-                    _logger.warning("Failed to dispatch audit directive email for %s: %s", rec.name, e)
+                    _logger.warning("Failed to dispatch audit directive email for %s (%s)", rec.name, type(e).__name__)
 
     def action_ceo_assign_to_audit(self):
         """Backward compatibility alias for action_ceo_announce_audit_and_suspend."""
@@ -682,7 +682,7 @@ class DisciplineCaseWorkflow(models.Model):
                         extra_details={'extra_remarks': rec.ceo_committee_notes or rec.ceo_assignment_notes or ''},
                     )
                 except Exception as e:
-                    _logger.warning("Failed to dispatch chairman review email for %s: %s", rec.name, e)
+                    _logger.warning("Failed to dispatch chairman review email for %s (%s)", rec.name, type(e).__name__)
 
     def action_chair_forward_to_secretary(self):
         """Disciplinary Committee Chairman (CPCO) reviews case and forwards to Committee Secretary (POMD) for scheduling hearing."""
@@ -809,7 +809,7 @@ class DisciplineCaseWorkflow(models.Model):
                     force=True,
                 )
             except Exception as e:
-                _logger.warning("Failed to dispatch official CPCO exoneration clearance email for %s: %s", rec.name, e)
+                _logger.warning("Failed to dispatch official CPCO exoneration clearance email for %s (%s)", rec.name, type(e).__name__)
 
     def action_ceo_endorse_exoneration(self):
         """Backward compatibility alias for action_cpco_endorse_exoneration."""
@@ -1239,13 +1239,13 @@ class DisciplineCaseWorkflow(models.Model):
                     pdf_report_xmlid=pdf_report,
                 )
             except Exception as e:
-                _logger.warning("Failed to auto-dispatch official notice email on case %s: %s", rec.name, e)
+                _logger.warning("Failed to auto-dispatch official notice email on case %s (%s)", rec.name, type(e).__name__)
 
             # Only for Disciplinary Committee track cases enforced by CPCO, formally brief CEO
             is_committee_enforcement = (
                 rec.case_action_track == 'committee_escalation' or bool(rec.committee_meeting_ids)
             ) and rec.case_action_track != 'direct_enforce'
-            if is_committee_enforcement and not rec.is_ceo_user and hasattr(rec, '_send_committee_enforcement_ceo_notification'):
+            if is_committee_enforcement and not rec.is_ceo_user and not self.env.context.get('skip_ceo_enforcement_notify') and hasattr(rec, '_send_committee_enforcement_ceo_notification'):
                 rec._send_committee_enforcement_ceo_notification()
 
         return {
@@ -1790,4 +1790,4 @@ class DisciplineCaseWorkflow(models.Model):
                         cc_users=[self.env.user],
                     )
                 except Exception as e:
-                    _logger.warning("Failed to dispatch audit submitted to CEO email for %s: %s", rec.name, e)
+                    _logger.warning("Failed to dispatch audit submitted to CEO email for %s (%s)", rec.name, type(e).__name__)

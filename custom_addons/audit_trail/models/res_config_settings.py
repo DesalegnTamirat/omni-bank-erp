@@ -4,9 +4,8 @@ from odoo.exceptions import ValidationError
 
 DEFAULT_PRIVACY_POLICY_HTML = """
 <div class="bunna-privacy-policy-body">
-    <p><strong>Welcome to Bunna Bank S.C. Enterprise Portal.</strong></p>
-    <p>By accessing and using this system, you acknowledge and agree to comply with Bunna Bank S.C.'s
-    Information Security, Data Privacy, and Acceptable Use Policies:</p>
+    <p><strong>Welcome to Bunna Bank S.C. ERP System.</strong></p>
+    <p>By accessing and using this system, you acknowledge and agree to comply with Bunna Bank S.C.'s Information Security, Data Privacy, and Acceptable Use Policies:</p>
     <ul>
         <li>All system activities, record creations, updates, deletions, and administrative actions are subject to continuous audit logging and monitoring.</li>
         <li>Your user credentials are strictly personal and confidential. You must never share your password or active session with any other individual.</li>

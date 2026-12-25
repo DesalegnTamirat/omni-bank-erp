@@ -29,3 +29,12 @@ access_audit_archived_record_user,audit.archived.record.user,model_audit_archive
 access_audit_module_access_policy_manager,audit.module.access.policy.manager,model_audit_module_access_policy,group_audit_manager,1,1,1,1
 access_audit_module_access_policy_sys,audit.module.access.policy.system,model_audit_module_access_policy,base.group_system,1,1,1,1
 access_audit_module_access_policy_user,audit.module.access.policy.user,model_audit_module_access_policy,group_audit_user,1,0,0,0
+access_audit_faq_user,audit.faq.user,model_audit_faq,group_audit_user,1,0,0,0
+access_audit_faq_manager,audit.faq.manager,model_audit_faq,group_audit_manager,1,1,1,1
+access_audit_faq_system,audit.faq.system,model_audit_faq,base.group_system,1,1,1,1
+access_audit_login_lock_rule_manager,audit.login.lock.rule.manager,model_audit_login_lock_rule,group_audit_manager,1,1,1,1
+access_audit_login_lock_rule_system,audit.login.lock.rule.system,model_audit_login_lock_rule,base.group_system,1,1,1,1
+access_audit_login_lock_rule_user,audit.login.lock.rule.user,model_audit_login_lock_rule,group_audit_user,1,0,0,0
+access_audit_login_lock_manager,audit.login.lock.manager,model_audit_login_lock,group_audit_manager,1,1,1,1
+access_audit_login_lock_system,audit.login.lock.system,model_audit_login_lock,base.group_system,1,1,1,1
+access_audit_login_lock_user,audit.login.lock.user,model_audit_login_lock,group_audit_user,1,0,0,0

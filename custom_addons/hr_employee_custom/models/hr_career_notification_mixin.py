@@ -335,7 +335,7 @@ class HrCareerNotificationMixin(models.AbstractModel):
             for rec in self:
                 if rec._is_own_career_record():
                     raise UserError(_(
-                        "Maker-Checker Violation: Administrators cannot delete or archive their own %s record (%s)."
+                        "This %s record (%s) cannot be deleted by its owner. Please contact another administrator if it needs to be removed."
                     ) % (record_label, rec.sudo().name or rec.id))
 
     def _career_soft_delete_or_unlink(self, record_label, super_unlink):
@@ -360,7 +360,7 @@ class HrCareerNotificationMixin(models.AbstractModel):
             if is_admin:
                 if rec._is_own_career_record():
                     raise UserError(_(
-                        "Maker-Checker Violation: Administrators cannot delete their own %s record (%s)."
+                        "This %s record (%s) cannot be deleted by its owner. Please contact another administrator if it needs to be removed."
                     ) % (record_label, rec_sudo.name or rec.id))
                 to_soft_delete |= rec
             elif rec_sudo.state == 'draft' and rec_sudo.create_uid == self.env.user:

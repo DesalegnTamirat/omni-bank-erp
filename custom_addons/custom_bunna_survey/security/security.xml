@@ -44,20 +44,22 @@
         <field name="implied_ids" eval="[(4, ref('base.group_user')), (4, ref('survey.group_survey_user'))]"/>
     </record>
 
-    <!-- Override stock survey user rules so regular Survey Users only see their own assigned surveys/responses -->
-    <record id="survey.survey_survey_rule_survey_user" model="ir.rule">
-        <field name="domain_force">['|', ('create_uid', '=', user.id), '|', ('user_input_ids.partner_id', '=', user.partner_id.id), '|', ('bunna_participation_ids.user_id', '=', user.id), ('bunna_participation_ids.employee_id.user_id', '=', user.id)]</field>
-    </record>
-    <record id="survey.survey_user_input_rule_survey_user" model="ir.rule">
-        <field name="domain_force">[('partner_id', '=', user.partner_id.id)]</field>
-    </record>
+    <!-- Override stock survey user rules (using function write because stock ir.rule is noupdate=1) -->
+    <function model="ir.rule" name="write">
+        <value eval="[ref('survey.survey_survey_rule_survey_user')]"/>
+        <value eval="{'domain_force': &quot;['|', ('create_uid', '=', user.id), '|', ('restrict_user_ids', 'in', user.id), '|', ('user_input_ids.partner_id', '=', user.partner_id.id), '|', ('bunna_participation_ids.user_id', '=', user.id), ('bunna_participation_ids.employee_id.user_id', '=', user.id)]&quot;}"/>
+    </function>
+    <function model="ir.rule" name="write">
+        <value eval="[ref('survey.survey_user_input_rule_survey_user')]"/>
+        <value eval="{'domain_force': &quot;[('partner_id', '=', user.partner_id.id)]&quot;}"/>
+    </function>
 
     <!-- Survey Creator rules: full control of own surveys only; read assigned surveys -->
     <record id="rule_survey_creator_write_own" model="ir.rule">
-        <field name="name">Survey Creator: edit/delete own surveys only</field>
+        <field name="name">Survey Creator: full access to own surveys only</field>
         <field name="model_id" ref="survey.model_survey_survey"/>
         <field name="groups" eval="[(4, ref('group_bunna_survey_owner'))]"/>
-        <field name="perm_read" eval="False"/>
+        <field name="perm_read" eval="True"/>
         <field name="perm_write" eval="True"/>
         <field name="perm_create" eval="True"/>
         <field name="perm_unlink" eval="True"/>

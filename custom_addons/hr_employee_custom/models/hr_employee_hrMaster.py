@@ -617,7 +617,7 @@ class Job(models.Model):
         return True
 
     def read(self, fields=None, load='_classic_read'):
-        if not fields or 'competencies_id' in fields:
+        if fields and 'competencies_id' in fields:
             for job in self:
                 if not job.id or not isinstance(job.id, int):
                     continue
@@ -628,7 +628,8 @@ class Job(models.Model):
         return super().read(fields=fields, load=load)
 
     def web_read(self, specification):
-        if 'competencies_id' in specification or not specification:
+        # Only sync when competencies_id is explicitly requested; empty {} specs (e.g. M2M diffs) must stay lightweight.
+        if specification and 'competencies_id' in specification:
             for job in self:
                 if not job.id or not isinstance(job.id, int):
                     continue

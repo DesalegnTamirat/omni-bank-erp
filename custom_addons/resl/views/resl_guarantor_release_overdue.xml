@@ -10,6 +10,7 @@
                 <field name="employee_id" widget="many2one_avatar_employee"/>
                 <field name="release_asked_by"/>
                 <field name="release_asked_on"/>
+                <field name="release_deadline"/>
                 <field name="release_days"/>
                 <field name="release_step"/>
                 <field name="status"/>
@@ -50,6 +51,102 @@
                 <group>
                     <field name="resl_release_overdue_days"/>
                 </group>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- lets the settings page know it is the RESL one (title, Discard) -->
+    <record id="resl.action_resl_config_settings" model="ir.actions.act_window">
+        <field name="context">{'resl_settings': True}</field>
+    </record>
+
+    <!-- add the note (debit freeze warning) to the "assigned to you" e-mail -->
+    <template id="resl_message_activity_assigned" inherit_id="mail.message_activity_assigned">
+        <xpath expr="//ul" position="after">
+            <t t-if="activity.env.context.get('resl_show_activity_note')">
+                <t t-out="activity.note"/>
+            </t>
+        </xpath>
+    </template>
+
+    <!-- ── Requests archived because the OD account was closed stay visible ── -->
+    <record id="resl.rule_resl_loan_hide_deleted" model="ir.rule">
+        <field name="domain_force">['|', ('archive_flag', '!=', True), ('od_account_closed', '=', True)]</field>
+        <field name="perm_write" eval="False"/>
+    </record>
+    <record id="rule_resl_loan_no_write_deleted" model="ir.rule">
+        <field name="name">RESL Loan: no changes to archived requests</field>
+        <field name="model_id" ref="resl.model_resl_loan"/>
+        <field name="domain_force">[('archive_flag', '!=', True)]</field>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="resl.action_resl_loan_tree" model="ir.actions.act_window">
+        <field name="domain">[('custom_saved','=',True), ('name','!=','New'),
+            '|', ('active','=',True), ('od_account_closed','=',True)]</field>
+    </record>
+    <record id="resl.action_resl_my_loans" model="ir.actions.act_window">
+        <field name="domain">[('custom_saved','=',True), ('name','!=','New'), ('employee_id.user_id','=',uid),
+            '|', ('active','=',True), ('od_account_closed','=',True)]</field>
+    </record>
+
+    <record id="view_resl_loan_tree_account_closed" model="ir.ui.view">
+        <field name="name">resl.loan.list.account.closed</field>
+        <field name="model">resl.loan</field>
+        <field name="inherit_id" ref="resl.view_resl_loan_tree"/>
+        <field name="arch" type="xml">
+            <!-- red from the deadline day, for the requester and everybody else -->
+            <xpath expr="//list" position="attributes">
+                <attribute name="decoration-danger">status=='rejected' or needs_guarantor_replacement or release_overdue</attribute>
+                <attribute name="decoration-success">status=='approved' and not release_overdue</attribute>
+                <attribute name="decoration-warning">status in ('guarantor_pending','manager_review') and not release_overdue</attribute>
+            </xpath>
+            <xpath expr="//field[@name='status']" position="attributes">
+                <attribute name="column_invisible">1</attribute>
+            </xpath>
+            <xpath expr="//field[@name='status']" position="after">
+                <field name="status_display" string="Status"/>
+                <field name="release_overdue" column_invisible="1"/>
+                <field name="od_account_closed" column_invisible="1"/>
+                <field name="account_closed_label" widget="badge" decoration-danger="od_account_closed"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_resl_loan_kanban_account_closed" model="ir.ui.view">
+        <field name="name">resl.loan.kanban.account.closed</field>
+        <field name="model">resl.loan</field>
+        <field name="inherit_id" ref="resl.view_resl_loan_kanban"/>
+        <field name="arch" type="xml">
+            <xpath expr="//templates" position="before">
+                <field name="od_account_closed"/>
+                <field name="release_overdue"/>
+                <field name="status_display"/>
+            </xpath>
+            <xpath expr="//t[@t-name='card']//span[hasclass('text-bg-warning')]/t" position="replace">
+                <t t-esc="record.status_display.value"/>
+            </xpath>
+            <xpath expr="//t[@t-name='card']/div[1]/div" position="inside">
+                <t t-if="record.od_account_closed.raw_value">
+                    <span class="badge text-bg-danger ms-1">Account Closed</span>
+                </t>
+                <t t-if="record.release_overdue.raw_value">
+                    <span class="badge text-bg-danger ms-1">Replace Guarantor: Deadline Reached</span>
+                </t>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_resl_loan_form_account_closed" model="ir.ui.view">
+        <field name="name">resl.loan.form.account.closed</field>
+        <field name="model">resl.loan</field>
+        <field name="inherit_id" ref="resl.view_resl_loan_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/div[hasclass('oe_title')]" position="inside">
+                <span class="badge text-bg-danger fs-6" invisible="not od_account_closed">Account Closed</span>
             </xpath>
         </field>
     </record>

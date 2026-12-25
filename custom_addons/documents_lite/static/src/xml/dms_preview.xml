@@ -3,12 +3,26 @@
     <t t-name="documents_lite.Preview">
         <t t-if="props.pane">
             <div t-if="showPane" class="o_dms_pane my-3" t-on-contextmenu="onContextMenu">
-                <img t-if="kind === 'image'" t-att-src="src" class="o_dms_pane_image" draggable="false" alt=""/>
+                <div t-if="isLocked" class="o_dms_lock_card o_dms_lock_pane">
+                    <i class="fa fa-lock"/>
+                    <h4 t-out="doc.name"/>
+                    <p>This document is password-protected. Enter the password to preview.</p>
+                    <form t-on-submit="submitPassword">
+                        <input type="password" class="form-control" placeholder="Document password"
+                               t-model="state.passwordInput" autocomplete="off"/>
+                        <div t-if="state.passwordError" class="text-danger small" t-out="state.passwordError"/>
+                        <button type="submit" class="btn btn-primary" t-att-disabled="state.unlocking">
+                            <i class="fa fa-unlock-alt me-1"/>Unlock
+                        </button>
+                    </form>
+                </div>
+                <img t-elif="kind === 'image'" t-att-src="src" class="o_dms_pane_image" draggable="false" alt=""/>
                 <video t-elif="kind === 'video'" controls="controls" t-att-src="src" class="w-100"
                        t-att-controlslist="canDownload ? false : 'nodownload'"/>
                 <audio t-elif="kind === 'audio'" controls="controls" t-att-src="src" class="w-100"
                        t-att-controlslist="canDownload ? false : 'nodownload'"/>
-                <iframe t-elif="kind === 'pdf'" t-att-src="pdfSrc" class="o_dms_pane_frame" title="Preview"/>
+                <iframe t-elif="kind === 'pdf'" t-ref="pdfFrame" t-att-src="pdfSrc" class="o_dms_pane_frame" title="Preview"/>
+                <iframe t-elif="kind === 'office'" t-att-src="officeSrc" sandbox="" class="o_dms_pane_frame" title="Preview"/>
                 <iframe t-elif="kind === 'text'" t-att-src="src" class="o_dms_pane_frame o_dms_stage_text" title="Preview"/>
                 <div t-else="" class="o_dms_nopreview o_dms_nopreview_pane">
                     <div t-attf-class="o_dms_nopreview_icon o_dms_ext_#{doc.extension}" t-out="(doc.extension || 'file').toUpperCase()"/>
@@ -17,7 +31,7 @@
             </div>
         </t>
         <button t-else="" type="button" class="o_dms_preview btn p-0 border-0 bg-transparent" t-on-click="open" title="Preview">
-            <img t-if="data.is_image and docId" t-att-src="thumbUrl" class="o_dms_thumb_img" alt=""/>
+            <img t-if="data.is_image and docId and !data.has_password" t-att-src="thumbUrl" class="o_dms_thumb_img" alt=""/>
             <div t-else="" class="o_image o_dms_thumb_icon" t-att-data-mimetype="data.mimetype"/>
         </button>
     </t>

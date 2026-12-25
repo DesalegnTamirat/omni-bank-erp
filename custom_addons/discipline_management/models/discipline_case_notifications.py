@@ -9,7 +9,7 @@ _logger = logging.getLogger(__name__)
 class DisciplineCaseNotifications(models.Model):
     _inherit = 'discipline.case'
 
-    def _send_discuss_direct_message(self, sender_user, target_partner, msg_html):
+    def _send_discuss_direct_message(self, sender_user, target_partner, msg_html, include_action_link=True):
         """Safely dispatch 1-on-1 Odoo Discuss direct chat message on discipline.case."""
         if not target_partner or not sender_user:
             return
@@ -41,7 +41,7 @@ class DisciplineCaseNotifications(models.Model):
                         m_vals['fold_state'] = 'folded'
                     member.write(m_vals)
                 post_body = Markup(msg_html) if not isinstance(msg_html, Markup) else msg_html
-                if len(self) == 1 and self.id and 'href=' not in str(post_body):
+                if include_action_link and len(self) == 1 and self.id and 'href=' not in str(post_body):
                     rec_name = getattr(self, 'name', False) or _('Record')
                     action_url = f"/web#id={self.id}&model={self._name}&view_type=form"
                     post_body = post_body + Markup(
@@ -66,7 +66,7 @@ class DisciplineCaseNotifications(models.Model):
         except Exception as e:
             _logger.warning("Failed to dispatch Discuss direct message for case: %s", str(e))
 
-    def _post_discuss_dm(self, sender_user, recipient_user, msg_body, subscribe_case=True, notify_inbox=True):
+    def _post_discuss_dm(self, sender_user, recipient_user, msg_body, subscribe_case=True, notify_inbox=True, include_action_link=True):
         """Shared helper to post a 1-on-1 Odoo Discuss direct message AND a normal record Inbox notification."""
         if subscribe_case:
             self.ensure_one()
@@ -110,7 +110,7 @@ class DisciplineCaseNotifications(models.Model):
                         m_vals['fold_state'] = 'folded'
                     member.write(m_vals)
                 post_body = Markup(msg_body) if not isinstance(msg_body, Markup) else msg_body
-                if len(self) == 1 and self.id and 'href=' not in str(post_body):
+                if include_action_link and len(self) == 1 and self.id and 'href=' not in str(post_body):
                     rec_name = getattr(self, 'name', False) or _('Record')
                     action_url = f"/web#id={self.id}&model={self._name}&view_type=form"
                     post_body = post_body + Markup(
@@ -215,7 +215,7 @@ class DisciplineCaseNotifications(models.Model):
                     appeal_days_text,
                 ))
 
-            rec._post_discuss_dm(manager_user, emp_user, msg_body, subscribe_case=True)
+            rec._post_discuss_dm(manager_user, emp_user, msg_body, subscribe_case=True, include_action_link=False)
 
     def _dispatch_cc_stakeholder_notifications(self):
         """Dispatches CC notifications to designated governance stakeholders upon case enforcement:
@@ -339,7 +339,7 @@ class DisciplineCaseNotifications(models.Model):
                     rec.name,
                     sender_user.name,
                 ))
-                rec._post_discuss_dm(sender_user, emp_user, msg_body, subscribe_case=False)
+                rec._post_discuss_dm(sender_user, emp_user, msg_body, subscribe_case=False, include_action_link=False)
 
             # 2. Notify Initiator / Director
             initiator_user = (rec.sudo().reported_by_id and rec.sudo().reported_by_id.user_id) or rec.initiator_id
@@ -354,7 +354,7 @@ class DisciplineCaseNotifications(models.Model):
                     emp.name if emp else _('N/A'),
                     sender_user.name,
                 ))
-                rec._post_discuss_dm(sender_user, initiator_user, msg_body, subscribe_case=False)
+                rec._post_discuss_dm(sender_user, initiator_user, msg_body, subscribe_case=False, include_action_link=False)
 
     def _send_chief_to_audit_discuss_notification(self):
         """Send 1-on-1 Odoo Discuss direct message to Audit Directorate Director and CEO when Chief escalates for investigation."""
@@ -859,7 +859,7 @@ class DisciplineCaseNotifications(models.Model):
                 partner_ids=[ceo_user.partner_id.id] if ceo_user.partner_id else False,
                 subtype_xmlid='mail.mt_comment',
             )
-            rec._post_discuss_dm(rec.env.user, ceo_user, msg_body, subscribe_case=True, notify_inbox=False)
+            rec._post_discuss_dm(rec.env.user, ceo_user, msg_body, subscribe_case=True, notify_inbox=False, include_action_link=False)
 
     @api.model
     def _cron_check_case_sla_deadlines(self):

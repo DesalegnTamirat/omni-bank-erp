@@ -89,6 +89,8 @@
                 <field name="org_unit_id" readonly="1" string="Work Unit Name" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" options="{'no_open': True}" readonly="1"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="deposit_type_id" string="Deposit Type / Product" optional="show" invisible="category != 'deposit'" readonly="1"/>
                 <field name="customer_type_id" string="Customer Type" optional="show" invisible="category != 'customer_base'" readonly="1"/>
                 <field name="plan_category" string="Measurement" optional="show" invisible="category not in ('deposit', 'customer_base')" readonly="1"/>
@@ -295,6 +297,9 @@
                 <field name="sol_id" string="Sol ID" optional="show" options="{'enable_formatting': False}" readonly="1"/>
                 <field name="work_unit_type" optional="show" readonly="1"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="hide" readonly="1"/>
+                <field name="broad_category" column_invisible="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="cycle_id" readonly="1"/>
                 <field name="fa_q1" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QI Total" string="QI" optional="show" readonly="not can_edit_content"/>
                 <field name="fa_q2" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QII Total" string="QII" optional="show" readonly="not can_edit_content"/>
@@ -452,6 +457,9 @@
                 <field name="sol_id" string="Sol ID" optional="show" options="{'enable_formatting': False}" readonly="1"/>
                 <field name="work_unit_type" optional="show" readonly="1"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="hide" readonly="1"/>
+                <field name="broad_category" column_invisible="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="cycle_id" readonly="1"/>
                 <field name="workforce_document" filename="workforce_document_filename" widget="binary" string="Attach Document" readonly="state not in ('draft', 'returned', 'info_requested')" options="{'accepted_file_extensions': '.pdf,.doc,.docx,.csv,.xlsx'}"/>
                 <field name="workforce_document_filename" column_invisible="1"/>
@@ -635,6 +643,9 @@
                 <field name="sol_id" string="Sol ID" optional="show" options="{'enable_formatting': False}" readonly="1"/>
                 <field name="work_unit_type" optional="show" readonly="1"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="hide" readonly="1"/>
+                <field name="broad_category" column_invisible="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="cycle_id" readonly="1"/>
                 <field name="expense_account_id" optional="show" readonly="1"/>
                 <field name="expense_proposed_total" widget="monetary" options="{'no_symbol': True, 'currency_field': 'currency_id'}" string="Proposed Budget" sum="Total Proposed Budget" optional="show" readonly="not can_edit_content"/>
@@ -794,6 +805,8 @@
                 <field name="org_unit_id" readonly="1" string="Work Unit Name"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="deposit_type_id" string="Deposit Type / Product" optional="show" invisible="category != 'deposit'" readonly="1"/>
                 <field name="plan_category" string="Measurement" optional="show" readonly="1"/>
                 <field name="base_type" string="Customer Category" optional="show" invisible="category != 'customer_base'" readonly="1"/>
@@ -975,6 +988,8 @@
                 <field name="org_unit_id" readonly="1" string="Work Unit Name"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="deposit_type_id" string="Deposit Type / Product" optional="show" invisible="category != 'deposit'" readonly="1"/>
                 <field name="plan_category" string="Measurement" optional="show" readonly="1"/>
                 <field name="base_type" string="Customer Category" optional="show" invisible="category != 'customer_base'" readonly="1"/>
@@ -1156,6 +1171,8 @@
                 <field name="org_unit_id" readonly="1" string="Work Unit Name"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="fx_source_type" string="FX Source" optional="show" readonly="1"/>
                 <field name="cycle_id" readonly="1" optional="show"/>
                 <field name="work_unit_type" optional="hide" readonly="1"/>
@@ -1337,30 +1354,32 @@
                 <field name="org_unit_id" readonly="1" string="Work Unit Name"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="channel_id" string="Digital Channel" optional="show" readonly="1"/>
                 <field name="cycle_id" readonly="1" optional="show"/>
                 <field name="work_unit_type" optional="hide" readonly="1"/>
-                <field name="opening_balance" string="Estimate" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m01" string="Jul" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m02" string="Aug" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m03" string="Sep" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="quarter1_total" string="QI" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="m04" string="Oct" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m05" string="Nov" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m06" string="Dec" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="quarter2_total" string="QII" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="m07" string="Jan" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m08" string="Feb" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m09" string="Mar" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="quarter3_total" string="QIII" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="m10" string="Apr" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m11" string="May" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m12" string="Jun" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="quarter4_total" string="QIV" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="annual_total" widget="integer" string="Annual Total" class="fw-bold text-primary" optional="show" readonly="not can_edit_content"/>
-                <field name="proposed_annual_total" widget="integer" string="Proposed Plan" optional="show" class="fw-bold" readonly="1"/>
-                <field name="approved_annual_total" widget="integer" string="Approved Plan" readonly="1" optional="show" class="fw-bold text-success"/>
-                <field name="variance_amount" widget="integer" string="Variance (+/-)" optional="show" class="fw-bold" readonly="1"/>
+                <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="m01" string="Jul" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="m02" string="Aug" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="m03" string="Sep" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="quarter1_total" string="QI" widget="float" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold" optional="show" readonly="1"/>
+                <field name="m04" string="Oct" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="m05" string="Nov" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="m06" string="Dec" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="quarter2_total" string="QII" widget="float" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold" optional="show" readonly="1"/>
+                <field name="m07" string="Jan" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="m08" string="Feb" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="m09" string="Mar" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="quarter3_total" string="QIII" widget="float" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold" optional="show" readonly="1"/>
+                <field name="m10" string="Apr" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="m11" string="May" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="m12" string="Jun" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" readonly="not can_edit_content"/>
+                <field name="quarter4_total" string="QIV" widget="float" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold" optional="show" readonly="1"/>
+                <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Annual Total" class="fw-bold text-primary" optional="show" readonly="not can_edit_content"/>
+                <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Proposed Plan" optional="show" class="fw-bold" readonly="1"/>
+                <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Approved Plan" readonly="1" optional="show" class="fw-bold text-success"/>
+                <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Variance (+/-)" optional="show" class="fw-bold" readonly="1"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="line_count" widget="integer" digits="[16, 0]" string="Target Lines" optional="hide" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
@@ -1591,6 +1610,8 @@
                 <field name="request_number" string="Request No."/>
                 <field name="org_unit_id" string="Operating Unit / Branch"/>
                 <field name="parent_unit_id" string="Parent Workunit"/>
+                <field name="branch_grade" string="Branch Grade"/>
+                <field name="location_type" string="Location Type"/>
                 <field name="sol_id" string="Sol ID"/>
                 <field name="category" string="Category"/>
                 <field name="cycle_id" string="FY(the Planning year)"/>
@@ -1616,6 +1637,8 @@
                 <filter string="Returned" name="filter_returned" domain="['|', ('is_returned', '=', True), ('state', '=', 'returned')]"/>
                 <filter string="Rejected" name="filter_rejected" domain="['|', ('is_rejected', '=', True), ('state', '=', 'rejected')]"/>
                 <filter string="My Work Unit Plans" name="filter_my_unit" domain="[('is_my_unit', '=', True)]"/>
+                <filter string="City Branch" name="filter_city_branch" domain="[('broad_category', '=', '1.Branches'), ('location_type', '=', 'city_branch')]"/>
+                <filter string="Outline Branch" name="filter_outline_branch" domain="[('broad_category', '=', '1.Branches'), ('location_type', '=', 'outline')]"/>
                 <separator/>
                 <filter string="District Consolidated Plans" name="filter_district_consolidated" domain="[('org_unit_type', '=', 'district_office'), ('category', 'in', ('deposit', 'customer_base', 'fx', 'digital_banking'))]"/>
                 <filter string="Consolidated Plans (District &amp; HO)" name="filter_consolidated_district_ho" domain="[('org_unit_type', 'in', ('district_office', 'head_office', 'regional_office'))]"/>
@@ -1634,6 +1657,8 @@
                 <filter string="Sol ID" name="group_sol_id" context="{'group_by': 'sol_id'}"/>
                 <filter string="Work Unit Type" name="group_wut" context="{'group_by': 'org_unit_type'}"/>
                 <filter string="Parent Workunit" name="group_district" context="{'group_by': 'parent_unit_id'}"/>
+                <filter string="Branch Grade" name="group_branch_grade" context="{'group_by': 'branch_grade'}"/>
+                <filter string="Location Type" name="group_location_type" context="{'group_by': 'location_type'}"/>
                 <filter string="State" name="group_state" context="{'group_by': 'state'}"/>
                 <filter string="Flag" name="group_status_flag" context="{'group_by': 'status_flag'}"/>
                 <filter string="FY(the Planning year)" name="group_cycle" context="{'group_by': 'cycle_id'}"/>
@@ -1837,6 +1862,8 @@
                 <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" readonly="1" optional="show" invisible="broad_category != '1.Branches'"/>
 
                 <!-- Configurable dropdown domains -->
                 <field name="deposit_type_domain" column_invisible="1"/>
@@ -2028,6 +2055,8 @@
                 <!-- Category-specific descriptive fields, selectable from the list column chooser. -->
                 <field name="cycle_id" string="Planning Year" optional="hide"/>
                 <field name="broad_category" string="Unit Category" optional="hide"/>
+                <field name="branch_grade" string="Branch Grade" optional="hide" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="hide" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="deposit_type_id" string="Deposit Type" optional="hide" invisible="line_type != 'deposit'"/>
                 <field name="customer_type_id" string="Customer Type" optional="hide" invisible="line_type != 'customer_base'"/>
                 <field name="plan_category" string="Measurement" optional="hide" invisible="line_type not in ('deposit', 'customer_base')"/>
@@ -2166,6 +2195,8 @@
                                     <field name="plan_is_rejected" column_invisible="1"/>
                 <field name="cycle_id" string="Planning Year" optional="hide"/>
                 <field name="broad_category" string="Unit Category" optional="hide"/>
+                <field name="branch_grade" string="Branch Grade" optional="hide" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="hide" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="deposit_type_id" string="Deposit Type" optional="hide" invisible="line_type != 'deposit'"/>
                 <field name="customer_type_id" string="Customer Type" optional="hide" invisible="line_type != 'customer_base'"/>
                 <field name="plan_category" string="Measurement" optional="hide" invisible="line_type not in ('deposit', 'customer_base')"/>
@@ -2332,6 +2363,8 @@
                 <field name="source_unit_id" string="Branch / Operating Unit"/>
                 <field name="org_unit_id" string="Operating Unit"/>
                 <field name="parent_unit_id" string="Parent Workunit"/>
+                <field name="branch_grade" string="Branch Grade"/>
+                <field name="location_type" string="Location Type"/>
                 <field name="sol_id" string="Sol ID"/>
                 <field name="expense_account_id" string="Expense Account"/>
                 <field name="category_id" string="Fixed Asset Category"/>
@@ -2390,6 +2423,8 @@
 
                 <!-- Organizational Scope Filters -->
                 <filter string="Branches" name="filter_branches" domain="[('broad_category', '=', '1.Branches')]"/>
+                <filter string="City Branch" name="filter_city_branch" domain="[('broad_category', '=', '1.Branches'), ('location_type', '=', 'city_branch')]"/>
+                <filter string="Outline Branch" name="filter_outline_branch" domain="[('broad_category', '=', '1.Branches'), ('location_type', '=', 'outline')]"/>
                 <filter string="District Offices" name="filter_districts" domain="[('broad_category', '=', '2.District Office')]"/>
                 <filter string="Head Office" name="filter_ho" domain="[('broad_category', '=', '3.Head Office')]"/>
                 <filter string="Branch-level Lines" name="filter_original_lines" domain="[('source_line_id', '=', False)]"/>
@@ -2408,6 +2443,8 @@
                 <filter string="Operating Unit" name="group_by_org_unit" context="{'group_by': 'org_unit_id'}"/>
                 <filter string="Plan (Parent Document)" name="group_plan" context="{'group_by': 'plan_id'}"/>
                 <filter string="Broad Category (Branch/District/HO)" name="group_by_broad_category" context="{'group_by': 'broad_category'}"/>
+                <filter string="Branch Grade" name="group_branch_grade" context="{'group_by': 'branch_grade'}"/>
+                <filter string="Location Type" name="group_location_type" context="{'group_by': 'location_type'}"/>
                 <filter string="Unit Type" name="group_by_org_unit_type" context="{'group_by': 'org_unit_type'}"/>
                 <filter string="Plan Status / Stage" name="group_plan_state" context="{'group_by': 'plan_state'}"/>
                 <filter string="Planning Category" name="group_by_line_type" context="{'group_by': 'line_type'}"/>
@@ -2443,6 +2480,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="deposit_type_id" string="Deposit Type / Product" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'deposit'"/>
                 <field name="customer_type_id" string="Customer Type" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'customer_base'"/>
                 <field name="plan_category" string="Measurement" optional="show" readonly="1" column_invisible="context.get('default_line_type') not in ('deposit', 'customer_base')"/>
@@ -2557,6 +2596,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="deposit_type_id" string="Deposit Type / Product" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'deposit'"/>
                 <field name="customer_type_id" string="Customer Type" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'customer_base'"/>
                 <field name="plan_category" string="Measurement" optional="show" readonly="1" column_invisible="context.get('default_line_type') not in ('deposit', 'customer_base')"/>
@@ -2662,6 +2703,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="loan_disbursement_collection_id" string="Loan Disbursement &amp; Collection" optional="show" readonly="1"/>
                 <field name="loan_flow_type" column_invisible="1" invisible="1"/>
                 <field name="cycle_id" optional="show" readonly="1"/>
@@ -2832,10 +2875,126 @@
         <field name="view_id" ref="view_pbms_plan_category_line_drilldown_pivot"/>
         <field name="act_window_id" ref="action_pbms_review_fx_lines"/>
     </record>
+    <record id="view_pbms_plan_category_line_review_list_digital" model="ir.ui.view">
+        <field name="name">pbms.plan.category.line.review.list.digital</field>
+        <field name="model">pbms.plan.category.line</field>
+        <field name="inherit_id" ref="view_pbms_plan_category_line_review_list_count"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='channel_id']" position="after">
+                <field name="measurement" string="Measurements" optional="show" readonly="not plan_can_edit_content"/>
+            </xpath>
+            <xpath expr="//field[@name='opening_balance']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m01']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m02']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m03']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='quarter1_total']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m04']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m05']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m06']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='quarter2_total']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m07']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m08']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m09']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='quarter3_total']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m10']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m11']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='m12']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='quarter4_total']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='annual_total']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='proposed_annual_total']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='approved_annual_total']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='variance_amount']" position="attributes">
+                <attribute name="widget">pbms_digital_measurement</attribute>
+                <attribute name="digits">[16, 2]</attribute>
+                <attribute name="options">{'no_symbol': True}</attribute>
+            </xpath>
+        </field>
+    </record>
     <record id="action_pbms_review_digital_lines_view_list" model="ir.actions.act_window.view">
         <field name="sequence" eval="1"/>
         <field name="view_mode">list</field>
-        <field name="view_id" ref="view_pbms_plan_category_line_review_list_count"/>
+        <field name="view_id" ref="view_pbms_plan_category_line_review_list_digital"/>
         <field name="act_window_id" ref="action_pbms_review_digital_lines"/>
     </record>
     <record id="action_pbms_review_digital_lines_view_pivot" model="ir.actions.act_window.view">
@@ -2905,6 +3064,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="cycle_id" optional="show" readonly="1"/>
                 <field name="plan_workforce_document" filename="plan_workforce_document_filename" widget="binary" string="Attach Document" readonly="plan_state not in ('draft', 'returned', 'info_requested')" options="{'accepted_file_extensions': '.pdf,.doc,.docx,.csv,.xlsx'}"/>
                 <field name="plan_workforce_document_filename" column_invisible="1"/>
@@ -3014,6 +3175,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="cycle_id" optional="show" readonly="1"/>
                 <field name="expense_account_id" string="Description" optional="show" readonly="1"/>
                 <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
@@ -3096,6 +3259,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="cycle_id" optional="show" readonly="1"/>
                 <field name="nature" string="Nature of the Request" optional="show" readonly="not plan_can_edit_content"/>
                 <field name="category_id" string="Fixed Asset Category" optional="show" readonly="not plan_can_edit_content"/>
@@ -3248,6 +3413,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="cycle_id" optional="show" readonly="1"/>
                 <field name="credit_portfolio_item_id" string="Source of Income" optional="show" readonly="1"/>
                 <field name="opening_balance" string="Estimate" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
@@ -3355,6 +3522,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="cycle_id" optional="show" readonly="1"/>
                 <field name="initiative_name" string="Initiative Name" optional="show" readonly="1"/>
                 <field name="initiative_description" string="Description" optional="show" readonly="1"/>
@@ -3442,6 +3611,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" readonly="1" options="{'no_open': True}"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="deposit_type_id" string="Deposit Type / Product" optional="show" readonly="1" invisible="line_type != 'deposit'"/>
                 <field name="customer_type_id" string="Customer Type" optional="show" readonly="1" invisible="line_type != 'customer_base'"/>
                 <field name="plan_category" string="Measurement" optional="show" readonly="1" invisible="line_type not in ('deposit', 'customer_base')"/>
@@ -3579,6 +3750,8 @@
                 <field name="source_unit_id" string="Work Unit Name" optional="show" options="{'no_open': True}" readonly="1"/>
                 <field name="parent_unit_id" string="Parent Workunit" optional="show" options="{'no_open': True}" readonly="1"/>
                 <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="branch_grade" string="Branch Grade" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
+                <field name="location_type" string="Location Type" optional="show" readonly="1" invisible="broad_category != '1.Branches'"/>
                 <field name="deposit_type_id" string="Deposit Type" optional="show" invisible="line_type != 'deposit'" readonly="1"/>
                 <field name="customer_type_id" string="Customer Type" optional="show" invisible="line_type != 'customer_base'" readonly="1"/>
                 <field name="plan_category" string="Measurement" optional="show" invisible="line_type not in ('deposit', 'customer_base')" readonly="1"/>
@@ -4083,6 +4256,7 @@ action = model.action_planning_categories_menu()
                     <field name="is_branch_unit" invisible="1"/>
                     <field name="org_unit_type" invisible="1"/>
                     <field name="work_unit_type" invisible="1"/>
+                    <field name="broad_category" invisible="1"/>
                     <div class="alert alert-warning d-flex align-items-center mb-3" role="alert" invisible="is_cycle_open">
                         <i class="fa fa-exclamation-triangle fa-2x me-3 text-warning" title="Warning"/>
                         <div>
@@ -4270,6 +4444,8 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="deposit_type_id" string="Deposit Type" domain="[('id', 'in', parent.available_deposit_type_ids), ('id', 'not in', parent.used_deposit_type_ids)]"/>
                                     <field name="plan_category" optional="show" readonly="1"/>
                                     <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" column_invisible="not parent.is_deposit_monetary"/>
@@ -4368,6 +4544,8 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="customer_type_id" string="Customer Type" domain="[('id', 'in', parent.available_customer_type_ids)]"/>
                                     <field name="plan_category" string="Measurement" optional="show" readonly="1"/>
                                     <field name="base_type" string="Customer Category" optional="show"/>
@@ -4468,6 +4646,8 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="fx_source_type" domain="[('id', 'in', parent.available_fx_source_type_ids), ('id', 'not in', parent.used_fx_source_type_ids)]"/>
                                     <field name="currency_id" string="Currency" readonly="1" optional="show" options="{'no_open': True, 'no_create': True}"/>
                                     <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'currency_field': 'currency_id', 'no_symbol': True}" optional="show" column_invisible="not parent.is_fx_monetary"/>
@@ -4540,21 +4720,21 @@ action = model.action_planning_categories_menu()
                                     <field name="digital_banking_line_count" string="Channel Lines"/>
                                     <field name="digital_banking_measurement_type" string="Measurement Basis" readonly="1"/>
                                     <field name="digital_banking_proposed_total" widget="monetary" options="{'no_symbol': True}" string="Proposed Plan" invisible="not is_digital_banking_monetary" readonly="1" class="fw-bold fs-6"/>
-                                    <field name="digital_banking_proposed_total" widget="integer" string="Proposed Plan" invisible="is_digital_banking_monetary" readonly="1" class="fw-bold fs-6"/>
+                                    <field name="digital_banking_proposed_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Proposed Plan" invisible="is_digital_banking_monetary" readonly="1" class="fw-bold fs-6"/>
                                     <field name="digital_banking_approved_total" widget="monetary" options="{'no_symbol': True}" string="Approved Plan" invisible="not is_digital_banking_monetary" readonly="1" class="fw-bold fs-6 text-success"/>
-                                    <field name="digital_banking_approved_total" widget="integer" string="Approved Plan" invisible="is_digital_banking_monetary" readonly="1" class="fw-bold fs-6 text-success"/>
+                                    <field name="digital_banking_approved_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Approved Plan" invisible="is_digital_banking_monetary" readonly="1" class="fw-bold fs-6 text-success"/>
                                     <field name="digital_banking_annual_total" widget="monetary" options="{'no_symbol': True}" string="Active Annual Total" invisible="not is_digital_banking_monetary" class="fw-bold fs-5 text-primary"/>
-                                    <field name="digital_banking_annual_total" widget="integer" string="Active Annual Total" invisible="is_digital_banking_monetary" class="fw-bold fs-5 text-primary"/>
+                                    <field name="digital_banking_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Active Annual Total" invisible="is_digital_banking_monetary" class="fw-bold fs-5 text-primary"/>
                                 </group>
                                 <group string="Quarterly Rollup">
                                     <field name="digital_banking_q1_total" widget="monetary" options="{'no_symbol': True}" readonly="1" string="QI Total" invisible="not is_digital_banking_monetary"/>
-                                    <field name="digital_banking_q1_total" widget="integer" readonly="1" string="QI Total" invisible="is_digital_banking_monetary"/>
+                                    <field name="digital_banking_q1_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" readonly="1" string="QI Total" invisible="is_digital_banking_monetary"/>
                                     <field name="digital_banking_q2_total" widget="monetary" options="{'no_symbol': True}" readonly="1" string="QII Total" invisible="not is_digital_banking_monetary"/>
-                                    <field name="digital_banking_q2_total" widget="integer" readonly="1" string="QII Total" invisible="is_digital_banking_monetary"/>
+                                    <field name="digital_banking_q2_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" readonly="1" string="QII Total" invisible="is_digital_banking_monetary"/>
                                     <field name="digital_banking_q3_total" widget="monetary" options="{'no_symbol': True}" readonly="1" string="QIII Total" invisible="not is_digital_banking_monetary"/>
-                                    <field name="digital_banking_q3_total" widget="integer" readonly="1" string="QIII Total" invisible="is_digital_banking_monetary"/>
+                                    <field name="digital_banking_q3_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" readonly="1" string="QIII Total" invisible="is_digital_banking_monetary"/>
                                     <field name="digital_banking_q4_total" widget="monetary" options="{'no_symbol': True}" readonly="1" string="QIV Total" invisible="not is_digital_banking_monetary"/>
-                                    <field name="digital_banking_q4_total" widget="integer" readonly="1" string="QIV Total" invisible="is_digital_banking_monetary"/>
+                                    <field name="digital_banking_q4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" readonly="1" string="QIV Total" invisible="is_digital_banking_monetary"/>
                                 </group>
                             </group>
                             <field name="digital_banking_line_ids" string="Digital Banking Lines" context="{'default_line_type': 'digital_banking', 'default_plan_id': id}" readonly="not can_edit_content" options="{'create': [('can_add_lines', '=', True)], 'delete': [('can_add_lines', '=', True)]}">
@@ -4566,54 +4746,56 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="channel_id" domain="[('id', 'in', parent.available_channel_ids), ('id', 'not in', parent.used_channel_ids)]"/>
                                     <field name="measurement" string="Measurements"/>
-                                    <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="opening_balance" string="Estimate" widget="integer" optional="show" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="m01" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jul" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m01" widget="integer" string="Jul" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="m02" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Aug" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m02" widget="integer" string="Aug" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="m03" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Sep" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m03" widget="integer" string="Sep" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="quarter1_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QI" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
-                                    <field name="quarter1_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QI" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="opening_balance" string="Estimate" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" optional="show" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="opening_balance" string="Estimate" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" optional="show" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="m01" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Jul" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m01" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Jul" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="m02" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Aug" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m02" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Aug" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="m03" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Sep" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m03" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Sep" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="quarter1_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="QI" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter1_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="QI" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
 
-                                    <field name="m04" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Oct" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m04" widget="integer" string="Oct" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="m05" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Nov" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m05" widget="integer" string="Nov" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="m06" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Dec" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m06" widget="integer" string="Dec" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="quarter2_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QII" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
-                                    <field name="quarter2_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QII" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="m04" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Oct" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m04" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Oct" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="m05" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Nov" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m05" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Nov" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="m06" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Dec" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m06" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Dec" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="quarter2_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="QII" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter2_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="QII" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
 
-                                    <field name="m07" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jan" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m07" widget="integer" string="Jan" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="m08" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Feb" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m08" widget="integer" string="Feb" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="m09" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Mar" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m09" widget="integer" string="Mar" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="quarter3_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QIII" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
-                                    <field name="quarter3_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QIII" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="m07" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Jan" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m07" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Jan" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="m08" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Feb" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m08" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Feb" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="m09" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Mar" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m09" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Mar" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="quarter3_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="QIII" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter3_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="QIII" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
 
-                                    <field name="m10" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Apr" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m10" widget="integer" string="Apr" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="m11" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="May" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m11" widget="integer" string="May" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="m12" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jun" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="m12" widget="integer" string="Jun" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="quarter4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QIV" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
-                                    <field name="quarter4_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QIV" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="m10" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Apr" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m10" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Apr" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="m11" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="May" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m11" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="May" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="m12" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Jun" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="m12" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Jun" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="quarter4_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="QIV" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter4_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="QIV" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
 
-                                    <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold text-primary" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" class="fw-bold text-primary" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="approved_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Variance (+/-)" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" optional="show"/>
-                                    <field name="variance_amount" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Variance (+/-)" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" optional="show"/>
+                                    <field name="annual_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold text-primary" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="annual_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold text-primary" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="proposed_annual_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="proposed_annual_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="approved_annual_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="approved_annual_total" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="variance_amount" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Variance (+/-)" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" optional="show"/>
+                                    <field name="variance_amount" widget="pbms_digital_measurement" digits="[16, 2]" options="{'no_symbol': True}" string="Variance (+/-)" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" optional="show"/>
                                     <field name="variance_percentage" string="Var %" optional="show"/>
                                     <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
                                     <field name="planner_id" widget="many2one_avatar_user" string="Planner" optional="show"/>
@@ -4664,6 +4846,8 @@ action = model.action_planning_categories_menu()
                                     <field name="sol_id" string="SOL ID" readonly="1" optional="show" options="{'enable_formatting': False}"/>
                                     <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="loan_disbursement_collection_id" string="Loan Disbursement &amp; Collection" domain="[('id', 'in', parent.available_loan_disbursement_collection_ids), ('id', 'not in', parent.used_loan_disbursement_collection_ids)]" options="{'no_open': True}"/>
                                     <field name="loan_flow_type" column_invisible="1"/>
                                     <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show"/>
@@ -4736,6 +4920,8 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="loan_product_id" domain="[('id', 'in', parent.available_loan_product_ids), ('id', 'not in', parent.used_loan_product_ids)]"/>
                                     <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}"/>
                                     <field name="m01" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jul"/>
@@ -4802,6 +4988,8 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Units Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="currency_id" string="Currency" options="{'no_create': True, 'no_open': True}"/>
                                     <field name="expense_account_id" string="Description" domain="[('id', 'in', parent.available_expense_account_ids), ('id', 'not in', parent.used_expense_account_ids)]"/>
                                     <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show"/>
@@ -4903,6 +5091,8 @@ action = model.action_planning_categories_menu()
                                             <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                             <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                             <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                            <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                            <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                             <field name="position_type" column_invisible="1"/>
                                             <field name="is_new_position" column_invisible="1"/>
                                             <field name="position_type_id" string="Type of Position" domain="[('id', 'in', parent.available_position_type_ids)]" required="1"/>
@@ -5092,6 +5282,8 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="nature" string="Nature of the Request"/>
                                     <field name="category_id" string="Fixed Asset Category*" domain="[('id', 'in', parent.available_fa_category_ids)]"/>
                                     <field name="item_description_id" string="Item Description*" domain="[('category_id', 'in', parent.available_fa_category_ids), ('category_id', '=?', category_id)]" context="{'default_category_id': category_id}" options="{'no_open': True}"/>
@@ -5137,6 +5329,8 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Units Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="credit_portfolio_item_id" string="Source of Income" domain="[('id', 'in', parent.available_credit_portfolio_item_ids), ('id', 'not in', parent.used_credit_portfolio_item_ids)]" options="{'no_create': True}" required="1"/>
                                     <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show"/>
                                     <field name="m01" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jul"/>
@@ -5182,6 +5376,8 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Units Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="parent_unit_id" string="Parent Workunit" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
+                                    <field name="branch_grade" string="Branch Grade" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
+                                    <field name="location_type" string="Location Type" readonly="1" optional="show" column_invisible="parent.broad_category != '1.Branches'"/>
                                     <field name="initiative_name" string="Initiative Name" required="1"/>
                                     <field name="initiative_description" string="Description / Justification" optional="show"/>
                                     <field name="currency_id" string="Currency" options="{'no_create': True, 'no_open': True}" domain="[('name', 'in', ('ETB', 'USD'))]" optional="show" required="1"/>

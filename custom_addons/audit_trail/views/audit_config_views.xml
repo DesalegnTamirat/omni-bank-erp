@@ -291,6 +291,71 @@
                                 </list>
                             </field>
                         </page>
+
+                        <!-- Tab 5: Wrong Password Login Lock Policy -->
+                        <page string="Login Lock Policy" name="login_lock_policy">
+                            <div class="row g-3 mt-1">
+                                <div class="col-lg-6">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-lock me-2" style="color:#A07855;"/>Wrong Password Lockout Control
+                                        </h5>
+                                        <group>
+                                            <field name="login_lock_enabled" widget="boolean_toggle"/>
+                                            <field name="login_lock_reset_minutes" invisible="not login_lock_enabled"/>
+                                            <field name="login_lock_show_remaining_attempts" widget="boolean_toggle" invisible="not login_lock_enabled"/>
+                                            <field name="login_lock_terminate_sessions" widget="boolean_toggle" invisible="not login_lock_enabled"/>
+                                        </group>
+                                    </div>
+                                </div>
+                                <div class="col-lg-6">
+                                    <div class="p-3 border rounded-3 bg-white h-100" style="border-color:#D4B996 !important;">
+                                        <h5 class="fw-bold mb-3 pb-2 border-bottom" style="color:#3B2F2F;">
+                                            <i class="fa fa-users me-2" style="color:#A07855;"/>Locked Account Monitoring
+                                        </h5>
+                                        <div class="d-flex align-items-center justify-content-between p-3 rounded-3 mb-3"
+                                             style="background:#FDFBF7;border:1px solid #D4B996;">
+                                            <div>
+                                                <div class="text-muted small text-uppercase fw-bold">Currently Locked Users</div>
+                                                <div class="fs-3 fw-bold" style="color:#3B2F2F;">
+                                                    <field name="locked_user_count" readonly="1" class="oe_inline"/>
+                                                </div>
+                                            </div>
+                                            <button name="action_open_locked_users"
+                                                    string="Manage Locked Users"
+                                                    type="object"
+                                                    class="btn btn-primary"
+                                                    icon="fa-unlock"/>
+                                        </div>
+                                        <div class="alert alert-info mb-0 small" role="status">
+                                            <strong>How Lock Tiers Work:</strong>
+                                            Configure multiple wrong-attempt thresholds below (e.g., 3 tries &#8594; 5 min, 5 tries &#8594; 15 min, 8 tries &#8594; 60 min or permanent).
+                                            While locked, the login page clearly displays the remaining lock time to the user and all web, RPC, and database authentication attempts are blocked.
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="mt-3 p-3 border rounded-3 bg-white" style="border-color:#D4B996 !important;"
+                                 invisible="not login_lock_enabled">
+                                <h5 class="fw-bold mb-2" style="color:#3B2F2F;">
+                                    <i class="fa fa-list-ol me-2" style="color:#A07855;"/>Lockout Threshold Rules (Attempts &#8594; Lock Duration)
+                                </h5>
+                                <field name="login_lock_rule_ids" context="{'default_config_id': id}">
+                                    <list editable="bottom"
+                                          decoration-danger="lock_type == 'permanent'"
+                                          decoration-warning="lock_type == 'temporary'">
+                                        <field name="failed_attempts" string="Wrong Attempts"/>
+                                        <field name="lock_type" string="Lock Mode"/>
+                                        <field name="lock_duration_minutes"
+                                               string="Lock Duration (Minutes)"
+                                               readonly="lock_type == 'permanent'"/>
+                                        <field name="notes" optional="show"/>
+                                        <field name="active" widget="boolean_toggle"/>
+                                    </list>
+                                </field>
+                            </div>
+                        </page>
                     </notebook>
                 </sheet>
             </form>

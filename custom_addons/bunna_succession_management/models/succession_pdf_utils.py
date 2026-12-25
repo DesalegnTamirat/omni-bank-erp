@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import io
 import os
-from xml.sax.saxutils import escape
+from html import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT

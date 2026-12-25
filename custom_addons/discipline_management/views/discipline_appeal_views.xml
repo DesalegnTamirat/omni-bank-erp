@@ -36,7 +36,7 @@
                         <button name="action_start_review" string="Start Appeal Review" type="object" class="btn-info text-white" invisible="state != 'submitted' or not can_user_review_current_stage"/>
                         <button name="action_ceo_refer_to_committee" string="Refer to Committee for Review" type="object" class="btn-warning text-dark" invisible="state != 'under_review' or appeal_target_authority != 'ceo' or not can_user_review_current_stage or is_direct_enforce_case"/>
                         <button name="action_committee_submit_appeal_recommendation" string="Submit Recommendation to CEO" type="object" class="btn-primary" invisible="state != 'committee_review' or not can_user_review_current_stage"/>
-                        <button name="action_render_decision" string="Render Final Decision" type="object" class="btn-success" invisible="state not in ('under_review', 'committee_review') or not can_user_review_current_stage"/>
+                        <button name="action_render_decision" string="Render Final Decision" type="object" class="btn-success" invisible="state != 'under_review' or not can_user_review_current_stage"/>
                         <button name="action_employee_accept_decision" string="Accept Appeal Decision" type="object" class="btn-success"
                                 invisible="not can_employee_accept_decision"/>
                         <button name="action_create_next_appeal" string="Submit Appeal" type="object" class="btn-warning" invisible="not can_submit_next_appeal"/>
@@ -331,11 +331,6 @@
                                     </div>
                                 </div>
                             </page>
-                            <page string="Committee Review &amp; Recommendations" invisible="state not in ('committee_review', 'under_review', 'decided') or (not committee_appeal_recommendation and state != 'committee_review')">
-                                <group>
-                                    <field name="committee_appeal_recommendation" readonly="state != 'committee_review' or not can_user_review_current_stage" placeholder="Record Disciplinary Committee deliberations and recommended outcome for CEO final decision..."/>
-                                </group>
-                            </page>
                             <page string="Decision Outcome &amp; Revised Actions" invisible="state in ('draft', 'submitted')">
                                 <field name="is_managerial" invisible="1"/>
                                 <field name="prior_appeal_history_html" widget="html" readonly="1" nolabel="1" invisible="not prior_appeal_history_html"/>
@@ -353,7 +348,7 @@
                                     </group>
                                 </group>
                                 <separator string="Decision Justification &amp; Rationale"/>
-                                <field name="appeal_decision_notes" placeholder="Appeal authority justification for upholding, overturning, or reducing penalty..." readonly="state not in ('under_review', 'committee_review') or not can_user_review_current_stage" required="state in ('under_review', 'committee_review')" class="w-100" style="min-height: 120px;"/>
+                                <field name="appeal_decision_notes" placeholder="Appeal authority justification for upholding, overturning, or reducing penalty..." readonly="state not in ('under_review', 'committee_review') or not can_user_review_current_stage" class="w-100" style="min-height: 120px;"/>
                                 <group string="Appellate Authority Digital Sign-off" invisible="state != 'decided'">
                                     <field name="designated_appeal_authority_display" string="Authorized Appellate Reviewer" readonly="1"/>
                                     <field name="review_date" string="Decision Date" readonly="1" invisible="not review_date"/>

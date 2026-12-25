@@ -1770,6 +1770,74 @@ class PbmsPlanCategoryLine(models.Model):
 
     )
 
+    branch_grade = fields.Char(
+
+        string="Branch Grade",
+
+        compute="_compute_branch_attributes",
+
+        store=True,
+
+        index=True,
+
+    )
+
+    location_type = fields.Selection(
+
+        [("city_branch", "City Branch"), ("outline", "Outline Branch")],
+
+        string="Location Type",
+
+        compute="_compute_branch_attributes",
+
+        store=True,
+
+        index=True,
+
+    )
+
+    @api.depends(
+
+        "broad_category",
+
+        "source_unit_id",
+
+        "source_unit_id.branch_grade",
+
+        "source_unit_id.location_type",
+
+        "org_unit_id",
+
+        "org_unit_id.branch_grade",
+
+        "org_unit_id.location_type",
+
+        "plan_id.org_unit_id",
+
+        "plan_id.org_unit_id.branch_grade",
+
+        "plan_id.org_unit_id.location_type",
+
+    )
+
+    def _compute_branch_attributes(self):
+
+        for line in self:
+
+            if line.broad_category != "1.Branches":
+
+                line.branch_grade = False
+
+                line.location_type = False
+
+                continue
+
+            unit = line.source_unit_id or line.org_unit_id or (line.plan_id.org_unit_id if line.plan_id else False)
+
+            line.branch_grade = getattr(unit, "branch_grade", False) or False if unit else False
+
+            line.location_type = getattr(unit, "location_type", False) or False if unit else False
+
     @api.depends("source_unit_id", "source_unit_id.work_unit_type", "org_unit_type", "plan_id.org_unit_type")
 
     def _compute_broad_category(self):
@@ -4360,6 +4428,28 @@ class PbmsPlanCategoryLine(models.Model):
 
         # Digital Channel dropdown is optional for Digital Banking lines
         pass
+
+    @api.constrains(
+        "line_type",
+        "measurement",
+        "opening_balance",
+        "m01", "m02", "m03", "m04", "m05", "m06",
+        "m07", "m08", "m09", "m10", "m11", "m12",
+    )
+    def _check_digital_banking_number_integer(self):
+        """Enforce whole integer values when Digital Banking line Measurement is 'Number'."""
+        for line in self:
+            if line.line_type != "digital_banking" or line.measurement != "number":
+                continue
+            for fname in ("opening_balance",) + tuple(MONTH_FIELDS):
+                val = getattr(line, fname, 0.0) or 0.0
+                if abs(val - round(val)) > 1e-6:
+                    raise ValidationError(_(
+                        "Digital Banking lines with 'Number' measurement only accept whole integers (no decimals). "
+                        "Invalid value %(val)s in %(field)s.",
+                        val=val,
+                        field=line._fields[fname].string or fname,
+                    ))
 
     @api.constrains("channel_id", "line_type", "plan_id")
 
@@ -9969,6 +10059,54 @@ class PbmsPlanningCategory(models.Model):
                       AND l.parent_unit_id IS DISTINCT FROM ou.parent_unit;
                 """)
 
+            cr.execute("""
+                SELECT
+                    EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'operating_unit' AND column_name = 'branch_grade'
+                    ),
+                    EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'operating_unit' AND column_name = 'location_type'
+                    ),
+                    EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'pbms_planning_category' AND column_name = 'branch_grade'
+                    ),
+                    EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'pbms_plan_category_line' AND column_name = 'branch_grade'
+                    )
+            """)
+            has_ou_grade, has_ou_loc, has_plan_grade, has_line_grade = cr.fetchone()
+            if has_ou_grade and has_ou_loc and has_plan_grade:
+                cr.execute("""
+                    UPDATE pbms_planning_category p
+                    SET
+                        branch_grade = CASE WHEN p.broad_category = '1.Branches' THEN ou.branch_grade ELSE NULL END,
+                        location_type = CASE WHEN p.broad_category = '1.Branches' THEN ou.location_type ELSE NULL END
+                    FROM operating_unit ou
+                    WHERE p.org_unit_id = ou.id
+                      AND (
+                          p.branch_grade IS DISTINCT FROM (CASE WHEN p.broad_category = '1.Branches' THEN ou.branch_grade ELSE NULL END)
+                          OR p.location_type IS DISTINCT FROM (CASE WHEN p.broad_category = '1.Branches' THEN ou.location_type ELSE NULL END)
+                      );
+                """)
+            if has_ou_grade and has_ou_loc and has_line_grade:
+                cr.execute("""
+                    UPDATE pbms_plan_category_line l
+                    SET
+                        branch_grade = CASE WHEN l.broad_category = '1.Branches' THEN ou.branch_grade ELSE NULL END,
+                        location_type = CASE WHEN l.broad_category = '1.Branches' THEN ou.location_type ELSE NULL END
+                    FROM pbms_planning_category p, operating_unit ou
+                    WHERE l.plan_id = p.id
+                      AND COALESCE(l.source_unit_id, l.org_unit_id, p.org_unit_id) = ou.id
+                      AND (
+                          l.branch_grade IS DISTINCT FROM (CASE WHEN l.broad_category = '1.Branches' THEN ou.branch_grade ELSE NULL END)
+                          OR l.location_type IS DISTINCT FROM (CASE WHEN l.broad_category = '1.Branches' THEN ou.location_type ELSE NULL END)
+                      );
+                """)
+
     # Active field for archive functionality
 
     active = fields.Boolean(
@@ -12138,6 +12276,62 @@ class PbmsPlanningCategory(models.Model):
         index=True,
 
     )
+
+    branch_grade = fields.Char(
+
+        string="Branch Grade",
+
+        compute="_compute_branch_attributes",
+
+        store=True,
+
+        index=True,
+
+    )
+
+    location_type = fields.Selection(
+
+        [("city_branch", "City Branch"), ("outline", "Outline Branch")],
+
+        string="Location Type",
+
+        compute="_compute_branch_attributes",
+
+        store=True,
+
+        index=True,
+
+    )
+
+    @api.depends(
+
+        "broad_category",
+
+        "org_unit_id",
+
+        "org_unit_id.branch_grade",
+
+        "org_unit_id.location_type",
+
+    )
+
+    def _compute_branch_attributes(self):
+
+        for rec in self:
+
+            if rec.broad_category != "1.Branches":
+
+                rec.branch_grade = False
+
+                rec.location_type = False
+
+                continue
+
+            unit = rec.org_unit_id
+
+            rec.branch_grade = getattr(unit, "branch_grade", False) or False if unit else False
+
+            rec.location_type = getattr(unit, "location_type", False) or False if unit else False
 
     @api.depends("org_unit_id", "org_unit_id.work_unit_type", "org_unit_type")
 

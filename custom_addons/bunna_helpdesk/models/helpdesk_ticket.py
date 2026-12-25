@@ -48,6 +48,16 @@ class HelpdeskTicket(models.Model):
         # High-performance composite indexes for helpdesk_ticket and related tables
         # Indexes backing the columns used by the ticket record rules (see helpdesk_security.xml)
         queries = [
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_create_date_idx ON helpdesk_ticket (create_date);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_company_create_idx ON helpdesk_ticket (company_id, create_date);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_team_create_idx ON helpdesk_ticket (team_id, create_date);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_user_create_idx ON helpdesk_ticket (user_id, create_date);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_ou_create_idx ON helpdesk_ticket (operating_unit_id, create_date);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_last_stage_update_active_idx ON helpdesk_ticket (last_stage_update) WHERE (active IS TRUE);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_reviewed_at_idx ON helpdesk_ticket (reviewed_at) WHERE (reviewed_at IS NOT NULL);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_reopened_idx ON helpdesk_ticket (id) WHERE (is_reopened IS TRUE);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_audit_approved_idx ON helpdesk_ticket (id) WHERE (is_audit_approved IS TRUE);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_rating_report_idx ON rating_rating (res_id, write_date) WHERE res_model = 'helpdesk.ticket' AND consumed IS TRUE;",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_channel_id_idx ON helpdesk_ticket (channel_id);",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_category_id_idx ON helpdesk_ticket (category_id);",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_customer_status_idx ON helpdesk_ticket (customer_status);",
@@ -111,9 +121,19 @@ class HelpdeskTicket(models.Model):
         try:
             self.env.cr.execute(
                 "SELECT table_name, column_name FROM information_schema.columns "
-                "WHERE table_schema = 'public' AND table_name IN ('res_users', 'hr_employee', 'helpdesk_ticket')"
+                "WHERE table_schema = 'public' AND table_name IN ('res_users', 'hr_employee', 'helpdesk_ticket', 'operating_unit', "
+                "'helpdesk_service', 'helpdesk_sla', 'helpdesk_ola')"
             )
             existing_cols = set(self.env.cr.fetchall())
+            for table, column in (
+                ("hr_employee", "work_email"), ("hr_employee", "operating_unit_id"),
+                ("res_users", "helpdesk_role"), ("operating_unit", "manager_id"),
+                ("helpdesk_service", "sub_service_provider_id"),
+                ("helpdesk_sla", "sub_service_provider_coach_id"),
+                ("helpdesk_ola", "sub_service_provider_coach_id"),
+            ):
+                if (table, column) in existing_cols:
+                    queries.append(f"CREATE INDEX IF NOT EXISTS {table}_{column}_hd_idx ON {table} ({column});")
             if ("res_users", "default_operating_unit_id") in existing_cols:
                 queries.append(
                     "CREATE INDEX IF NOT EXISTS res_users_default_ou_idx "
@@ -280,7 +300,10 @@ class HelpdeskTicket(models.Model):
 
         for ticket in self:
 
-            ticket.stage_id = ticket.team_id._get_applicable_stages()[:1]
+            # Stage selection is internal routing metadata. A frontline user
+            # can create a ticket for a private team that is intentionally
+            # hidden by team visibility rules, so read its stages as sudo.
+            ticket.stage_id = ticket.sudo().team_id._get_applicable_stages()[:1]
 
     @api.depends("user_id")
 
@@ -358,19 +381,45 @@ class HelpdeskTicket(models.Model):
 
             return ["!", "&", "&", ("user_id", "=", uid), ("escalated_to_user_id", "=", uid), ("escalated_to_level_3_user_id", "=", uid)]
 
-    def _compute_is_my_team_ticket(self):
-        my_ous = set(self.env.user._get_my_team_unit_ids())
-        if not my_ous:
-            for ticket in self:
-                ticket.is_my_team_ticket = False
-            return
+    def _compute_is_coached_ticket(self):
+        domain = self.env.user._get_coached_ticket_domain()
+        matched = set(self.sudo().search([("id", "in", self.ids)] + domain).ids)
         for ticket in self:
-            if ticket.operating_unit_id:
-                ticket.is_my_team_ticket = ticket.operating_unit_id.id in my_ous
-            elif ticket.team_id and ticket.team_id.operating_unit_id:
-                ticket.is_my_team_ticket = ticket.team_id.operating_unit_id.id in my_ous
-            else:
-                ticket.is_my_team_ticket = False
+            ticket.is_coached_ticket = ticket.id in matched
+
+    def _search_is_coached_ticket(self, operator, value):
+        if operator in ("in", "not in"):
+            vals = set(value)
+            wants_true = True in vals if operator == "in" else False in vals
+            wants_false = False in vals if operator == "in" else True in vals
+        else:
+            wants_true = (operator == "=") == bool(value)
+            wants_false = not wants_true
+        if wants_true and wants_false:
+            return []
+        if not (wants_true or wants_false):
+            return [("id", "=", 0)]
+        domain = fields.Domain(self.env.user._get_coached_ticket_domain())
+        return list(domain if wants_true else ~domain)
+
+    def _compute_is_my_team_ticket(self):
+        user = self.env.user
+        child_ou_ids = set(user._get_my_team_child_ou_ids_cached())
+        cc_bl_ids = set(user._get_contact_center_backline_user_ids_cached())
+        for ticket in self:
+            matched = False
+            if child_ou_ids:
+                ou_id = (
+                    ticket.operating_unit_id.id if ticket.operating_unit_id
+                    else (
+                        ticket.team_id.operating_unit_id.id
+                        if ticket.team_id and ticket.team_id.operating_unit_id else False
+                    )
+                )
+                if ou_id in child_ou_ids:
+                    if not (ticket.user_id and ticket.user_id.id in cc_bl_ids):
+                        matched = True
+            ticket.is_my_team_ticket = matched
 
     def _search_is_my_team_ticket(self, operator, value):
         if operator in ("in", "not in"):
@@ -543,6 +592,13 @@ class HelpdeskTicket(models.Model):
 
     )
 
+    is_coached_ticket = fields.Boolean(
+        string="Coachee Tickets",
+        compute="_compute_is_coached_ticket",
+        search="_search_is_coached_ticket",
+        help="The ticket belongs to an employee whose HR coach is the current user.",
+    )
+
     is_my_team_ticket = fields.Boolean(
 
         string="My Team Tickets",
@@ -551,7 +607,7 @@ class HelpdeskTicket(models.Model):
 
         search="_search_is_my_team_ticket",
 
-        help="Indicates whether the ticket belongs to operating units/divisions of employees coached directly by the current user.",
+        help="The ticket belongs to a child division of the current user's HR operating unit.",
 
     )
 
@@ -4071,7 +4127,60 @@ class HelpdeskTicket(models.Model):
 
         self._sync_customer_type_id()
 
-    @api.depends("operating_unit_id", "service_sub_category_id", "service_id", "service_family_id")
+    def _get_hr_provider_operating_unit_chain(self, provider_ou):
+        """Return the provider OU followed by distinct OUs in its HR manager chain."""
+        self.ensure_one()
+        Emp = self.env["hr.employee"].sudo()
+        candidates = [
+            self.sudo().sub_service_provider_coach_id.id
+            if self.sudo().sub_service_provider_coach_id else False,
+            self.sudo().service_sub_service_provider_id.id
+            if self.sudo().service_sub_service_provider_id else False,
+            provider_ou.manager_id.id if provider_ou.manager_id else False,
+        ]
+        anchor = Emp.browse(next((candidate for candidate in candidates if candidate), False)).exists()
+        if not anchor:
+            employees = Emp.search([
+                ("active", "=", True),
+                "|",
+                ("default_operating_unit_id", "=", provider_ou.id),
+                ("operating_unit_id", "=", provider_ou.id),
+            ], order="id asc")
+            anchor = next(
+                (
+                    employee for employee in employees
+                    if "director" in str(getattr(employee, "job_title", "") or "").lower()
+                ),
+                Emp.browse(),
+            )
+
+        employee_chain = []
+        unit_chain = [provider_ou]
+        seen_emp_ids = set()
+        seen_ou_ids = {provider_ou.id}
+        employee = anchor[:1]
+        while employee and employee.id not in seen_emp_ids:
+            seen_emp_ids.add(employee.id)
+            employee_chain.append(employee)
+            employee_ou = (
+                getattr(employee, "default_operating_unit_id", False)
+                or getattr(employee, "operating_unit_id", False)
+            )
+            if employee_ou and employee_ou.active and employee_ou.id not in seen_ou_ids:
+                seen_ou_ids.add(employee_ou.id)
+                unit_chain.append(employee_ou)
+            employee = employee.parent_id
+        return employee_chain, unit_chain
+
+    @api.depends(
+        "operating_unit_id",
+        "service_sub_category_id",
+        "service_id",
+        "service_family_id",
+        "sub_service_provider_coach_id",
+        "service_sub_service_provider_id",
+        "service_id.sub_service_provider_id",
+    )
 
     def _compute_parent_operating_units(self):
 
@@ -4171,7 +4280,58 @@ class HelpdeskTicket(models.Model):
 
                     ticket.directorate_operating_unit_id = False
 
-                    ticket.executive_operating_unit_id = chain[0]
+                    ticket.executive_operating_unit_id = False
+
+                # HR reporting records supply the actual operating-unit chain
+                # when the OU parent_unit tree is empty or incomplete. The
+                # service provider remains the selected OU; its director and
+                # executive offices come from the division provider's managers.
+                hr_employees, hr_units = ticket._get_hr_provider_operating_unit_chain(ou)
+                if len(hr_units) > 1:
+                    ancestors = hr_units[1:]
+                    directorate_ou = False
+                    for employee in hr_employees:
+                        title = str(getattr(employee, "job_title", "") or "").lower()
+                        employee_ou = (
+                            getattr(employee, "default_operating_unit_id", False)
+                            or getattr(employee, "operating_unit_id", False)
+                        )
+                        if "director" in title and employee_ou:
+                            directorate_ou = employee_ou
+                            break
+                    if not directorate_ou and "directorate" in (ou.name or "").lower():
+                        directorate_ou = ou
+
+                    executive_ou = False
+                    for employee in reversed(hr_employees):
+                        title = str(getattr(employee, "job_title", "") or "").lower()
+                        employee_ou = (
+                            getattr(employee, "default_operating_unit_id", False)
+                            or getattr(employee, "operating_unit_id", False)
+                        )
+                        if employee_ou and any(
+                            marker in title
+                            for marker in ("chief executive", "chief executive officer", "ceo", "president")
+                        ):
+                            executive_ou = employee_ou
+                            break
+                    if not executive_ou:
+                        executive_ou = ancestors[-1]
+
+                    ticket.parent_operating_unit_id = ancestors[0]
+                    ticket.grandparent_operating_unit_id = executive_ou
+                    ticket.parent_operating_unit_ids = self.env["operating.unit"].browse(
+                        [parent.id for parent in ancestors]
+                    )
+                    ticket.operating_unit_hierarchy = " âž” ".join(unit.name for unit in hr_units)
+                    ticket.branch_operating_unit_id = next(
+                        (unit for unit in hr_units if "branch" in (unit.name or "").lower()), False
+                    )
+                    ticket.district_operating_unit_id = next(
+                        (unit for unit in hr_units if "district" in (unit.name or "").lower()), False
+                    )
+                    ticket.directorate_operating_unit_id = directorate_ou
+                    ticket.executive_operating_unit_id = executive_ou if executive_ou != ou else False
 
             else:
 
@@ -5453,7 +5613,6 @@ class HelpdeskTicket(models.Model):
 
         self.ensure_one()
 
-        from datetime import timedelta
 
         now = fields.Datetime.now()
 
@@ -5579,7 +5738,6 @@ class HelpdeskTicket(models.Model):
 
         self.ensure_one()
 
-        from datetime import timedelta
 
         now = fields.Datetime.now()
 
@@ -6722,7 +6880,6 @@ class HelpdeskTicket(models.Model):
 
         self.ensure_one()
 
-        from datetime import timedelta
 
         now = fields.Datetime.now()
 
@@ -7770,7 +7927,6 @@ class HelpdeskTicket(models.Model):
 
         else:
 
-            from datetime import timedelta
 
             # Default to service SDT hours or 24 hours
 
@@ -8692,7 +8848,11 @@ class HelpdeskTicket(models.Model):
 
                 if vals.get("team_id"):
 
-                    team = self.env["helpdesk.ticket.team"].browse(vals["team_id"])
+                    # Ticket creation can legitimately route to a configured team
+                    # outside the creator's team visibility domain. Read the
+                    # routing metadata internally; the ticket record rules still
+                    # control which tickets the user can access after creation.
+                    team = self.env["helpdesk.ticket.team"].sudo().browse(vals["team_id"])
 
                     if team.company_id:
 
@@ -8788,7 +8948,7 @@ class HelpdeskTicket(models.Model):
                 if not vals.get("sub_service_provider_coach_id"):
                     target_ou_id = vals.get("operating_unit_id")
                     Emp = self.env["hr.employee"].sudo()
-                    PubEmp = self.env["hr.employee.public"]
+                    PubEmp = self.env["hr.employee.public"].sudo()
                     if target_ou_id:
                         raw_coach_ids = list(Emp._get_cached_authorized_coach_ids((int(target_ou_id),)))
                     else:
@@ -8939,7 +9099,9 @@ class HelpdeskTicket(models.Model):
 
             if vals.get("team_id"):
 
-                team = self.env["helpdesk.ticket.team"].browse([vals["team_id"]])
+                # Use the same privileged routing lookup as above so frontline
+                # users can save tickets routed to a team hidden by team rules.
+                team = self.env["helpdesk.ticket.team"].sudo().browse([vals["team_id"]])
 
                 if team.company_id:
 
