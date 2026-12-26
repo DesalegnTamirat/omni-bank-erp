@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="bunna_kms_lms.KmsChunkedVideoField">
+        <div class="o_kms_chunked_video_field">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <t t-if="hasFile">
+                    <span class="badge text-bg-light border text-dark py-1 px-2 d-inline-flex align-items-center gap-2">
+                        <i class="fa fa-film text-primary" title="Video File"/>
+                        <span class="fw-semibold" t-esc="displayName"/>
+                        <t t-if="displaySize">
+                            <span class="text-muted" t-esc="'(' + displaySize + ')'"/>
+                        </t>
+                    </span>
+                </t>
+                <t t-if="!props.readonly">
+                    <button type="button"
+                            class="btn btn-secondary btn-sm o_kms_chunk_btn"
+                            t-att-disabled="state.uploading"
+                            t-on-click="onTriggerSelect">
+                        <i class="fa fa-cloud-upload me-1"/>
+                        <t t-if="hasFile">Replace Video</t>
+                        <t t-else="">Upload Video (&gt;5 GB Supported)</t>
+                    </button>
+                    <button t-if="hasFile and !state.uploading"
+                            type="button"
+                            class="btn btn-link btn-sm text-danger p-1"
+                            title="Clear video"
+                            t-on-click="onClearFile">
+                        <i class="fa fa-trash"/>
+                    </button>
+                    <input type="file"
+                           t-ref="fileInput"
+                           class="d-none"
+                           accept="video/*,.mp4,.webm,.mov,.mkv,.avi,.m4v"
+                           t-on-change="onFileChange"/>
+                </t>
+                <t t-elif="!hasFile">
+                    <span class="text-muted fst-italic">No video uploaded</span>
+                </t>
+            </div>
+            <div t-if="state.uploading" class="mt-2 p-2 border rounded bg-light">
+                <div class="d-flex justify-content-between align-items-center small mb-1">
+                    <span class="text-truncate fw-medium" t-esc="state.fileName"/>
+                    <div class="d-flex align-items-center gap-2 ms-2">
+                        <span class="text-primary fw-semibold" t-esc="progressLabel"/>
+                        <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" t-on-click="onCancelUpload">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+                <div class="progress" style="height: 8px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary"
+                         role="progressbar"
+                         t-attf-style="width: #{state.percent}%"/>
+                </div>
+            </div>
+        </div>
+    </t>
+
+    <t t-name="bunna_kms_lms.KmsChunkedMany2ManyBinaryField">
+        <div t-attf-class="oe_fileupload o_kms_chunked_m2m_binary #{props.className || ''}" aria-atomic="true">
+            <div class="o_attachments d-flex flex-wrap gap-2 mb-2">
+                <t t-foreach="files" t-as="file" t-key="file.id">
+                    <div class="o_attachment o_attachment_many2many border rounded px-2 py-1 d-inline-flex align-items-center gap-2 bg-light">
+                        <i t-attf-class="fa #{isVideo(file) ? 'fa-film text-primary' : (isImage(file) ? 'fa-file-image-o text-info' : 'fa-file-o text-secondary')}" title="Attachment"/>
+                        <span class="o_attachment_name text-truncate" style="max-width: 240px;" t-esc="file.name"/>
+                        <span t-if="formatFileSize(file)" class="text-muted small" t-esc="'(' + formatFileSize(file) + ')'"/>
+                        <button t-if="!props.readonly"
+                                type="button"
+                                class="btn btn-link btn-sm text-danger p-0 ms-1"
+                                title="Remove file"
+                                t-on-click="() => this.onFileRemove(file.id)">
+                            <i class="fa fa-times"/>
+                        </button>
+                    </div>
+                </t>
+            </div>
+            <div t-if="!props.readonly" class="oe_add d-flex align-items-center gap-2">
+                <button type="button"
+                        class="btn btn-secondary o_attach"
+                        t-att-disabled="state.uploading"
+                        t-on-click="onTriggerSelect">
+                    <span class="fa fa-cloud-upload me-1"/>
+                    <t t-esc="uploadText"/> (&gt;5 GB Supported)
+                </button>
+                <input type="file"
+                       t-ref="fileInput"
+                       class="d-none"
+                       multiple="multiple"
+                       t-on-change="onFileChange"/>
+            </div>
+            <div t-if="state.uploading" class="mt-2 p-2 border rounded bg-light" style="max-width: 520px;">
+                <div class="d-flex justify-content-between align-items-center small mb-1">
+                    <span class="text-truncate fw-medium" t-esc="state.statusLabel"/>
+                    <div class="d-flex align-items-center gap-2 ms-2">
+                        <span class="text-primary fw-semibold" t-esc="progressLabel"/>
+                        <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" t-on-click="onCancelUpload">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+                <div class="progress" style="height: 8px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary"
+                         role="progressbar"
+                         t-attf-style="width: #{state.percent}%"/>
+                </div>
+            </div>
+        </div>
+    </t>
+
+</templates>

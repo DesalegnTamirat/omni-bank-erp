@@ -374,7 +374,7 @@ class Users(models.Model):
     def create(self, vals_list):
         default_company = self.env.company or self.env['res.company'].sudo().search([], limit=1)
         for vals in vals_list:
-            if 'is_redirect_home' not in vals:
+            if 'is_redirect_home' in self._fields and 'is_redirect_home' not in vals:
                 vals['is_redirect_home'] = True
             if default_company:
                 if not vals.get('company_id'):

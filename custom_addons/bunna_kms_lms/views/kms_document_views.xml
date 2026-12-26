@@ -92,7 +92,7 @@
                                 <field name="summary" placeholder="Provide a concise executive summary outlining the purpose, scope, and applicability of this document..." readonly="state in ('approved', 'archived')"/>
                             </group>
                             <group string="Document Files, Videos &amp; Links">
-                                <field name="attachment_ids" widget="many2many_binary" string="Document Files" readonly="state in ('review', 'approved', 'archived')"/>
+                                <field name="attachment_ids" widget="kms_chunked_many2many_binary" string="Document Files" readonly="state in ('review', 'approved', 'archived')"/>
                                 <field name="video_asset_ids" widget="many2many_tags" string="Video Attachments" readonly="state in ('approved', 'archived')" context="{'kms_document_id': id}" placeholder="Add one or more videos..."/>
                                 <field name="external_link_ids" widget="many2many_tags" string="External Links" readonly="state in ('approved', 'archived')" placeholder="Paste a URL and press Enter..."/>
                                 <field name="active_file" filename="active_file_name" invisible="1"/>

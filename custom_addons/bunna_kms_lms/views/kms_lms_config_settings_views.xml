@@ -38,6 +38,9 @@
                             <field name="kms_max_upload_size_mb"/>
                             <field name="kms_storage_warning_gb"/>
                             <field name="kms_storage_critical_gb"/>
+                            <div class="text-muted small" colspan="2">
+                                Example: <code>5120</code> = 5 GB, <code>10240</code> = 10 GB (<code>0</code> = unlimited). Files &gt; 25 MB are streamed directly in chunks on disk.
+                            </div>
                         </group>
                     </group>
 

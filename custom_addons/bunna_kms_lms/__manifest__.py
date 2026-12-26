@@ -93,6 +93,8 @@ Key Capabilities:
             'bunna_kms_lms/static/src/js/kms_dashboard.js',
             'bunna_kms_lms/static/src/js/kms_download_wizard_action.js',
             'bunna_kms_lms/static/src/js/kms_keep_menu.js',
+            'bunna_kms_lms/static/src/xml/kms_chunked_uploader.xml',
+            'bunna_kms_lms/static/src/js/kms_chunked_uploader.js',
         ],
     },
     'installable': True,

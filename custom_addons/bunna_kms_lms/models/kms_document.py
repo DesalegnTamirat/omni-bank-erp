@@ -7,6 +7,7 @@ import io
 import logging
 import defusedxml.ElementTree as ET
 import zipfile
+from .kms_large_storage import LARGE_FILE_THRESHOLD_BYTES
 
 _logger = logging.getLogger(__name__)
 
@@ -348,7 +349,9 @@ class KmsDocument(models.Model):
             if not rec.active_file:
                 continue
             company = rec.company_id or self.env.company
-            max_mb = company.kms_max_upload_size_mb or 50
+            max_mb = company.kms_max_upload_size_mb if company.kms_max_upload_size_mb is not None else 10240
+            if max_mb <= 0:
+                continue
             try:
                 raw_len = len(base64.b64decode(rec.active_file))
                 if raw_len > max_mb * 1024 * 1024:
@@ -775,15 +778,22 @@ class KmsDocument(models.Model):
 
         if atts:
             for att in atts:
-                data = att.datas if include_datas else True
-                if data:
+                att_s = att.sudo()
+                disk_path = att_s._kms_get_disk_path()
+                actual_size = att_s._kms_get_actual_size()
+                is_large = bool(att_s.kms_storage_relpath or actual_size > LARGE_FILE_THRESHOLD_BYTES)
+                has_data = bool(disk_path) if is_large else bool(att_s._kms_has_content() if not include_datas else att_s.datas)
+                if has_data:
                     items.append({
                         'kind': 'attachment',
-                        'id': att.id,
-                        'name': att.name or f'file_{att.id}',
-                        'datas': att.datas if include_datas else None,
-                        'mimetype': att.mimetype or 'application/octet-stream',
-                        'is_video': _is_video_filename(att.name, att.mimetype),
+                        'id': att_s.id,
+                        'name': att_s.name or f'file_{att_s.id}',
+                        'datas': None if (not include_datas or is_large) else att_s.datas,
+                        'disk_path': disk_path if is_large else None,
+                        'file_size_bytes': actual_size,
+                        'is_large': is_large,
+                        'mimetype': att_s.mimetype or 'application/octet-stream',
+                        'is_video': _is_video_filename(att_s.name, att_s.mimetype),
                     })
         if not items:
             if use_version and (use_version.sudo().with_context(bin_size=True).file_binary if not include_datas else use_version.sudo().file_binary):
@@ -835,33 +845,31 @@ class KmsDocument(models.Model):
         for rec in self:
             rec_s = rec.sudo()
             company = rec_s.company_id or self.env.company
-            max_mb = company.kms_max_upload_size_mb or 50
+            max_mb = company.kms_max_upload_size_mb if company.kms_max_upload_size_mb is not None else 10240
             text_parts = []
             for att in rec_s.attachment_ids:
-                if att.res_model != 'kms.document' or att.res_id != rec.id:
-                    att.sudo().write({'res_model': 'kms.document', 'res_id': rec.id})
-                if att.datas:
-                    try:
-                        raw_len = len(base64.b64decode(att.datas))
-                        if raw_len > max_mb * 1024 * 1024:
-                            raise ValidationError(_(
-                                "Upload Rejected: File '%s' exceeds the configured maximum of %s MB."
-                            ) % (att.name or 'Attachment', max_mb))
-                    except ValidationError:
-                        raise
-                    except Exception:
-                        pass
-                    if not _is_video_filename(att.name, att.mimetype):
-                        rec._validate_unencrypted_pdf(att.datas)
-                        txt = _extract_document_text(att.datas)
+                att_s = att.sudo()
+                if att_s.res_model != 'kms.document' or att_s.res_id != rec.id:
+                    att_s.write({'res_model': 'kms.document', 'res_id': rec.id})
+                raw_len = att_s._kms_get_actual_size()
+                if max_mb and raw_len > max_mb * 1024 * 1024:
+                    raise ValidationError(_(
+                        "Upload Rejected: File '%s' exceeds the configured maximum of %s MB."
+                    ) % (att_s.name or 'Attachment', max_mb))
+                if raw_len <= LARGE_FILE_THRESHOLD_BYTES and not att_s.kms_storage_relpath and att_s.datas:
+                    if not _is_video_filename(att_s.name, att_s.mimetype):
+                        rec._validate_unencrypted_pdf(att_s.datas)
+                        txt = _extract_document_text(att_s.datas)
                         if txt:
                             text_parts.append(txt)
             updates = {}
             if sync_legacy and rec_s.attachment_ids:
                 primary = rec_s.attachment_ids.filtered(lambda a: not _is_video_filename(a.name, a.mimetype))[:1] or rec_s.attachment_ids[:1]
-                if primary and primary.datas and not rec_s.active_file:
-                    updates['active_file'] = primary.datas
-                    updates['active_file_name'] = primary.name
+                if primary:
+                    p_s = primary.sudo()
+                    if not p_s.kms_storage_relpath and p_s._kms_get_actual_size() <= LARGE_FILE_THRESHOLD_BYTES and p_s.datas and not rec_s.active_file:
+                        updates['active_file'] = p_s.datas
+                        updates['active_file_name'] = p_s.name
             if text_parts:
                 combined = "\n\n---\n\n".join(text_parts)[:150000]
                 if combined and (not rec_s.extracted_text or len(combined) > len(rec_s.extracted_text or '')):

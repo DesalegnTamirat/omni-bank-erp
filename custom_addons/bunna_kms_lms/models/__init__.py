@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from . import kms_large_storage
 from . import kms_lms_scope_mixin
 from . import kms_lms_taxonomy
 from . import kms_lms_config_settings

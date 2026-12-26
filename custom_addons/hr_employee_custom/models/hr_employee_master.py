@@ -1333,7 +1333,7 @@ class HrEmployee(models.Model):
         if not recipient_partners and not recipient_emails:
             hr_manager_group = self.env.ref('hr.group_hr_manager', raise_if_not_found=False)
             if hr_manager_group:
-                for u in hr_manager_group.users:
+                for u in hr_manager_group.user_ids:
                     if u.partner_id:
                         recipient_partners |= u.partner_id
                     if u.email:

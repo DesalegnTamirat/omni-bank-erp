@@ -1,36 +1,21 @@
 # -*- coding: utf-8 -*-
 import base64
-import struct
+import os
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
 
-
-def _extract_mp4_duration_seconds(raw_bytes):
-    """Extract duration in whole seconds from an MP4 mvhd box without external dependencies."""
-    if not raw_bytes:
-        return 0
-    idx = raw_bytes.find(b'mvhd')
-    if idx == -1 or idx + 24 > len(raw_bytes):
-        return 0
-    pos = idx + 4
-    version = raw_bytes[pos]
-    try:
-        if version == 0 and pos + 20 <= len(raw_bytes):
-            timescale, duration = struct.unpack('>II', raw_bytes[pos + 12:pos + 20])
-            return max(1, int(round(duration / timescale))) if timescale else 0
-        if version == 1 and pos + 32 <= len(raw_bytes):
-            timescale, duration = struct.unpack('>IQ', raw_bytes[pos + 20:pos + 32])
-            return max(1, int(round(duration / timescale))) if timescale else 0
-    except Exception:
-        return 0
-    return 0
+from .kms_large_storage import (
+    extract_mp4_duration_from_path,
+    extract_mp4_duration_seconds as _extract_mp4_duration_seconds,
+    resolve_large_path,
+)
 
 
 class LmsVideoAsset(models.Model):
     """
     FR-LMS-004, FR-LMS-005, FR-LMS-006: Internal Secure Video Hosting
     Zero external video platform dependency (No YouTube/Vimeo).
-    Internal storage, adaptive bitrate renditions, content protection, and streaming token validation.
+    Supports both legacy inline binaries and >5 GB disk-backed chunked video uploads.
     """
     _name = 'lms.video.asset'
     _description = 'Internal Secure Video Asset'
@@ -40,9 +25,12 @@ class LmsVideoAsset(models.Model):
     name = fields.Char(string='Video Title', required=True)
     asset_code = fields.Char(string='Asset Code', copy=False, default=lambda self: _('New'))
 
-    # Internal Binary storage (stored in filestore or internal storage)
-    video_file = fields.Binary(string='Primary Video File (MP4/WebM)', attachment=False, required=True)
+    # Small legacy inline binary OR disk-backed large video path inside Odoo filestore
+    video_file = fields.Binary(string='Primary Video File (MP4/WebM)', attachment=False, required=False)
     video_filename = fields.Char(string='Original Filename')
+    storage_relpath = fields.Char(string='Disk Storage Path', copy=False)
+    file_size_bytes = fields.Float(string='File Size (Bytes)', digits=(16, 0), default=0.0, copy=False)
+    mimetype = fields.Char(string='MIME Type', default='video/mp4')
     file_size_mb = fields.Float(string='File Size (MB)', compute='_compute_file_size', store=True)
 
     duration_seconds = fields.Integer(string='Duration (Seconds)', default=300, required=True)
@@ -73,13 +61,27 @@ class LmsVideoAsset(models.Model):
             if any(ext in fname for ext in ('youtube.com', 'youtu.be', 'vimeo.com', 'http://', 'https://')):
                 raise ValidationError(_("Policy Violation: External video URLs (YouTube/Vimeo/etc.) are strictly prohibited. Upload internal video binaries only."))
 
-    @api.depends('video_file')
+    @api.constrains('video_file', 'storage_relpath')
+    def _check_video_source_present(self):
+        for rec in self:
+            if not rec.video_file and not rec.storage_relpath:
+                raise ValidationError(_("Please upload a video file before saving the video asset."))
+
+    @api.depends('video_file', 'storage_relpath', 'file_size_bytes')
     def _compute_file_size(self):
         for rec in self:
-            if rec.video_file:
+            if rec.file_size_bytes:
+                rec.file_size_mb = rec.file_size_bytes / (1024.0 * 1024.0)
+            elif rec.storage_relpath:
+                full = resolve_large_path(self.env, rec.storage_relpath)
+                if full and os.path.isfile(full):
+                    rec.file_size_mb = os.path.getsize(full) / (1024.0 * 1024.0)
+                else:
+                    rec.file_size_mb = 0.0
+            elif rec.video_file:
                 try:
                     decoded = base64.b64decode(rec.video_file)
-                    rec.file_size_mb = len(decoded) / (1024 * 1024.0)
+                    rec.file_size_mb = len(decoded) / (1024.0 * 1024.0)
                 except Exception:
                     rec.file_size_mb = 0.0
             else:
@@ -96,6 +98,53 @@ class LmsVideoAsset(models.Model):
         for rec in self:
             rec.stream_endpoint = f"/lms/video/stream/{rec.id}"
             rec.kms_viewer_link = f"/kms_lms/video/open/{rec.id}"
+
+    def _has_video_content(self):
+        self.ensure_one()
+        if self.storage_relpath:
+            full = resolve_large_path(self.env, self.storage_relpath)
+            if full and os.path.isfile(full):
+                return True
+        return bool(self.video_file)
+
+    def get_stream_source(self, quality=None):
+        """Return disk path (preferred for large videos) or legacy base64 binary for streaming/download."""
+        self.ensure_one()
+        if quality and quality != self.resolution:
+            rendition = self.rendition_ids.filtered(
+                lambda r: r.resolution == quality and (r.storage_relpath or r.video_file)
+            )[:1]
+            if rendition:
+                disk_path = resolve_large_path(self.env, rendition.storage_relpath) if rendition.storage_relpath else None
+                if disk_path and os.path.isfile(disk_path):
+                    return {
+                        'disk_path': disk_path,
+                        'binary': None,
+                        'filename': rendition.video_filename or self.video_filename,
+                        'mimetype': rendition.mimetype or self.mimetype or 'video/mp4',
+                    }
+                if rendition.video_file:
+                    return {
+                        'disk_path': None,
+                        'binary': rendition.video_file,
+                        'filename': rendition.video_filename or self.video_filename,
+                        'mimetype': rendition.mimetype or self.mimetype or 'video/mp4',
+                    }
+        if self.storage_relpath:
+            disk_path = resolve_large_path(self.env, self.storage_relpath)
+            if disk_path and os.path.isfile(disk_path):
+                return {
+                    'disk_path': disk_path,
+                    'binary': None,
+                    'filename': self.video_filename,
+                    'mimetype': self.mimetype or 'video/mp4',
+                }
+        return {
+            'disk_path': None,
+            'binary': self.video_file,
+            'filename': self.video_filename,
+            'mimetype': self.mimetype or 'video/mp4',
+        }
 
     def action_kms_preview_video(self):
         """Open video preview in the secure viewer, enforcing parent Document/Library ACLs when invoked from one."""
@@ -147,14 +196,22 @@ class LmsVideoAsset(models.Model):
         """Return actual media duration in seconds, extracting & persisting MP4 metadata if still at default 300s."""
         self.ensure_one()
         dur = self.duration_seconds or 0
-        if (dur == 300 or dur <= 0) and self.video_file:
-            try:
-                parsed = _extract_mp4_duration_seconds(base64.b64decode(self.video_file))
-                if parsed > 0 and parsed != dur:
-                    self.sudo().write({'duration_seconds': parsed})
-                    return parsed
-            except Exception:
-                pass
+        if dur == 300 or dur <= 0:
+            if self.storage_relpath:
+                full = resolve_large_path(self.env, self.storage_relpath)
+                if full:
+                    parsed = extract_mp4_duration_from_path(full)
+                    if parsed > 0 and parsed != dur:
+                        self.sudo().write({'duration_seconds': parsed})
+                        return parsed
+            elif self.video_file:
+                try:
+                    parsed = _extract_mp4_duration_seconds(base64.b64decode(self.video_file))
+                    if parsed > 0 and parsed != dur:
+                        self.sudo().write({'duration_seconds': parsed})
+                        return parsed
+                except Exception:
+                    pass
         return dur
 
     def get_stream_binary(self, quality=None):
@@ -171,7 +228,17 @@ class LmsVideoAsset(models.Model):
         for vals in vals_list:
             if vals.get('asset_code', _('New')) == _('New'):
                 vals['asset_code'] = self.env['ir.sequence'].next_by_code('lms.video.sequence') or 'VID-001'
-            if vals.get('video_file') and vals.get('duration_seconds', 300) in (300, 0, False):
+            if vals.get('storage_relpath'):
+                full = resolve_large_path(self.env, vals['storage_relpath'])
+                if full and os.path.isfile(full):
+                    if not vals.get('file_size_bytes'):
+                        vals['file_size_bytes'] = float(os.path.getsize(full))
+                    if vals.get('duration_seconds', 300) in (300, 0, False):
+                        parsed = extract_mp4_duration_from_path(full)
+                        if parsed > 0:
+                            vals['duration_seconds'] = parsed
+                    vals.setdefault('video_file', False)
+            elif vals.get('video_file') and vals.get('duration_seconds', 300) in (300, 0, False):
                 try:
                     raw_b = vals['video_file'].encode() if isinstance(vals['video_file'], str) else vals['video_file']
                     parsed = _extract_mp4_duration_seconds(base64.b64decode(raw_b))
@@ -182,15 +249,40 @@ class LmsVideoAsset(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        if vals.get('video_file') and 'duration_seconds' not in vals:
-            try:
-                raw_b = vals['video_file'].encode() if isinstance(vals['video_file'], str) else vals['video_file']
-                parsed = _extract_mp4_duration_seconds(base64.b64decode(raw_b))
-                if parsed > 0:
-                    vals = dict(vals, duration_seconds=parsed)
-            except Exception:
-                pass
+        if vals.get('storage_relpath'):
+            full = resolve_large_path(self.env, vals['storage_relpath'])
+            if full and os.path.isfile(full):
+                vals = dict(vals, video_file=False)
+                if not vals.get('file_size_bytes'):
+                    vals['file_size_bytes'] = float(os.path.getsize(full))
+                if 'duration_seconds' not in vals:
+                    parsed = extract_mp4_duration_from_path(full)
+                    if parsed > 0:
+                        vals['duration_seconds'] = parsed
+        elif vals.get('video_file'):
+            vals = dict(vals, storage_relpath=False, file_size_bytes=0.0)
+            if 'duration_seconds' not in vals:
+                try:
+                    raw_b = vals['video_file'].encode() if isinstance(vals['video_file'], str) else vals['video_file']
+                    parsed = _extract_mp4_duration_seconds(base64.b64decode(raw_b))
+                    if parsed > 0:
+                        vals['duration_seconds'] = parsed
+                except Exception:
+                    pass
         return super().write(vals)
+
+    def unlink(self):
+        relpaths = [r.storage_relpath for r in self.sudo() if r.storage_relpath]
+        res = super().unlink()
+        for rel in relpaths:
+            if not self.sudo().search_count([('storage_relpath', '=', rel)]):
+                full = resolve_large_path(self.env, rel)
+                if full and os.path.isfile(full):
+                    try:
+                        os.unlink(full)
+                    except OSError:
+                        pass
+        return res
 
 
 class LmsVideoRendition(models.Model):
@@ -209,20 +301,50 @@ class LmsVideoRendition(models.Model):
         ('360p', '360p Low-Bandwidth'),
     ], string='Quality Profile', required=True)
     bitrate_kbps = fields.Integer(string='Target Bitrate (kbps)', default=1200)
-    video_file = fields.Binary(string='Rendition File', attachment=False, required=True)
+    video_file = fields.Binary(string='Rendition File', attachment=False, required=False)
     video_filename = fields.Char(string='Filename')
+    storage_relpath = fields.Char(string='Disk Storage Path', copy=False)
+    file_size_bytes = fields.Float(string='File Size (Bytes)', digits=(16, 0), default=0.0, copy=False)
+    mimetype = fields.Char(string='MIME Type', default='video/mp4')
     file_size_mb = fields.Float(string='File Size (MB)', compute='_compute_file_size_mb')
 
-    @api.depends('video_file')
+    @api.constrains('video_file', 'storage_relpath')
+    def _check_rendition_source(self):
+        for rec in self:
+            if not rec.video_file and not rec.storage_relpath:
+                raise ValidationError(_("Please upload a rendition video file before saving."))
+
+    @api.depends('video_file', 'storage_relpath', 'file_size_bytes')
     def _compute_file_size_mb(self):
         for rec in self:
-            if rec.video_file:
+            if rec.file_size_bytes:
+                rec.file_size_mb = rec.file_size_bytes / (1024.0 * 1024.0)
+            elif rec.storage_relpath:
+                full = resolve_large_path(self.env, rec.storage_relpath)
+                if full and os.path.isfile(full):
+                    rec.file_size_mb = os.path.getsize(full) / (1024.0 * 1024.0)
+                else:
+                    rec.file_size_mb = 0.0
+            elif rec.video_file:
                 try:
                     rec.file_size_mb = len(base64.b64decode(rec.video_file)) / (1024.0 * 1024.0)
                 except Exception:
                     rec.file_size_mb = 0.0
             else:
                 rec.file_size_mb = 0.0
+
+    def unlink(self):
+        relpaths = [r.storage_relpath for r in self.sudo() if r.storage_relpath]
+        res = super().unlink()
+        for rel in relpaths:
+            if not self.sudo().search_count([('storage_relpath', '=', rel)]):
+                full = resolve_large_path(self.env, rel)
+                if full and os.path.isfile(full):
+                    try:
+                        os.unlink(full)
+                    except OSError:
+                        pass
+        return res
 
 
 class LmsVideoWatchProgress(models.Model):

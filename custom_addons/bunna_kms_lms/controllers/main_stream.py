@@ -6,9 +6,13 @@ import ipaddress
 import json
 import logging
 import math
+import os
 import re
 import secrets
+import shutil
+import tempfile
 import textwrap
+import uuid
 from urllib.parse import urlparse
 import defusedxml.ElementTree as ET
 import zipfile
@@ -23,6 +27,23 @@ from odoo import http, fields, _, SUPERUSER_ID
 from odoo.addons.web.controllers.binary import Binary
 from odoo.http import request, Response
 from odoo.tools.misc import file_open
+
+from ..models.kms_large_storage import (
+    LARGE_FILE_THRESHOLD_BYTES,
+    allocate_media_path,
+    cleanup_stale_tmp_files,
+    extract_mp4_duration_from_path,
+    get_filestore_root,
+    get_tmp_root,
+    resolve_large_path,
+    sanitize_filename,
+    sniff_mimetype_from_path,
+)
+
+STREAM_CHUNK_SIZE = 1024 * 1024  # 1 MiB streaming slice
+MAX_INLINE_WATERMARK_BYTES = 100 * 1024 * 1024  # 100 MiB safe cap for in-memory PDF watermarking/rasterization
+UPLOAD_CHUNK_SIZE = 16 * 1024 * 1024  # 16 MiB per HTTP upload chunk
+ALLOWED_CHUNK_TARGET_MODELS = ('lms.video.asset', 'lms.video.rendition', 'kms.document', 'kms.digital.library')
 
 _logger = logging.getLogger(__name__)
 
@@ -1058,72 +1079,221 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
         except Exception:
             return Response(raw_bytes, headers=[('Content-Type', mimetype or 'video/mp4')])
 
+    def _serve_media_range_from_path(self, disk_path, mimetype='video/mp4', download_filename=''):
+        """Stream a large file (including >5 GB videos/documents) directly from disk in 1 MB chunks with Range support."""
+        if not disk_path or not os.path.isfile(disk_path):
+            return request.not_found()
+        file_size = os.path.getsize(disk_path)
+        ctype = mimetype or 'application/octet-stream'
+
+        def _iter_slice(path, start_pos, length):
+            remaining = length
+            with open(path, 'rb') as fp:
+                fp.seek(start_pos)
+                while remaining > 0:
+                    data = fp.read(min(STREAM_CHUNK_SIZE, remaining))
+                    if not data:
+                        break
+                    remaining -= len(data)
+                    yield data
+
+        if download_filename:
+            safe_name = re.sub(r'[\r\n"]+', '_', download_filename.strip()) or 'download.bin'
+            return Response(
+                _iter_slice(disk_path, 0, file_size),
+                status=200,
+                direct_passthrough=True,
+                headers=[
+                    ('Content-Type', ctype),
+                    ('Content-Disposition', f'attachment; filename="{safe_name}"'),
+                    ('Content-Length', str(file_size)),
+                    ('Accept-Ranges', 'bytes'),
+                    ('Cache-Control', 'no-store'),
+                ],
+            )
+
+        range_header = request.httprequest.headers.get('Range', None)
+        if not range_header or '=' not in range_header:
+            return Response(
+                _iter_slice(disk_path, 0, file_size),
+                status=200,
+                direct_passthrough=True,
+                headers=[
+                    ('Content-Type', ctype),
+                    ('Content-Length', str(file_size)),
+                    ('Accept-Ranges', 'bytes'),
+                    ('Cache-Control', 'no-store'),
+                ],
+            )
+
+        try:
+            byte_range = range_header.split('=', 1)[1].split(',', 1)[0].strip()
+            start_str, end_str = byte_range.split('-', 1)
+            if not start_str and end_str:
+                suffix_len = int(end_str)
+                start = max(0, file_size - suffix_len)
+                end = max(0, file_size - 1)
+            else:
+                start = int(start_str) if start_str else 0
+                end = int(end_str) if end_str else max(0, file_size - 1)
+            if file_size == 0:
+                start, end = 0, -1
+            elif start < 0 or start >= file_size:
+                return Response(
+                    'Requested Range Not Satisfiable',
+                    status=416,
+                    headers=[('Content-Range', f'bytes */{file_size}')],
+                )
+            else:
+                end = min(end, file_size - 1)
+                if end < start:
+                    end = file_size - 1
+            chunk_len = max(0, (end - start) + 1)
+            return Response(
+                _iter_slice(disk_path, start, chunk_len),
+                status=206,
+                direct_passthrough=True,
+                headers=[
+                    ('Content-Type', ctype),
+                    ('Content-Range', f'bytes {start}-{end}/{file_size}' if file_size else 'bytes */0'),
+                    ('Content-Length', str(chunk_len)),
+                    ('Accept-Ranges', 'bytes'),
+                    ('Cache-Control', 'no-store'),
+                ],
+            )
+        except Exception:
+            return Response(
+                _iter_slice(disk_path, 0, file_size),
+                status=200,
+                direct_passthrough=True,
+                headers=[
+                    ('Content-Type', ctype),
+                    ('Content-Length', str(file_size)),
+                    ('Accept-Ranges', 'bytes'),
+                    ('Cache-Control', 'no-store'),
+                ],
+            )
+
     def _build_zip_download_response(self, items, zip_stem, title, wm_text, encrypt_pw, company, fallback_text=''):
-        """Package 2+ files into a ZIP archive, applying watermark/encryption to PDFs & documents."""
-        buf = io.BytesIO()
+        """Package 2+ files into a ZIP64 archive on disk and stream it without full RAM buffering."""
         used_names = {}
         wm_active = bool(company and company.kms_enable_download_watermark)
-        with zipfile.ZipFile(buf, mode='w', compression=zipfile.ZIP_DEFLATED) as zf:
-            for it in items:
-                raw_bytes = base64.b64decode(it['datas'])
-                src_name = re.sub(r'[\\/]+', '_', (it.get('name') or 'file').strip())
-                if it.get('is_video'):
-                    out_bytes = raw_bytes
-                    entry_name = src_name
-                else:
-                    out_bytes = self._apply_watermark_and_encryption(
-                        raw_bytes,
-                        wm_text if wm_active else '',
-                        encrypt=encrypt_pw if encrypt_pw else False,
-                        company=company,
-                        filename=src_name,
-                        title=title,
-                        fallback_text=fallback_text,
-                    )
-                    is_pdf_out = bool(out_bytes and out_bytes.startswith(b'%PDF'))
-                    entry_name = self._pdf_download_filename(src_name, 'file') if is_pdf_out else src_name
-                # Deduplicate entry names inside ZIP
-                if entry_name in used_names:
-                    used_names[entry_name] += 1
-                    idx = used_names[entry_name]
-                    if '.' in entry_name:
-                        stem, ext = entry_name.rsplit('.', 1)
-                        entry_name = f"{stem}_{idx}.{ext}"
+        tmp_fd, tmp_zip_path = tempfile.mkstemp(prefix='kms_zip_', suffix='.zip', dir=get_tmp_root(request.env))
+        os.close(tmp_fd)
+        try:
+            with zipfile.ZipFile(tmp_zip_path, mode='w', compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+                for it in items:
+                    src_name = re.sub(r'[\\/]+', '_', (it.get('name') or 'file').strip())
+                    disk_path = it.get('disk_path')
+                    fsize = it.get('file_size_bytes') or 0
+                    if disk_path and os.path.isfile(disk_path) and (it.get('is_video') or fsize > MAX_INLINE_WATERMARK_BYTES):
+                        entry_name = src_name
+                        if entry_name in used_names:
+                            used_names[entry_name] += 1
+                            idx = used_names[entry_name]
+                            if '.' in entry_name:
+                                stem, ext = entry_name.rsplit('.', 1)
+                                entry_name = f"{stem}_{idx}.{ext}"
+                            else:
+                                entry_name = f"{entry_name}_{idx}"
+                        else:
+                            used_names[entry_name] = 0
+                        zf.write(disk_path, arcname=entry_name, compress_type=zipfile.ZIP_STORED)
+                        continue
+
+                    if disk_path and os.path.isfile(disk_path):
+                        with open(disk_path, 'rb') as fp:
+                            raw_bytes = fp.read()
                     else:
-                        entry_name = f"{entry_name}_{idx}"
-                else:
-                    used_names[entry_name] = 0
-                zf.writestr(entry_name, out_bytes)
-        zip_bytes = buf.getvalue()
+                        raw_bytes = base64.b64decode(it['datas']) if it.get('datas') else b''
+
+                    if it.get('is_video'):
+                        out_bytes = raw_bytes
+                        entry_name = src_name
+                    else:
+                        out_bytes = self._apply_watermark_and_encryption(
+                            raw_bytes,
+                            wm_text if wm_active else '',
+                            encrypt=encrypt_pw if encrypt_pw else False,
+                            company=company,
+                            filename=src_name,
+                            title=title,
+                            fallback_text=fallback_text,
+                        )
+                        is_pdf_out = bool(out_bytes and out_bytes.startswith(b'%PDF'))
+                        entry_name = self._pdf_download_filename(src_name, 'file') if is_pdf_out else src_name
+                    if entry_name in used_names:
+                        used_names[entry_name] += 1
+                        idx = used_names[entry_name]
+                        if '.' in entry_name:
+                            stem, ext = entry_name.rsplit('.', 1)
+                            entry_name = f"{stem}_{idx}.{ext}"
+                        else:
+                            entry_name = f"{entry_name}_{idx}"
+                    else:
+                        used_names[entry_name] = 0
+                    zf.writestr(entry_name, out_bytes)
+        except Exception:
+            if os.path.isfile(tmp_zip_path):
+                try:
+                    os.unlink(tmp_zip_path)
+                except OSError:
+                    pass
+            raise
+
+        zip_size = os.path.getsize(tmp_zip_path)
         safe_zip = re.sub(r'[^A-Za-z0-9._-]+', '_', (zip_stem or 'attachments').strip()) or 'attachments'
         if not safe_zip.lower().endswith('.zip'):
             safe_zip = f"{safe_zip}_attachments.zip"
-        return Response(zip_bytes, headers=[
-            ('Content-Type', 'application/zip'),
-            ('Content-Disposition', f'attachment; filename="{safe_zip}"'),
-            ('Content-Length', len(zip_bytes)),
-            ('Cache-Control', 'no-store'),
-        ])
+
+        def _iter_and_cleanup(path):
+            try:
+                with open(path, 'rb') as fp:
+                    while True:
+                        chunk = fp.read(STREAM_CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        yield chunk
+            finally:
+                try:
+                    if os.path.isfile(path):
+                        os.unlink(path)
+                except OSError:
+                    pass
+
+        return Response(
+            _iter_and_cleanup(tmp_zip_path),
+            direct_passthrough=True,
+            headers=[
+                ('Content-Type', 'application/zip'),
+                ('Content-Disposition', f'attachment; filename="{safe_zip}"'),
+                ('Content-Length', str(zip_size)),
+                ('Cache-Control', 'no-store'),
+            ],
+        )
 
     @http.route('/kms/document/video/stream/<int:doc_id>/<int:video_id>', type='http', auth='user')
     def stream_document_video(self, doc_id, video_id, **kwargs):
         doc = request.env['kms.document'].sudo().browse(doc_id)
         asset = request.env['lms.video.asset'].sudo().browse(video_id)
-        if not doc.exists() or not asset.exists() or not asset.video_file:
+        if not doc.exists() or not asset.exists() or not asset._has_video_content():
             return request.not_found()
         if asset not in doc._get_all_video_assets():
             return request.not_found()
         allowed, reason = doc._check_document_access(user=request.env.user, check_download=False)
         if not allowed:
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
-        raw_bytes = base64.b64decode(asset.video_file)
-        return self._serve_media_range(raw_bytes, mimetype='video/mp4')
+        src = asset.get_stream_source()
+        if src.get('disk_path'):
+            return self._serve_media_range_from_path(src['disk_path'], mimetype=src.get('mimetype') or 'video/mp4')
+        raw_bytes = base64.b64decode(src['binary'])
+        return self._serve_media_range(raw_bytes, mimetype=src.get('mimetype') or 'video/mp4')
 
     @http.route('/kms/document/video/download/<int:doc_id>/<int:video_id>', type='http', auth='user')
     def download_document_video(self, doc_id, video_id, **kwargs):
         doc = request.env['kms.document'].sudo().browse(doc_id)
         asset = request.env['lms.video.asset'].sudo().browse(video_id)
-        if not doc.exists() or not asset.exists() or not asset.video_file:
+        if not doc.exists() or not asset.exists() or not asset._has_video_content():
             return request.not_found()
         if asset not in doc._get_all_video_assets():
             return request.not_found()
@@ -1140,19 +1310,25 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
             res_id=doc.id, document_name=doc.name, company_id=doc.company_id.id,
             details=f"Downloaded attached video '{asset.name}' by {request.env.user.name}.",
         )
-        raw_bytes = base64.b64decode(asset.video_file)
-        fname = asset.video_filename or f"{asset.name or 'video'}.mp4"
-        return self._serve_media_range(raw_bytes, mimetype='video/mp4', download_filename=fname)
+        src = asset.get_stream_source()
+        fname = src.get('filename') or asset.video_filename or f"{asset.name or 'video'}.mp4"
+        if src.get('disk_path'):
+            return self._serve_media_range_from_path(src['disk_path'], mimetype=src.get('mimetype') or 'video/mp4', download_filename=fname)
+        raw_bytes = base64.b64decode(src['binary'])
+        return self._serve_media_range(raw_bytes, mimetype=src.get('mimetype') or 'video/mp4', download_filename=fname)
 
     @http.route('/kms/document/attachment/stream/<int:doc_id>/<int:att_id>', type='http', auth='user')
     def stream_document_attachment(self, doc_id, att_id, **kwargs):
         doc = request.env['kms.document'].sudo().browse(doc_id)
         att = request.env['ir.attachment'].sudo().browse(att_id)
-        if not doc.exists() or not att.exists() or not att.datas or att not in doc.attachment_ids:
+        if not doc.exists() or not att.exists() or not att._kms_has_content() or att not in doc.attachment_ids:
             return request.not_found()
         allowed, reason = doc._check_document_access(user=request.env.user, check_download=False)
         if not allowed:
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
+        disk_path = att._kms_get_disk_path()
+        if disk_path:
+            return self._serve_media_range_from_path(disk_path, mimetype=att.mimetype or 'video/mp4')
         raw_bytes = base64.b64decode(att.datas)
         return self._serve_media_range(raw_bytes, mimetype=att.mimetype or 'video/mp4')
 
@@ -1160,21 +1336,24 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
     def stream_library_video(self, lib_id, video_id, **kwargs):
         lib = request.env['kms.digital.library'].sudo().browse(lib_id)
         asset = request.env['lms.video.asset'].sudo().browse(video_id)
-        if not lib.exists() or not asset.exists() or not asset.video_file:
+        if not lib.exists() or not asset.exists() or not asset._has_video_content():
             return request.not_found()
         if asset not in lib._get_all_video_assets():
             return request.not_found()
         allowed, reason = lib._check_library_access(user=request.env.user, check_download=False)
         if not allowed:
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
-        raw_bytes = base64.b64decode(asset.video_file)
-        return self._serve_media_range(raw_bytes, mimetype='video/mp4')
+        src = asset.get_stream_source()
+        if src.get('disk_path'):
+            return self._serve_media_range_from_path(src['disk_path'], mimetype=src.get('mimetype') or 'video/mp4')
+        raw_bytes = base64.b64decode(src['binary'])
+        return self._serve_media_range(raw_bytes, mimetype=src.get('mimetype') or 'video/mp4')
 
     @http.route('/kms/library/video/download/<int:lib_id>/<int:video_id>', type='http', auth='user')
     def download_library_video(self, lib_id, video_id, **kwargs):
         lib = request.env['kms.digital.library'].sudo().browse(lib_id)
         asset = request.env['lms.video.asset'].sudo().browse(video_id)
-        if not lib.exists() or not asset.exists() or not asset.video_file:
+        if not lib.exists() or not asset.exists() or not asset._has_video_content():
             return request.not_found()
         if asset not in lib._get_all_video_assets():
             return request.not_found()
@@ -1182,19 +1361,25 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
         if not allowed:
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
         lib.sudo().write({'download_count': lib.download_count + 1})
-        raw_bytes = base64.b64decode(asset.video_file)
-        fname = asset.video_filename or f"{asset.name or 'video'}.mp4"
-        return self._serve_media_range(raw_bytes, mimetype='video/mp4', download_filename=fname)
+        src = asset.get_stream_source()
+        fname = src.get('filename') or asset.video_filename or f"{asset.name or 'video'}.mp4"
+        if src.get('disk_path'):
+            return self._serve_media_range_from_path(src['disk_path'], mimetype=src.get('mimetype') or 'video/mp4', download_filename=fname)
+        raw_bytes = base64.b64decode(src['binary'])
+        return self._serve_media_range(raw_bytes, mimetype=src.get('mimetype') or 'video/mp4', download_filename=fname)
 
     @http.route('/kms/library/attachment/stream/<int:lib_id>/<int:att_id>', type='http', auth='user')
     def stream_library_attachment(self, lib_id, att_id, **kwargs):
         lib = request.env['kms.digital.library'].sudo().browse(lib_id)
         att = request.env['ir.attachment'].sudo().browse(att_id)
-        if not lib.exists() or not att.exists() or not att.datas or att not in lib.attachment_ids:
+        if not lib.exists() or not att.exists() or not att._kms_has_content() or att not in lib.attachment_ids:
             return request.not_found()
         allowed, reason = lib._check_library_access(user=request.env.user, check_download=False)
         if not allowed:
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
+        disk_path = att._kms_get_disk_path()
+        if disk_path:
+            return self._serve_media_range_from_path(disk_path, mimetype=att.mimetype or 'video/mp4')
         raw_bytes = base64.b64decode(att.datas)
         return self._serve_media_range(raw_bytes, mimetype=att.mimetype or 'video/mp4')
 
@@ -1270,7 +1455,15 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
         def _load_selected_bytes():
             if selected.get('kind') == 'attachment':
                 att = request.env['ir.attachment'].sudo().browse(selected['id'])
-                return base64.b64decode(att.datas) if att.exists() and att.datas else b''
+                if not att.exists():
+                    return b''
+                disk_path = att._kms_get_disk_path()
+                if disk_path:
+                    if os.path.getsize(disk_path) > MAX_INLINE_WATERMARK_BYTES:
+                        return None
+                    with open(disk_path, 'rb') as fp:
+                        return fp.read()
+                return base64.b64decode(att.datas) if att.datas else b''
             if selected.get('kind') == 'version':
                 ver = request.env['kms.document.version'].sudo().browse(selected['id'])
                 return base64.b64decode(ver.file_binary) if ver.exists() and ver.file_binary else b''
@@ -1286,6 +1479,9 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
                 )
                 return Response("Access Denied: Raw unencrypted PDF stream is disabled by security policy.", status=403)
             raw_bytes = _load_selected_bytes()
+            fb_text = (doc.extracted_text or doc.summary) if raw_bytes is not None else _(
+                "This file exceeds 100 MB and cannot be rasterized inline in the browser."
+            )
             request.env['kms.lms.audit.log'].log_event(
                 action='view', subsystem='kms_doc', res_model='kms.document',
                 res_id=doc.id, document_name=doc.name, version_label=doc.current_version_number or 'Draft',
@@ -1293,7 +1489,7 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
                 details="Opened secure rasterized browser viewer.",
             )
             page_html = self._render_view_only_html(
-                doc.name, wm_text, raw_bytes, fallback_text=doc.extracted_text or doc.summary,
+                doc.name, wm_text, raw_bytes or b'', fallback_text=fb_text,
                 company=company, filename=sel_name,
                 allow_download_url='',
                 nav_html=nav_html,
@@ -1302,6 +1498,12 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
 
         if str(raw_inline) == '1':
             raw_bytes = _load_selected_bytes()
+            if raw_bytes is None:
+                return Response(
+                    "File exceeds 100 MB inline preview limit. Please use the Download button.",
+                    status=200,
+                    headers=[('Content-Type', 'text/plain; charset=utf-8')],
+                )
             rendered_pdf = self._apply_watermark_and_encryption(
                 raw_bytes,
                 wm_text if company.kms_enable_download_watermark else '',
@@ -1447,7 +1649,9 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
 
         if len(items) == 1:
             single = items[0]
-            if single.get('is_video'):
+            disk_path = single.get('disk_path')
+            fsize = single.get('file_size_bytes') or 0
+            if single.get('is_video') or (disk_path and fsize > MAX_INLINE_WATERMARK_BYTES):
                 allowed, reason = doc._check_document_access(user=request.env.user, check_download=True)
                 if not allowed:
                     return Response(f"Access Denied: {html.escape(reason)}", status=403)
@@ -1455,16 +1659,26 @@ video {{ width:100%; max-height:74vh; background:#000; border-radius:6px; box-sh
                 request.env['kms.lms.audit.log'].log_event(
                     action='download', subsystem='kms_doc', res_model='kms.document',
                     res_id=doc.id, document_name=doc.name, company_id=doc.company_id.id,
-                    details=f"Downloaded video attachment '{single['name']}' by {request.env.user.name}.",
+                    details=f"Downloaded large attachment '{single['name']}' by {request.env.user.name}.",
                 )
+                if disk_path and os.path.isfile(disk_path):
+                    return self._serve_media_range_from_path(
+                        disk_path,
+                        mimetype=single.get('mimetype') or 'application/octet-stream',
+                        download_filename=single['name'],
+                    )
                 return self._serve_media_range(
                     base64.b64decode(single['datas']),
                     mimetype=single.get('mimetype') or 'video/mp4',
                     download_filename=single['name'],
                 )
+            file_bin = single.get('datas')
+            if not file_bin and disk_path and os.path.isfile(disk_path):
+                with open(disk_path, 'rb') as fp:
+                    file_bin = base64.b64encode(fp.read())
             return self._serve_document_download(
                 doc,
-                single['datas'],
+                file_bin,
                 single['name'],
                 version_label=doc.current_version_number or 'v1.0',
                 dl_token=dl_token,
@@ -1697,15 +1911,26 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
         def _load_lib_selected_bytes():
             if selected.get('kind') == 'attachment':
                 att = request.env['ir.attachment'].sudo().browse(selected['id'])
-                return base64.b64decode(att.datas) if att.exists() and att.datas else b''
+                if not att.exists():
+                    return b''
+                disk_path = att._kms_get_disk_path()
+                if disk_path:
+                    if os.path.getsize(disk_path) > MAX_INLINE_WATERMARK_BYTES:
+                        return None
+                    with open(disk_path, 'rb') as fp:
+                        return fp.read()
+                return base64.b64decode(att.datas) if att.datas else b''
             return base64.b64decode(lib.file_binary) if lib.file_binary else b''
 
         if lib.view_only or not can_dl_lib:
             if str(raw_inline) == '1':
                 return Response("Access Denied: Raw unencrypted PDF stream is disabled.", status=403)
             raw_bytes = _load_lib_selected_bytes()
+            fb_text = (lib.extracted_text or lib.abstract) if raw_bytes is not None else _(
+                "This file exceeds 100 MB and cannot be rasterized inline in the browser."
+            )
             page_html = self._render_view_only_html(
-                lib.title, wm_text, raw_bytes, fallback_text=lib.extracted_text or lib.abstract,
+                lib.title, wm_text, raw_bytes or b'', fallback_text=fb_text,
                 company=company, filename=sel_name,
                 allow_download_url='',
                 nav_html=nav_html,
@@ -1714,6 +1939,12 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
 
         if str(raw_inline) == '1':
             raw_bytes = _load_lib_selected_bytes()
+            if raw_bytes is None:
+                return Response(
+                    "File exceeds 100 MB inline preview limit. Please use the Download button.",
+                    status=200,
+                    headers=[('Content-Type', 'text/plain; charset=utf-8')],
+                )
             rendered_pdf = self._apply_watermark_and_encryption(
                 raw_bytes,
                 wm_text if company.kms_enable_download_watermark else '',
@@ -1820,15 +2051,29 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
             )
 
         single = items[0]
-        raw_bytes = base64.b64decode(single['datas'])
         src_name = single.get('name') or lib.title
-        if single.get('is_video'):
+        disk_path = single.get('disk_path')
+        fsize = single.get('file_size_bytes') or 0
+        if single.get('is_video') or (disk_path and fsize > MAX_INLINE_WATERMARK_BYTES):
             request.env['kms.lms.audit.log'].log_event(
                 action='download', subsystem='kms_lib', res_model='kms.digital.library',
                 res_id=lib.id, document_name=lib.title, company_id=company.id,
-                details=f"Digital library video '{src_name}' downloaded by {request.env.user.name}.",
+                details=f"Digital library large file '{src_name}' downloaded by {request.env.user.name}.",
             )
+            if disk_path and os.path.isfile(disk_path):
+                return self._serve_media_range_from_path(
+                    disk_path,
+                    mimetype=single.get('mimetype') or 'application/octet-stream',
+                    download_filename=src_name,
+                )
+            raw_bytes = base64.b64decode(single['datas'])
             return self._serve_media_range(raw_bytes, mimetype=single.get('mimetype') or 'video/mp4', download_filename=src_name)
+
+        if disk_path and os.path.isfile(disk_path):
+            with open(disk_path, 'rb') as fp:
+                raw_bytes = fp.read()
+        else:
+            raw_bytes = base64.b64decode(single['datas'])
 
         wm_active = bool(company and company.kms_enable_download_watermark)
         output_bytes = self._apply_watermark_and_encryption(
@@ -1861,18 +2106,14 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
     def stream_internal_video(self, video_id, quality=None, **kwargs):
         """
         FR-LMS-004, FR-LMS-005: Internal Video Hosting with adaptive-bitrate rendition support and HTTP Range streaming.
+        Supports >5 GB videos streamed directly from disk with constant RAM.
         """
         asset = request.env['lms.video.asset'].sudo().browse(video_id)
-        if not asset.exists() or not asset.video_file:
+        if not asset.exists() or not asset._has_video_content():
             return request.not_found()
 
         if asset.company_id and request.env.user.company_ids and asset.company_id not in request.env.user.company_ids and not request.env.user.has_group('base.group_system'):
             return Response("Access Denied", status=403)
-
-        binary_data, _fname = asset.get_stream_binary(quality=quality)
-        raw_bytes = base64.b64decode(binary_data)
-        file_size = len(raw_bytes)
-        range_header = request.httprequest.headers.get('Range', None)
 
         request.env['kms.lms.audit.log'].log_event(
             action='stream_video',
@@ -1884,32 +2125,12 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
             details=f"Video stream chunk ({quality or asset.resolution}) requested by {request.env.user.name}."
         )
 
-        if not range_header:
-            return Response(raw_bytes, headers=[
-                ('Content-Type', 'video/mp4'),
-                ('Content-Length', file_size),
-                ('Accept-Ranges', 'bytes'),
-                ('Cache-Control', 'no-store'),
-            ])
+        src = asset.get_stream_source(quality=quality)
+        if src.get('disk_path'):
+            return self._serve_media_range_from_path(src['disk_path'], mimetype=src.get('mimetype') or 'video/mp4')
 
-        try:
-            byte_range = range_header.split('=')[1]
-            start_str, end_str = byte_range.split('-')
-            start = int(start_str) if start_str else 0
-            end = int(end_str) if end_str else file_size - 1
-            if end >= file_size:
-                end = file_size - 1
-            chunk_length = (end - start) + 1
-            chunk_data = raw_bytes[start:end + 1]
-            return Response(chunk_data, status=206, headers=[
-                ('Content-Type', 'video/mp4'),
-                ('Content-Range', f'bytes {start}-{end}/{file_size}'),
-                ('Content-Length', chunk_length),
-                ('Accept-Ranges', 'bytes'),
-                ('Cache-Control', 'no-store'),
-            ])
-        except Exception:
-            return Response(raw_bytes, headers=[('Content-Type', 'video/mp4')])
+        raw_bytes = base64.b64decode(src['binary'])
+        return self._serve_media_range(raw_bytes, mimetype=src.get('mimetype') or 'video/mp4')
 
     @http.route('/lms/lesson/progress', type='jsonrpc', auth='user')
     def update_lesson_progress(self, enrollment_id, lesson_id, current_seconds=0, completed=False, **kwargs):
@@ -2051,7 +2272,7 @@ button {{ margin-top:18px; background:#2563eb; color:#fff; border:none; padding:
         Routes to protected KMS video viewer (from Library/Document) or LMS enrollment player (from Course).
         """
         asset = request.env['lms.video.asset'].sudo().browse(video_id)
-        if not asset.exists() or not asset.video_file:
+        if not asset.exists() or not asset._has_video_content():
             return request.not_found()
 
         user = request.env.user
@@ -2391,6 +2612,219 @@ button {{ background:#2563eb; color:#fff; border:none; padding:10px 18px; border
                 ('Cache-Control', 'no-store'),
             ],
         )
+
+    # -------------------------------------------------------------------------
+    # CHUNKED LARGE-FILE UPLOAD (>5 GB) FOR KMS DOCUMENTS & LMS VIDEOS
+    # -------------------------------------------------------------------------
+    def _validate_upload_id(self, upload_id):
+        if not upload_id or not re.fullmatch(r'[0-9a-f]{32}', str(upload_id)):
+            return None, None
+        tmp_dir = get_tmp_root(request.env)
+        meta_path = os.path.join(tmp_dir, f'{upload_id}.json')
+        part_path = os.path.join(tmp_dir, f'{upload_id}.part')
+        if not os.path.isfile(meta_path):
+            return None, None
+        return meta_path, part_path
+
+    @http.route('/kms_lms/upload/init', type='jsonrpc', auth='user', methods=['POST'])
+    def chunk_upload_init(self, filename='', file_size=0, target_model='', res_id=0, mimetype='', **kwargs):
+        if target_model not in ALLOWED_CHUNK_TARGET_MODELS:
+            return {'ok': False, 'error': _('Unsupported upload target model.')}
+        Model = request.env[target_model]
+        try:
+            target_res_id = int(res_id) if str(res_id or '').isdigit() else 0
+        except Exception:
+            target_res_id = 0
+        try:
+            if target_res_id:
+                Model.browse(target_res_id).check_access('write')
+            else:
+                Model.check_access('create')
+        except Exception as exc:
+            return {'ok': False, 'error': str(exc)}
+
+        safe_name = sanitize_filename(filename)
+        if target_model in ('lms.video.asset', 'lms.video.rendition'):
+            lower_fn = (filename or '').lower()
+            if any(bad in lower_fn for bad in ('youtube.com', 'youtu.be', 'vimeo.com', 'http://', 'https://')):
+                return {'ok': False, 'error': _('External video URLs are prohibited.')}
+
+        expected_size = int(file_size or 0)
+        if expected_size <= 0:
+            return {'ok': False, 'error': _('Cannot upload an empty file.')}
+
+        company = request.env.company
+        max_mb = company.kms_max_upload_size_mb if company.kms_max_upload_size_mb is not None else 10240
+        if max_mb and max_mb > 0 and expected_size > max_mb * 1024 * 1024:
+            return {
+                'ok': False,
+                'error': _('File size (%.2f GB) exceeds the configured KMS/LMS limit of %s MB (%.2f GB).') % (
+                    expected_size / (1024.0 ** 3), max_mb, max_mb / 1024.0,
+                ),
+            }
+
+        filestore = get_filestore_root(request.env)
+        try:
+            free_bytes = shutil.disk_usage(filestore).free
+            if free_bytes < expected_size + (128 * 1024 * 1024):
+                return {'ok': False, 'error': _('Insufficient server disk space available in Odoo filestore.')}
+        except Exception:
+            pass
+
+        cleanup_stale_tmp_files(request.env)
+        upload_id = uuid.uuid4().hex
+        tmp_dir = get_tmp_root(request.env)
+        meta_path = os.path.join(tmp_dir, f'{upload_id}.json')
+        part_path = os.path.join(tmp_dir, f'{upload_id}.part')
+        meta = {
+            'upload_id': upload_id,
+            'user_id': request.env.user.id,
+            'filename': (os.path.basename((filename or '').strip()) or safe_name)[:255],
+            'file_size': expected_size,
+            'target_model': target_model,
+            'res_id': target_res_id,
+            'mimetype': (mimetype or '').strip()[:128],
+            'received_bytes': 0,
+        }
+        with open(part_path, 'wb'):
+            pass
+        with open(meta_path, 'w', encoding='utf-8') as mf:
+            json.dump(meta, mf)
+        return {
+            'ok': True,
+            'upload_id': upload_id,
+            'chunk_size': UPLOAD_CHUNK_SIZE,
+        }
+
+    @http.route('/kms_lms/upload/chunk', type='http', auth='user', methods=['POST'], max_content_length=64 * 1024 * 1024)
+    def chunk_upload_part(self, upload_id='', offset=0, **kwargs):
+        meta_path, part_path = self._validate_upload_id(upload_id)
+        if not meta_path or not os.path.isfile(part_path):
+            return request.make_json_response({'ok': False, 'error': 'Invalid or expired upload session.'}, status=404)
+        with open(meta_path, 'r', encoding='utf-8') as mf:
+            meta = json.load(mf)
+        if meta.get('user_id') != request.env.user.id:
+            return request.make_json_response({'ok': False, 'error': 'Access denied for upload session.'}, status=403)
+
+        chunk_file = request.httprequest.files.get('chunk')
+        if not chunk_file:
+            return request.make_json_response({'ok': False, 'error': 'Missing chunk payload.'}, status=400)
+
+        try:
+            write_offset = int(offset or 0)
+        except ValueError:
+            return request.make_json_response({'ok': False, 'error': 'Invalid chunk offset.'}, status=400)
+
+        expected_size = int(meta.get('file_size') or 0)
+        bytes_written = 0
+        with open(part_path, 'r+b') as pf:
+            pf.seek(write_offset)
+            while True:
+                buf = chunk_file.stream.read(STREAM_CHUNK_SIZE)
+                if not buf:
+                    break
+                if write_offset + bytes_written + len(buf) > expected_size:
+                    return request.make_json_response({'ok': False, 'error': 'Upload exceeds declared file size.'}, status=400)
+                pf.write(buf)
+                bytes_written += len(buf)
+
+        new_received = write_offset + bytes_written
+        meta['received_bytes'] = max(int(meta.get('received_bytes') or 0), new_received)
+        with open(meta_path, 'w', encoding='utf-8') as mf:
+            json.dump(meta, mf)
+        return request.make_json_response({'ok': True, 'received_bytes': meta['received_bytes']})
+
+    @http.route('/kms_lms/upload/complete', type='jsonrpc', auth='user', methods=['POST'])
+    def chunk_upload_complete(self, upload_id='', res_id=0, **kwargs):
+        meta_path, part_path = self._validate_upload_id(upload_id)
+        if not meta_path or not os.path.isfile(part_path):
+            return {'ok': False, 'error': _('Upload session not found or expired.')}
+        with open(meta_path, 'r', encoding='utf-8') as mf:
+            meta = json.load(mf)
+        if meta.get('user_id') != request.env.user.id:
+            return {'ok': False, 'error': _('Access denied for upload session.')}
+
+        expected_size = int(meta.get('file_size') or 0)
+        actual_size = os.path.getsize(part_path)
+        if actual_size != expected_size:
+            return {
+                'ok': False,
+                'error': _('Incomplete upload (%s of %s bytes received).') % (actual_size, expected_size),
+            }
+
+        filename = meta['filename']
+        target_model = meta['target_model']
+        target_res_id = int(res_id or meta.get('res_id') or 0)
+        relpath, final_path = allocate_media_path(request.env, filename)
+        shutil.move(part_path, final_path)
+        try:
+            os.unlink(meta_path)
+        except OSError:
+            pass
+
+        detected_mime = sniff_mimetype_from_path(final_path, filename) or meta.get('mimetype') or 'application/octet-stream'
+
+        if target_model in ('lms.video.asset', 'lms.video.rendition'):
+            duration_sec = extract_mp4_duration_from_path(final_path)
+            if target_res_id:
+                rec = request.env[target_model].browse(target_res_id).exists()
+                if rec:
+                    rec.check_access('write')
+                    write_vals = {
+                        'storage_relpath': relpath,
+                        'video_filename': filename,
+                        'file_size_bytes': float(actual_size),
+                        'mimetype': detected_mime,
+                    }
+                    if target_model == 'lms.video.asset' and duration_sec > 0:
+                        write_vals['duration_seconds'] = duration_sec
+                    rec.write(write_vals)
+            return {
+                'ok': True,
+                'storage_relpath': relpath,
+                'filename': filename,
+                'file_size_bytes': actual_size,
+                'file_size_mb': round(actual_size / (1024.0 * 1024.0), 2),
+                'duration_seconds': duration_sec,
+                'mimetype': detected_mime,
+            }
+
+        # kms.document or kms.digital.library -> register ir.attachment backed by disk relpath
+        att = request.env['ir.attachment'].sudo().create({
+            'name': filename,
+            'mimetype': detected_mime,
+            'type': 'binary',
+            'kms_storage_relpath': relpath,
+            'kms_file_size_bytes': float(actual_size),
+            'file_size': actual_size if actual_size <= 2147483647 else 0,
+            'res_model': target_model,
+            'res_id': target_res_id or 0,
+        })
+        return {
+            'ok': True,
+            'attachment': {
+                'id': att.id,
+                'name': att.name,
+                'mimetype': att.mimetype,
+                'file_size_bytes': actual_size,
+            },
+        }
+
+    @http.route('/kms_lms/upload/abort', type='jsonrpc', auth='user', methods=['POST'])
+    def chunk_upload_abort(self, upload_id='', **kwargs):
+        meta_path, part_path = self._validate_upload_id(upload_id)
+        if not meta_path:
+            return {'ok': True}
+        try:
+            with open(meta_path, 'r', encoding='utf-8') as mf:
+                meta = json.load(mf)
+            if meta.get('user_id') == request.env.user.id:
+                for p in (part_path, meta_path):
+                    if p and os.path.isfile(p):
+                        os.unlink(p)
+        except Exception:
+            pass
+        return {'ok': True}
 
 
 class KmsWatermarkedBinary(Binary):

@@ -29,6 +29,7 @@
         'security/security.xml',
         'security/operating_unit_security.xml',
         'security/security_hr_contract.xml',
+        'security/security_service_request.xml',
         'security/ir.model.access.csv',
         'security/security_hr_employee_custom_rules.xml',
         'security/security_notification_rules.xml',
@@ -56,7 +57,6 @@
         'data/hr_job_data.xml',
 
         # -- Service Request --
-        'security/security_service_request.xml',
         'security/security_delegation.xml',
         'security/security_change_request.xml',
         'data/employee_service_request_sequence.xml',

@@ -126,7 +126,7 @@ class LmsQuestionPool(models.Model):
 
     def write(self, vals):
         if not self.env.su and not self.env.context.get('kms_sync_boolean_options'):
-            Answer = self.env['lms.assessment.attempt.answer'].sudo()
+            Answer = self.env['lms.attempt.answer'].sudo()
             for rec in self:
                 if rec.course_id and (rec.course_id.state in ('review', 'approved', 'archived') or (rec.course_id.state == 'published' and not rec.course_id.minor_correction_active)):
                     raise ValidationError(_(
@@ -158,7 +158,7 @@ class LmsQuestionPool(models.Model):
 
     def unlink(self):
         if not self.env.su:
-            Answer = self.env['lms.assessment.attempt.answer'].sudo()
+            Answer = self.env['lms.attempt.answer'].sudo()
             for rec in self:
                 if rec.course_id and (rec.course_id.state in ('review', 'approved', 'archived') or (rec.course_id.state == 'published' and not rec.course_id.minor_correction_active)):
                     raise ValidationError(_("Locked Question: Cannot delete questions from a locked or published course."))

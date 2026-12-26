@@ -55,7 +55,7 @@ class ResCompanyKmsLmsPolicy(models.Model):
         string='Watermark Stamp Pattern',
         default='{user} ({identification_id}) | {operating_unit} | {department} | {company} | {classification} | {timestamp}',
     )
-    kms_max_upload_size_mb = fields.Integer(string='Maximum Document Upload Size (MB)', default=50)
+    kms_max_upload_size_mb = fields.Integer(string='Maximum Document & Video Upload Size (MB)', default=10240)
     kms_view_only_confidential = fields.Boolean(string='Auto-Restrict Sensitive Documents to View-Only', default=True)
     kms_storage_warning_gb = fields.Float(string='Storage Warning Threshold (GB)', default=50.0)
     kms_storage_critical_gb = fields.Float(string='Storage Critical Alert Threshold (GB)', default=90.0)
@@ -155,7 +155,11 @@ class KmsLmsConfig(models.Model):
         default='{user} ({identification_id}) | {operating_unit} | {department} | {company} | {classification} | {timestamp}',
         help='Placeholders (ordered as configured): {user}, {identification_id}, {operating_unit}, {department}, {company}, {classification}, {timestamp}, {document}, {login}',
     )
-    kms_max_upload_size_mb = fields.Integer(string='Maximum Document Upload Size (MB)', default=50)
+    kms_max_upload_size_mb = fields.Integer(
+        string='Maximum Document & Video Upload Size (MB)',
+        default=10240,
+        help='Maximum single file upload size in MB for KMS documents, digital library items, and LMS videos (e.g., 5120 = 5 GB, 10240 = 10 GB; 0 = unlimited).',
+    )
     kms_view_only_confidential = fields.Boolean(
         string='Auto-Restrict Confidential Documents to View-Only',
         default=True,
@@ -310,6 +314,16 @@ class KmsLmsConfig(models.Model):
             UPDATE res_company
                SET lms_enforce_anti_skip = TRUE
              WHERE lms_enforce_anti_skip IS NULL
+        """)
+        self.env.cr.execute("""
+            UPDATE kms_lms_config
+               SET kms_max_upload_size_mb = 10240
+             WHERE kms_max_upload_size_mb IS NULL OR kms_max_upload_size_mb IN (25, 50)
+        """)
+        self.env.cr.execute("""
+            UPDATE res_company
+               SET kms_max_upload_size_mb = 10240
+             WHERE kms_max_upload_size_mb IS NULL OR kms_max_upload_size_mb IN (25, 50)
         """)
 
     @api.depends('company_id.name', 'kms_org_short_code')

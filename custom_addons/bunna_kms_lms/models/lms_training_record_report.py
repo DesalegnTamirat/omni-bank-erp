@@ -169,6 +169,16 @@ class LmsTrainingRecordReportWizard(models.TransientModel):
         except Exception:
             pass
 
+    def _build_period_string(self):
+        self.ensure_one()
+        if self.date_from and self.date_to:
+            return f"{self.date_from} to {self.date_to}"
+        if self.date_from:
+            return f"From {self.date_from}"
+        if self.date_to:
+            return f"Up to {self.date_to}"
+        return "All Dates"
+
     def _build_enrollment_domain(self):
         self.ensure_one()
         domain = []

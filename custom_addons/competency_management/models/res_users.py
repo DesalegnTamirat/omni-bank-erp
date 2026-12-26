@@ -58,9 +58,9 @@ class ResUsers(models.Model):
         """
         self.ensure_one()
 
-        # 1. Admin / HR Officer: Bank-wide access is handled via [(1, '=', 1)] record rules.
+        # 1. Competency Officer / Admin: Bank-wide access is handled via [(1, '=', 1)] record rules.
         # Returning an empty recordset avoids unnecessarily querying all jobs in the database.
-        if (self._is_admin() or 
+        if (self.env.su or
             self.has_group('competency_management.group_competency_officer') or 
             self.has_group('competency_management.group_competency_admin')):
             return self.env['hr.job']

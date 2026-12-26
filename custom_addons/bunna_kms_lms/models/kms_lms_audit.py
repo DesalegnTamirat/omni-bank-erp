@@ -256,7 +256,12 @@ class KmsStorageMonitor(models.TransientModel):
         lib_bytes = cr.fetchone()[0] or 0
 
         cr.execute("""
-            SELECT COALESCE(SUM(file_size), 0)
+            SELECT COALESCE(SUM(
+                CASE
+                    WHEN COALESCE(kms_file_size_bytes, 0) > 0 THEN kms_file_size_bytes
+                    ELSE COALESCE(file_size, 0)
+                END
+            ), 0)
             FROM ir_attachment
             WHERE res_model LIKE 'kms.%' OR res_model LIKE 'lms.%'
         """)
