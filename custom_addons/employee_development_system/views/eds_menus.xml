@@ -6,7 +6,7 @@
         <menuitem id="menu_eds_root"
                   name="Employee Development"
                   web_icon="employee_development_system,static/description/icon.svg"
-                  action="action_eds_dashboard"
+                  action="action_eds_dashboard_client"
                   sequence="65"/>
 
         <!-- ══════════════════════════════════════════════════════════════ -->
@@ -15,7 +15,7 @@
         <menuitem id="menu_eds_dashboard"
                   name="Dashboard"
                   parent="menu_eds_root"
-                  action="action_eds_dashboard"
+                  action="action_eds_dashboard_client"
                   sequence="1"
                   groups="employee_development_system.group_eds_employee"/>
 

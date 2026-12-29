@@ -374,5 +374,10 @@
             <field name="state">code</field>
             <field name="code">action = model.action_open_dashboard()</field>
         </record>
+
+        <record id="action_eds_dashboard_client" model="ir.actions.client">
+            <field name="name">EDS Dashboard</field>
+            <field name="tag">eds_open_dashboard</field>
+        </record>
     </data>
 </odoo>
