@@ -516,11 +516,14 @@
                   sequence="80"
                   groups="employee_development_system.group_eds_admin"/>
 
-        <!-- Retain XML IDs and existing bookmarks while hiding duplicate routes. -->
+        <!-- Retain XML IDs and existing bookmarks while hiding duplicate/legacy routes. -->
         <record id="menu_eds_dashboard" model="ir.ui.menu">
             <field name="active" eval="False"/>
         </record>
         <record id="menu_eds_tna_consolidations" model="ir.ui.menu">
+            <field name="active" eval="False"/>
+        </record>
+        <record id="menu_eds_lms_routing" model="ir.ui.menu">
             <field name="active" eval="False"/>
         </record>
         <record id="menu_eds_delivery_certificates" model="ir.ui.menu">

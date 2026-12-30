@@ -33,10 +33,25 @@
                                string="Active Bonds"/>
                     </button>
                 </xpath>
+            </field>
+        </record>
 
-                <xpath expr="//notebook" position="inside">
-                    <page string="EDS &amp; Service Bonds" name="eds_service_bonds"
-                          groups="employee_development_system.group_eds_officer">
+        <record id="view_hr_employee_eds_service_bonds_nested" model="ir.ui.view">
+            <field name="name">hr.employee.form.inherit.eds.service.bonds</field>
+            <field name="model">hr.employee</field>
+            <field name="inherit_id" ref="hr.view_employee_form"/>
+            <field name="priority">120</field>
+            <field name="arch" type="xml">
+                <xpath expr="//page[@name='more_nested_lists']//div[hasclass('dropdown_vertical_menu')]" position="inside">
+                    <div class="vertical_menu_item js-switch-nested-pane" data-pane-target="pane_eds_service_bonds"
+                         groups="employee_development_system.group_eds_officer">
+                        <i class="fa fa-graduation-cap" title="EDS &amp; Service Bonds" style="width: 20px;"/>
+                        EDS &amp; Service Bonds
+                    </div>
+                </xpath>
+                <xpath expr="//page[@name='more_nested_lists']//div[hasclass('dropdown_content_pane')]" position="inside">
+                    <div id="pane_eds_service_bonds" class="custom_nested_pane d-none"
+                         groups="employee_development_system.group_eds_officer">
                         <div class="alert alert-danger d-flex align-items-center mb-3" role="alert"
                              invisible="not has_active_bond_obligation">
                             <i class="fa fa-exclamation-triangle fa-2x me-3" role="img" aria-label="Warning" title="Warning"/>
@@ -60,7 +75,7 @@
                             </group>
                         </group>
                         <group string="Training Sessions and Outcomes">
-                            <field name="eds_training_record_ids" nolabel="1" readonly="1">
+                            <field name="eds_training_record_ids" nolabel="1" colspan="2" readonly="1">
                                 <list create="false" edit="false">
                                     <field name="course_id"/>
                                     <field name="session_id"/>
@@ -73,7 +88,7 @@
                             </field>
                         </group>
                         <group string="Sponsorship &amp; Service Bond Agreements">
-                            <field name="eds_sponsorship_ids" nolabel="1" readonly="1">
+                            <field name="eds_sponsorship_ids" nolabel="1" colspan="2" readonly="1">
                                 <list>
                                     <field name="name"/>
                                     <field name="program_name"/>
@@ -90,7 +105,7 @@
                             </field>
                         </group>
                         <group string="Issued Professional Certificates">
-                            <field name="eds_certificate_ids" nolabel="1" readonly="1">
+                            <field name="eds_certificate_ids" nolabel="1" colspan="2" readonly="1">
                                 <list>
                                     <field name="code"/>
                                     <field name="course_id"/>
@@ -102,7 +117,7 @@
                                 </list>
                             </field>
                         </group>
-                    </page>
+                    </div>
                 </xpath>
             </field>
         </record>
