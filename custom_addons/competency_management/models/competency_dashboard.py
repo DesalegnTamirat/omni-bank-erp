@@ -367,24 +367,72 @@ class CompetencyDashboard(models.TransientModel):
         return []
 
     @api.model
+    def _get_ceo_employee_ids(self):
+        """Return IDs of active CEO / Acting CEO employees (naturally have no supervisor)."""
+        self.env.cr.execute("""
+            SELECT e.id
+            FROM hr_employee e
+            JOIN hr_job j ON j.id = e.job_position
+            WHERE e.active = true
+              AND LOWER(TRIM(COALESCE(j.name->>'en_US', ''))) IN (
+                  'chief executive officer',
+                  'acting chief executive officer',
+                  'ceo'
+              )
+        """)
+        return [r[0] for r in self.env.cr.fetchall()]
+
+    @api.model
+    def _get_unmapped_active_job_ids(self, employee_ids=None):
+        """Return IDs of active job positions that have >= 1 active employee (hr_version.job_id) and no approved role mapping."""
+        if employee_ids is not None:
+            if not employee_ids:
+                return []
+            self.env.cr.execute("""
+                SELECT DISTINCT v.job_id
+                FROM hr_version v
+                JOIN hr_employee e ON e.id = v.employee_id
+                JOIN hr_job j ON j.id = v.job_id
+                LEFT JOIN competency_role_mapping m
+                  ON m.job_position_id = v.job_id
+                 AND m.state = 'approved'
+                WHERE v.active = true
+                  AND e.active = true
+                  AND j.active = true
+                  AND v.job_id IS NOT NULL
+                  AND e.id = ANY(%s)
+                  AND m.id IS NULL
+            """, (list(employee_ids),))
+        else:
+            self.env.cr.execute("""
+                SELECT DISTINCT v.job_id
+                FROM hr_version v
+                JOIN hr_employee e ON e.id = v.employee_id
+                JOIN hr_job j ON j.id = v.job_id
+                LEFT JOIN competency_role_mapping m
+                  ON m.job_position_id = v.job_id
+                 AND m.state = 'approved'
+                WHERE v.active = true
+                  AND e.active = true
+                  AND j.active = true
+                  AND v.job_id IS NOT NULL
+                  AND m.id IS NULL
+            """)
+        return [r[0] for r in self.env.cr.fetchall()]
+
+    @api.model
     def action_open_unmapped_positions(self):
-        """Open list of job positions that do not have an approved competency role mapping."""
+        """Open list of job positions with active employees that do not have an approved competency role mapping."""
         user_ou_ids = self._get_non_admin_ou_ids()
         if user_ou_ids:
-            ou_employees = self.env[MODEL_HR_EMPLOYEE].sudo().search(self._ou_employee_domain(user_ou_ids))
-            target_jobs = ou_employees.mapped('job_id')
-            mapped_job_ids = set(self.env[MODEL_ROLE_MAPPING].search([
-                ('state', '=', 'approved'),
-                ('job_position_id', 'in', target_jobs.ids)
-            ]).mapped(JOB_POSITION_ID_FIELD))
-            unmapped_job_ids = [j.id for j in target_jobs if j.id not in mapped_job_ids]
+            ou_employee_ids = self.env[MODEL_HR_EMPLOYEE].sudo().search(self._ou_employee_domain(user_ou_ids)).ids
+            unmapped_job_ids = self._get_unmapped_active_job_ids(ou_employee_ids)
         else:
-            mapped_job_ids = set(self.env[MODEL_ROLE_MAPPING].search([('state', '=', 'approved')]).mapped(JOB_POSITION_ID_FIELD))
-            unmapped_job_ids = self.env[MODEL_HR_JOB].search([('id', 'not in', list(mapped_job_ids))]).ids
+            unmapped_job_ids = self._get_unmapped_active_job_ids()
 
         return {
             'type': ACTION_WINDOW_TYPE,
-            'name': _('Unmapped Job Positions (Awaiting Role Competency Mapping)'),
+            'name': _('Unmapped Job Positions (Active Employees Only)'),
             'res_model': MODEL_HR_JOB,
             'views': [[False, 'list'], [False, 'kanban'], [False, 'form']],
             'view_mode': 'list,kanban,form',
@@ -394,9 +442,12 @@ class CompetencyDashboard(models.TransientModel):
 
     @api.model
     def action_open_missing_supervisors(self):
-        """Open list of active employees missing an assigned supervisor (parent_id)."""
+        """Open list of active employees missing an assigned supervisor (excluding the CEO)."""
         user_ou_ids = self._get_non_admin_ou_ids()
+        ceo_ids = self._get_ceo_employee_ids()
         domain = [('active', '=', True), ('parent_id', '=', False)]
+        if ceo_ids:
+            domain.append(('id', 'not in', ceo_ids))
         if user_ou_ids:
             domain.extend(self._ou_employee_domain(user_ou_ids))
 
@@ -795,28 +846,21 @@ class CompetencyDashboard(models.TransientModel):
 
     @api.model
     def _get_data_quality_counts(self, operating_unit_id):
-        """Return counts of unmapped job positions and employees missing supervisors."""
+        """Return counts of unmapped job positions (with active employees only) and employees missing supervisors (excluding CEO)."""
+        ceo_ids = set(self._get_ceo_employee_ids())
         if operating_unit_id:
             ou_employees = self.env[MODEL_HR_EMPLOYEE].sudo().search(
                 self._ou_employee_domain([int(operating_unit_id)])
             )
-            ou_jobs = ou_employees.mapped('job_id')
-            mapped_job_ids = set(self.env[MODEL_ROLE_MAPPING].search([
-                ('state', '=', 'approved'),
-                ('job_position_id', 'in', ou_jobs.ids)
-            ]).mapped(JOB_POSITION_ID_FIELD))
-            unmapped_cnt = max(0, len(ou_jobs) - len(mapped_job_ids))
-            missing_sups_cnt = len(ou_employees.filtered(lambda e: e.active and not e.parent_id))
+            unmapped_cnt = len(self._get_unmapped_active_job_ids(ou_employees.ids))
+            missing_sups_cnt = len(ou_employees.filtered(lambda e: e.active and not e.parent_id and e.id not in ceo_ids))
             return unmapped_cnt, missing_sups_cnt
 
-        total_jobs = self.env[MODEL_HR_JOB].search_count([])
-        mapped_job_ids = set(self.env[MODEL_ROLE_MAPPING].search([
-            ('state', '=', 'approved')
-        ]).mapped(JOB_POSITION_ID_FIELD))
-        unmapped_cnt = max(0, total_jobs - len(mapped_job_ids))
-        missing_sups_cnt = self.env[MODEL_HR_EMPLOYEE].search_count([
-            ('active', '=', True), ('parent_id', '=', False)
-        ])
+        unmapped_cnt = len(self._get_unmapped_active_job_ids())
+        sup_domain = [('active', '=', True), ('parent_id', '=', False)]
+        if ceo_ids:
+            sup_domain.append(('id', 'not in', list(ceo_ids)))
+        missing_sups_cnt = self.env[MODEL_HR_EMPLOYEE].search_count(sup_domain)
         return unmapped_cnt, missing_sups_cnt
 
     @api.model
