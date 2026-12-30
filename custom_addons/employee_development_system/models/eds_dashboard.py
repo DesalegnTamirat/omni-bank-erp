@@ -156,6 +156,7 @@ class EdsDashboard(models.TransientModel):
             'res_model': 'eds.dashboard',
             'res_id': self.id,
             'view_mode': 'form',
+            'views': [[False, 'form']],
             'target': 'current',
             'context': {'form_view_initial_mode': 'edit'},
             'flags': {'mode': 'edit'},
@@ -336,7 +337,7 @@ class EdsDashboard(models.TransientModel):
                 rec[field_name] = value
 
     @api.model
-    def action_open_dashboard(self):
+    def action_open_dashboard(self, *args, **kwargs):
         """Action invoked when opening the EDS Dashboard menu item."""
         dash = self.create({'name': _('Employee Development Overview')})
         return {
@@ -345,6 +346,7 @@ class EdsDashboard(models.TransientModel):
             'res_model': 'eds.dashboard',
             'res_id': dash.id,
             'view_mode': 'form',
+            'views': [[False, 'form']],
             'target': 'current',
             'context': {'form_view_initial_mode': 'edit'},
             'flags': {'mode': 'edit'},

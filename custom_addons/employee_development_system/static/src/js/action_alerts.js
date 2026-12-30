@@ -103,7 +103,7 @@ class EdsActionHeads extends Component {
 registry.category("main_components").add("eds_action_heads", { Component: EdsActionHeads });
 
 registry.category("actions").add("eds_open_dashboard", async (env) => {
-    const nextAction = await env.services.orm.call("eds.dashboard", "action_open_dashboard", [[]]);
+    const nextAction = await env.services.orm.call("eds.dashboard", "action_open_dashboard", []);
     if (nextAction) {
         return env.services.action.doAction(nextAction, { clearBreadcrumbs: true });
     }
