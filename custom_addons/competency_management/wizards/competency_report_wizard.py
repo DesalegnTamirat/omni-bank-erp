@@ -2,10 +2,14 @@
 import io
 import csv
 import base64
+import logging
 import os
+import threading
 import xlsxwriter
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError, AccessError
+
+_logger = logging.getLogger(__name__)
 
 class CompetencyReportWizard(models.TransientModel):
     """Multi-format export wizard (PDF, Excel, CSV) with cascading department/pillar filters."""
@@ -450,17 +454,134 @@ class CompetencyReportWizard(models.TransientModel):
         return domain
 
     def action_generate_report(self):
-        """Primary action: Generate Report based on Export Format & Report Type selections."""
+        """Primary action: close the wizard immediately, notify the user, and generate/auto-download the report in the background."""
         self.ensure_one()
         user = self.env.user
         if not (self.env.is_admin() or self.env.su or user.has_group('competency_management.group_competency_officer') or user.has_group('competency_management.group_competency_admin')):
             raise AccessError(_("Access Denied: Only HR / People Solution Officers and Competency Administrators can generate competency reports."))
-        if self.export_format == 'pdf':
-            return self.action_print_pdf()
-        elif self.export_format == 'csv':
-            return self.action_export_csv()
-        else:
-            return self.action_export_xlsx()
+
+        dbname = self.env.cr.dbname
+        user_id = user.id
+        partner_id = user.partner_id.id if user.partner_id else False
+        export_format = self.export_format or 'xlsx'
+        report_type = self.report_type
+        cycle_id = self.cycle_id.id
+        cycle_name = self.cycle_id.name or ''
+
+        wiz_vals = {
+            'report_type': report_type,
+            'export_format': export_format,
+            'cycle_id': cycle_id,
+            'comparison_cycle_id': self.comparison_cycle_id.id if self.comparison_cycle_id else False,
+            'assessment_type_filter': self.assessment_type_filter,
+            'stage_filter': self.stage_filter,
+            'pillar': self.pillar,
+            'required_level': self.required_level,
+            'current_level': self.current_level,
+            'achievement_status': self.achievement_status,
+            'include_self_gap': self.include_self_gap,
+            'include_peer_gap': self.include_peer_gap,
+            'include_subordinate_gap': self.include_subordinate_gap,
+            'include_supervisor_gap': self.include_supervisor_gap,
+            'department_ids': [(6, 0, self.department_ids.ids)] if self.department_ids else False,
+            'operating_unit_ids': [(6, 0, self.operating_unit_ids.ids)] if self.operating_unit_ids else False,
+            'job_ids': [(6, 0, self.job_ids.ids)] if self.job_ids else False,
+            'grade_ids': [(6, 0, self.grade_ids.ids)] if self.grade_ids else False,
+            'employee_ids': [(6, 0, self.employee_ids.ids)] if self.employee_ids else False,
+            'competency_ids': [(6, 0, self.competency_ids.ids)] if self.competency_ids else False,
+        }
+
+        def _async_generate_and_notify():
+            import odoo
+            from odoo.modules.registry import Registry
+            try:
+                registry = Registry(dbname)
+                with registry.cursor() as new_cr:
+                    new_env = odoo.api.Environment(new_cr, user_id, {})
+                    wiz = new_env['competency.report.wizard'].create(wiz_vals)
+                    if export_format == 'pdf':
+                        report_ref_map = {
+                            'dept_role_gap': 'competency_management.action_report_competency_team_gap',
+                            'detailed_matrix': 'competency_management.action_report_competency_detailed_matrix',
+                            'campaign_progress': 'competency_management.action_report_competency_campaign_progress',
+                        }
+                        if report_type == 'individual':
+                            asm_domain = [('cycle_id', '=', cycle_id)]
+                            if wiz.employee_ids:
+                                asm_domain.append(('employee_id', 'in', wiz.employee_ids.ids))
+                            elif wiz.department_ids:
+                                asm_domain.append(('department_id', 'in', wiz.department_ids.ids))
+                            elif wiz.operating_unit_ids:
+                                asm_domain.extend([
+                                    '|',
+                                    ('employee_id.default_operating_unit_id', 'in', wiz.operating_unit_ids.ids),
+                                    ('employee_id.department_id.operating_unit_id', 'in', wiz.operating_unit_ids.ids),
+                                ])
+                            else:
+                                emp = new_env.user.employee_id
+                                if emp:
+                                    asm_domain.append(('employee_id', '=', emp.id))
+                            asms = new_env['competency.assessment'].sudo().search(asm_domain, limit=30)
+                            if not asms:
+                                raise UserError(_("No assessment found matching the selected filters for cycle %s.") % cycle_name)
+                            xmlid = 'competency_management.action_report_competency_assessment_individual'
+                            res_ids = asms.ids
+                        else:
+                            xmlid = report_ref_map.get(report_type, 'competency_management.action_report_competency_org_capability')
+                            res_ids = [wiz.id]
+                        pdf_bytes, _fmt = new_env['ir.actions.report'].sudo()._render_qweb_pdf(xmlid, res_ids)
+                        filename = f"Competency_{report_type}_{cycle_name}.pdf".replace('/', '-')
+                        attachment = new_env['ir.attachment'].sudo().create({
+                            'name': filename,
+                            'datas': base64.b64encode(pdf_bytes),
+                            'res_model': 'res.users',
+                            'res_id': user_id,
+                            'mimetype': 'application/pdf',
+                        })
+                    else:
+                        action = wiz.action_export_csv() if export_format == 'csv' else wiz.action_export_xlsx()
+                        att_id = int(action['url'].split('/web/content/')[1].split('?')[0])
+                        attachment = new_env['ir.attachment'].sudo().browse(att_id)
+                        attachment.write({'res_model': 'res.users', 'res_id': user_id})
+                        filename = attachment.name
+
+                    url = f'/web/content/{attachment.id}?download=true'
+                    if partner_id:
+                        partner = new_env['res.partner'].sudo().browse(partner_id)
+                        new_env['bus.bus'].sudo()._sendone(partner, 'competency.report.ready', {
+                            'url': url,
+                            'filename': filename,
+                        })
+                    new_cr.commit()
+            except Exception as exc:
+                _logger.exception("Background competency report generation failed for user %s", user_id)
+                if partner_id:
+                    try:
+                        registry = Registry(dbname)
+                        with registry.cursor() as err_cr:
+                            err_env = odoo.api.Environment(err_cr, odoo.SUPERUSER_ID, {})
+                            partner = err_env['res.partner'].browse(partner_id)
+                            err_env['bus.bus']._sendone(partner, 'competency.report.error', {
+                                'message': str(exc)[:200],
+                            })
+                            err_cr.commit()
+                    except Exception:
+                        pass
+
+        thread = threading.Thread(target=_async_generate_and_notify, daemon=True)
+        thread.start()
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Generating Report'),
+                'message': _('Your report is being generated in the background and will download automatically soon.'),
+                'type': 'info',
+                'sticky': False,
+                'next': {'type': 'ir.actions.act_window_close'},
+            },
+        }
 
     def action_apply_filter(self):
         """Action: Open filtered list/pivot view tailored to selected report_type."""

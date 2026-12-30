@@ -410,7 +410,7 @@ class EdsTnaCycle(models.Model):
                 'message': start_message,
                 'type': 'info',
                 'sticky': False,
-                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                'next': {'type': 'ir.actions.act_window_close'},
             },
         }
 

@@ -67,3 +67,44 @@ async function refreshCurrentForm(env, action) {
 }
 
 registry.category("actions").add("bunna_refresh_form", refreshCurrentForm);
+
+/**
+ * Listen for background competency report completion and auto-download the file.
+ */
+const competencyReportDownloadService = {
+    dependencies: ["bus_service", "notification"],
+    start(env, { bus_service, notification }) {
+        bus_service.subscribe("competency.report.ready", (payload) => {
+            if (!payload || !payload.url) {
+                return;
+            }
+            const link = document.createElement("a");
+            link.href = payload.url;
+            link.download = payload.filename || "competency_report";
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+
+            notification.add(
+                `${payload.filename || "Your report"} is ready and downloading now.`,
+                {
+                    title: "Report Ready",
+                    type: "success",
+                    sticky: false,
+                }
+            );
+        });
+        bus_service.subscribe("competency.report.error", (payload) => {
+            notification.add(
+                (payload && payload.message) || "Failed to generate competency report.",
+                {
+                    title: "Report Generation Failed",
+                    type: "danger",
+                    sticky: true,
+                }
+            );
+        });
+    },
+};
+
+registry.category("services").add("competency_report_auto_download", competencyReportDownloadService);
