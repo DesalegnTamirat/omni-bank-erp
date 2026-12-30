@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 import base64
 import io
+import logging
+import threading
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
+
+_logger = logging.getLogger(__name__)
 
 try:
     import openpyxl
@@ -182,6 +186,86 @@ class EdsTrainingExportWizard(models.TransientModel):
         return planned_participants, planned_trainings
 
     def action_export_excel(self):
+        """Close the wizard immediately, show a toast, and generate/auto-download the Excel file in the background."""
+        self.ensure_one()
+        if openpyxl is None:
+            raise UserError(_('The openpyxl library is required on the server to export Excel reports.'))
+
+        dbname = self.env.cr.dbname
+        user_id = self.env.user.id
+        partner_id = self.env.user.partner_id.id if self.env.user.partner_id else False
+
+        wiz_vals = {
+            'report_title': self.report_title,
+            'date_from': self.date_from,
+            'date_to': self.date_to,
+            'annual_plan_id': self.annual_plan_id.id if self.annual_plan_id else False,
+            'delivery_method': self.delivery_method,
+            'session_status': self.session_status,
+            'participant_state': self.participant_state,
+            'course_ids': [(6, 0, self.course_ids.ids)] if self.course_ids else False,
+            'work_unit_ids': [(6, 0, self.work_unit_ids.ids)] if self.work_unit_ids else False,
+            'department_ids': [(6, 0, self.department_ids.ids)] if self.department_ids else False,
+            'provider_ids': [(6, 0, self.provider_ids.ids)] if self.provider_ids else False,
+            'venue_ids': [(6, 0, self.venue_ids.ids)] if self.venue_ids else False,
+            'employee_ids': [(6, 0, self.employee_ids.ids)] if self.employee_ids else False,
+        }
+
+        def _async_export():
+            import odoo
+            from odoo.modules.registry import Registry
+            try:
+                registry = Registry(dbname)
+                with registry.cursor() as new_cr:
+                    new_env = odoo.api.Environment(new_cr, user_id, {})
+                    wiz = new_env['eds.training.export.wizard'].create(wiz_vals)
+                    xlsx_bytes, filename = wiz._generate_excel_bytes()
+                    attachment = new_env['ir.attachment'].sudo().create({
+                        'name': filename,
+                        'datas': base64.b64encode(xlsx_bytes),
+                        'res_model': 'res.users',
+                        'res_id': user_id,
+                        'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    })
+                    url = '/web/content/%s?download=true' % attachment.id
+                    if partner_id:
+                        partner = new_env['res.partner'].sudo().browse(partner_id)
+                        new_env['bus.bus'].sudo()._sendone(partner, 'competency.report.ready', {
+                            'url': url,
+                            'filename': filename,
+                        })
+                    new_cr.commit()
+            except Exception as exc:
+                _logger.exception("Background EDS training Excel export failed for user %s", user_id)
+                if partner_id:
+                    try:
+                        registry = Registry(dbname)
+                        with registry.cursor() as err_cr:
+                            err_env = odoo.api.Environment(err_cr, odoo.SUPERUSER_ID, {})
+                            partner = err_env['res.partner'].browse(partner_id)
+                            err_env['bus.bus']._sendone(partner, 'competency.report.error', {
+                                'message': str(exc)[:200],
+                            })
+                            err_cr.commit()
+                    except Exception:
+                        pass
+
+        thread = threading.Thread(target=_async_export, daemon=True)
+        thread.start()
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Generating Excel Report'),
+                'message': _('Your Training Delivery Excel report is being generated in the background and will download automatically soon.'),
+                'type': 'info',
+                'sticky': False,
+                'next': {'type': 'ir.actions.act_window_close'},
+            },
+        }
+
+    def _generate_excel_bytes(self):
         self.ensure_one()
         if openpyxl is None:
             raise UserError(_('The openpyxl library is required on the server to export Excel reports.'))
@@ -581,13 +665,4 @@ class EdsTrainingExportWizard(models.TransientModel):
         buf.seek(0)
         safe_title = ''.join(ch if ch.isalnum() or ch in (' ', '-', '_') else '_' for ch in (self.report_title or 'EDS_Report')).strip()
         filename = '%s.xlsx' % (safe_title.replace(' ', '_'))
-        self.write({
-            'file_data': base64.b64encode(buf.read()),
-            'file_name': filename,
-        })
-        return {
-            'type': 'ir.actions.act_url',
-            'url': '/web/content/?model=%s&id=%s&field=file_data&filename_field=file_name&download=true' % (
-                self._name, self.id),
-            'target': 'self',
-        }
+        return buf.read(), filename
