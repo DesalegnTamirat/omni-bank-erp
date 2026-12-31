@@ -30,6 +30,8 @@ class EdsTrainer(models.Model):
     _rec_name = 'name'
 
     def web_read(self, specification):
+        if not self.env.context.get('skip_trainer_master_sync'):
+            self.with_context(skip_trainer_master_sync=True)._sync_employee_master_qualifications()
         return safe_employee_web_read(
             self, specification, super().web_read, ('employee_id',))
 
@@ -187,11 +189,269 @@ class EdsTrainer(models.Model):
             if group not in user.group_ids:
                 user.sudo().write({'group_ids': [(4, group.id)]})
 
+    def _prepare_employee_education_vals(self, employee):
+        """Extract deduplicated education records from hr.employee master."""
+        if not employee:
+            return []
+        emp = employee.sudo()
+        seen = set()
+        result = []
+
+        if 'edu_ids' in emp._fields:
+            for edu in emp.edu_ids:
+                degree = (edu.qualification or edu.specialization or '').strip()
+                if not degree:
+                    continue
+                field = (edu.specialization or '').strip()
+                inst = (edu.university or edu.college_or_school or '').strip()
+                year = str(edu.year_of_outcome) if edu.year_of_outcome else ''
+                key = (degree.lower(), field.lower(), inst.lower(), year)
+                if key not in seen:
+                    seen.add(key)
+                    result.append({
+                        'degree_title': degree,
+                        'field_of_study': field or False,
+                        'institution_name': inst or False,
+                        'year_obtained': year or False,
+                    })
+
+        if 'education_detail_ids' in emp._fields:
+            edu_type_sel = dict(
+                self.env['employee.education']._fields['edu_type'].selection
+            ) if 'employee.education' in self.env else {}
+            for edu in emp.education_detail_ids:
+                edu_type_label = edu_type_sel.get(edu.edu_type, '') if edu.edu_type else ''
+                degree = (edu.qualification or edu_type_label or edu.field or '').strip()
+                if not degree:
+                    continue
+                field = (edu.field or '').strip()
+                inst = (edu.school_name or '').strip()
+                year = str(edu.to_date.year) if edu.to_date else ''
+                key = (degree.lower(), field.lower(), inst.lower(), year)
+                if key not in seen:
+                    seen.add(key)
+                    result.append({
+                        'degree_title': degree,
+                        'field_of_study': field or False,
+                        'institution_name': inst or False,
+                        'year_obtained': year or False,
+                    })
+
+        if 'eds.certificate' in self.env:
+            eds_certs = self.env['eds.certificate'].sudo().search([
+                ('employee_id', '=', emp.id),
+                ('state', '=', 'issued'),
+            ])
+            for cert in eds_certs:
+                degree = (cert.certificate_title or cert.course_id.name or cert.code or '').strip()
+                if not degree:
+                    continue
+                field = (cert.course_id.name or '').strip()
+                inst = (cert.provider_name_at_issue or cert.session_id.provider_id.name or 'Bunna Bank (EDS)').strip()
+                year = str(cert.issue_date.year) if cert.issue_date else ''
+                key = (degree.lower(), field.lower(), inst.lower(), year)
+                if key not in seen:
+                    seen.add(key)
+                    result.append({
+                        'degree_title': degree,
+                        'field_of_study': field or False,
+                        'institution_name': inst or False,
+                        'year_obtained': year or False,
+                    })
+
+        if 'lms.certificate.record' in self.env:
+            lms_certs = self.env['lms.certificate.record'].sudo().search([
+                ('employee_id', '=', emp.id),
+                ('status', '!=', 'revoked'),
+            ])
+            for cert in lms_certs:
+                course_name = (cert.course_id.name or '').strip()
+                degree = course_name or (cert.certificate_number or '').strip()
+                if not degree:
+                    continue
+                field = course_name
+                inst = (cert.company_id.name or 'Bunna Bank (LMS)').strip()
+                year = str(cert.issue_date.year) if cert.issue_date else ''
+                key = (degree.lower(), field.lower(), inst.lower(), year)
+                if key not in seen:
+                    seen.add(key)
+                    result.append({
+                        'degree_title': degree,
+                        'field_of_study': field or False,
+                        'institution_name': inst or False,
+                        'year_obtained': year or False,
+                    })
+
+        return result
+
+    def _prepare_employee_certification_vals(self, employee):
+        """Extract deduplicated certifications from EDS, LMS, and Employee Master awards."""
+        if not employee:
+            return []
+        emp = employee.sudo()
+        seen = set()
+        result = []
+        today = fields.Date.context_today(self)
+        included_eds_cert_ids = set()
+
+        if 'eds.certificate' in self.env:
+            eds_certs = self.env['eds.certificate'].sudo().search([
+                ('employee_id', '=', emp.id),
+                ('state', '=', 'issued'),
+            ])
+            for cert in eds_certs:
+                included_eds_cert_ids.add(cert.id)
+                name = (cert.certificate_title or cert.course_id.name or cert.code or '').strip()
+                if not name:
+                    continue
+                issued_by = (
+                    cert.provider_name_at_issue
+                    or cert.session_id.provider_id.name
+                    or 'Bunna Bank (EDS)'
+                ).strip()
+                issued_date = cert.issue_date or today
+                doc = cert.file or cert.certificate_image or False
+                fname = (
+                    cert.file_name
+                    or cert.certificate_image_filename
+                    or (f"{cert.code or 'certificate'}.pdf" if cert.file else False)
+                )
+                key = (name.lower(), issued_by.lower(), str(issued_date))
+                if key not in seen:
+                    seen.add(key)
+                    result.append({
+                        'name': name,
+                        'issued_by': issued_by,
+                        'issued_date': issued_date,
+                        'expiry_date': False,
+                        'document': doc,
+                        'filename': fname,
+                    })
+
+        if 'lms.certificate.record' in self.env:
+            lms_certs = self.env['lms.certificate.record'].sudo().search([
+                ('employee_id', '=', emp.id),
+                ('status', '!=', 'revoked'),
+            ])
+            for cert in lms_certs:
+                name = (cert.course_id.name or cert.certificate_number or '').strip()
+                if not name:
+                    continue
+                issued_by = (cert.company_id.name or 'Bunna Bank (LMS)').strip()
+                issued_date = cert.issue_date or today
+                key = (name.lower(), issued_by.lower(), str(issued_date))
+                if key not in seen:
+                    seen.add(key)
+                    result.append({
+                        'name': name,
+                        'issued_by': issued_by,
+                        'issued_date': issued_date,
+                        'expiry_date': cert.expiry_date or False,
+                        'document': False,
+                        'filename': False,
+                    })
+
+        if 'award_ids' in emp._fields:
+            Attachment = self.env['ir.attachment'].sudo()
+            for award in emp.award_ids.filtered(lambda a: a.active):
+                if 'eds_certificate_id' in award._fields and award.eds_certificate_id.id in included_eds_cert_ids:
+                    continue
+                award_name = (
+                    (award.award_name.award_name if award.award_name else '')
+                    or award.award_type
+                    or award.ref_num
+                    or ''
+                ).strip()
+                if not award_name:
+                    continue
+                issued_by = (award.institution_name or 'Bunna Bank').strip()
+                issued_date = award.date_awarded or today
+                doc = award.certificate_document if 'certificate_document' in award._fields else False
+                fname = award.certificate_filename if 'certificate_filename' in award._fields else False
+                if not doc:
+                    att = Attachment.search([
+                        ('res_model', '=', 'hr.awards'),
+                        ('res_id', '=', award.id),
+                    ], limit=1)
+                    if att:
+                        doc = att.datas
+                        fname = att.name
+                key = (award_name.lower(), issued_by.lower(), str(issued_date))
+                if key not in seen:
+                    seen.add(key)
+                    result.append({
+                        'name': award_name,
+                        'issued_by': issued_by,
+                        'issued_date': issued_date,
+                        'expiry_date': False,
+                        'document': doc or False,
+                        'filename': fname or False,
+                    })
+
+        return result
+
+    def _sync_employee_education(self):
+        """Idempotently sync education_ids from the linked employee's master education."""
+        for rec in self.filtered(lambda t: t.trainer_type == 'internal' and t.employee_id):
+            edu_vals = rec._prepare_employee_education_vals(rec.employee_id)
+            desired_keys = [
+                (
+                    (v['degree_title'] or '').lower(),
+                    (v['field_of_study'] or '').lower(),
+                    (v['institution_name'] or '').lower(),
+                    str(v['year_obtained'] or ''),
+                )
+                for v in edu_vals
+            ]
+            current_keys = [
+                (
+                    (e.degree_title or '').lower(),
+                    (e.field_of_study or '').lower(),
+                    (e.institution_name or '').lower(),
+                    str(e.year_obtained or ''),
+                )
+                for e in rec.education_ids
+            ]
+            if set(desired_keys) != set(current_keys):
+                rec.sudo().education_ids = [(5, 0, 0)] + [(0, 0, vals) for vals in edu_vals]
+
+    def _sync_employee_certifications(self):
+        """Idempotently sync tot_certificate_ids from EDS, LMS, and Employee Master awards."""
+        for rec in self.filtered(lambda t: t.trainer_type == 'internal' and t.employee_id):
+            cert_vals = rec._prepare_employee_certification_vals(rec.employee_id)
+            desired_keys = [
+                (
+                    (v['name'] or '').lower(),
+                    (v['issued_by'] or '').lower(),
+                    str(v['issued_date'] or ''),
+                    str(v['expiry_date'] or ''),
+                    bool(v['document']),
+                )
+                for v in cert_vals
+            ]
+            current_keys = [
+                (
+                    (c.name or '').lower(),
+                    (c.issued_by or '').lower(),
+                    str(c.issued_date or ''),
+                    str(c.expiry_date or ''),
+                    bool(c.document),
+                )
+                for c in rec.tot_certificate_ids
+            ]
+            if set(desired_keys) != set(current_keys):
+                rec.sudo().tot_certificate_ids = [(5, 0, 0)] + [(0, 0, vals) for vals in cert_vals]
+
+    def _sync_employee_master_qualifications(self):
+        self._sync_employee_education()
+        self._sync_employee_certifications()
+
     @api.model_create_multi
     def create(self, vals_list):
         trainers = super().create(vals_list)
         trainers._ensure_external_contact()
         trainers._grant_employee_trainer_role()
+        trainers._sync_employee_master_qualifications()
         return trainers
 
     def write(self, vals):
@@ -209,6 +469,10 @@ class EdsTrainer(models.Model):
                     rec.external_partner_id.sudo().write(partner_vals)
         if {'employee_id', 'trainer_type', 'state'} & vals.keys():
             self._grant_employee_trainer_role()
+        if 'employee_id' in vals and 'education_ids' not in vals:
+            self._sync_employee_education()
+        if 'employee_id' in vals and 'tot_certificate_ids' not in vals:
+            self._sync_employee_certifications()
         return result
 
     @api.depends('last_review_date', 'review_cycle_months', 'create_date')
@@ -252,6 +516,14 @@ class EdsTrainer(models.Model):
     def _onchange_employee_id(self):
         if self.employee_id:
             self.name = self.employee_id.sudo().name
+            if self.trainer_type == 'internal':
+                edu_vals = self._prepare_employee_education_vals(self.employee_id)
+                self.education_ids = [(5, 0, 0)] + [(0, 0, vals) for vals in edu_vals]
+                cert_vals = self._prepare_employee_certification_vals(self.employee_id)
+                self.tot_certificate_ids = [(5, 0, 0)] + [(0, 0, vals) for vals in cert_vals]
+        elif self.trainer_type == 'internal':
+            self.education_ids = [(5, 0, 0)]
+            self.tot_certificate_ids = [(5, 0, 0)]
 
     @api.onchange('external_provider_id')
     def _onchange_external_provider_id(self):
